@@ -31,6 +31,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"golang.org/x/net/http/httpproxy"
@@ -561,9 +562,17 @@ var localProxy = &streamProxy{
 // lanProxy serves streams to LAN players (DLNA renderers). It keeps routes
 // of its own, so a loopback route never becomes reachable from the network.
 var lanProxy = &streamProxy{
-	listen: ":0",
+	listen: lanProxyListenAddr(testing.Testing()),
 	routes: make(map[string]*proxyRoute),
 	client: localProxy.client,
+}
+
+// Tests exercise LAN URL rewriting without exposing a port to other devices.
+func lanProxyListenAddr(test bool) string {
+	if test {
+		return "127.0.0.1:0"
+	}
+	return ":0"
 }
 
 // DropIdleConnections closes the proxies' pooled upstream connections, for

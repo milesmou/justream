@@ -345,7 +345,7 @@ jobs:
         run: |
           set -euo pipefail
           cd tv/android
-          ./gradlew --console=plain -PversionCode="${ANDROID_VERSION_CODE}" assembleRelease
+          ./gradlew --console=plain -PusePrebuiltTvCore=true -PversionCode="${ANDROID_VERSION_CODE}" assembleRelease
 
       - name: Stage Android TV release asset
         env:

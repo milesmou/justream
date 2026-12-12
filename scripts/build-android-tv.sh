@@ -51,7 +51,8 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 [[ -x "$JAVA_HOME/bin/java" ]] || { echo "JDK not found at JAVA_HOME=$JAVA_HOME" >&2; exit 1; }
 [[ -d "$ANDROID_HOME/platforms" ]] || { echo "Android SDK not found at ANDROID_HOME=$ANDROID_HOME" >&2; exit 1; }
 
-gradle=(./gradlew --console=plain)
+# The shell entry point builds and verifies its own .so above the Gradle layer.
+gradle=(./gradlew --console=plain -PusePrebuiltTvCore=true)
 app_build="$APP/app/build"
 core_libs="$APP/app/src/main/jniLibs"
 asset_prefix=justream-tv

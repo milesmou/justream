@@ -20,6 +20,9 @@ if (api22) {
     layout.buildDirectory.set(layout.projectDirectory.dir("build/api22"))
 }
 
+val usePrebuiltTvCore = providers.gradleProperty("usePrebuiltTvCore").orNull.toBoolean()
+if (!usePrebuiltTvCore) apply(from = "go-core.gradle.kts")
+
 val explicitVersionCode = providers.gradleProperty("versionCode")
     .orNull
     ?.trim()
@@ -79,8 +82,10 @@ android {
         buildConfig = true
     }
 
-    if (api22) {
-        sourceSets.named("main") {
+    sourceSets.named("main") {
+        if (!usePrebuiltTvCore) {
+            jniLibs.setSrcDirs(listOf(layout.buildDirectory.dir("generated/tvCore")))
+        } else if (api22) {
             jniLibs.setSrcDirs(listOf("build/api22-jni"))
         }
     }
@@ -90,6 +95,7 @@ android {
         // 16 KB-aligned Go core cuts single-ABI APKs from ~27 MiB to ~11.5 MiB and universal
         // APKs from ~51 MiB to ~20.5 MiB while extracting cleanly on Android 5.1 through 15+.
         jniLibs.useLegacyPackaging = true
+        jniLibs.keepDebugSymbols += "**/libmydouyin_core.so" // already stripped by Go
     }
 
     testOptions {

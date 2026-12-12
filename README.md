@@ -15,6 +15,18 @@
 - **最近同步**：合入 [MyDouyin v0.3.9](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.9) 的抖音私信文字、表情、图片、视频和文件发送及验证后重发，抖音历史连播与原生评论、回复、收藏夹，Windows 分轨音画同步、快进和倍速恢复，B 站直播选流与断线换线、动态追番和独立窗口尺寸记忆，番茄云进度与滚轮、点击、滑动翻页，MyTV 与红果外部播放器连播，TVBox 网盘原画回退，Android TV 搜索验证重试与公开作品，以及桌面回到顶部、画中画点击拖动和隐身修复。
 - **同步范围**：TikTok 已从 JuStream 下线，省略其历史连播和平台入口改动；YouTube 随平台下线，相关回到顶部测试跳过。Windows 保留嵌入侧栏，回到顶部按钮适配到侧栏底部并预留空间。继续保留直连网络、品牌与更新配置、独立频道卡片、播放页侧栏规则、红果预缓冲、发行平台和版本配置。
 
+## Android TV 本地构建
+
+Windows 上安装 Go（版本见 `go.mod`）、JDK 17 或 21、Android SDK 和 NDK，设置 `JAVA_HOME` 和 `ANDROID_HOME`。在项目根目录用 PowerShell 7 运行以下命令。
+
+```powershell
+./scripts/build-tv-debug.ps1 -Test
+```
+
+脚本会运行 Android 单元测试，生成并校验签名、架构和 Go 核心，输出带版本号和提交号的 `arm64-v8a` 测试包到 `build.noindex/android-tv/`。省略 `-Test` 可单独打包。已缓存依赖时可加 `-Offline`。只有指定 `-Install` 才会通过 ADB 安装，多台设备用 `-Serial` 选择。
+
+在 `tv/android` 目录直接运行 Gradle 的 `:app:assembleDebug` 或 `:app:assembleRelease` 也会按需编译 Go 核心。默认选择 SDK 中最新的 NDK，可用 `ANDROID_NDK_HOME` 指定版本。单独运行 `:app:testDebugUnitTest` 无需编译原生库。现有 Bash 打包脚本和发布工作流使用各自预先编译的核心。
+
 ## 本仓库改动记录
 
 - **品牌与图标**：中文名改为 **聚合视频（JuStream）**，Windows 可执行文件命名为 `JuStream.exe`。重设计桌面端、托盘与 Android TV 应用图标及电视横幅，各内容模式保留独立图标。

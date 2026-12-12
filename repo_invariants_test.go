@@ -270,6 +270,9 @@ func TestUnitTestsNeverOpenWildcardNetworkListeners(t *testing.T) {
 		file string
 		want []string
 	}{
+		{"internal/media/proxy.go", []string{
+			"listen: lanProxyListenAddr(testing.Testing()),",
+		}},
 		{"internal/core/core.go", []string{
 			`net.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))`,
 		}},

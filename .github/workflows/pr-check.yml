@@ -237,7 +237,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          changed=$(git diff --name-only --diff-filter=ACMR "${BASE_SHA}...${HEAD_SHA}" -- '*.go' || true)
+          changed=$(git diff -w --name-only --diff-filter=ACMR "${BASE_SHA}...${HEAD_SHA}" -- '*.go' || true)
           if [[ -n "$changed" ]]; then
             unformatted=$(echo "$changed" | xargs gofmt -l)
             if [[ -n "$unformatted" ]]; then
@@ -279,6 +279,55 @@ jobs:
 
       - name: Verify release scripts
         run: ./scripts/test-build-release.sh
+
+  windows:
+    name: Windows x64 playback and desktop tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test desktop, Windows media and core
+        run: go test -short -parallel 4 -count=1 . ./internal/...
+
+  android-tv:
+    name: Android TV arm64 build and UI tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Select Android NDK
+        run: |
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Run JVM and Compose tests and assemble debug APK
+        working-directory: tv/android
+        run: ./gradlew --console=plain :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK signature, ABI and embedded core
+        working-directory: tv/android/app/build
+        run: |
+          set -euo pipefail
+          apk=outputs/apk/debug/app-debug.apk
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$signer" verify "$apk"
+          test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = arm64-v8a
+          lib=arm64-v8a/libmydouyin_core.so
+          unzip -p "$apk" "lib/$lib" | cmp - "generated/tvCore/$lib"
 
   race:
     name: Race detector on core & protocol packages
