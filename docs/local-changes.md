@@ -1,0 +1,150 @@
+# JuStream 相对上游的改动
+
+基线以 [README 的上游基线](../README.md#上游基线) 为准。这里按模块记录仍生效的本地行为和选择性跳过的内容。每次修改本地行为或同步上游时，同一提交更新对应条目。已采用上游实现的部分从清单移除。
+
+## 合并时怎样对照
+
+在仓库根目录用 PowerShell 7 运行以下命令。先看本地有哪些差异，再输入目标上游标签，列出双方都改过的路径。基线和目标提交需在本地可用。
+
+```powershell
+$base = (Select-String -Path README.md -Pattern '对齐基线版本.*?/commit/([0-9a-f]{40})').Matches[0].Groups[1].Value
+git diff --name-status --find-renames $base HEAD
+$target = Read-Host '目标上游标签'
+git diff --stat $base $target
+$local = git diff --name-only --no-renames $base HEAD
+git diff --name-only --no-renames $base $target | Where-Object { $_ -cin $local }
+```
+
+选择性同步可能没有对应的合并提交，因此直接比较两个版本的文件树。重叠路径只是优先检查项，跨文件调用、翻译、资源和测试也要一起看。用 `git diff $base HEAD -- internal/hg` 查看本地实现，将 `HEAD` 换成 `$target` 查看上游改法。合并后提交前用 `git diff --name-status $target` 复核剩余差异，另用 `git status --short` 检查未跟踪文件。
+
+下文 Kotlin 文件相对于 `tv/android/app/src/main/java/dev/margbug/mydouyin/tv/`，测试文件在对应的 `src/test/java/` 目录。应用 ID 与 Kotlin 包路径分别维护。
+
+## 品牌、平台与发布
+
+### 品牌与应用图标
+
+产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容模式仍可保留各自图标。
+
+主要文件有 `main.go`、`mygo.json`、`resources/icon.svg`、`resources/icon.png`、`internal/app/logo.go`、`internal/app/tray.png`、`docs/app-icon.png`、`tv/android/app/src/main/res/`。
+
+### 发布目标与工作流
+
+正式发布只构建 Windows x64 单文件、macOS arm64 和 Android TV arm64-v8a 单包。由 GitHub Actions 手动触发并发布至 GitHub Releases。TV 本地构建可调用 Go 核心构建逻辑，PowerShell 脚本提供测试、离线和可选安装流程。Windows 跳过安装器，不另发 ZIP。macOS 在 Ubuntu 上交叉编译，跳过 DMG，并用 `rcodesign` 做临时签名。
+
+主要文件有 `.github/workflows/release.yml`、`mygo.json`、`scripts/build-release.sh`、`scripts/build-windows.ps1`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`、`scripts/build-android-tv-core.sh`、`scripts/publish-release.sh`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`。
+
+### 应用更新
+
+Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，依次尝试 `gh-proxy.com`、`ghproxy.net` 与 GitHub 直连。每条线路等待响应头最多 3 秒。保留 `mygo.json` 的本地更新公钥、`justream` 文件名前缀和独立版本号。电视设置仅显示版本号。Android 包名 `com.tv.justream`，版本名从 `0.1.0` 起。正式工作流以 `100000 + github.run_number` 递增 `versionCode`，本地构建可通过 `-PversionCode=<数字>` 指定。`tv/android/.gitignore` 排除本地签名文件和版本计数文件，`tv/android/gradle.properties` 关闭配置缓存。
+
+主要文件有 `internal/app/update.go`、`internal/core/update.go`、`internal/netproxy/github_release.go`、`internal/netproxy/mirror.go`、`tv/android/app/build.gradle.kts`、`ui/AppUpdate.kt`、`.github/workflows/release.yml`。
+
+## 内容模式与桌面交互
+
+### 内容模式和代理取舍
+
+Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。保留 GitHub Releases 更新镜像与本地媒体流转发。
+
+- 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
+- 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
+
+海外网页代理、YouTube 签名及响度接入随平台一起跳过。合并时也要核对分屏选择器、搜索、快捷键、配置备份、插件 HTTP 请求和伴侣管理页。仓库仍有 `internal/yt`、`internal/tiktok` 等代码，不能据此判断频道已开放。
+
+### Windows 导航栏与频道切换
+
+左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。红果、抖音移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。移除播放时鼠标停在窗口左缘触发的频道浮窗。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、懂片帝、TV、抖音、番茄、聚合直播、喜马拉雅。
+
+主要文件有 `internal/app/ui.go`、`internal/app/mode.go`、`internal/app/dy_dock.go`、`internal/app/dock_back_to_top_test.go`、`internal/app/dock_away_test.go`、`internal/app/hub_ui.go`、`internal/app/hub_providers.go`、`internal/app/mode_test.go`。
+
+### 桌面播放布局与选季
+
+红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选季、选集列表居中，横线与列表同宽。
+
+主要文件有 `internal/app/ui.go`、`internal/app/bili_ui.go`、`internal/app/hg_player.go`、`internal/app/hg_ui.go`、`internal/app/plugin_player.go`、`internal/app/tv_ui.go`、`internal/app/bili_watch_layout_test.go`、`internal/app/hg_player_test.go`。
+
+### 懂片帝线路选择
+
+相同播放地址的线路合并，同名但地址不同的线路编号区分。自动选线并行探测多个候选，线路菜单集中于播放器控制栏。选线和加载视频分别呈现加载状态。
+
+主要文件有 `internal/app/plugin_line_probe.go`、`internal/app/plugin_player.go`、`internal/app/plugin_state.go`、`internal/app/plugin_test.go`、`internal/app/plugin_line_probe_test.go`。
+
+## 红果与共享核心
+
+### 红果节点竞速与选择
+
+`internal/hg` 传输层对栏目列表、筛选、搜索、详情等只读 GET 请求每轮最多并行竞速 3 个节点。首个健康响应返回后取消其他在途请求。结合失败后 90 秒冷却和 EWMA 耗时记忆动态优选节点。POST 注册请求仍按顺序故障切换。桌面与 Android TV 共用此传输层。
+
+主要文件有 `internal/hg/api_hosts.go`、`internal/hg/client.go`、`internal/hg/api_hosts_test.go`、`internal/hg/hg_test.go`。
+
+红果发现页部分频道优先走短剧筛选接口，分页游标带 `sf:` 前缀。桌面筛选面板和首屏列表并行加载。设备资料按文件状态缓存，传输层处理 gzip。核对 `internal/app/hg_state.go` 和 `internal/hg/client.go`。
+
+### Windows 画面冻结与解码回退
+
+播放时钟仍走但画面停止更新时，按绘制帧检测并尝试恢复。根据实际解码结果调整 Media Engine 与 Source Reader 的优先级，预加载切集也保留重试信息。另在分离音视频同步中防止分离状态为空时继续访问。
+
+主要文件有 `internal/app/hg_player.go`、`internal/app/hg_picture_test.go`、`internal/media/split_windows.go` 和 `internal/media/split_ending_windows_test.go`。
+
+### 红果预缓冲、会话与进度
+
+桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。观看历史按顺序落盘，云端异步上传同剧集最新进度。
+
+主要文件有 `internal/app/hg_player.go`、`internal/app/hg_state.go`、`internal/core/mode_hongguo.go`、`internal/core/mode_hongguo_progress.go`、`internal/core/progress_queue.go`、`internal/core/core.go`、`player/PlaybackController.kt`、`ui/PlaybackQueue.kt`。
+
+完播时一次写入末集进度和完成标记，避免留下片尾续播点。历史快照通过指针编码，规避 Android ARM64 转译环境下的反射复制崩溃。核对 `internal/hg/history.go`、`internal/hg/history_transition_test.go`、`internal/core/active_session_test.go` 和 `internal/core/progress_queue_test.go`。
+
+## Android TV
+
+### 短视频播放菜单
+
+电视短视频播放信息只在操作菜单展开且未清屏时显示。红果取消清屏开关，选集标题显示当前季和总集数。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。
+
+主要文件有 `internal/core/mode_hongguo.go`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt` 和 `player/ShortProgressUiTest.kt`。
+
+### 播放恢复与诊断
+
+基线已有播放恢复与诊断。合并时保留本地队列、重试计数和分享范围。点播网络故障时最多等待 60 秒并从原进度继续。可尝试备用线路，每集最多自动恢复两次，之后可由确定键或点击重试。直播单独用 `player/LiveStallTracker.kt` 判断连续缓冲或短时间反复卡顿，并在触发后冷却。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。在「设置 → 通用与播放 → 播放恢复与诊断」可分别开启默认关闭的自动降画质和诊断浮层。分享只导出最近采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
+
+主要文件有 `player/VodRecovery.kt`、`player/PlaybackController.kt`、`player/PlaybackDiagnostics.kt`、`player/Danmaku.kt`、`ui/AppViewModel.kt`、`ui/AppRoot.kt`、`player/VodRecoveryTest.kt`。
+
+### 导航、焦点与模式选择
+
+侧栏固定窄栏。通用菜单用图标加文字，各频道栏目直接显示大字。修复触屏设备通过遥控器或方向键操作时的焦点显示。模式切换面板按本地频道顺序用独立卡片展示，不合并分组，移除顶部标题并居中排列。TVBox 可一键添加内置 CineFlow 源。
+
+主要文件有 `ui/Rail.kt`、`ui/Panes.kt`、`ui/ModeGroups.kt`、`ui/AppRoot.kt`、`ui/TvboxPanes.kt`、`ui/ModePickerTest.kt`、`ui/TvNavigationAndModalTest.kt`。
+
+### 系统输入与本地构建
+
+搜索和文本字段调用系统文本键盘。订阅与电脑地址使用 URI 键盘，配对码使用数字键盘，保留手机扫码输入。原 T9 输入面板移除，`ui/SearchInitials.kt` 保留首字母检索。
+
+Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Bash 打包和发布工作流仍使用各自预编译核心。
+
+主要文件有 `ui/SystemInputField.kt`、`ui/CompanionManual.kt`、`tv/android/app/src/main/AndroidManifest.xml`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`。
+
+## 部署、仓库文件与自动化
+
+以下是基线中存在而本地未完整跟进的内容。合并时逐项判断是否适用。
+
+- 伴侣服务的 `docker-compose.yml` 从本地源码构建镜像，配套修改 `deploy/README.md` 和部署测试。未引入上游伴侣镜像发布工作流、`scripts/publish-companion-linux.sh`、`scripts/prune-r2.go` 及 TVBox 引擎发布脚本中的 R2 同步流程。
+- `cmd/drama-preview/main.go` 明确嵌入 `clips/1.mp4` 和 `clips/2.mp4`，根目录 `.gitignore` 对这两个样片放行。
+- README 和 `AGENTS.md` 维护本地构建、基线与合并规则。未保留上游 `README.en.md`、`guides/` 和部分频道图标。`docs/index.html`、`CHANGELOG.md`、`PROGRESS.md`、`ROADMAP.md` 与上游有版本差异，旧页面仍有 MyDouyin 文案，发布范围以本仓库工作流为准。
+- 未引入上游 `.github/workflows/anti-spam.yml`，`.github/ISSUE_TEMPLATE/bug.yml` 缺少上游的陌生脚本风险提示。
+- `.github/workflows/pr-check.yml` 先检查监听和本地约定，再运行 Windows 测试、Android 单元与界面测试、调试包构建，并验证签名、ABI 和包内 Go 核心。
+
+## 安全与验证工具
+
+### 动态监听限制
+
+Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回环地址和组播。静态检查覆盖间接调用的业务代码。不阻止客户端出站请求，也不更改防火墙。真实局域网测试需 `lanintegration` 构建标签。伴侣连通性测试还需明确设置自有设备的 `JUSTREAM_COMPANION_ADDR` 并在非短测试运行。
+
+主要文件有 `internal/listener/listener.go`、`internal/listener/listener_test.go`、`internal/companion/lan_integration_test.go`、`scripts/test-safe.ps1`、`justream_policy_test.go`。
+
+### 本地检查与同步回归
+
+合并测试时保留以下环境差异。
+
+- `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
+- `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
+
+`scripts/test-safe.ps1` 先检查监听代码与 JuStream 约定，通过后执行 Go 短测试。`-CheckOnly` 只预检，`-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。上游同步回归需确认品牌、更新仓库、发布目标、频道顺序及菜单行为。Android 核对红果 60% 预加载、连续切集和恢复。弹幕压力测试用 12 小时媒体时间检查保留条目数，真机内存需另行测量。
+
+主要文件有 `scripts/test-safe.ps1`、`justream_policy_test.go`、`ui/HongguoPreloadTest.kt`、`player/DanmakuWindowTest.kt`。
