@@ -209,6 +209,7 @@ private fun ReadyRoot(vm: AppViewModel, onExit: () -> Unit) {
         }
     }
     WebLoginDialog(vm)
+    DiagnosticsDialog(vm)
     if (sleepExpired) {
         SleepExpiredOverlay(
             onContinue = vm::dismissSleepExpired,
@@ -223,10 +224,16 @@ private fun BrowseLayout(vm: AppViewModel, railFocus: FocusRequester, contentFoc
         onEnter = { if (blocked) cancelFocusChange() }
     }.focusGroup()
     if (!LocalIsTv.current) {
-        Row(browseModifier.safeDrawingPadding()) {
-            Rail(vm, railFocus, contentFocus)
-            Box(Modifier.weight(1f).fillMaxSize().padding(start = 8.dp, end = 12.dp, top = 8.dp)) {
-                ContentPane(vm)
+        BoxWithConstraints(browseModifier) {
+            if (maxWidth < CompactTouchWidth) {
+                CompactTouchChrome(vm, railFocus, contentFocus) { ContentPane(vm) }
+            } else {
+                Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Rail(vm, railFocus, contentFocus)
+                    Box(Modifier.weight(1f).fillMaxSize().padding(start = 8.dp, end = 12.dp, top = 8.dp)) {
+                        ContentPane(vm)
+                    }
+                }
             }
         }
         return
@@ -477,6 +484,7 @@ internal fun OverlayFrame(
     onClose: () -> Unit,
     alignment: Alignment = Alignment.Center,
     dismissOnBackdropClick: Boolean = true,
+    touchPadding: Dp = 16.dp,
     content: @Composable () -> Unit,
 ) {
     val isTv = LocalIsTv.current
@@ -507,7 +515,7 @@ internal fun OverlayFrame(
         } else {
             Box(backdrop.pointerInput(Unit) { detectTapGestures {} })
         }
-        Box(if (isTv) Modifier else Modifier.safeDrawingPadding().padding(16.dp), contentAlignment = alignment) {
+        Box(if (isTv) Modifier else Modifier.safeDrawingPadding().padding(touchPadding), contentAlignment = alignment) {
             content()
         }
     }

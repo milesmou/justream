@@ -206,6 +206,10 @@ func (s *Server) Close() {
 		defer cancel()
 		_ = s.srv.Shutdown(ctx)
 		s.srv.Close() // event streams are hijacked: Shutdown leaves them
+		// Close can run before Serve registers the listener with the HTTP server.
+		if s.ln != nil {
+			_ = s.ln.Close()
+		}
 	}
 }
 

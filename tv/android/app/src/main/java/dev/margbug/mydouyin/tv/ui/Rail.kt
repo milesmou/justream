@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -53,6 +54,8 @@ import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
+
+internal val LocalRailDrawerDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** The fixed-width navigation rail, with a scrollable list of the current mode's channels. */
 @Composable
@@ -152,13 +155,18 @@ private fun RailItem(
 ) {
     val accent = LocalAccent.current
     var focused by remember { mutableStateOf(false) }
+    val isTv = LocalIsTv.current
+    val dismissDrawer = LocalRailDrawerDismiss.current
     val itemInk = when {
         focused -> TvColors.focusText
         selected -> accent
         else -> TvColors.text
     }
     TvSurface(
-        onClick = onClick,
+        onClick = {
+            onClick()
+            dismissDrawer?.invoke()
+        },
         onFocus = {
             focused = it
             onFocus?.invoke(it)
@@ -166,11 +174,12 @@ private fun RailItem(
         onPointerClick = afterPointerClick?.let { afterClick ->
             {
                 onClick()
+                dismissDrawer?.invoke()
                 afterClick()
             }
         },
         modifier = Modifier.fillMaxWidth()
-            .semantics { if (description != null) contentDescription = description },
+            .semantics { if (description != null || !isTv) contentDescription = description ?: label },
         shape = RoundedCornerShape(10.dp),
         container = if (selected) accent.copy(alpha = 0.22f) else Color.Transparent,
         focusedContainer = if (selected) accent.copy(alpha = 0.5f) else TvColors.focusFill,

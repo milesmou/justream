@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/companion"
+	"douyin/internal/hg"
 	"douyin/internal/hub"
 	"douyin/internal/media"
 	"douyin/internal/plugin"
@@ -1474,7 +1475,14 @@ export async function browseCatalog(_q: { query?: string }) { return { cards: []
 		pages:  []*page{stub("推荐", 1)},
 		posted: make(chan func(), 64),
 	})
+	// Keep the default Hongguo channel from registering a device in the test profile.
+	a.newHGService = func(hg.Config) (hg.Service, error) { return newCLIHongguoService(nil, nil), nil }
 	a.loadSettings(settingsPath)
+	t.Cleanup(func() {
+		if err := a.flushSettings(); err != nil {
+			t.Error(err)
+		}
+	})
 	a.pluginMarketSeeded = true
 	a.pluginMarketItems = plugin.SeedMarketItems()
 	for i := range a.pluginMarketItems {

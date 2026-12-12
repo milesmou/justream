@@ -420,6 +420,8 @@ return await new Promise((resolve, reject) => {
 	switch {
 	case r.Verify:
 		return nil, ErrVerify // hidden page mounted or stalled on verification captcha
+	case r.HTTP == 403 && path == videoDetailPath:
+		return nil, &VideoForbiddenError{SignedIn: hasLoggedInOrTicketGuardCookie(c.cookies().cookie)}
 	case r.HTTP != 200:
 		return nil, fmt.Errorf("dy: %s HTTP %d", path, r.HTTP)
 	case r.Text == "":

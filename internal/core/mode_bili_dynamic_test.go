@@ -14,7 +14,7 @@ import (
 )
 
 type fakeBiliDynamic struct {
-	bili.Service
+	bili.CollectionService
 	mu      sync.Mutex
 	queries []bili.DynamicQuery
 }

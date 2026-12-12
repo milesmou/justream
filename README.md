@@ -4,16 +4,16 @@
 
 # 聚合视频 · JuStream
 
-![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.9-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
+![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.10-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
 
 </div>
 
 ## 上游基线
 
 - **上游仓库**：[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin)
-- **对齐基线版本**：`v0.3.9`（commit [`71d685c`](https://github.com/margbug01/MyDouyin/commit/71d685ce2ec0c1370d369e975d4aea34804e2f7e)，2026-12-12，选择性合入）
-- **最近同步**：合入 [MyDouyin v0.3.9](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.9) 的抖音私信文字、表情、图片、视频和文件发送及验证后重发，抖音历史连播与原生评论、回复、收藏夹，Windows 分轨音画同步、快进和倍速恢复，B 站直播选流与断线换线、动态追番和独立窗口尺寸记忆，番茄云进度与滚轮、点击、滑动翻页，MyTV 与红果外部播放器连播，TVBox 网盘原画回退，Android TV 搜索验证重试与公开作品，以及桌面回到顶部、画中画点击拖动和隐身修复。
-- **同步范围**：TikTok 已从 JuStream 下线，省略其历史连播和平台入口改动；YouTube 随平台下线，相关回到顶部测试跳过。Windows 保留嵌入侧栏，回到顶部按钮适配到侧栏底部并预留空间。继续保留直连网络、品牌与更新配置、独立频道卡片、播放页侧栏规则、红果预缓冲、发行平台和版本配置。
+- **对齐基线版本**：`v0.3.10`（commit [`9f6790c`](https://github.com/margbug01/MyDouyin/commit/9f6790c98c0dba800a12388c85fd87b7c4f6d68e)，2026-12-13，选择性合入）
+- **最近同步**：合入 [MyDouyin v0.3.10](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.10) 的红果追剧更新提醒、分享与滚轮设置，抖音直播分类、活跃视频缓存与详情回退，B 站访客 1080P 和播放窗口管理，分屏关闭任一侧、直播宫格整理、弹幕和小窗修复。Android 合入抖音与 B 站收藏合集连播、抖音刷新推荐与不感兴趣、默认倍速、响度均衡、画面缩放、播放恢复与诊断、触控手势、自动横屏和竖屏抽屉。同步相关翻译、测试和 Issue 分类修复。
+- **同步范围**：JuStream 已下线 TikTok 和 YouTube 且仅使用直连，跳过海外网页代理、YouTube 签名与响度接入。保留本地品牌、版本、发布与更新配置、频道顺序、固定窄栏和播放布局。预取复用与解码恢复沿用本地队列和每集两次的恢复上限。
 
 ## Android TV 本地构建
 
@@ -45,9 +45,9 @@ Go 测试中的动态监听统一经过 `internal/listener`，绑定前拒绝非
 - **Windows 导航栏**：左侧导航嵌入页面，使用固定宽度的窄栏，图标下方显示菜单名称。「下载列表」统一简写为「下载」，移除红果与抖音的「引力场」入口（红果默认进入「发现」，抖音默认进入「精选」）。视频网格滚动后，回到顶部按钮固定显示在嵌入侧栏底部，并预留空间避免遮挡菜单。
 - **Windows 频道切换**：移除播放时由鼠标停在窗口左边缘触发的频道浮窗。左上角模式菜单改为每频道一张独立卡片，按每行 3 张九宫格排布（不合并分组），主页模式菜单和频道设置统一使用短名，默认顺序为红果、B站、人人、懂片帝、TV、抖音、番茄、聚合直播、喜马拉雅。
 - **Windows 红果选季与选集**：选季每组最多 10 季，季按钮与集按钮样式一致。播放页的选季、选集列表居中排列，中间的横线与列表等宽。
-- **红果预缓冲**：桌面端播放至 60% 时提前打开下一集解码器并暂停在首帧，Android TV 在 60% 时通过 ExoPlayer 队列预缓冲下一集，详情页预解析、下一集预加载与手动选集复用同一请求。核心优先保留播放中的会话，红果历史按顺序写入本地，云端异步上传同一剧集的最新进度。
-- **Android TV 播放恢复**：点播发生网络故障时最多等待 60 秒，恢复后从原进度继续。支持尝试备用线路和重建解码器，每集最多自动恢复两次，之后可按确定键或点击重试。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。
-- **Android TV 播放诊断**：在「设置 → 通用与播放 → 播放恢复与诊断」中可开启自动降画质和诊断浮层，两项默认关闭。诊断只分享最近一次采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
+- **红果预缓冲**：桌面端播放至 60% 时提前打开下一集解码器并暂停在首帧，Android TV 在 60% 时通过 ExoPlayer 队列预缓冲下一集，详情页预解析也可供手动选集复用。核心优先保留播放中的会话，红果历史按顺序写入本地，云端异步上传同一剧集的最新进度。
+- **Android TV 播放恢复**：点播发生网络故障时最多等待 60 秒，恢复后从原进度继续。支持尝试备用线路，每集最多自动恢复两次，之后可按确定键或点击重试。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。
+- **Android TV 播放诊断**：在「设置 → 通用与播放 → 播放恢复与诊断」中可开启自动降画质和诊断浮层，两项默认关闭。浮层的分享功能只导出最近一次采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
 - **桌面播放布局**：红果、B 站、人人、TVBox 及插件等视频播放页隐藏左侧栏目并保持画面居中，返回列表页恢复侧栏。
 - **桌面懂片帝线路**：合并播放地址相同的线路，给同名的不同线路编号。自动选线并行探测多个候选，线路菜单集中在播放器控制栏，选择线路和加载视频时显示各自的加载状态。
 - **红果 API 多节点并发竞速与优选**：在 `internal/hg` 传输层为红果栏目列表、筛选、搜索、详情等只读 GET 请求启用每轮最多 3 个节点并行竞速，首个健康响应返回后立即取消其余在途请求，并结合失败 90 秒冷却与 EWMA 耗时记忆动态优选节点（POST 注册请求保持顺序故障切换）；桌面端与 Android TV 共享生效。

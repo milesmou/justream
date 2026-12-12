@@ -1,9 +1,11 @@
 package dev.margbug.mydouyin.tv.player
 
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
 
 private val SIDE_PANEL = 320.dp
@@ -24,6 +26,8 @@ internal fun shortOverscanV(maxHeight: Dp): Dp = minOf(TvDims.overscanV, maxHeig
 
 internal data class ShortStageLayout(
     val stageSize: DpSize,
+    val surfaceSize: DpSize,
+    val alignment: Alignment,
     val edgeH: Dp,
     val edgeV: Dp,
     val dockMaxWidth: Dp,
@@ -35,14 +39,19 @@ internal data class ShortStageLayout(
 /**
  * Unified stage & side-panel geometry for [ShortFeedScreen] across all TV/projector resolutions
  * (including 640x360dp, 853x480dp, 960x540dp) and video aspects (9:16, 3:4, 1:1, 16:9) (#267, #265).
- * The video always fits naturally in one centered slot, while the left dock and right panel sit in the
- * margins on wide portrait screens and float with a dark scrim when margins are narrow.
+ * The panels use the visible stage bounds, even when the video extends beyond them for center crop.
  */
-internal fun shortStageLayout(maxWidth: Dp, maxHeight: Dp, videoAspect: Float): ShortStageLayout {
+internal fun shortStageLayout(
+    maxWidth: Dp,
+    maxHeight: Dp,
+    videoAspect: Float,
+    mode: VideoScaleMode = VideoScaleMode.FIT_CENTER,
+): ShortStageLayout {
     val safeW = maxWidth.coerceAtLeast(1.dp)
     val safeH = maxHeight.coerceAtLeast(1.dp)
-    val aspect = videoAspect.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.4f, 2.4f) ?: (16f / 9f)
-    val stageSize = fittedVideoSize(safeW, safeH, aspect)
+    val aspect = videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
+    val surfaceSize = tvVideoSurfaceSize(safeW, safeH, aspect, mode)
+    val stageSize = DpSize(minOf(safeW, surfaceSize.width), minOf(safeH, surfaceSize.height))
     val edgeH = shortOverscanH(safeW)
     val edgeV = shortOverscanV(safeH)
     val sideWidth = ((safeW - stageSize.width) / 2f).coerceAtLeast(0.dp)
@@ -61,6 +70,8 @@ internal fun shortStageLayout(maxWidth: Dp, maxHeight: Dp, videoAspect: Float): 
 
     return ShortStageLayout(
         stageSize = stageSize,
+        surfaceSize = surfaceSize,
+        alignment = if (mode == VideoScaleMode.FIT_TOP) Alignment.TopCenter else Alignment.Center,
         edgeH = edgeH,
         edgeV = edgeV,
         dockMaxWidth = dockMaxWidth,

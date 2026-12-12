@@ -73,7 +73,7 @@ internal fun nextPlaybackAfterEnd(
         }
         return if (session.episodes.size > 1) EndOfPlaybackAction.ShowLastEpisodeToast else EndOfPlaybackAction.ShortQueueNext
     }
-    if (!autoplayNext) return EndOfPlaybackAction.None
+    if (!autoplayNext && session.routes.none { it.id == "collection" && it.active }) return EndOfPlaybackAction.None
     if (nextEp != null) return EndOfPlaybackAction.Episode(nextEp.index)
     if (playableNextCard != null) {
         return EndOfPlaybackAction.NextCard(
