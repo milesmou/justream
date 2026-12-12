@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"douyin/internal/hub"
@@ -179,7 +180,7 @@ func (c *Core) listen() error {
 	c.info = Info{APIBaseURL: c.env.apiBase, MediaBaseURL: "http://" + mediaAddr, Token: c.env.token}
 
 	if c.cfg.EnableRemoteWeb {
-		rl, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(c.cfg.RemotePort)))
+		rl, err := net.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))
 		if err != nil {
 			return err
 		}
@@ -189,6 +190,15 @@ func (c *Core) listen() error {
 		c.info.RemoteWebURL = c.remoteWebURL()
 	}
 	return nil
+}
+
+// Keep test remotes off the LAN and avoid Windows Firewall prompts.
+func remoteListenAddr(port int) string {
+	host := ""
+	if testing.Testing() {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // remoteWebURL is the phone remote's address for the QR code, found again
@@ -209,6 +219,9 @@ type lanIface struct {
 
 // lanIP finds the IPv4 address to advertise in the phone remote's QR code.
 func lanIP() string {
+	if testing.Testing() {
+		return "127.0.0.1"
+	}
 	var routeIP net.IP
 	if conn, err := net.Dial("udp4", "223.5.5.5:53"); err == nil {
 		routeIP = conn.LocalAddr().(*net.UDPAddr).IP // dialing UDP sends nothing

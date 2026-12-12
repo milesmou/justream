@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 )
 
-//go:embed clips/*.mp4
+//go:embed clips/1.mp4 clips/2.mp4
 var fixtures embed.FS
 
 type catalog struct{ base string }

@@ -1375,7 +1375,6 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     includeSwitchMode = true,
                 )
             }
-            // The info panel shows on a key, an episode change or a pause, and leaves after 4s of play.
             val canShowProgress = session != null && !session.isLive
             var seekRevision by remember(session?.sessionId) { mutableIntStateOf(0) }
             val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, seekRevision) else PlaybackProgress(0L, 0L)
@@ -1388,7 +1387,7 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 seekRevision++
             }
             val chrome = rememberChromeVisible(vm, pinned = docked || drawer || options || pointerSeekMs != null)
-            val infoShown = !drawer && !options && chrome && !cleanScreen
+            val expandProgress = !drawer && !options && chrome
 
             ShortVideoStage(
                 vm = vm,
@@ -1398,7 +1397,7 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     TvStageProgress(
                         positionMs = displayPositionMs,
                         durationMs = durationMs,
-                        expanded = infoShown || docked || !pb.isPlaying || pointerSeekMs != null,
+                        expanded = expandProgress || docked || !pb.isPlaying || pointerSeekMs != null,
                         dragging = pointerSeekMs != null,
                         onPointerSeek = { pointerSeekMs = it },
                         onSeek = ::seekToPosition,
@@ -1406,8 +1405,8 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 } else null,
             )
 
-            FadingPanel(infoShown, Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
-                ShortRightPanelBox(layout, scrim = layout.rightPanelOverlapsStage) {
+            if (docked && !cleanScreen) {
+                ShortRightPanelBox(layout, scrim = layout.rightPanelOverlapsStage, modifier = Modifier.align(Alignment.CenterEnd)) {
                     InfoPanel(vm, session, buttons, positionMs = displayPositionMs, durationMs = if (hasProgress) durationMs else 0L)
                 }
             }
@@ -1765,12 +1764,6 @@ private fun ShortVideoStage(
             TvShortProgressBar(tvProgress, Modifier.align(Alignment.BottomCenter))
         }
     }
-}
-
-/** Outside any Row or Column, so it takes the plain AnimatedVisibility, not a scoped one. */
-@Composable
-private fun FadingPanel(shown: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    AnimatedVisibility(shown, modifier, enter = fadeIn(), exit = fadeOut()) { content() }
 }
 
 @Composable

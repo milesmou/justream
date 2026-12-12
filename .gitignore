@@ -1,6 +1,8 @@
 ref/
 *.mp4
 !testdata/silent.mp4
+!/cmd/drama-preview/clips/1.mp4
+!/cmd/drama-preview/clips/2.mp4
 build.noindex/
 .wrangler/
 .DS_Store

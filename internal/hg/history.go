@@ -490,7 +490,9 @@ func (s *HistoryStore) flushOnce() error {
 	s.mu.Unlock()
 
 	sortEntriesNewestFirst(entries)
-	data, err := json.Marshal(historyFile{Entries: entries, Hidden: hidden})
+	// Pass an addressable snapshot to avoid json/v2's reflective copy of a
+	// struct value, which can panic under Android ARM64 translation.
+	data, err := json.Marshal(&historyFile{Entries: entries, Hidden: hidden})
 	if err != nil {
 		return err
 	}

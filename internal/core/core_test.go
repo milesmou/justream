@@ -266,9 +266,12 @@ func TestIfconfListsWhatNetInterfacesDoes(t *testing.T) {
 }
 
 func TestPhoneRemotePushesEventsToTheTV(t *testing.T) {
+	if addr := remoteListenAddr(0); addr != "127.0.0.1:0" {
+		t.Fatalf("test remote must bind loopback, got %q", addr)
+	}
 	c := startCore(t, Config{EnableRemoteWeb: true, DeviceName: "客厅电视"})
 	remote := c.Info().RemoteWebURL
-	if !strings.Contains(remote, "/remote?k=") {
+	if !strings.HasPrefix(remote, "http://127.0.0.1:") || !strings.Contains(remote, "/remote?k=") {
 		t.Fatalf("remoteWebUrl = %q", remote)
 	}
 	var health struct{ RemoteWebURL string }

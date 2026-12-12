@@ -270,6 +270,9 @@ func TestUnitTestsNeverOpenWildcardNetworkListeners(t *testing.T) {
 		file string
 		want []string
 	}{
+		{"internal/core/core.go", []string{
+			`net.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))`,
+		}},
 		{"internal/companion/server.go", []string{
 			"go s.srv.Serve(ln)\n\tif !testing.Testing() {",
 			"func companionListenAddr(port int) string {\n\thost := \"\"\n\tif testing.Testing() {",

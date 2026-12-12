@@ -377,7 +377,7 @@ class ShortProgressUiTest {
             }
         }
 
-        // 1. Douyin VOD on TV: stage progress bar + InfoPanel timestamp.
+        // 1. Stage progress stays visible, but the info panel follows the action dock.
         composeRule.runOnIdle {
             attachPlayer(vm.playback, fakePlayer.asExoPlayer())
             vm.intent(UiIntent.PlayShort)
@@ -386,7 +386,7 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription("播放进度").assertExists().assert(progressApprox(0.20f))
-        composeRule.onNodeWithText("01:00 / 05:00").assertExists()
+        composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
 
         // Pointer/air-mouse click on stage progress bar seeks directly to that position.
         composeRule.onNodeWithContentDescription("播放进度").performTouchInput {
@@ -400,7 +400,7 @@ class ShortProgressUiTest {
             vm.playback.applyOpenedState(dy.copy(sessionId = "s-dy-tv-reset"), PlayRequest(Mode.DOUYIN, dy.id), startAtSec = 60)
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("01:00 / 05:00").assertExists()
+        composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
 
         // FEED_PLAYING RIGHT tap still opens SIDE_DRAWER cleanly; BACK returns to FEED_PLAYING.
         composeRule.runOnIdle {
@@ -419,6 +419,7 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.onNodeWithText("进度 01:00 / 05:00").assertExists()
+        composeRule.onNodeWithText("01:00 / 05:00").assertExists()
         composeRule.onNode(hasText("» 快进 10s") and hasClickAction()).performClick()
         composeRule.waitForIdle()
 
@@ -441,11 +442,17 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
         assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
+        composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
+
         // 2. Hongguo short drama on TV shows progress and supports dock seeking.
         composeRule.runOnIdle {
             fakePlayer.positionMs = 150_000L
             fakePlayer.durationMs = 600_000L
             vm.playback.applyOpenedState(hg, PlayRequest(Mode.HONGGUO, hg.id), startAtSec = 150)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("02:30 / 10:00").assertDoesNotExist()
+        composeRule.runOnIdle {
             vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
         }
         composeRule.waitForIdle()
