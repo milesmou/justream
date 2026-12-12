@@ -107,6 +107,7 @@ const (
 )
 
 type proxyRoute struct {
+	playlist      http.HandlerFunc
 	addr          string       // host:port the route's player reaches the proxy at
 	requests      atomic.Int32 // the route's requests the proxy got, as logMFPlaybackFailure tells
 	originSource  string       // original registered URL before redirect pinning
@@ -156,6 +157,7 @@ type proxyRoute struct {
 	headETag   string
 	headMod    string
 	headRanges bool
+	tailProbed bool // relay returned 200 at offset zero, 206 at the end
 	// headRest is the preflight's body past headData, which the first read
 	// past the head continues instead of waiting on the upstream again (#28).
 	// It waits as long as the route lives: a preloaded video's turn may come
@@ -400,6 +402,25 @@ func (r *proxyRoute) fetchRoot(ctx context.Context, method string, extra http.He
 		return nil, err2
 	}
 	return resp, err
+}
+
+// Some netdisk relays ignore ranges starting at zero. Check a nonzero
+// offset and the file length before serving the player's probe from cache.
+func (r *proxyRoute) canReadTail(ctx context.Context, size int64) bool {
+	last := size - 1
+	resp, err := r.fetchRoot(ctx, http.MethodGet, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", last, last)}})
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+	VideoDiagf("proxy tail probe HTTP %d start=%d end=%d total=%d expected=%d", resp.StatusCode, start, end, total, size)
+	if resp.StatusCode != http.StatusPartialContent || !ok || start != last || end != last || total != size || resp.Header.Get("Content-Encoding") != "" {
+		return false
+	}
+	var b [1]byte
+	_, err = io.ReadFull(resp.Body, b[:])
+	return err == nil
 }
 
 func (r *proxyRoute) setPlayerURL(u string) {
@@ -1280,6 +1301,139 @@ func ExposeProxy(ctx context.Context, source string, opts StreamOptions, vod boo
 	return localProxy.registerOptions(ctx, source, opts, vod)
 }
 
+// PlaylistURLs lets mpv scope --start to one file between two playlists.
+// Players taking a single M3U open FromCurrent instead.
+type PlaylistURLs struct {
+	Before, Current, After, FromCurrent string
+}
+
+// ExposePlaylist resolves signed streams only when the external player
+// reaches them, including jumps (#591).
+func ExposePlaylist(titles []string, start int, at time.Duration, open func(context.Context, int) (string, func(), error)) (PlaylistURLs, func(), error) {
+	var urls PlaylistURLs
+	if start < 0 || start >= len(titles) {
+		return urls, nil, errors.New("media: invalid playlist position")
+	}
+	addr, err := LoopbackAddr()
+	if err != nil {
+		return urls, nil, err
+	}
+	token, err := newRouteToken()
+	if err != nil {
+		return urls, nil, err
+	}
+	base := "http://" + addr + "/s/" + token + "/"
+	episodeURL := func(i int) string { return base + strconv.Itoa(i+1) + ".mp4" }
+	clean := strings.NewReplacer("\r", " ", "\n", " ", "\x00", "")
+	lists := make(map[string]string)
+	playlist := func(name string, from, to int) string {
+		if from == to {
+			return ""
+		}
+		var list strings.Builder
+		list.WriteString("#EXTM3U\n")
+		for i := from; i < to; i++ {
+			fmt.Fprintf(&list, "#EXTINF:-1,%s\n", clean.Replace(titles[i]))
+			if i == start && at >= 3*time.Second {
+				fmt.Fprintf(&list, "#EXTVLCOPT:start-time=%d\n", at/time.Second)
+			}
+			fmt.Fprintln(&list, episodeURL(i))
+		}
+		lists[name] = list.String()
+		return base + name
+	}
+	urls.Before = playlist("before.m3u", 0, start)
+	urls.Current = episodeURL(start)
+	urls.After = playlist("after.m3u", start+1, len(titles))
+	urls.FromCurrent = playlist("series.m3u", start, len(titles))
+	ctx, cancel := context.WithCancel(context.Background())
+	// Keep the current stream and its neighbours for range requests and
+	// prefetch. A long series must not retain every episode's media cache.
+	type entry struct {
+		index int
+		url   string
+		close func()
+	}
+	var mu sync.Mutex
+	var recent []entry
+	opening := make([]sync.Mutex, len(titles))
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		leaf := path.Base(r.URL.Path)
+		if body, ok := lists[leaf]; ok {
+			w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
+			http.ServeContent(w, r, leaf, time.Time{}, strings.NewReader(body))
+			return
+		}
+		n, err := strconv.Atoi(strings.TrimSuffix(leaf, ".mp4"))
+		if err != nil || n < 1 || n > len(titles) || leaf != strconv.Itoa(n)+".mp4" {
+			http.NotFound(w, r)
+			return
+		}
+		// A player may probe and open the same episode concurrently.
+		opening[n-1].Lock()
+		defer opening[n-1].Unlock()
+		if ctx.Err() != nil || r.Context().Err() != nil {
+			return
+		}
+		mu.Lock()
+		for _, e := range recent {
+			if e.index == n {
+				mu.Unlock()
+				http.Redirect(w, r, e.url, http.StatusTemporaryRedirect)
+				return
+			}
+		}
+		mu.Unlock()
+		req, stop := context.WithCancel(r.Context())
+		defer stop()
+		stopCancel := context.AfterFunc(ctx, stop)
+		defer stopCancel()
+		u, closeStream, err := open(req, n-1)
+		if err != nil {
+			http.Error(w, "episode unavailable", http.StatusBadGateway)
+			return
+		}
+		if closeStream == nil {
+			closeStream = func() {}
+		}
+		mu.Lock()
+		if ctx.Err() != nil {
+			mu.Unlock()
+			closeStream()
+			return
+		}
+		recent = append(recent, entry{n, u, closeStream})
+		if len(recent) > 3 {
+			defer recent[0].close()
+			recent = recent[1:]
+		}
+		mu.Unlock()
+		http.Redirect(w, r, u, http.StatusTemporaryRedirect)
+	}
+	localProxy.mu.Lock()
+	localProxy.routes[token] = &proxyRoute{ctx: ctx, playlist: handler}
+	localProxy.mu.Unlock()
+	release := func() {
+		localProxy.mu.Lock()
+		delete(localProxy.routes, token)
+		localProxy.mu.Unlock()
+		cancel()
+		mu.Lock()
+		old := recent
+		recent = nil
+		mu.Unlock()
+		for _, e := range old {
+			e.close()
+		}
+	}
+	return urls, release, nil
+}
+
 // ExposeCoreProxy exposes an HTTP(S) media stream for core API clients such as
 // Android TV Media3. VOD streams delegate to ExposeProxy passthrough, while
 // live streams keep native HTTP-FLV and endless MPEG-TS to HLS remuxing active.
@@ -1767,6 +1921,8 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 			canMP4Split := opts.SplitMP4Audio && splitAudioSupported && !route.passthrough && !noHeadCache &&
 				resp.StatusCode == http.StatusPartialContent && wholeResponse(resp) && resp.Header.Get("Content-Encoding") == ""
 			tryMP4Split := canMP4Split && ext == ".mp4"
+			probeTail := resp.StatusCode == http.StatusOK && resp.ContentLength > vodHeadCacheSize && !noHeadCache &&
+				resp.Header.Get("Content-Encoding") == "" && net.ParseIP(resp.Request.URL.Hostname()).IsLoopback()
 			if resp.StatusCode == http.StatusPartialContent {
 				total, hasTotal := parseContentRangeTotal(resp.Header.Get("Content-Range"))
 				headReader := &progressReader{r: resp.Body, onBytes: func(n int) {
@@ -1802,14 +1958,18 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 				if route.headRest == nil {
 					resp.Body.Close()
 				}
-			} else if resp.StatusCode == http.StatusOK && resp.ContentLength > 0 && resp.ContentLength <= vodHeadCacheSize {
+			} else if resp.StatusCode == http.StatusOK && resp.ContentLength > 0 && (resp.ContentLength <= vodHeadCacheSize || probeTail) {
 				headReader := &progressReader{r: resp.Body, onBytes: func(n int) {
 					probeDL.bump()
 					route.noteBytes(n)
 				}}
-				head, rerr := io.ReadAll(io.LimitReader(headReader, vodHeadCacheSize))
+				limit := int64(vodHeadCacheSize)
+				if probeTail {
+					limit = int64(br.Buffered()) // use only what the initial sniff already read
+				}
+				head, rerr := io.ReadAll(io.LimitReader(headReader, limit))
 				resp.Body.Close()
-				if rerr == nil && int64(len(head)) == resp.ContentLength {
+				if rerr == nil && len(head) > 0 && (int64(len(head)) == resp.ContentLength || probeTail && route.canReadTail(probeCtx, resp.ContentLength)) {
 					if shouldNormalizeMP4MIME(source, ct, ext, head) {
 						ct = "video/mp4"
 						ext = ".mp4"
@@ -1819,7 +1979,8 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 					route.headType = ct
 					route.headETag = resp.Header.Get("ETag")
 					route.headMod = resp.Header.Get("Last-Modified")
-					route.headRanges = strings.EqualFold(resp.Header.Get("Accept-Ranges"), "bytes")
+					route.tailProbed = probeTail
+					route.headRanges = probeTail || strings.EqualFold(resp.Header.Get("Accept-Ranges"), "bytes")
 				}
 			} else {
 				resp.Body.Close()
@@ -1989,6 +2150,10 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route.requests.Add(1)
+	if route.playlist != nil {
+		route.playlist(w, r)
+		return
+	}
 	if route.dash != nil {
 		reqCtx, cancel := context.WithCancel(r.Context())
 		defer cancel()
@@ -2821,6 +2986,20 @@ func (p *streamProxy) serveVODCached(
 			return true
 		}
 		*tailFirst = time.Since(t0)
+		if route.tailProbed {
+			start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+			VideoDiagf("proxy relay HTTP %d requested=%d-%d returned=%d-%d total=%d", resp.StatusCode, pos, holeEnd, start, end, total)
+			if resp.StatusCode != http.StatusPartialContent || !ok || start != pos || total != route.headTotal || end >= total || resp.Header.Get("Content-Encoding") != "" {
+				resp.Body.Close()
+				stop()
+				cancel()
+				if !headersSent {
+					http.Error(w, "inconsistent upstream range", http.StatusBadGateway)
+				}
+				return true
+			}
+			holeEnd = min(holeEnd, end)
+		}
 		switch resp.StatusCode {
 		case http.StatusPartialContent:
 			ensureHeaders()

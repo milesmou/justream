@@ -594,7 +594,12 @@ internal fun dedupCards(base: List<MediaCard>, extra: List<MediaCard>): List<Med
 }
 
 internal fun SearchSection.mergePage(next: SearchSection): SearchSection =
-    copy(items = dedupCards(items, next.items), nextCursor = next.nextCursor, error = "")
+    copy(
+        items = dedupCards(items, next.items),
+        nextCursor = if (next.error.isNotEmpty() && next.nextCursor.isEmpty()) nextCursor else next.nextCursor,
+        error = next.error,
+        errorCode = next.errorCode,
+    )
 
 internal fun SearchResponse.mergeSectionPage(sectionKey: String, next: SearchSection): SearchResponse =
     copy(
@@ -607,7 +612,17 @@ internal fun searchQueueFeedKey(query: String, sectionKey: String): String = "se
 
 data class LoginUi(val mode: Mode, val start: Load<QrStart> = Load.Loading, val message: String = "", val retry: Boolean = false)
 
-internal data class WebLoginUi(val site: WebLoginSite, val importing: Boolean = false, val error: String = "")
+internal data class WebLoginUi(
+    val site: WebLoginSite,
+    val importing: Boolean = false,
+    val error: String = "",
+    val searchQuery: String? = null,
+) {
+    val startUrl: String
+        get() = if (site == WebLoginSite.DOUYIN && !searchQuery.isNullOrBlank()) {
+            "https://www.douyin.com/search/" + android.net.Uri.encode(searchQuery)
+        } else site.loginUrl
+}
 
 data class PairUi(val peer: CompanionPeer, val code: String = "", val busy: Boolean = false, val error: String = "")
 
@@ -2465,7 +2480,8 @@ class AppViewModel internal constructor(
 
     fun setSearchText(text: String) {
         if (text == search.text) return
-        search = search.copy(text = text)
+        searchJob?.cancel()
+        search = search.copy(text = text, submission = null)
         loadSuggest()
     }
 
@@ -2498,30 +2514,35 @@ class AppViewModel internal constructor(
     }
 
     fun retrySearch() {
-        search.submission?.let { runSearch(it.copy(load = Load.Loading)) }
+        search.submission?.let { runSearch(SearchSubmission(it.query, it.mode)) }
     }
 
     private fun runSearch(submission: SearchSubmission) {
         val c = client ?: return
+        val current = search.submission
+        if (current?.load == Load.Loading && current.query == submission.query && current.mode == submission.mode) return
+        suggestJob?.cancel()
         searchJob?.cancel()
         search = search.copy(submission = submission)
         searchJob = viewModelScope.launch {
             val result = runCatching { c.search(submission.query, submission.mode) }
             ensureActive()
             val load = result.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
-            search = search.copy(submission = submission.copy(load = load))
-            loadSuggest()
+            val recent = (listOf(submission.query) + search.suggest.recent).distinct().take(20)
+            search = search.copy(submission = submission.copy(load = load), suggest = search.suggest.copy(recent = recent))
         }
     }
 
     /** Appends the next page for a search section using its [SearchSection.nextCursor]. */
-    fun loadMoreSearch(section: SearchSection) {
+    fun loadMoreSearch(section: SearchSection, retry: Boolean = false) {
         val c = client ?: return
         val sub = search.submission ?: return
         val ready = sub.load.valueOrNull ?: return
         val key = section.sectionKey
         val latest = ready.sections.firstOrNull { it.sectionKey == key } ?: return
-        if (latest.nextCursor.isEmpty() || key in sub.loadingMoreKeys) return
+        if (latest.nextCursor.isEmpty() || latest.nextCursor != section.nextCursor || key in sub.loadingMoreKeys) return
+        if (latest.error.isNotEmpty() && !retry) return
+        val owner = searchJob
         search = search.copy(submission = sub.copy(loadingMoreKeys = sub.loadingMoreKeys + key))
         val query = sub.query
         val mode = sub.mode
@@ -2529,21 +2550,17 @@ class AppViewModel internal constructor(
         viewModelScope.launch {
             val result = runCatching { c.search(query, latest.source, cursor) }
             val curSub = search.submission ?: return@launch
-            if (curSub.query != query || curSub.mode != mode) return@launch
+            if (owner !== searchJob || curSub.query != query || curSub.mode != mode) return@launch
             val curReady = curSub.load.valueOrNull
             val nextKeys = curSub.loadingMoreKeys - key
             if (curReady == null) {
                 search = search.copy(submission = curSub.copy(loadingMoreKeys = nextKeys))
                 return@launch
             }
-            val nextSection = result.getOrNull()?.sections?.let { secs ->
-                secs.firstOrNull { it.sectionKey == key } ?: secs.firstOrNull()
-            }
-            if (nextSection == null) {
-                result.exceptionOrNull()?.let(::showError)
-                search = search.copy(submission = curSub.copy(loadingMoreKeys = nextKeys))
-                return@launch
-            }
+            val sections = result.getOrNull()?.sections.orEmpty()
+            val nextSection = sections.firstOrNull { it.sectionKey == key }
+                ?: sections.singleOrNull()?.takeIf { it.source == latest.source && (it.error.isNotEmpty() || latest.kind.isEmpty()) }
+                ?: latest.copy(items = emptyList(), error = result.exceptionOrNull()?.let { errorOf(it).message } ?: "未收到下一页，请重试", errorCode = "")
             val merged = curReady.mergeSectionPage(key, nextSection)
             search = search.copy(submission = curSub.copy(load = Load.Ready(merged), loadingMoreKeys = nextKeys))
             val qKey = searchQueueFeedKey(query, key)
@@ -2811,13 +2828,13 @@ class AppViewModel internal constructor(
 
     fun accountName(m: Mode = mode): String = auth.modes[m.id]?.account.orEmpty()
 
-    fun startLogin(m: Mode = mode, preferWeb: Boolean = false) {
+    fun startLogin(m: Mode = mode, preferWeb: Boolean = false, searchQuery: String? = null) {
         val c = client ?: return
         if (webLogin?.importing == true) return
         val site = if (preferWeb) WebLoginSite.forMode(m) else null
         if (site != null) {
             closeLogin()
-            webLogin = WebLoginUi(site)
+            webLogin = WebLoginUi(site, searchQuery = searchQuery)
             return
         }
         if (!modeSupportsQrLogin(m, modeInfo(m))) {

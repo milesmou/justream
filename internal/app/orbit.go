@@ -402,6 +402,30 @@ var contentLeft = onOff(embeddedDock, dockEmbeddedW+8, floatingDockContentLeft)
 // video plays, and the page takes the room the dock had (#331).
 func (a *app) dockAway() bool { return a.dockAwayWhilePlaying && a.showsPlayer() }
 
+// pageDockAtEdge reports whether the active mode parks its left dock off-edge
+// for hover slide-out: 播放时隐藏侧栏 (#331) or short-video theater playback (#548).
+func (a *app) pageDockAtEdge() bool {
+	if embeddedDock {
+		return false
+	}
+	if a.split.on && !a.split.detached && a.split.zoomed {
+		return false
+	}
+	if !a.showsPlayer() {
+		return false
+	}
+	if a.theater {
+		return a.isShortVideo()
+	}
+	if a.mode == modeLive {
+		return false
+	}
+	if a.mode == modeBili && a.biliPlaying() && a.biliImmersiveWatch() && !a.commentsBelow {
+		return false
+	}
+	return a.dockAwayWhilePlaying
+}
+
 // pageLeft is where a page's content starts: right of the dock at rest, or
 // near the window's edge while the dock is away.
 func (a *app) pageLeft() float32 { return onOff(a.dockAway(), dockAwayLeft, contentLeft) }
@@ -1169,9 +1193,75 @@ type dockLook struct {
 	labelAlpha float32
 }
 
+type dockFrameMetrics struct {
+	key    string
+	top    float32
+	bottom float32
+	winH   float32
+	atEdge bool
+	shown  bool
+}
+
+type backToTopTarget struct {
+	list   *ui.ListState
+	scroll *ui.ScrollState
+}
+
+func (t backToTopTarget) scrolled() bool {
+	switch {
+	case t.list != nil:
+		first, last := t.list.Visible()
+		return last >= first && first > 0
+	case t.scroll != nil:
+		return t.scroll.Y > 180
+	default:
+		return false
+	}
+}
+
+func (t backToTopTarget) scrollToTop() {
+	switch {
+	case t.list != nil:
+		t.list.ScrollTo(0, ui.Start)
+	case t.scroll != nil:
+		t.scroll.ScrollTo(0, 0, ui.Smooth)
+	}
+}
+
+func (a *app) beginDockBackToTop() {
+	a.dockFrameRect = dockFrameMetrics{}
+	a.backToTop = backToTopTarget{}
+}
+
+func (a *app) finishDockBackToTop(c *ui.Context) {
+	if !a.dockBackToTopVisible {
+		return
+	}
+	shown := a.dockFrameRect.shown && !a.dockFrameRect.atEdge && a.backToTop.scrolled()
+	if !shown {
+		a.dockBackToTopKey = a.dockFrameRect.key
+		a.dockBackToTopVisible = false
+		c.Invalidate()
+	}
+}
+
+func (a *app) registerBackToTopList(l *ui.ListState) {
+	if l != nil {
+		a.backToTop = backToTopTarget{list: l}
+	}
+}
+
+func (a *app) registerBackToTopScroll(s *ui.ScrollState) {
+	if s != nil {
+		a.backToTop = backToTopTarget{scroll: s}
+	}
+}
+
 const (
-	dockMinTop      = float32(topBarHeight + 10)
-	dockBottomClear = float32(16)
+	dockMinTop        = float32(topBarHeight + 10)
+	dockBottomClear   = float32(16)
+	dockBackToTopSize = float32(44)
+	dockBackToTopGap  = float32(10)
 )
 
 // dockFrame starts a mode's left dock of rows entries and divs dividers,
@@ -1179,23 +1269,46 @@ const (
 func (a *app) dockFrame(c *ui.Context, key string, winH float32, rows, divs int) (ui.Element, dockLook) {
 	look := dockLook{stacked: embeddedDock || a.dockLabels, width: dockCollapsedW}
 	var dock ui.Element
+	rowH := onOff(look.stacked, dockStackedH, dockRowH)
+	estH := float32(16) + float32(rows)*rowH + float32(divs)*5
+	if children := rows + divs; children > 1 {
+		estH += float32(children-1) * 5
+	}
+	bottomReserve := dockBottomClear
+	if a.dockBackToTopKey == key && a.dockBackToTopVisible {
+		bottomReserve += dockBackToTopGap + dockBackToTopSize
+	}
+	maxH := max(rowH+16, winH-dockMinTop-bottomReserve)
+	overflow := estH > maxH
+	dockH := min(estH, maxH)
+	top := max(dockMinTop, min((winH-dockH)/2, winH-bottomReserve-dockH))
+	bottom := top + dockH
+	if embeddedDock {
+		bottom = winH - dockBottomClear - dockBackToTopSize - dockBackToTopGap
+	}
+	a.dockFrameRect = dockFrameMetrics{
+		key:    key,
+		top:    top,
+		bottom: bottom,
+		winH:   winH,
+		atEdge: a.pageDockAtEdge(),
+		shown:  true,
+	}
 	peekW := dockLeft + dockExpandedW
 	if embeddedDock {
 		look.width = dockEmbeddedW
 		peekW = dockEmbeddedW
+		dockBottom := float32(0)
+		if a.dockBackToTopKey == key && a.dockBackToTopVisible {
+			dockBottom = dockBottomClear + dockBackToTopSize + dockBackToTopGap
+		}
 		dock = ui.Scroll(c.Key(key)).Absolute().Left(0).Top(topBarHeight).Bottom(0).
 			Padding(8, dockEmbeddedPad).Gap(4).AlignItems(ui.Stretch).Background(pal.bg).
 			InsetShadow(-1, 0, 0, 0, pal.hairline).ScrollbarInsets(4, 1, 4, 0).ZIndex(35)
-	} else {
-		rowH := onOff(look.stacked, dockStackedH, dockRowH)
-		estH := float32(16) + float32(rows)*rowH + float32(divs)*5
-		if children := rows + divs; children > 1 {
-			estH += float32(children-1) * 5
+		if dockBottom > 0 {
+			dock = dock.Bottom(dockBottom)
 		}
-		maxH := max(rowH+16, winH-dockMinTop-dockBottomClear)
-		overflow := estH > maxH
-		dockH := min(estH, maxH)
-		top := max(dockMinTop, min((winH-dockH)/2, winH-dockBottomClear-dockH))
+	} else {
 		if overflow {
 			dock = ui.Scroll(c.Key(key)).Height(dockH).ScrollbarInsets(14, 2, 14, 0)
 		} else {
@@ -1222,6 +1335,50 @@ func (a *app) dockFrame(c *ui.Context, key string, winH float32, rows, divs int)
 	look.labelAlpha = min(max((progress-0.2)/0.8, 0), 1)
 	open := onOff(uiEnglish.Load(), dockExpandedW+36, dockExpandedW) // room for New releases, Watch history
 	return dock.Width(dockCollapsedW + (open-dockCollapsedW)*progress), look
+}
+
+// renderDockBackToTop renders the standalone circular "回到顶部" button below
+// the left navigation dock once the active video grid/list has scrolled past
+// the top (#578).
+func (a *app) renderDockBackToTop(c *ui.Context) {
+	shown := a.dockFrameRect.shown && !a.dockFrameRect.atEdge && a.backToTop.scrolled()
+	prevVisible := a.dockBackToTopVisible
+	if a.dockBackToTopKey != a.dockFrameRect.key || prevVisible != shown {
+		a.dockBackToTopKey = a.dockFrameRect.key
+		a.dockBackToTopVisible = shown
+		if shown || prevVisible {
+			c.Invalidate()
+		}
+	}
+	if !shown {
+		return
+	}
+	left := onOff(embeddedDock, (dockEmbeddedW-dockBackToTopSize)/2, dockLeft+(dockCollapsedW-dockBackToTopSize)/2)
+	top := min(a.dockFrameRect.bottom+dockBackToTopGap, a.dockFrameRect.winH-dockBottomClear-dockBackToTopSize)
+	b := ui.ButtonBase(c.Key("dock-back-to-top")).Absolute().Left(left).Top(top).
+		Size(dockBackToTopSize, dockBackToTopSize).Radius(dockBackToTopSize/2).
+		Center().FocusRing(false).Label(tl("回到顶部")).Tooltip(tl("回到顶部")).
+		Border(1, pal.dockBorder).
+		InsetShadow(0, 1, 0, 0, pal.dockInset).
+		Shadow(0, 10, 26, -6, pal.dockShadow).
+		ZIndex(35)
+	hoverBg := pal.dockHoverBg.Over(pal.dockTint).Alpha(float32(pal.dockTint.A) / 255)
+	bg := onOff(b.Hovered(), hoverBg, pal.dockTint)
+	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 140 * time.Millisecond, Oklab: true}))
+	color := onOff(b.Hovered(), pal.strong, pal.muted)
+	iconScale := float32(1)
+	switch {
+	case b.Pressed():
+		iconScale = 0.9
+	case b.Hovered():
+		iconScale = 1.1
+	}
+	b.Children(func() {
+		ui.Icon(c, iconBackToTop).Size(18, 18).TextColor(color).AnimatePose(ui.Pose{Scale: iconScale}, ui.Snappy)
+	})
+	if b.Clicked() {
+		a.backToTop.scrollToTop()
+	}
 }
 
 // dockRow draws one entry of a mode's left dock and reports whether it was

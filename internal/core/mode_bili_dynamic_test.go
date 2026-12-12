@@ -19,9 +19,11 @@ type fakeBiliDynamic struct {
 	queries []bili.DynamicQuery
 }
 
-func (f *fakeBiliDynamic) LoggedIn() bool               { return true }
-func (f *fakeBiliDynamic) CurrentAccount() bili.Account { return bili.Account{MID: 77, Name: "测试号"} }
-func (f *fakeBiliDynamic) MediaClient() *http.Client    { return nil }
+func (f *fakeBiliDynamic) LoggedIn() bool { return true }
+func (f *fakeBiliDynamic) CurrentAccount() bili.Account {
+	return bili.Account{MID: 77, Name: "测试号"}
+}
+func (f *fakeBiliDynamic) MediaClient() *http.Client { return nil }
 func (f *fakeBiliDynamic) DanmakuSegment(context.Context, int64, int) ([]bili.Danmaku, error) {
 	return nil, nil
 }
@@ -53,7 +55,7 @@ func (f *fakeBiliDynamic) DynamicVideos(_ context.Context, q bili.DynamicQuery) 
 	}
 	if !q.All {
 		return bili.DynamicPage{
-			Items:      []bili.Video{video, fwdVideo},
+			Items:      []bili.Video{video, fwdVideo, {EPID: 1002, Title: "第2话", TName: "国创"}},
 			NextOffset: "off_video_2",
 			HasMore:    true,
 		}, nil
@@ -188,8 +190,12 @@ func TestBiliDynamicFilterAndRichCardMapping(t *testing.T) {
 	if len(videoPage.Filters) != 1 || !slices.Equal(videoPage.Filters[0].Options, wantOptions) {
 		t.Fatalf("videoPage filters = %+v", videoPage.Filters)
 	}
-	if len(videoPage.Items) != 2 || videoPage.Items[0].ID != "BV1dyn000001" || videoPage.Items[1].ID != "BV1orig00001" {
+	if len(videoPage.Items) != 3 || videoPage.Items[0].ID != "BV1dyn000001" || videoPage.Items[1].ID != "BV1orig00001" {
 		t.Fatalf("videoPage items = %+v", videoPage.Items)
+	}
+
+	if ep := videoPage.Items[2]; ep.ID != "ep1002" || ep.Ref != 1002 || ep.Badge != "国创" {
+		t.Fatalf("episode target = %+v", ep)
 	}
 
 	fake.mu.Lock()

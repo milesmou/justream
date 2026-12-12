@@ -1288,6 +1288,318 @@ func TestDMGroupChat(t *testing.T) {
 	}
 }
 
+func TestDMMediaAndEmojiDraft(t *testing.T) {
+	home := &page{title: "引力场", grid: true}
+	a := &app{home: home, pages: []*page{home}, feed: stub("推荐", 1), picks: stub("精选", 1),
+		orbit: orbitState{hidden: true}, emojiList: []dy.Emoji{{Name: "[捂脸]"}}}
+	d := &dms{open: 0, chats: []dy.Chat{
+		{ID: "single", ShortID: 11, Peer: dy.User{Name: "甲"}},
+		{ID: "group", ShortID: 12, Group: true, Peer: dy.User{Name: "乙群"}},
+	}}
+	a.dms = d
+	tt := newTester(a)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v (%v)", label, err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	click("私信回复内容")
+	tt.Type("你好")
+	tt.Frame()
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	click("选择表情")
+	click("[捂脸]")
+	tt.Type("呀")
+	tt.Frame()
+	if d.draft != "你[捂脸]呀好" || d.emojiOpen || d.sending {
+		t.Fatalf("emoji insertion at caret: %q", d.draft)
+	}
+	click("选择表情")
+	d.stickers[dy.Interactive] = dmStickerPage{loaded: true, items: []dy.DMSticker{{Name: "比心"}}}
+	click("互动表情")
+	click("比心")
+	if len(d.pending["single"]) != 1 || d.sending || d.emojiOpen {
+		t.Fatal("sticker must wait for explicit Send")
+	}
+	click("返回私信列表")
+	click("乙群")
+	if d.draft != "" || tt.HasText("[表情] 比心") {
+		t.Fatal("draft leaked into group")
+	}
+	click("选择表情")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if d.emojiOpen || d.open != 1 {
+		t.Fatal("Escape did not close the picker")
+	}
+	click("返回私信列表")
+	click("甲")
+	if d.draft != "你[捂脸]呀好" {
+		t.Fatalf("lost draft after changing chats: %q", d.draft)
+	}
+}
+
+func TestDMAttachmentsConfirmAndRetry(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+	d := &dms{chats: []dy.Chat{{ID: "friends", ShortID: 42, Group: true, Peer: dy.User{Name: "群聊"}}}}
+	a.dms = d
+	var calls []string
+	a.sendAttachment = func(ch dy.Chat, f *dy.DMAttachment, progress func(int)) (dy.Message, error) {
+		calls = append(calls, ch.ID+"/"+f.Name)
+		progress(60)
+		if len(calls) == 2 {
+			return dy.Message{}, errors.New("传输失败")
+		}
+		return dy.Message{Text: f.Name}, nil
+	}
+	tt := newTester(a)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	dir := t.TempDir()
+	png := samplePNG(t, 40, 22)
+	paths := []string{filepath.Join(dir, "photo.png"), filepath.Join(dir, "plan.txt")}
+	for i, b := range [][]byte{png, []byte("plan")} {
+		if err := os.WriteFile(paths[i], b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("私信回复内容")
+	old := readClipboardImage
+	readClipboardImage = func() []byte { return png }
+	defer func() { readClipboardImage = old }()
+	tt.SetClipboard("")
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	waitFor(t, a, tt, func() bool { return tt.HasText("clipboard.png") })
+	click("移除附件")
+	r, ok := tt.Find("私信回复内容")
+	if !ok || !tt.DropFiles(r.X+2, r.Y+2, paths...) {
+		t.Fatal("drop missed the composer")
+	}
+	tt.Frame()
+	waitFor(t, a, tt, func() bool { return tt.HasText("待发送 2 项") })
+	if len(calls) > 0 || d.pending["friends"][0].thumb == nil {
+		t.Fatal("expected a local preview before confirmation")
+	}
+	click("发送私信")
+	waitFor(t, a, tt, func() bool { return tt.HasText("传输失败") })
+	if len(d.pending["friends"]) != 1 || len(d.chats[0].Msgs) != 1 {
+		t.Fatal("partial success lost or repeated")
+	}
+	click("发送私信")
+	waitFor(t, a, tt, func() bool { return !d.sending })
+	if !slices.Equal(calls, []string{"friends/photo.png", "friends/plan.txt", "friends/plan.txt"}) || len(d.pending["friends"]) != 0 || len(d.chats[0].Msgs) != 2 {
+		t.Fatalf("retry sent %v", calls)
+	}
+}
+
+func TestDMReplySingleAndGroup(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	d := &dms{open: -1, chats: []dy.Chat{
+		{ID: "group", ShortID: 10, Group: true, Peer: dy.User{Name: "羽毛球群"}, Msgs: []dy.Message{{Text: "几点"}}},
+		{ID: "single", ShortID: 11, Peer: dy.User{Name: "甲"}, Msgs: []dy.Message{{Text: "你好"}}},
+	}}
+	a.dms = d
+	type attempt struct {
+		ch   dy.Chat
+		text string
+	}
+	calls := make(chan attempt, 4)
+	answer := make(chan dy.Message)
+	done := make(chan struct{})
+	defer close(done)
+	a.sendDM = func(ch dy.Chat, text string) (dy.Message, error) {
+		calls <- attempt{ch, text}
+		select {
+		case msg := <-answer:
+			return msg, nil
+		case <-done:
+			return dy.Message{}, errors.New("test ended")
+		}
+	}
+	tt := newTester(a)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	awaitSend := func(id, text string, group bool) {
+		t.Helper()
+		select {
+		case got := <-calls:
+			if got.ch.ID != id || got.ch.Group != group || got.text != text || !d.sending || d.sendChat != id {
+				t.Fatalf("send = %+v, pending = %v/%q", got, d.sending, d.sendChat)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("reply to %s did not send", id)
+		}
+	}
+	click("羽毛球群")
+	click("私信回复内容")
+	tt.Type("晚上 八点")
+	tt.Frame()
+	tt.Key(0, ui.KeySpace)
+	tt.Frame()
+	if a.paused {
+		t.Fatal("Space in the DM composer paused the player")
+	}
+	click("返回私信列表")
+	click("甲")
+	click("私信回复内容")
+	tt.Type(" 在的 ")
+	tt.Frame()
+	click("发送私信")
+	awaitSend("single", "在的", false)
+	tt.Click("发送私信")
+	tt.Key(0, ui.KeyEnter)
+	a.sendDirectMessage(d)
+	if !tt.HasText("发送中…") {
+		t.Fatalf("pending UI = %q", tt.Texts())
+	}
+	// Switch chats while the send completes. Selection follows the chat ID
+	// as the reply moves the sent conversation to the top of the inbox.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	click("羽毛球群")
+	if d.draft != "晚上 八点" {
+		t.Fatalf("restored group draft = %q", d.draft)
+	}
+	sentAt := time.Now().Add(-2 * time.Hour)
+	answer <- dy.Message{Time: sentAt}
+	waitFor(t, a, tt, func() bool { return !d.sending })
+	if d.open != 1 || d.chats[0].ID != "single" || d.chats[d.open].ID != "group" || d.drafts["single"] != "" {
+		t.Fatalf("after first reply: open = %d, chats = %+v, drafts = %v", d.open, d.chats, d.drafts)
+	}
+	if msgs := d.chats[0].Msgs; len(msgs) != 2 || !msgs[1].Mine || msgs[1].Text != "在的" || !msgs[1].Time.Equal(sentAt) {
+		t.Fatalf("single conversation = %+v", msgs)
+	}
+	click("返回私信列表")
+	if !tt.HasText("在的") || !tt.HasText("2小时前") {
+		t.Fatalf("inbox preview after reply = %q", tt.Texts())
+	}
+	click("羽毛球群")
+	click("私信回复内容")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	awaitSend("group", "晚上 八点", true)
+	answer <- dy.Message{}
+	waitFor(t, a, tt, func() bool { return !d.sending })
+	if msgs := d.chats[0].Msgs; d.open != 0 || d.chats[0].ID != "group" || d.draft != "" ||
+		len(msgs) != 2 || !msgs[1].Mine || msgs[1].Text != "晚上 八点" || msgs[1].Time.IsZero() {
+		t.Fatalf("after group reply: open = %d, draft = %q, chats = %+v", d.open, d.draft, d.chats)
+	}
+	select {
+	case duplicate := <-calls:
+		t.Fatalf("unexpected extra send: %+v", duplicate)
+	default:
+	}
+}
+
+func TestDMReplyErrorKeepsDraft(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	d := &dms{open: 0, chats: []dy.Chat{{ID: "single", ShortID: 1, Peer: dy.User{Name: "甲"}}}}
+	a.dms = d
+	var attempts atomic.Int32
+	a.sendDM = func(_ dy.Chat, text string) (dy.Message, error) {
+		if attempts.Add(1) == 1 {
+			return dy.Message{}, errors.New("暂时无法发送")
+		}
+		return dy.Message{Text: text}, nil
+	}
+	tt := newTester(a)
+	if err := tt.Click("私信回复内容"); err != nil {
+		t.Fatal(err)
+	}
+	const draft = " 你好 "
+	tt.Type(draft)
+	tt.Frame()
+	if err := tt.Click("发送私信"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a, tt, func() bool { return d.sendError != "" })
+	if d.draft != draft || d.sending || d.sendChat != "" || !tt.HasText("暂时无法发送") || len(d.chats[0].Msgs) != 0 || attempts.Load() != 1 {
+		t.Fatalf("failure state: draft = %q, sending = %v/%q, UI = %q, attempts = %d", d.draft, d.sending, d.sendChat, tt.Texts(), attempts.Load())
+	}
+	if err := tt.Click("发送私信"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a, tt, func() bool { return len(d.chats[0].Msgs) == 1 })
+	if d.sending || d.draft != "" || d.sendError != "" || !tt.HasText("你好") || attempts.Load() != 2 {
+		t.Fatalf("second attempt: draft = %q, error = %q, UI = %q, attempts = %d", d.draft, d.sendError, tt.Texts(), attempts.Load())
+	}
+}
+
+func TestDMReplyPassportKeepsDraft(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	a.web.a = a
+	d := &dms{open: 0, chats: []dy.Chat{{ID: "single", ShortID: 1, Peer: dy.User{Name: "甲"}}}}
+	a.dms = d
+	var attempts atomic.Int32
+	a.sendDM = func(dy.Chat, string) (dy.Message, error) {
+		attempts.Add(1)
+		return dy.Message{}, &dy.PassportError{Decision: `{"account_flow":"verify"}`}
+	}
+	tt := newTester(a)
+	if err := tt.Click("私信回复内容"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("你好")
+	tt.Frame()
+	if err := tt.Click("发送私信"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a, tt, func() bool { return d.sendError != "" })
+	if !tt.HasText("验证页打不开：窗口还没打开") || d.draft != "你好" || attempts.Load() != 1 {
+		t.Fatalf("verification not opened or draft lost: error=%q attempts=%d", d.sendError, attempts.Load())
+	}
+}
+
+func TestDMReplyVerifyTriggersPromptAndRetryCallback(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	d := &dms{open: 0, chats: []dy.Chat{{ID: "single", ShortID: 1, Peer: dy.User{Name: "甲"}}}}
+	a.dms = d
+	started := make(chan struct{})
+	release := make(chan struct{})
+	a.sendDM = func(_ dy.Chat, _ string) (dy.Message, error) {
+		close(started)
+		<-release
+		return dy.Message{}, dy.ErrVerify
+	}
+	tt := newTester(a)
+	if err := tt.Click("私信回复内容"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("你好")
+	tt.Frame()
+	if err := tt.Click("发送私信"); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	a.loginOpen = true
+	a.login = login{verify: true, stop: func() {}}
+	close(release)
+	waitFor(t, a, tt, func() bool { return d.sendError != "" })
+	if d.draft != "你好" || d.sendError != "需要完成验证，验证后请再点发送" || len(a.login.retry) != 1 {
+		t.Fatalf("verify state: draft = %q, error = %q, retries = %d", d.draft, d.sendError, len(a.login.retry))
+	}
+	a.loginOpen = false
+	a.login.retry[0].run()
+	tt.Frame()
+	if d.sendError != "验证已完成，请再点发送" || !tt.HasText("验证已完成，请再点发送") {
+		t.Fatalf("after verify done: error = %q, UI = %q", d.sendError, tt.Texts())
+	}
+}
+
 // A video shared in a chat, and the one a notification is about, open on a
 // page of their own when clicked (#68). Live: the video is read from Douyin.
 func TestSharedVideosOpen(t *testing.T) {
@@ -3056,15 +3368,30 @@ func TestRepliesVerifyOnce(t *testing.T) {
 			t.Fatal("no answer")
 		}
 	}
-	waiting := &thread{next: held}
+	a.sheet = &sheet{}
+	waiting := &thread{next: held, open: true}
 	run(waiting)
 	if len(a.login.retry) != 1 {
 		t.Fatalf("a second held back did not wait for the verification open: %d", len(a.login.retry))
 	}
-	passed := &thread{next: held, verified: true}
+	passed := &thread{next: held, open: true, verified: true}
 	run(passed)
 	if len(a.login.retry) != 1 || !strings.Contains(passed.msg, "验证过了") {
 		t.Fatalf("verified, held back still: %d waiting, %q", len(a.login.retry), passed.msg)
+	}
+
+	// The user moved to another video while an expansion was in flight.
+	late := &thread{next: held, open: true}
+	a.moreReplies(late)
+	a.sheet = &sheet{}
+	select {
+	case fn := <-a.posted:
+		fn()
+	case <-time.After(2 * time.Second):
+		t.Fatal("late reply did not settle")
+	}
+	if late.verifying || len(a.login.retry) != 1 || late.msg == "" {
+		t.Fatal("a previous video's replies requested verification or lost the retry")
 	}
 }
 

@@ -509,9 +509,9 @@ func TestSplitDecoderCanSeekBufferedAndLiveSeekUpdatesPlayhead(t *testing.T) {
 		split: src,
 		p:     ap,
 	}
-	l.Seek(7 * time.Second)
-	if src.playhead != 7*time.Second {
-		t.Fatalf("Live.Seek playhead = %v, want 7s", src.playhead)
+	l.Seek(5 * time.Second)
+	if src.playhead != 5*time.Second {
+		t.Fatalf("Live.Seek playhead = %v, want 5s", src.playhead)
 	}
 	if ap.Playing() {
 		t.Fatal("Live.Seek did not pause non-parked split audio")

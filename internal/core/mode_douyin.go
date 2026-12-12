@@ -342,6 +342,7 @@ func dyMineFilter() FilterGroup {
 			{Value: "likes", Label: "喜欢"},
 			{Value: "collect", Label: "收藏"},
 			{Value: "watch_later", Label: "稍后再看"},
+			{Value: "public_posts", Label: "公开作品"},
 			{Value: "posts", Label: "我的作品"},
 		},
 	}
@@ -417,7 +418,7 @@ func (m *dyMode) mineFeed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 		}
 		items := dyUserCards(m.e, m.videos, m.users, us, true)
 		return FeedPage{Items: items, Filters: filters, NextCursor: next, HasMore: next != ""}, nil
-	case "likes", "collect", "watch_later", "posts":
+	case "likes", "collect", "watch_later", "posts", "public_posts":
 		var start func() dy.Pager[dy.Video]
 		switch tab {
 		case "likes":
@@ -430,7 +431,7 @@ func (m *dyMode) mineFeed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 			start = m.api().Collected
 		case "watch_later":
 			start = m.api().WatchLater
-		case "posts":
+		case "posts", "public_posts":
 			secUID, err := m.selfSecUIDForFeed(ctx)
 			if err != nil {
 				return FeedPage{}, dyErr(err)
@@ -438,6 +439,15 @@ func (m *dyMode) mineFeed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 			start = func() dy.Pager[dy.Video] { return m.api().MyPosts(secUID) }
 		}
 		vs, next, err := m.pages.page(ctx, "mine:"+tab, q.Cursor, start)
+		if tab == "public_posts" {
+			for err == nil {
+				vs = slices.DeleteFunc(slices.Clone(vs), func(v dy.Video) bool { return !v.Public })
+				if len(vs) > 0 || next == "" {
+					break
+				}
+				vs, next, err = m.pages.page(ctx, "mine:"+tab, next, nil)
+			}
+		}
 		if err != nil {
 			if errors.Is(err, dy.ErrNeedLogin) {
 				m.clearSelfSecUID()
@@ -627,8 +637,15 @@ func (m *dyMode) SearchMulti(ctx context.Context, q, cursor string) ([]SearchSec
 	// verification on consecutive searches (#459, #575).
 	wasGeneralBlocked := m.generalVerifyBlocked()
 	videoCards, videoNext, videoErr := m.searchVideos(ctx, q, "", dySearchInitialMinVideos, 2)
-	if videoErr != nil && len(videoCards) == 0 && (errors.Is(videoErr, dy.ErrVerify) || errors.Is(videoErr, dy.ErrNeedLogin)) {
-		return nil, dyErr(videoErr)
+	if errors.Is(videoErr, dy.ErrVerify) || errors.Is(videoErr, dy.ErrNeedLogin) {
+		if len(videoCards) == 0 {
+			return nil, dyErr(videoErr)
+		}
+		failure := asError(dyErr(videoErr))
+		return []SearchSection{{
+			Source: ModeDouyin, Kind: "video", Label: "视频", Items: videoCards, NextCursor: videoNext,
+			Error: failure.Message, ErrorCode: failure.Code,
+		}}, nil
 	}
 	trippedGeneralVerify := !wasGeneralBlocked && m.generalVerifyBlocked()
 
@@ -763,6 +780,9 @@ func (m *dyMode) collectVideoPages(ctx context.Context, key, cursor string, star
 		vs, next, err := m.pages.page(ctx, key, cur, start)
 		if err != nil {
 			if len(out) > 0 {
+				if errors.Is(err, dy.ErrVerify) || errors.Is(err, dy.ErrNeedLogin) {
+					return out, cur, err
+				}
 				return out, cur, nil
 			}
 			return nil, "", err

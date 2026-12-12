@@ -259,12 +259,8 @@ private fun LazyListScope.searchResultItems(
         item(key = "sec-title:$secKey") {
             SectionTitle("${section.label} · ${section.items.size}$countSuffix", Modifier.padding(top = 4.dp, bottom = 2.dp))
         }
-        if (section.error.isNotEmpty()) {
-            item(key = "sec-err:$secKey") {
-                Text(section.error, style = MaterialTheme.typography.bodySmall, color = TvColors.textFaint)
-            }
-        } else if (section.items.isEmpty()) {
-            if (singleMode) {
+        if (section.items.isEmpty()) {
+            if (singleMode && section.error.isEmpty()) {
                 item(key = "sec-empty:$secKey") {
                     Text("没有找到相关结果", style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim)
                 }
@@ -322,7 +318,7 @@ private fun LazyListScope.searchResultItems(
                     }
                 }
             }
-            if (section.nextCursor.isNotEmpty() || loadingMore) {
+            if (section.error.isEmpty() && (section.nextCursor.isNotEmpty() || loadingMore)) {
                 item(key = "sec-more:$secKey") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         if (loadingMore) {
@@ -336,6 +332,34 @@ private fun LazyListScope.searchResultItems(
         } else {
             item(key = "sec-row:$secKey") {
                 SearchHorizontalRow(vm, submission.query, section, loadingMore, isTv)
+            }
+        }
+        if (section.error.isNotEmpty()) {
+            item(key = "sec-err:$secKey") {
+                val verify = section.source == Mode.DOUYIN && section.errorCode == "need_companion"
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (verify && !isTv) "请在抖音网页完成验证，点「完成登录」后重试。" else section.error,
+                        style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (verify && !isTv) {
+                            PillButton("去抖音验证", { vm.startLogin(Mode.DOUYIN, preferWeb = true, searchQuery = submission.query) })
+                        } else if (verify) {
+                            PillButton("连接桌面伴侣", { vm.showPage(Page.COMPANION) })
+                        } else if (section.errorCode == "need_login") {
+                            PillButton("登录", { vm.startLogin(section.source, preferWeb = !isTv) })
+                        }
+                        if (loadingMore) {
+                            Text("正在加载更多…", color = TvColors.textDim)
+                        } else {
+                            PillButton("重试加载", {
+                                if (section.nextCursor.isEmpty() || section.errorCode == "cursor_expired") vm.retrySearch()
+                                else vm.loadMoreSearch(section, retry = true)
+                            })
+                        }
+                    }
+                }
             }
         }
     }
@@ -394,7 +418,7 @@ private fun SearchHorizontalRow(
                 )
             }
         }
-        if (section.nextCursor.isNotEmpty() || loadingMore) {
+        if (section.error.isEmpty() && (section.nextCursor.isNotEmpty() || loadingMore)) {
             item(key = "row-more:${section.sectionKey}") {
                 Box(Modifier.padding(top = 48.dp, end = 8.dp), contentAlignment = Alignment.Center) {
                     if (loadingMore) {

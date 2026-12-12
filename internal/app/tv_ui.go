@@ -76,6 +76,7 @@ func (a *app) tvView(c *ui.Context) {
 				}
 			})
 		})
+		a.renderDockBackToTop(c)
 		a.tvCompanionDialogOverlay(c, t)
 		a.tvPanLoginOverlay(c, t)
 	})
@@ -940,6 +941,7 @@ func (a *app) tvVodGrid(c *ui.Context, t *tvApp, key string, l *tvVodList, list 
 		}
 		return fmt.Sprintf("%d:%d", cols, row)
 	}
+	a.registerBackToTopList(list)
 	ui.List(c.Key("tv-grid:"+key), list, nRows+1, func(row int) {
 		if row >= nRows-2 && l.hasMore && !l.loading && l.err == "" && onMore != nil {
 			onMore()
@@ -1081,6 +1083,7 @@ func (a *app) tvMergedGrid(c *ui.Context, t *tvApp, s *tvSearchState) {
 	cols := rrPosterCols(winW, inset)
 	nRows := (len(ms) + cols - 1) / cols
 	s.list.KeepOffset = true
+	a.registerBackToTopList(&s.list)
 	ui.List(c.Key("tv-merged-grid"), &s.list, nRows+1, func(row int) {
 		if row == nRows {
 			ui.Column(c.Key("tv-merged-foot")).Padding(18, inset, 32, inset).AlignItems(ui.Center).Children(func() {
@@ -1228,6 +1231,7 @@ func (a *app) tvVodGridMixed(c *ui.Context, t *tvApp, l *tvVodList, list *ui.Lis
 	cols := rrPosterCols(winW, inset)
 	nRows := (len(l.items) + cols - 1) / cols
 	list.KeepOffset = true
+	a.registerBackToTopList(list)
 	ui.List(c.Key("tv-search-grid"), list, nRows+1, func(row int) {
 		if row == nRows {
 			ui.Column(c.Key("tv-search-foot")).Padding(18, inset, 32, inset).AlignItems(ui.Center).Children(func() {
@@ -1316,6 +1320,7 @@ func (a *app) tvDiscoverView(c *ui.Context, t *tvApp) {
 	cols := rrPosterCols(winW, inset)
 	nRows := (len(items) + cols - 1) / cols
 	t.discList.KeepOffset = true
+	a.registerBackToTopList(&t.discList)
 	ui.List(c.Key("tv-disc-grid:"+t.discCatID+":"+t.discMood), &t.discList, nRows+1, func(row int) {
 		if row >= nRows-2 && t.discHasMore && t.discLoaded && !t.discLoading && t.discErr == "" {
 			a.tvLoadDiscover(false)
@@ -1475,6 +1480,7 @@ func (a *app) tvRemoteView(c *ui.Context, t *tvApp) {
 	}
 	entries := t.remoteEntries
 	t.remoteList.KeepOffset = true
+	a.registerBackToTopList(&t.remoteList)
 	ui.List(c.Key("tv-remote-list:"+lib.ID+":"+t.remotePath), &t.remoteList, len(entries), func(i int) {
 		e := entries[i]
 		row := ui.ButtonBase(c.Key(fmt.Sprintf("tv-rent:%d:%s", i, e.Path))).Row().Height(50).Margin(0, inset+barGutter, 6, inset).
@@ -1947,6 +1953,7 @@ func (a *app) tvLiveView(c *ui.Context, t *tvApp) {
 	cols := max(2, min(6, int((winW-contentLeft-inset*2-barGutter+12)/(220+12))))
 	nRows := (len(chs) + cols - 1) / cols
 	t.liveList.KeepOffset = true
+	a.registerBackToTopList(&t.liveList)
 	ui.List(c.Key(fmt.Sprintf("tv-live-grid:%d:%d", t.liveSrc, t.liveGroupIdx)), &t.liveList, nRows, func(row int) {
 		ui.Row(c).Padding(0, inset+barGutter, 12, inset).Gap(12).AlignItems(ui.Stretch).Children(func() {
 			for j := range cols {
@@ -2000,6 +2007,7 @@ func (a *app) tvMineView(c *ui.Context, t *tvApp) {
 	if t.store != nil {
 		hist, favs = t.store.History(), t.store.Favorites()
 	}
+	a.registerBackToTopScroll(&t.mineScroll)
 	ui.Scroll(c.Key("tv-mine")).Grow(1).TrackScroll(&t.mineScroll).Padding(14, inset+barGutter, 32, inset).Gap(26).Children(func() {
 		a.tvShelfHead(c, "继续观看", len(hist), func() {
 			if t.store != nil {

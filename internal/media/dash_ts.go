@@ -44,15 +44,19 @@ type tsSample struct {
 // samples into a single-program ISO/IEC 13818-1 MPEG-TS byte slice suitable for
 // native HLS playback on Windows Media Foundation and macOS AVFoundation.
 func muxDASHSegmentToTS(videoMeta *InitTrackMeta, videoSamples []fMP4Sample, audioMeta *InitTrackMeta, audioSamples []fMP4Sample) ([]byte, error) {
+	return new(tsMuxer).muxSegment(videoMeta, videoSamples, audioMeta, audioSamples)
+}
+
+func (m *tsMuxer) muxSegment(videoMeta *InitTrackMeta, videoSamples []fMP4Sample, audioMeta *InitTrackMeta, audioSamples []fMP4Sample) ([]byte, error) {
 	var videoStreamType byte
 	if videoMeta != nil {
-	switch videoMeta.Codec {
-	case "avc":
-		videoStreamType = tsStreamAVC
-	case "hevc":
-		videoStreamType = tsStreamHEVC
-	default:
-		return nil, errors.New("media: unsupported video codec for MPEG-TS mux: " + videoMeta.Codec)
+		switch videoMeta.Codec {
+		case "avc":
+			videoStreamType = tsStreamAVC
+		case "hevc":
+			videoStreamType = tsStreamHEVC
+		default:
+			return nil, errors.New("media: unsupported video codec for MPEG-TS mux: " + videoMeta.Codec)
 		}
 	} else if len(videoSamples) != 0 || audioMeta == nil {
 		return nil, errors.New("media: missing metadata for TS mux")
@@ -133,9 +137,7 @@ func muxDASHSegmentToTS(videoMeta *InitTrackMeta, videoSamples []fMP4Sample, aud
 	for _, a := range aItems {
 		estBytes += len(a.payload) + 32
 	}
-	m := &tsMuxer{
-		buf: make([]byte, 0, estBytes+4096),
-	}
+	m.buf = make([]byte, 0, estBytes+4096)
 	m.writePAT()
 	var audioStreamType byte
 	if hasAudio {
@@ -355,10 +357,10 @@ func (m *tsMuxer) writePMT(videoStreamType, audioStreamType byte) {
 	}
 	body := []byte{
 		0x00, 0x01, // program_number=1
-		0xC1,                                                 // version=0, current_next=1
-		0x00, 0x00,                                           // section_number, last_section_number
+		0xC1,       // version=0, current_next=1
+		0x00, 0x00, // section_number, last_section_number
 		0xE0 | byte(pcrPID>>8), byte(pcrPID),
-		0xF0, 0x00,                                           // program_info_length = 0
+		0xF0, 0x00, // program_info_length = 0
 	}
 	if videoStreamType != 0 {
 		body = append(body, videoStreamType, 0xE0|byte(tsPIDVideo>>8), byte(tsPIDVideo&0xFF), 0xF0, 0x00)
@@ -397,7 +399,7 @@ func (m *tsMuxer) writePSI(pid uint16, cc *byte, section []byte) {
 func (m *tsMuxer) writeVideoPES(pts, dts int64, isSync bool, payload []byte) {
 	var hdr [19]byte
 	hdr[0], hdr[1], hdr[2] = 0x00, 0x00, 0x01
-	hdr[3] = 0xE0 // video stream_id
+	hdr[3] = 0xE0               // video stream_id
 	hdr[4], hdr[5] = 0x00, 0x00 // unbounded PES length for video
 	hdr[6] = 0x80
 	var hdrLen int

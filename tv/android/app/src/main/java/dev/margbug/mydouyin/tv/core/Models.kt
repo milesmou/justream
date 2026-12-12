@@ -440,6 +440,7 @@ data class SearchSection(
     val items: List<MediaCard> = emptyList(),
     val error: String = "",
     val nextCursor: String = "",
+    val errorCode: String = "",
 ) {
     /** Stable key within a SearchResponse when a mode returns multiple categorized sections. */
     val sectionKey: String get() = if (kind.isEmpty()) source.id else "${source.id}:$kind"

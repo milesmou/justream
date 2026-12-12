@@ -291,11 +291,12 @@ type DanmakuItem struct {
 }
 
 type SearchSection struct {
-	Source Mode        `json:"source"`
-	Kind   string      `json:"kind,omitempty"`
-	Label  string      `json:"label"`
-	Items  []MediaCard `json:"items"`
-	Error  string      `json:"error"`
+	Source    Mode        `json:"source"`
+	Kind      string      `json:"kind,omitempty"`
+	Label     string      `json:"label"`
+	Items     []MediaCard `json:"items"`
+	Error     string      `json:"error"`
+	ErrorCode string      `json:"errorCode,omitempty"`
 	// NextCursor pages a single-mode search; "" when there is no more.
 	NextCursor string `json:"nextCursor,omitempty"`
 }

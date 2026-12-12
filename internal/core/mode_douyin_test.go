@@ -741,6 +741,32 @@ func TestDouyinSearchMultiPrimaryVerifyAndCursorPreservation(t *testing.T) {
 		}
 	})
 
+	t.Run("verification during top-up keeps page and blocks auxiliary requests", func(t *testing.T) {
+		calls := 0
+		api := &tracingDYAPI{videoPages: func(string) dy.Pager[dy.Video] {
+			return func() ([]dy.Video, error) {
+				calls++
+				switch calls {
+				case 1:
+					return makeDYVideos("v", 1, 5), nil
+				case 2:
+					return nil, dy.ErrVerify
+				default:
+					return makeDYVideos("v", 6, 1), nil
+				}
+			}
+		}}
+		m := newTestDYMode(t, api, true)
+		secs, err := m.SearchMulti(t.Context(), "分页", "")
+		if err != nil || len(secs) != 1 || len(secs[0].Items) != 5 || secs[0].ErrorCode != "need_companion" || secs[0].NextCursor == "" || api.usersCalls+api.liveCalls != 0 {
+			t.Fatalf("partial result=%+v err=%v calls=%v", secs, err, api.order)
+		}
+		next, err := m.SearchMulti(t.Context(), "分页", secs[0].NextCursor)
+		if err != nil || len(next) != 1 || len(next[0].Items) != 1 || next[0].Items[0].ID != "v6" {
+			t.Fatalf("retry=%+v err=%v", next, err)
+		}
+	})
+
 	t.Run("low-yield initial fetch keeps valid cursor if page 2 fails transiently", func(t *testing.T) {
 		calls := 0
 		api := &tracingDYAPI{
@@ -850,7 +876,7 @@ func TestDouyinMinePersonalCenterTabsAndPagination(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mine default: %v", err)
 	}
-	if len(p1.Filters) != 1 || p1.Filters[0].Key != "tab" || len(p1.Filters[0].Options) != 5 {
+	if len(p1.Filters) != 1 || p1.Filters[0].Key != "tab" || len(p1.Filters[0].Options) != 6 {
 		t.Fatalf("unexpected mine filters: %+v", p1.Filters)
 	}
 	if len(p1.Items) != 2 || p1.Items[0].ID != "user:sec-c1" || p1.Items[0].AuthorID != "sec-c1" || !p1.HasMore {
@@ -875,6 +901,10 @@ func TestDouyinMinePersonalCenterTabsAndPagination(t *testing.T) {
 		t.Fatalf("selfCalls after page 2 = %d, want 1", api.selfCalls)
 	}
 
+	public := makeDYVideos("visible-", 1, 2)
+	public[1].Public = true
+	api.myPostPages["sec-self"] = append(api.myPostPages["sec-self"], public)
+
 	// Verify likes, collect, watch_later, and posts tabs.
 	for _, tc := range []struct {
 		tab     string
@@ -885,6 +915,7 @@ func TestDouyinMinePersonalCenterTabsAndPagination(t *testing.T) {
 		{"collect", "col-1", 2},
 		{"watch_later", "wl-1", 2},
 		{"posts", "post-1", 4},
+		{"public_posts", "visible-2", 1},
 	} {
 		fp, err := m.Feed(t.Context(), FeedQuery{Channel: "mine", Filter: url.Values{"tab": {tc.tab}}})
 		if err != nil {

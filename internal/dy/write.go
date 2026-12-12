@@ -181,12 +181,15 @@ type PassportError struct {
 func (e *PassportError) Error() string        { return ErrVerifyPassport.Error() }
 func (e *PassportError) Is(target error) bool { return target == ErrVerifyPassport }
 
+// CanResend is false for IM. Its protobuf send must stay under user control.
+func (e *PassportError) CanResend() bool { return e.c != nil && e.js != "" }
+
 // Resend sends the held write once more from the page, as it is now, and
 // returns Douyin's answer when it took it. It does not wait for writeGate:
 // it runs while the verification panel holds the page, and Douyin's SDK
 // may keep the fetch pending until the user is through, as long as ctx.
 func (e *PassportError) Resend(ctx context.Context) ([]byte, error) {
-	if e.c.web == nil {
+	if !e.CanResend() || e.c.web == nil {
 		return nil, errNoWeb
 	}
 	b, err := e.c.web.Eval(ctx, e.js)
@@ -234,16 +237,23 @@ func (r writeReply) outcome() ([]byte, error) {
 	case r.Code != nil && *r.Code == 8:
 		return nil, ErrNeedLogin
 	}
+	if pe := passportDecision(r.Passport); pe != nil {
+		return nil, pe
+	}
+	return nil, errRetry
+}
+
+func passportDecision(raw string) *PassportError {
 	var d struct {
 		Flow  string `json:"account_flow"`
 		Event struct {
 			Scene string `json:"verify_scene"`
 		} `json:"event_params"`
 	}
-	if r.Passport != "" && json.Unmarshal([]byte(r.Passport), &d) == nil && d.Flow == "verify" {
-		return nil, &PassportError{Scene: d.Event.Scene, Decision: r.Passport}
+	if raw != "" && json.Unmarshal([]byte(raw), &d) == nil && d.Flow == "verify" {
+		return &PassportError{Scene: d.Event.Scene, Decision: raw}
 	}
-	return nil, errRetry
+	return nil
 }
 
 var errRetry = errors.New("retry")
@@ -347,16 +357,13 @@ return { http: r.status, code, text: code === 0 ? t : t.slice(0, 300), passport:
 // iframe#nocaptcha-container (src …/rc-verifycenter/rmc-nocaptcha/…), which is
 // no captcha: only the captcha's own iframe (…/verifycenter/captcha/v2) or its
 // frameless wrapper counts (2026-11-24, measured on www.douyin.com and signPage).
-func (c *Client) pageGet(path, query string) ([]byte, error) {
+func (c *Client) pageGet(path, query string, eval func(context.Context, string) ([]byte, error)) ([]byte, error) {
 	writeGate.lock(true)
 	defer writeGate.unlock()
-	if c.web == nil {
-		return nil, ErrVerify
-	}
 	args, _ := json.Marshal("https://www.douyin.com" + pagePath(path, query))
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	b, err := c.web.Eval(ctx, "const url = "+string(args)+`;
+	b, err := eval(ctx, "const url = "+string(args)+`;
 const capEl = document.getElementById("captcha_container");
 const capBefore = capEl ? capEl.childElementCount : 0;
 const bodyBefore = document.body ? document.body.childElementCount : 0;

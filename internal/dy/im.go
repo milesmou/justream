@@ -3,6 +3,7 @@ package dy
 import (
 	"bytes"
 	"cmp"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,19 +103,30 @@ func uvarint(b []byte) (uint64, int) {
 	return 0, 0
 }
 
-// imCall sends the IM command cmd with its body, a message, and returns the
-// reply's body for it.
-func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
-	req := pb(nil).uint(1, uint64(cmd)).uint(2, uint64(10000+c.imSeq.Add(1))).str(3, "0.1.8").str(4, "").
-		uint(5, 3).uint(6, 1).str(7, "0d50935:feat/pc-im-group").bytes(8, pb(nil).bytes(cmd, body)).
+func imRequest(cmd int, seq, inboxType uint64, body pb) pb {
+	req := pb(nil).uint(1, uint64(cmd)).uint(2, seq).str(3, "0.1.8").str(4, "").
+		uint(5, 3).uint(6, inboxType).str(7, "0d50935:feat/pc-im-group").bytes(8, pb(nil).bytes(cmd, body)).
 		str(9, "0").str(11, "douyin_pc").str(14, "360000")
 	for _, kv := range [][2]string{{"session_aid", "6383"}, {"session_did", "0"}, {"app_name", "douyin_pc"},
 		{"priority_region", "cn"}, {"user_agent", ua}, {"cookie_enabled", "true"},
 		{"browser_language", "zh-CN"}, {"browser_platform", "MacIntel"}} {
 		req = req.bytes(15, pb(nil).str(1, kv[0]).str(2, kv[1]))
 	}
-	req = req.uint(18, 1).str(21, "douyin_web").str(22, "web_sdk")
+	return req.uint(18, 1).str(21, "douyin_web").str(22, "web_sdk")
+}
 
+// imCall sends the IM command cmd with its body, a message, and returns the
+// reply's body for it.
+func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
+	req := imRequest(cmd, uint64(10000+c.imSeq.Add(1)), 1, body)
+	b, err := c.imPost(path, req, c.requestCookies())
+	if err != nil {
+		return nil, err
+	}
+	return imReply(path, cmd, b)
+}
+
+func (c *Client) imPost(path string, req []byte, session login) ([]byte, error) {
 	hr, err := http.NewRequest("POST", "https://imapi.douyin.com"+path, bytes.NewReader(req))
 	if err != nil {
 		return nil, err
@@ -123,9 +135,24 @@ func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
 	hr.Header.Set("Accept", "application/x-protobuf")
 	hr.Header.Set("User-Agent", ua)
 	hr.Header.Set("Referer", "https://www.douyin.com/")
-	hr.Header.Set("Cookie", c.requestCookies().cookie)
+	hr.Header.Set("Cookie", session.cookie)
+	if path == "/v1/message/send" {
+		hr.Header.Set("Origin", "https://www.douyin.com")
+		q := url.Values{}
+		if session.msToken != "" {
+			q.Set("msToken", session.msToken)
+		}
+		if session.verifyFp != "" {
+			q.Set("verifyFp", session.verifyFp)
+			q.Set("fp", session.verifyFp)
+		}
+		hr.URL.RawQuery = q.Encode()
+	}
 	resp, err := c.http.Do(hr)
 	if err != nil {
+		if path == "/v1/message/send" {
+			return nil, errors.New("私信发送结果未确认，请稍后刷新私信确认")
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -133,9 +160,27 @@ func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if path == "/v1/message/send" {
+		if pe := passportDecision(resp.Header.Get("X-Tt-Verify-Passport-Decision")); pe != nil {
+			return nil, pe
+		}
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, ErrNeedLogin
+	}
+	if resp.Header.Get("X-Vc-Bdturing-Parameters") != "" {
+		return nil, ErrVerify
+	}
 	if resp.StatusCode != 200 {
+		if path == "/v1/message/send" {
+			return nil, fmt.Errorf("私信发送失败（HTTP %d）", resp.StatusCode)
+		}
 		return nil, fmt.Errorf("dy: %s %s", path, resp.Status)
 	}
+	return b, nil
+}
+
+func imReply(path string, cmd int, b []byte) ([]byte, error) {
 	fs, err := fields(b)
 	if err != nil {
 		return nil, fmt.Errorf("dy: %s: %w", path, err)
@@ -167,10 +212,16 @@ func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
 // holds of it, oldest first. A group chat's Peer is the group, its name and
 // picture, with no ID.
 type Chat struct {
-	ID    string
-	Group bool
-	Peer  User
-	Msgs  []Message
+	ownerUID     string
+	ownerSession string
+	fileBlocked  bool
+	ID           string
+	ShortID      uint64
+	InboxType    uint64
+	Ticket       string
+	Group        bool
+	Peer         User
+	Msgs         []Message
 }
 
 // Message is a direct message. Tip marks Douyin's own notes in a chat, as
@@ -205,6 +256,7 @@ type Share struct {
 // with its recent messages. It marks nothing read.
 // shortcut: only the messages the inbox's first sync carries; older ones need get_by_conversation (cmd 301), whose fields past the anchor are not read off yet.
 func (c *Client) Chats() ([]Chat, error) {
+	owner := imSession(c.cookies())
 	me, err := c.Self()
 	if err != nil {
 		return nil, err
@@ -238,6 +290,9 @@ func (c *Client) Chats() ([]Chat, error) {
 					return nil, err
 				}
 				if i, ok := byID[ch.ID]; ok {
+					chats[i].ShortID = cmp.Or(chats[i].ShortID, ch.ShortID)
+					chats[i].InboxType = cmp.Or(chats[i].InboxType, ch.InboxType)
+					chats[i].Ticket = cmp.Or(chats[i].Ticket, ch.Ticket)
 					chats[i].Msgs = append(chats[i].Msgs, ch.Msgs...)
 				} else {
 					byID[ch.ID] = len(chats)
@@ -254,10 +309,166 @@ func (c *Client) Chats() ([]Chat, error) {
 		}
 	}
 	for i := range chats {
+		chats[i].ownerUID, chats[i].ownerSession = me.UID, owner
 		sort.SliceStable(chats[i].Msgs, func(a, b int) bool { return chats[i].Msgs[a].Time.Before(chats[i].Msgs[b].Time) })
 	}
 	sort.SliceStable(chats, func(a, b int) bool { return last(chats[a]).After(last(chats[b])) })
 	return chats, c.names(chats)
+}
+
+// SendDirectMessage sends one plain-text message using the conversation’s login.
+// A failed or ambiguous response is returned to the caller without a resend.
+func (c *Client) SendDirectMessage(ch Chat, text string) (Message, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Message{}, errors.New("请输入私信内容")
+	}
+	content, _ := json.Marshal(struct {
+		Text          string    `json:"text"`
+		AweType       int       `json:"aweType"`
+		MentionUsers  [0]string `json:"mention_users"`
+		RichTextInfos [0]string `json:"richTextInfos"`
+	}{Text: text, AweType: 700})
+	return c.sendIM(ch, 7, content, Message{Text: text}, newIMID())
+}
+
+func newIMID() string {
+	var id [16]byte
+	rand.Read(id[:])
+	id[6] = (id[6] & 0x0f) | 0x40
+	id[8] = (id[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
+func (c *Client) sendIM(ch Chat, kind uint64, content []byte, sent Message, clientMsgID string) (Message, error) {
+	if ch.ID == "" || ch.ShortID == 0 {
+		return Message{}, errors.New("当前会话暂不支持回复")
+	}
+	writeGate.lock(true)
+	defer writeGate.unlock()
+	now := time.Now()
+	req := buildSendMessageRequest(ch, uint64(10000+c.imSeq.Add(1)), clientMsgID, kind, content, now)
+	session := c.cookies()
+	if !ch.sameLogin(session) {
+		return Message{}, ErrNeedLogin
+	}
+	b, err := c.imPost("/v1/message/send", req, session)
+	if err != nil {
+		return Message{}, err
+	}
+	if err := parseSendMessageResponse(b); err != nil {
+		return Message{}, err
+	}
+	sent.Mine, sent.Time = true, now
+	return sent, nil
+}
+
+func buildSendMessageRequest(ch Chat, seq uint64, clientMsgID string, kind uint64, content []byte, now time.Time) pb {
+	conversationType := uint64(1)
+	if ch.Group {
+		conversationType = 2
+	}
+	msg := pb(nil).str(1, ch.ID).uint(2, conversationType).uint(3, ch.ShortID).bytes(4, content)
+	for _, kv := range [][2]string{
+		{"s:mentioned_users", ""}, {"s:client_message_id", clientMsgID}, {"s:stime", strconv.FormatInt(now.UnixMilli(), 10)},
+	} {
+		msg = msg.bytes(5, pb(nil).str(1, kv[0]).str(2, kv[1]))
+	}
+	msg = msg.uint(6, kind)
+	if ch.Ticket != "" {
+		msg = msg.str(7, ch.Ticket)
+	}
+	return imRequest(100, seq, ch.InboxType, msg.str(8, clientMsgID))
+}
+
+func parseSendMessageResponse(b []byte) error {
+	if len(b) == 0 {
+		return errors.New("抖音返回空响应，请稍后刷新私信确认")
+	}
+	fs, err := fields(b)
+	if err != nil {
+		return err
+	}
+	var status uint64
+	var statusMsg string
+	var body []byte
+	for _, f := range fs {
+		switch f.n {
+		case 3:
+			status = f.v
+		case 4:
+			statusMsg = string(f.raw)
+		case 6:
+			body = f.raw
+		}
+	}
+	if status == 8 {
+		return ErrNeedLogin
+	}
+	if status != 0 {
+		if statusMsg != "" {
+			return errors.New(statusMsg)
+		}
+		return fmt.Errorf("私信发送失败（状态 %d）", status)
+	}
+	inner, err := fields(body)
+	if err != nil {
+		return err
+	}
+	var hasInfo bool
+	var messageID, messageStatus uint64
+	var extraInfo string
+	for _, f := range inner {
+		if f.n != 100 {
+			continue
+		}
+		hasInfo = true
+		info, err := fields(f.raw)
+		if err != nil {
+			return err
+		}
+		for _, x := range info {
+			switch x.n {
+			case 1:
+				messageID = x.v
+			case 3:
+				messageStatus = x.v
+			case 6:
+				extraInfo = string(x.raw)
+			}
+		}
+	}
+	if !hasInfo {
+		return errors.New("私信发送结果未确认，请稍后刷新私信确认")
+	}
+	if extraInfo != "" {
+		var extra struct {
+			Code *int   `json:"status_code"`
+			Msg  string `json:"status_msg"`
+		}
+		if err := json.Unmarshal([]byte(extraInfo), &extra); err != nil {
+			if msg := strings.TrimSpace(extraInfo); msg != "" {
+				return errors.New(msg)
+			}
+			return err
+		}
+		if extra.Code != nil {
+			switch *extra.Code {
+			case 0, 8101, 7174:
+			case 8:
+				return ErrNeedLogin
+			default:
+				if extra.Msg != "" {
+					return errors.New(extra.Msg)
+				}
+				return fmt.Errorf("私信发送失败（code %d）", *extra.Code)
+			}
+		}
+	}
+	if messageID == 0 && messageStatus != 0 {
+		return fmt.Errorf("私信发送被拒绝（状态 %d）", messageStatus)
+	}
+	return nil
 }
 
 func last(ch Chat) time.Time {
@@ -288,13 +499,18 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 		if err != nil {
 			return ch, err
 		}
-		if g, ok, _ := groupInfo(info); ok {
+		if g, ok, allowed, _ := groupInfo(info); ok {
+			ch.fileBlocked = !allowed
 			ch.Group, ch.Peer = true, User{Name: cmp.Or(g.Name, "群聊"), Avatar: g.Avatar}
 		}
 		for _, x := range info {
 			switch x.n {
 			case 1:
 				ch.ID = string(x.raw)
+			case 2:
+				ch.ShortID = x.v
+			case 4:
+				ch.Ticket = string(x.raw)
 			case 6:
 				people, _ := fields(x.raw)
 				for _, who := range people {
@@ -318,6 +534,8 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 						ch.Peer.ID = sec
 					}
 				}
+			case 9:
+				ch.InboxType = x.v
 			}
 		}
 	}
@@ -361,6 +579,7 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 			Cover     addr   `json:"cover_url"`
 			Comment   string // a shared comment's, on the work
 			Commenter string `json:"comment_user_name"`
+			FileName  string `json:"name"`
 			AweType   int    `json:"aweType"`
 			Name      string `json:"display_name"`
 			Width     int    `json:"width"`
@@ -380,6 +599,12 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 		switch {
 		case kind == 1 || body.Tips != "":
 			m.Tip, m.Text = true, body.Tips
+		case kind == 27:
+			m.Text = "[图片]"
+		case kind == 30:
+			m.Text = "[视频]"
+		case kind == 150:
+			m.Text = strings.TrimSpace("[文件] " + body.FileName)
 		case kind == 5 || kind == 51 || body.AweType >= 500 && body.AweType <= 508 || body.AweType == 510:
 			m.Text = strings.TrimSpace("[表情] " + body.Name)
 			var urls []string
@@ -446,6 +671,7 @@ func (c *Client) names(chats []Chat) error {
 	name := func(u *User) {
 		if got, ok := users[u.ID]; ok {
 			u.Name, u.Avatar = got.Nickname, got.Avatar.first()
+			u.UID, u.FollowStatus = string(got.UID), got.FollowStatus
 		}
 	}
 	for i := range chats {
@@ -461,10 +687,9 @@ func (c *Client) names(chats []Chat) error {
 // its short ID (2), its type (3), 2 for a group, whether the user is in it
 // (8), and its core info (50), with the name (5), the icon (7) and ext (11),
 // whose a:ab_avatar the web page shows before the icon. ok is false for a
-// conversation not a group; shareable is whether Douyin's share panel lists
-// it, not for one the user left, a banned one (a:s_banned) nor one of group
-// type 1021 (the page's ShareContent and IM chunks, 2026-12-04).
-func groupInfo(info []field) (g Sharee, ok, shareable bool) {
+// conversation not a group; files require membership without a ban.
+// The share panel additionally excludes group type 1021.
+func groupInfo(info []field) (g Sharee, ok, files, shareable bool) {
 	var icon string
 	var member bool
 	ext := map[string]string{}
@@ -501,7 +726,8 @@ func groupInfo(info []field) (g Sharee, ok, shareable bool) {
 		}
 	}
 	g.Group, g.Avatar = true, cmp.Or(ext["a:ab_avatar"], icon)
-	return g, ok, ok && member && ext["a:s_banned"] != "1" && ext["a:s_group_type"] != "1021"
+	files = ok && member && ext["a:s_banned"] != "1"
+	return g, ok, files, files && ext["a:s_group_type"] != "1021"
 }
 
 // imGroups asks for the group chats with the given short IDs
@@ -536,7 +762,7 @@ func (c *Client) imGroups(shortIDs []string) (map[string]Sharee, error) {
 		if err != nil {
 			return out, err
 		}
-		if g, ok, shareable := groupInfo(info); ok && shareable && g.Name != "" {
+		if g, ok, _, shareable := groupInfo(info); ok && shareable && g.Name != "" {
 			out[g.ID] = g
 		}
 	}

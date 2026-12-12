@@ -272,8 +272,11 @@ func (b *biliMode) mine(ctx context.Context, svc bili.Service) (FeedPage, error)
 func (b *biliMode) dynamicCards(vs []bili.Video) []MediaCard {
 	out := make([]MediaCard, 0, len(vs))
 	for _, v := range vs {
-		if v.BVID != "" {
+		if v.BVID != "" || v.EPID > 0 {
 			c := b.videoCard(v)
+			if v.EPID > 0 {
+				c.ID, c.Ref, c.Badge = "ep"+strconv.FormatInt(v.EPID, 10), v.EPID, v.TName
+			}
 			if c.Badge == "" && v.TName == "转发" {
 				c.Badge = "转发"
 			}
