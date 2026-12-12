@@ -46,6 +46,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
@@ -71,6 +73,7 @@ class PlaybackController(
     /** Live stream suffered chronic buffering stalls after rendering frames: return true if the owner downgraded. */
     private val onLiveStall: () -> Boolean = { false },
     private val clockMs: () -> Long = { SystemClock.uptimeMillis() },
+    private val onVodRecovery: (PlayRequest, Int) -> Boolean = { _, _ -> false },
 ) {
     var player: ExoPlayer? by mutableStateOf(null)
         private set
@@ -115,12 +118,17 @@ class PlaybackController(
     private var resumePlaying = true
     private var firstFrameAnchorMs = 0L
     private var progressJob: Job? = null
+    private val reportMutex = Mutex()
+    private val vodRecovery = VodRecovery()
+    internal var progressRevision by mutableStateOf(0)
+        private set
     private var firstFrameJob: Job? = null
     private data class QueuedNext(
         val forSessionId: String,
         val session: PlaySession,
         val request: PlayRequest,
         val queuedInPlayer: Boolean,
+        val manualExit: EpisodeExit? = null,
     )
 
     private var liveSocket: WebSocket? = null
@@ -148,10 +156,12 @@ class PlaybackController(
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
+            if (!playing) vodRecovery.resetObservation()
             if (!switching) isPlaying = playing
             syncAudioService()
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) vodRecovery.resetObservation()
             if (!switching && !playWhenReady) isPlaying = false
             syncAudioService()
         }
@@ -171,7 +181,7 @@ class PlaybackController(
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
                 reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
             ) return
-            commitSeamlessTransition(p, next)
+            commitSeamlessTransition(p, next, reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         }
         override fun onRenderedFirstFrame() {
             onFirstFrameRendered()
@@ -285,6 +295,7 @@ class PlaybackController(
             previous.source == session.source &&
             previous.id == session.id
         val sameEpisode = sameItem && previous.currentEpisodeIndex == session.currentEpisodeIndex
+        if (!sameEpisode) vodRecovery.reset() else vodRecovery.resetObservation()
         val keepRendered = !switching &&
             renderedFirstFrame &&
             sameEpisode &&
@@ -320,7 +331,7 @@ class PlaybackController(
     }
 
     fun close() {
-        if (!switching) reportProgress(flush = true)
+        if (!switching && !endedFired) reportProgress(flush = true)
         progressJob?.cancel()
         firstFrameJob?.cancel()
         firstFrameJob = null
@@ -386,8 +397,39 @@ class PlaybackController(
                 return
             }
         }
+        val recoverable = when (e.errorCode) {
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED -> true
+            else -> false
+        }
+        if (recoverable && recoverVod()) return
         error = "播放失败：${e.errorCodeName}"
         syncAudioService()
+    }
+
+    private fun recoverVod(): Boolean {
+        val r = request ?: return false
+        if (switching || pausedForSleep || endedFired || player?.playWhenReady != true ||
+            session?.isLive != false || r.source == Mode.XIMALAYA
+        ) return false
+        return vodRecovery.tryRecover { onVodRecovery(r, (positionMs().coerceAtLeast(0) / 1000).toInt()) }
+    }
+
+    private fun checkVodStall(p: ExoPlayer, position: Long): Boolean {
+        if (switching || endedFired || pausedForSleep || !p.playWhenReady || error != null ||
+            session?.source == Mode.XIMALAYA
+        ) {
+            vodRecovery.resetObservation()
+            return false
+        }
+        val frames = if (p.isPlaying && renderedFirstFrame && p.videoSize.width > 0) {
+            p.videoDecoderCounters?.apply { ensureUpdated() }?.renderedOutputBufferCount
+        } else null
+        if (!vodRecovery.stalled(clockMs(), p.playbackState == Player.STATE_BUFFERING, position, frames)) return false
+        return recoverVod()
     }
 
     internal fun checkLiveStall(playbackState: Int, playWhenReady: Boolean, nowMs: Long = clockMs()): Boolean {
@@ -418,7 +460,7 @@ class PlaybackController(
             if (p != null) {
                 resumeAtMs = p.currentPosition
                 resumePlaying = p.playWhenReady
-                if (!switching) reportProgress(flush = true)
+                if (!switching && !endedFired) reportProgress(flush = true)
             }
             syncAudioService()
             return
@@ -428,7 +470,7 @@ class PlaybackController(
         if (p != null) {
             resumeAtMs = p.currentPosition
             resumePlaying = p.playWhenReady
-            if (!switching) reportProgress(flush = true)
+            if (!switching && !endedFired) reportProgress(flush = true)
             p.release()
             player = null
             renderedFirstFrame = false
@@ -537,22 +579,25 @@ class PlaybackController(
         if (switching || !next.queuedInPlayer || next.session.currentEpisodeIndex != targetEpisodeIndex) return false
         val p = player ?: return false
         if (p.mediaItemCount <= 1) return false
+        // ExoPlayer already points at the next item when the transition callback runs.
+        queuedNext = next.copy(manualExit = EpisodeExit(positionMs(), durationMs(), false))
         p.seekToNextMediaItem()
         p.playWhenReady = true
         return true
     }
 
-    private fun commitSeamlessTransition(p: ExoPlayer, next: QueuedNext) {
+    private fun commitSeamlessTransition(p: ExoPlayer, next: QueuedNext, automatic: Boolean) {
         val previous = session
         val previousRequest = request
-        if (previous != null && previousRequest != null) {
-            val prevDur = previous.durationSec.takeIf { it > 0 }
+        if (previous != null && previousRequest != null && !endedFired) {
+            val exit = episodeExit(automatic, previous.durationSec, next.manualExit)
             reportProgress(
-                finished = true,
+                finished = exit.finished,
+                flush = true,
                 sessionOverride = previous,
                 requestOverride = previousRequest,
-                positionSecOverride = prevDur,
-                durationSecOverride = prevDur,
+                positionSecOverride = (exit.positionMs / 1000).toInt(),
+                durationSecOverride = (exit.durationMs / 1000).toInt(),
             )
         }
         queuedNext = null
@@ -560,6 +605,7 @@ class PlaybackController(
             p.removeMediaItem(0)
         }
         replaceCoreSession(next.session.sessionId)
+        vodRecovery.reset()
         session = next.session
         request = next.request
         switching = false
@@ -635,7 +681,7 @@ class PlaybackController(
         buffering = false
         if (p != null) {
             resumeAtMs = p.currentPosition
-            if (!switching) reportProgress(flush = true)
+            if (!switching && !endedFired) reportProgress(flush = true)
             p.playWhenReady = false
             if (suspendedInBackground) {
                 p.release()
@@ -700,12 +746,18 @@ class PlaybackController(
         val p = player ?: return
         val dur = p.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
         p.seekTo((p.currentPosition + seconds * 1000L).coerceIn(0, dur))
+        progressRevision++
+        vodRecovery.resetObservation()
     }
 
     fun seekTo(positionMs: Long) {
         if (session?.isLive != false) return
         val duration = durationMs()
-        if (duration > 0) player?.seekTo(positionMs.coerceIn(0, duration))
+        if (duration > 0) {
+            player?.seekTo(positionMs.coerceIn(0, duration))
+            progressRevision++
+            vodRecovery.resetObservation()
+        }
     }
 
     fun setPlaybackSpeed(value: Float) {
@@ -887,11 +939,12 @@ class PlaybackController(
                 // Skip the outro: treat reaching it like the end.
                 val dur = durationMs()
                 val pos = p.currentPosition
+                if (!s.isLive && checkVodStall(p, pos)) continue
                 if (!switching) onProgressTick(s, pos, dur)
                 if (!s.isLive && settings().skipIntroOutro && s.skipOutroSec > 0 && dur > 0 &&
                     pos >= dur - s.skipOutroSec * 1000L
                 ) fireEnded()
-                if (++ticks % 15 == 0 && p.isPlaying) reportProgress()
+                if (++ticks % 15 == 0 && p.isPlaying && !switching && !endedFired && session === s) reportProgress()
             }
         }
     }
@@ -944,7 +997,10 @@ class PlaybackController(
             card = card,
         )
         scope.launch {
-            runCatching { c.reportProgress(report) }.onFailure { Log.w("Playback", "progress report failed: ${it.message}") }
+            // Serialize requests before they reach the core, including episode boundaries.
+            reportMutex.withLock {
+                runCatching { c.reportProgress(report) }.onFailure { Log.w("Playback", "progress report failed: ${it.message}") }
+            }
         }
     }
 

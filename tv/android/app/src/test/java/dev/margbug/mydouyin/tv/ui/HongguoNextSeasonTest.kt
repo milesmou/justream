@@ -1,5 +1,6 @@
 package dev.margbug.mydouyin.tv.ui
 
+import androidx.media3.common.PlaybackException
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
@@ -10,6 +11,7 @@ import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.core.ProgressReport
 import dev.margbug.mydouyin.tv.core.Route
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
@@ -42,6 +44,7 @@ import org.robolectric.shadows.ShadowLooper
 class HongguoNextSeasonTest {
 
     private lateinit var server: MockWebServer
+    private val progressReports = CopyOnWriteArrayList<ProgressReport>()
     private val playRequests = CopyOnWriteArrayList<PlayRequest>()
     private val detailRequests = CopyOnWriteArrayList<String>()
     private val deletedSessions = CopyOnWriteArrayList<String>()
@@ -114,6 +117,10 @@ class HongguoNextSeasonTest {
                     return MockResponse().setResponseCode(204)
                 }
                 return when (path) {
+                    "/api/v1/play/progress" -> {
+                        progressReports.add(CoreJson.decodeFromString<ProgressReport>(request.body.readUtf8()))
+                        MockResponse().setResponseCode(200).setBody("{}")
+                    }
                     "/api/v1/play" -> {
                         val req = CoreJson.decodeFromString<PlayRequest>(request.body.readUtf8())
                         playRequests.add(req)
@@ -414,6 +421,82 @@ class HongguoNextSeasonTest {
         // Opening Ep 2 immediately triggers prefetch for Ep 3.
         waitUntil { playRequests.any { it.id == "1001" && it.episodeIndex == 2 && it.episodeId == "s1-ep-3" } }
         assertEquals(1, playRequests.count { it.id == "1001" && it.episodeIndex == 1 })
+    }
+
+    @Test
+    fun manualAdvanceIntoBufferedEpisodeSavesActualPosition() {
+        val vm = createReadyVm()
+        val first = season2Session.copy(durationSec = 100)
+        val second = first.copy(sessionId = "buffered", currentEpisodeIndex = 1)
+        val request = PlayRequest(first.source, first.id)
+        try {
+            vm.intent(UiIntent.PlayShort)
+            vm.playback.open(first, request, startAtSec = 65)
+            vm.playback.queueNext(first.sessionId, second, request.copy(episodeIndex = 1), true)
+            assertTrue(vm.playback.tryAdvanceToQueuedNext(1))
+            waitUntil { progressReports.isNotEmpty() }
+            val report = progressReports.first()
+            assertEquals(0, report.episodeIndex)
+            assertEquals(65, report.positionSec)
+            assertFalse(report.finished)
+            assertTrue(report.flush)
+            assertEquals(1, vm.playback.session?.currentEpisodeIndex)
+        } finally {
+            vm.playback.close()
+        }
+    }
+
+    @Test
+    fun expiredVodUrlReopensAtSamePositionWithBoundedRetries() {
+        val vm = createReadyVm()
+        val first = season2Session.copy(durationSec = 100, episodes = emptyList())
+        val request = PlayRequest(first.source, first.id)
+        val failure = PlaybackException("expired", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        playResponder = { first.copy(sessionId = "renewed-${playRequests.size}") }
+        try {
+            vm.intent(UiIntent.PlayShort)
+            vm.playback.open(first, request, startAtSec = 37)
+            repeat(2) { index ->
+                vm.playback.handlePlayerError(failure)
+                waitUntil { vm.playback.session?.sessionId == "renewed-${index + 1}" }
+                assertEquals(37000L, vm.playback.positionMs())
+            }
+            vm.playback.handlePlayerError(failure)
+            assertTrue(vm.playback.error != null)
+            assertEquals(2, playRequests.size)
+        } finally {
+            vm.playback.close()
+        }
+    }
+
+    @Test
+    fun consecutiveEpisodesKeepProgressOrderedAndReleaseOldSessions() {
+        val vm = createReadyVm()
+        val episodes = List(24) { Episode(index = it, id = "ep-$it", title = "第$it") }
+        playResponder = { req ->
+            season2Session.copy(
+                id = req.id, sessionId = "chain-${req.episodeIndex}",
+                episodes = episodes, currentEpisodeIndex = req.episodeIndex, durationSec = 100,
+            )
+        }
+        try {
+            vm.openCard(season1Card, listOf(season1Card))
+            for (index in 0 until episodes.lastIndex) {
+                waitUntil {
+                    vm.playback.session?.currentEpisodeIndex == index &&
+                        prefetchedMap(vm).values.any { it.currentEpisodeIndex == index + 1 }
+                }
+                vm.playback.onFirstFrameRendered()
+                vm.playEpisode(index + 1)
+            }
+            waitUntil { progressReports.size >= episodes.lastIndex && deletedSessions.size >= episodes.lastIndex }
+            assertEquals((0 until episodes.lastIndex).toList(), progressReports.map { it.episodeIndex })
+            assertTrue(progressReports.all { it.flush && !it.finished })
+            assertTrue((0 until episodes.lastIndex).all { "chain-$it" in deletedSessions })
+            assertEquals(episodes.size, playRequests.size)
+        } finally {
+            vm.playback.close()
+        }
     }
 
     @Test

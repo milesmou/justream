@@ -490,25 +490,20 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
 
 @Composable
 private fun rememberPlaybackPosition(pb: PlaybackController, sessionId: String): Long {
-    var pos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(sessionId) {
-        while (true) {
-            pos = pb.positionMs()
-            delay(250)
-        }
-    }
-    return pos
+    return rememberPlaybackProgress(pb, sessionId).positionMs
 }
 
 private data class PlaybackProgress(val positionMs: Long, val durationMs: Long)
 
 @Composable
-private fun rememberPlaybackProgress(pb: PlaybackController, sessionId: String, seekRevision: Int = 0): PlaybackProgress {
+private fun rememberPlaybackProgress(pb: PlaybackController, sessionId: String, controlsVisible: Boolean = true): PlaybackProgress {
     var progress by remember(sessionId) { mutableStateOf(PlaybackProgress(pb.positionMs(), pb.durationMs())) }
-    LaunchedEffect(sessionId, seekRevision) {
+    val playing = pb.isPlaying
+    LaunchedEffect(sessionId, pb.player, pb.progressRevision, playing, pb.buffering, controlsVisible) {
         while (true) {
             progress = PlaybackProgress(pb.positionMs(), pb.durationMs())
-            delay(250)
+            if (!playing) break
+            delay(if (controlsVisible) 250L else 750L)
         }
     }
     return progress
@@ -1376,15 +1371,13 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 )
             }
             val canShowProgress = session != null && !session.isLive
-            var seekRevision by remember(session?.sessionId) { mutableIntStateOf(0) }
-            val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, seekRevision) else PlaybackProgress(0L, 0L)
+            val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, docked) else PlaybackProgress(0L, 0L)
             val durationMs = progress.durationMs
             val hasProgress = canShowProgress && durationMs > 0L
             var pointerSeekMs by remember(session?.sessionId) { mutableStateOf<Long?>(null) }
             val displayPositionMs = pointerSeekMs ?: progress.positionMs
             fun seekToPosition(targetMs: Long) {
                 pb.seekTo(targetMs)
-                seekRevision++
             }
             val chrome = rememberChromeVisible(vm, pinned = docked || drawer || options || pointerSeekMs != null)
             val expandProgress = !drawer && !options && chrome
@@ -1462,14 +1455,12 @@ private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
     var lock by rememberSaveable { mutableStateOf(TouchLock.OPEN) }
     val showControls = !lock.locked && !drawer && !options && (chrome || state.phase == ShortPhase.ACTION_DOCK)
     val canShowProgress = session != null && !session.isLive
-    var seekRevision by remember(session?.sessionId) { mutableIntStateOf(0) }
-    val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, seekRevision) else PlaybackProgress(0L, 0L)
+    val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, showControls) else PlaybackProgress(0L, 0L)
     val positionMs = progress.positionMs
     val durationMs = progress.durationMs
     val hasProgress = canShowProgress && durationMs > 0L
     fun seekToPosition(targetMs: Long) {
         pb.seekTo(targetMs)
-        seekRevision++
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val portrait = maxHeight >= maxWidth

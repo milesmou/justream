@@ -1468,12 +1468,13 @@ func (h *hongguoMode) Report(ctx context.Context, r ProgressReport) error {
 	if r.Finished && uploadPos <= 0 && dur > 0 {
 		uploadPos = dur
 	}
-	if err := h.hist.RecordProgress(s, ep, uploadPos); err != nil {
-		return err
-	}
 	if r.Finished && r.EpisodeIndex == len(eps)-1 {
-		h.hist.FinishSeriesAsync(s.ID, ep.ID)
-		_ = h.hist.Flush()
+		err = h.hist.RecordFinishedSeries(s, ep)
+	} else {
+		err = h.hist.RecordProgress(s, ep, uploadPos)
+	}
+	if err != nil {
+		return err
 	}
 	if !h.signedIn() || (uploadPos <= 0 && !r.Finished) {
 		return nil

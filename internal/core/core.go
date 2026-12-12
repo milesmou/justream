@@ -64,7 +64,8 @@ type Core struct {
 
 	// profileMu keeps users of an adapter's profile files out of a companion
 	// import, from the old adapters' final flush through the last file write.
-	profileMu sync.RWMutex
+	profileMu     sync.RWMutex
+	progressQueue progressQueue
 
 	api    *http.Server
 	remote *http.Server

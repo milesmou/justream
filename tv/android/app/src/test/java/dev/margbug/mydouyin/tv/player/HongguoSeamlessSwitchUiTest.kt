@@ -30,6 +30,9 @@ import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.remote.KeyInput
+import dev.margbug.mydouyin.tv.remote.KeyPhase
+import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.AppRoot
 import dev.margbug.mydouyin.tv.ui.AppViewModel
@@ -351,9 +354,16 @@ class HongguoSeamlessSwitchUiTest {
         composeRule.runOnIdle { vm.playback.onFirstFrameRendered() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(SHORT_STAGE_COVER_TAG).assertDoesNotExist()
-        composeRule.onNodeWithText("第 1 / 3 集").assertExists()
+        fun checkEpisodeLabel(label: String) {
+            composeRule.onNodeWithText(label).assertDoesNotExist()
+            composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
+            composeRule.onNodeWithText(label).assertExists()
+            composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+            composeRule.onNodeWithText(label).assertDoesNotExist()
+        }
+        checkEpisodeLabel("第 1 / 3 集")
 
-        // In-series Episode 2 handoff on TV: no cover flash, episode indicator updates immediately.
+        // In-series handoff keeps the frame and updates the menu's episode indicator.
         composeRule.runOnIdle {
             fakePlayer.positionMs = 0L
             fakePlayer.durationMs = 150_000L
@@ -366,7 +376,7 @@ class HongguoSeamlessSwitchUiTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(SHORT_STAGE_COVER_TAG).assertDoesNotExist()
-        composeRule.onNodeWithText("第 2 / 3 集").assertExists()
+        checkEpisodeLabel("第 2 / 3 集")
 
         // Switching to a different video card on TV restores the #265 opaque cover.
         composeRule.runOnIdle { vm.playback.prepareSwitch(otherDramaCard) }

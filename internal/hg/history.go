@@ -192,7 +192,7 @@ func NewHistoryStore(path string) (*HistoryStore, error) {
 }
 
 func (s *HistoryStore) RecordProgress(series Series, ep Episode, pos time.Duration) error {
-	if err := s.recordProgressMemory(series, ep, pos, false); err != nil {
+	if err := s.recordProgressMemory(series, ep, pos, false, false); err != nil {
 		return err
 	}
 	return s.flushOnce()
@@ -202,10 +202,19 @@ func (s *HistoryStore) RecordProgress(series Series, ep Episode, pos time.Durati
 // to disk on a single coalesced background writer so UI-thread checkpoints
 // never stall on filesystem or antivirus I/O.
 func (s *HistoryStore) RecordProgressAsync(series Series, ep Episode, pos time.Duration) error {
-	return s.recordProgressMemory(series, ep, pos, true)
+	return s.recordProgressMemory(series, ep, pos, true, false)
 }
 
-func (s *HistoryStore) recordProgressMemory(series Series, ep Episode, pos time.Duration, async bool) error {
+// RecordFinishedSeries commits the last episode and the completion flag in
+// one snapshot, without writing an intermediate resume point at the end.
+func (s *HistoryStore) RecordFinishedSeries(series Series, ep Episode) error {
+	if err := s.recordProgressMemory(series, ep, 0, false, true); err != nil {
+		return err
+	}
+	return s.flushOnce()
+}
+
+func (s *HistoryStore) recordProgressMemory(series Series, ep Episode, pos time.Duration, async, finished bool) error {
 	if series.ID == "" {
 		return fmt.Errorf("hg: missing series id")
 	}
@@ -235,7 +244,10 @@ func (s *HistoryStore) recordProgressMemory(series Series, ep Episode, pos time.
 	if entry.Positions == nil {
 		entry.Positions = map[string]time.Duration{}
 	}
-	if ep.ID != "" {
+	if finished {
+		entry.Finished = true
+		delete(entry.Positions, ep.ID)
+	} else if ep.ID != "" {
 		entry.Positions[ep.ID] = pos
 	}
 	s.entries[series.ID] = entry
@@ -494,6 +506,9 @@ func (s *HistoryStore) flushOnce() error {
 	// struct value, which can panic under Android ARM64 translation.
 	data, err := json.Marshal(&historyFile{Entries: entries, Hidden: hidden})
 	if err != nil {
+		s.mu.Lock()
+		s.dirty = true
+		s.mu.Unlock()
 		return err
 	}
 	if writeFn == nil {
@@ -529,7 +544,10 @@ func atomicWriteFile(path string, data []byte) error {
 }
 
 func (s *HistoryStore) pruneLocked() {
-	nonFav := make([]WatchEntry, 0)
+	if len(s.entries) <= maxNonFavoriteHistory {
+		return
+	}
+	nonFav := make([]WatchEntry, 0, len(s.entries))
 	for _, entry := range s.entries {
 		if !entry.Favorited {
 			nonFav = append(nonFav, entry)

@@ -1520,6 +1520,7 @@ func TestTVSwitchDepot(t *testing.T) {
 
 	switchTo := func(name, url string) {
 		t.Helper()
+		waitTV(t, a, tt, name+" visible", func() bool { return tt.HasText(name) })
 		if err := tt.Click(name); err != nil {
 			t.Fatal(err)
 		}
@@ -1535,11 +1536,9 @@ func TestTVSwitchDepot(t *testing.T) {
 	if err := tt.Click("切换站点：" + site.Name); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
 	switchTo("仓库乙", "http://repo/b")
 
 	a.tvOpenSubDialog()
-	tt.Frame()
 	switchTo("仓库甲", "http://repo/a")
 
 	if loaded, _, _, _ := svc.snapshot(); strings.Join(loaded, " ") != "http://repo/index.json| http://repo/index.json|http://repo/b http://repo/index.json|http://repo/a" {

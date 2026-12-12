@@ -372,7 +372,7 @@ func (l *Log) write() error {
 	path, writeFn := l.path, l.writeFn
 	l.mu.Unlock()
 
-	data, err := json.Marshal(logFile{Version: 1, Watched: items, Searches: searches, Cleared: cleared, Hidden: hidden})
+	data, err := json.Marshal(&logFile{Version: 1, Watched: items, Searches: searches, Cleared: cleared, Hidden: hidden})
 	if err != nil {
 		return err
 	}

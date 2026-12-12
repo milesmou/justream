@@ -502,13 +502,12 @@ func (c *Core) progress(r *http.Request) (any, error) {
 	if l := c.lazyModeOf(p.Source); l != nil {
 		loadedAdapter = l.loaded()
 	}
-	if loadedAdapter != nil {
-		go func(a adapter) {
+	// One reader holds the profile alive until this title's queue drains.
+	if loadedAdapter != nil && c.progressQueue.push(p) {
+		go func() {
 			defer c.profileMu.RUnlock()
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			_ = a.Report(ctx, p)
-		}(loadedAdapter)
+			c.progressQueue.drain(loadedAdapter, p)
+		}()
 	} else {
 		c.profileMu.RUnlock()
 	}
