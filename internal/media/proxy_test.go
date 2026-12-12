@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"douyin/internal/listener"
 )
 
 func TestStreamProxyNetdiskIgnoresZeroRange(t *testing.T) {
@@ -874,7 +876,7 @@ func TestStreamProxyServesAfterAFailedAccept(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := listener.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1008,7 +1010,7 @@ func TestStreamProxyLoopbackSelfProbeFallback(t *testing.T) {
 			client: upstream.Client(),
 			listenFn: func(network, address string) (net.Listener, error) {
 				listened = append(listened, network+":"+address)
-				ln, err := net.Listen("tcp4", "127.0.0.1:0")
+				ln, err := listener.Listen("tcp4", "127.0.0.1:0")
 				if err == nil {
 					opened = append(opened, ln)
 				}
@@ -1054,7 +1056,7 @@ func TestStreamProxyLoopbackSelfProbeFallback(t *testing.T) {
 			routes: make(map[string]*proxyRoute),
 			client: upstream.Client(),
 			listenFn: func(network, address string) (net.Listener, error) {
-				ln, err := net.Listen("tcp4", "127.0.0.1:0")
+				ln, err := listener.Listen("tcp4", "127.0.0.1:0")
 				if err == nil {
 					opened = append(opened, ln)
 				}
@@ -1083,7 +1085,7 @@ func TestStreamProxyLoopbackSelfProbeFallback(t *testing.T) {
 	})
 
 	t.Run("IPv6 loopback candidate serves streams when available", func(t *testing.T) {
-		ln6, err := net.Listen("tcp6", "[::1]:0")
+		ln6, err := listener.Listen("tcp6", "[::1]:0")
 		if err != nil {
 			t.Skipf("IPv6 loopback unavailable in this environment: %v", err)
 		}
@@ -1095,7 +1097,7 @@ func TestStreamProxyLoopbackSelfProbeFallback(t *testing.T) {
 			routes: make(map[string]*proxyRoute),
 			client: upstream.Client(),
 			listenFn: func(network, address string) (net.Listener, error) {
-				ln, err := net.Listen(network, address)
+				ln, err := listener.Listen(network, address)
 				if err == nil {
 					opened = append(opened, ln)
 				}

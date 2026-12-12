@@ -35,6 +35,8 @@ import (
 	"time"
 
 	"golang.org/x/net/http/httpproxy"
+
+	"douyin/internal/listener"
 )
 
 const (
@@ -512,7 +514,7 @@ type streamProxy struct {
 	err    error
 	client *http.Client
 
-	// Optional test hooks overriding net.Listen and loopback self-probe.
+	// Optional test hooks overriding listener.Listen and loopback self-probe.
 	listenFn func(network, address string) (net.Listener, error)
 	probeFn  func(addr string) error
 
@@ -961,7 +963,7 @@ func (p *streamProxy) ensureStarted() error {
 	p.once.Do(func() {
 		listenFn := p.listenFn
 		if listenFn == nil {
-			listenFn = net.Listen
+			listenFn = listener.Listen
 		}
 		if p.listen != "" {
 			ln, err := listenFn("tcp", p.listen)

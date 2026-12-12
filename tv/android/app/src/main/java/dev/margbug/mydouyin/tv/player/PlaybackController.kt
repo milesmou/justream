@@ -120,6 +120,17 @@ class PlaybackController(
     private var progressJob: Job? = null
     private val reportMutex = Mutex()
     private val vodRecovery = VodRecovery()
+    internal val recoveryAttempts get() = vodRecovery.attempts
+    internal val coreSessionCount get() = if (activeCoreSessionId == null) 0 else 1
+    internal var networkFailure = false
+        private set
+    internal var decoderFailure = false
+        private set
+    internal var firstFrameMs: Long? = null
+        private set
+    private var openedAt = 0L
+
+    internal fun resetRecovery() = vodRecovery.reset()
     internal var progressRevision by mutableStateOf(0)
         private set
     private var firstFrameJob: Job? = null
@@ -132,7 +143,7 @@ class PlaybackController(
     )
 
     private var liveSocket: WebSocket? = null
-    private val loadedSegments = HashSet<Int>()
+    private val loadedSegments = mutableMapOf<Int, Any>()
     private var endedFired = false
     private var queuedNext: QueuedNext? = null
     /** True while paused by the sleep timer, so [suspend] tears down instead of keeping audio alive. */
@@ -280,6 +291,13 @@ class PlaybackController(
     fun open(session: PlaySession, request: PlayRequest, startAtSec: Int? = null, origin: MediaCard? = null) {
         if (!switching && !endedFired) reportProgress(flush = true)
         applyOpenedState(session, request, startAtSec, origin)
+        if (decoderFailure) {
+            player?.removeListener(listener)
+            player?.release()
+            player = null
+        }
+        decoderFailure = false
+        networkFailure = false
         val p = player ?: build()
         prepare(p, session)
         loadOverlays(session)
@@ -312,6 +330,8 @@ class PlaybackController(
         else if (this.origin?.id != session.id) this.origin = null
         switching = false
         pausedForSleep = false
+        openedAt = clockMs()
+        firstFrameMs = if (keepRendered) 0L else null
         renderedFirstFrame = keepRendered
         preserveSeriesFrame = keepSeriesFrame
         error = null
@@ -354,6 +374,7 @@ class PlaybackController(
         buffering = false
         error = null
         queuedNext = null
+        loadedSegments.clear()
         cues = null
         danmaku.clear()
         speed = 1f
@@ -397,7 +418,12 @@ class PlaybackController(
                 return
             }
         }
+        networkFailure = e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+        decoderFailure = e.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            e.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
         val recoverable = when (e.errorCode) {
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
@@ -429,7 +455,15 @@ class PlaybackController(
             p.videoDecoderCounters?.apply { ensureUpdated() }?.renderedOutputBufferCount
         } else null
         if (!vodRecovery.stalled(clockMs(), p.playbackState == Player.STATE_BUFFERING, position, frames)) return false
-        return recoverVod()
+        networkFailure = p.playbackState == Player.STATE_BUFFERING
+        if (recoverVod()) return true
+        if (recoveryAttempts >= 2) {
+            p.pause()
+            buffering = false
+            error = "持续卡顿，请重试或降低画质"
+            return true
+        }
+        return false
     }
 
     internal fun checkLiveStall(playbackState: Int, playWhenReady: Boolean, nowMs: Long = clockMs()): Boolean {
@@ -516,6 +550,7 @@ class PlaybackController(
 
     internal fun onFirstFrameRendered() {
         if (switching || session == null) return
+        if (firstFrameMs == null) firstFrameMs = (clockMs() - openedAt).coerceAtLeast(0)
         renderedFirstFrame = true
         preserveSeriesFrame = false
         firstFrameJob?.cancel()
@@ -556,6 +591,11 @@ class PlaybackController(
     }
 
     /** Keeps ExoPlayer's queued next item in sync with sleep timer ("播完本集") and autoplay changes. */
+    fun discardQueuedNext() {
+        setSeamlessAutoAdvance(false)
+        queuedNext = null
+    }
+
     fun setSeamlessAutoAdvance(enabled: Boolean) {
         val next = queuedNext ?: return
         if (switching || session?.sessionId != next.forSessionId) return
@@ -606,6 +646,8 @@ class PlaybackController(
         }
         replaceCoreSession(next.session.sessionId)
         vodRecovery.reset()
+        openedAt = clockMs()
+        firstFrameMs = null
         session = next.session
         request = next.request
         switching = false
@@ -862,14 +904,20 @@ class PlaybackController(
     private fun loadSegmentFor(positionMs: Long) {
         val s = session ?: return
         val seg = (positionMs / SEGMENT_MS).toInt()
+        val window = (seg - 1).coerceAtLeast(0)..seg + 1
+        if (loadedSegments.keys.removeAll { it !in window }) {
+            danmaku.retainWindow(window.first * SEGMENT_MS, (window.last + 1) * SEGMENT_MS)
+        }
         for (i in seg..seg + 1) {
-            if (!loadedSegments.add(i)) continue
+            if (i in loadedSegments) continue
+            val token = Any()
+            loadedSegments[i] = token
             scope.launch {
                 val items = runCatching { client()?.danmaku(s.danmaku.endpoint, i) }.getOrNull() ?: run {
-                    loadedSegments.remove(i)
+                    if (loadedSegments[i] === token) loadedSegments.remove(i)
                     return@launch
                 }
-                if (session?.sessionId == s.sessionId) danmaku.add(items)
+                if (loadedSegments[i] === token && session?.sessionId == s.sessionId) danmaku.add(items)
             }
         }
     }

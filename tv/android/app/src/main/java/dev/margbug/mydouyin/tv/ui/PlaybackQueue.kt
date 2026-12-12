@@ -50,10 +50,10 @@ internal fun nextPrefetchRequest(
                 return request.copy(episodeIndex = nextEp.index, episodeId = nextEp.id)
             }
         }
-        session.playableNextCard()?.let { return queuedRequest(it) }
+        session.playableNextCard()?.let { return if (it.isLive) null else queuedRequest(it) }
     }
     val next = queue?.cards?.getOrNull(queue.index + 1) ?: return null
-    return queuedRequest(next)
+    return if (next.isLive) null else queuedRequest(next)
 }
 
 internal fun nextPlaybackAfterEnd(

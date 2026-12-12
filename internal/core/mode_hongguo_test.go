@@ -642,6 +642,72 @@ func TestHongguoCloudSyncHydratesDetailPlayHubHistoryAndPersists(t *testing.T) {
 
 // #505 U-1 & U-2: Report persists to disk promptly and never silently drops
 // latest progress across throttle or ErrReportCooling cooldown windows.
+func TestQueuedHongguoLocalWritesDoNotWaitForCloud(t *testing.T) {
+	svc := &fakeHGMultiSeasonService{
+		seriesByID:   map[string]hg.Series{"7300002": {ID: "7300002", Title: "test"}},
+		episodesByID: map[string][]hg.Episode{"7300002": {{ID: "ep-1", Index: 1}}},
+	}
+	started, unblock := make(chan struct{}), make(chan struct{})
+	acct := &fakeHGSyncAccount{uploadErrFn: func(p hg.CloudProgress) error {
+		if p.Position == time.Second {
+			close(started)
+			<-unblock
+		}
+		return nil
+	}}
+	acct.signedIn.Store(true)
+	swap(t, &newHGService, func(hg.Config) (hg.Service, error) { return svc, nil })
+	swap(t, &newHGAccount, func(hg.Service, string) hgAccount { return acct })
+	c := startCore(t, Config{})
+	t.Cleanup(func() {
+		select {
+		case <-unblock:
+		default:
+			close(unblock)
+		}
+	})
+	a, err := c.mode(ModeHongguo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var q progressQueue
+	send := func(sec int) {
+		p := ProgressReport{Source: ModeHongguo, ID: "7300002", PositionSec: sec, DurationSec: 90, Flush: true}
+		if q.push(p) {
+			go q.drain(a, p)
+		}
+	}
+	send(1)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no cloud upload")
+	}
+	send(5)
+	send(20)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		e, ok := a.(*hongguoMode).hist.Get("7300002")
+		q.mu.Lock()
+		idle := len(q.pending) == 0
+		q.mu.Unlock()
+		if idle && ok && e.Position == 20*time.Second {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("local history blocked on cloud")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(unblock)
+	for len(acct.uploadList()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if ups := acct.uploadList(); len(ups) != 2 || ups[1].Position != 20*time.Second {
+		t.Fatalf("expected only first and newest positions, got %v", ups)
+	}
+}
+
 func TestHongguoReportRetriesThrottledAndCoolingUploadsAndPersistsDisk(t *testing.T) {
 	cdn := fakeCDN(t)
 	svc := &fakeHGMultiSeasonService{

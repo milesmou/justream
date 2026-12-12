@@ -56,7 +56,19 @@ class DanmakuScheduler(
 
     /** Live danmaku have no media time; they enter at [nowMs] on the caller's clock. */
     fun pushLive(item: DanmakuItem, nowMs: Long) {
+        if (entries.size >= 512) {
+            entries = entries.drop(256)
+            cursor = (cursor - 256).coerceAtLeast(0)
+        }
         entries = entries + Entry(nowMs, item)
+    }
+
+    internal val retainedCount get() = entries.size
+
+    fun retainWindow(startMs: Long, endMs: Long) {
+        entries = entries.filter { it.timeMs >= startMs && it.timeMs < endMs }
+        seen.removeAll { it.first < startMs || it.first >= endMs }
+        cursor = if (lastPosMs == Long.MIN_VALUE) 0 else firstAtOrAfter(lastPosMs + 1)
     }
 
     fun clear() {

@@ -289,8 +289,15 @@ fun Cover(url: String, modifier: Modifier = Modifier, contentScale: ContentScale
         Box(modifier.background(TvColors.surfaceHigh))
         return
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val model = remember(context, url) {
+        val manager = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        if (manager?.isLowRamDevice == true) {
+            coil3.request.ImageRequest.Builder(context).data(url).size(480, 480).build()
+        } else url
+    }
     AsyncImage(
-        model = url,
+        model = model,
         imageLoader = loader,
         contentDescription = null,
         contentScale = contentScale,

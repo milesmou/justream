@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"douyin/internal/listener"
 )
 
 var mdnsGroup = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
@@ -41,7 +43,7 @@ func startResponder(peer func() Peer) *responder {
 	mdnsBound := 0
 	for _, ifc := range multicastInterfaces() {
 		ifc := ifc
-		if c, err := net.ListenMulticastUDP("udp4", &ifc, mdnsGroup); err == nil {
+		if c, err := listener.ListenMulticastUDP("udp4", &ifc, mdnsGroup); err == nil {
 			r.conns = append(r.conns, c)
 			r.wg.Add(1)
 			go r.serveMDNS(c)
@@ -49,13 +51,13 @@ func startResponder(peer func() Peer) *responder {
 		}
 	}
 	if mdnsBound == 0 {
-		if c, err := net.ListenMulticastUDP("udp4", nil, mdnsGroup); err == nil {
+		if c, err := listener.ListenMulticastUDP("udp4", nil, mdnsGroup); err == nil {
 			r.conns = append(r.conns, c)
 			r.wg.Add(1)
 			go r.serveMDNS(c)
 		}
 	}
-	if c, err := net.ListenPacket("udp4", ":"+strconv.Itoa(DiscoveryPort)); err == nil {
+	if c, err := listener.ListenPacket("udp4", ":"+strconv.Itoa(DiscoveryPort)); err == nil {
 		r.conns = append(r.conns, c)
 		r.wg.Add(1)
 		go r.serveProbe(c)
@@ -242,7 +244,7 @@ func discoverWith(ctx context.Context, wait time.Duration, probePort int, bcasts
 	if testing.Testing() {
 		listenAddr.IP = net.IPv4(127, 0, 0, 1)
 	}
-	c, err := net.ListenUDP("udp4", listenAddr)
+	c, err := listener.ListenUDP("udp4", listenAddr)
 	if err != nil {
 		return nil, err
 	}
@@ -386,7 +388,7 @@ func probeHostPort(ctx context.Context, host string, port int, wait time.Duratio
 	if testing.Testing() {
 		listenAddr.IP = net.IPv4(127, 0, 0, 1)
 	}
-	c, err := net.ListenUDP("udp4", listenAddr)
+	c, err := listener.ListenUDP("udp4", listenAddr)
 	if err != nil {
 		return Peer{}, err
 	}

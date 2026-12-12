@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -176,6 +177,26 @@ private fun ReadyRoot(vm: AppViewModel, onExit: () -> Unit) {
     if (base == RemoteState.CreatorSheet) holder.SaveableStateProvider("creator") { CreatorScreen(vm, blocked = remote is RemoteState.Modal || sleepExpired || webLoginOpen) }
     if (base is RemoteState.LongPlayer) MyDouyinTvTheme(LocalAccent.current, darkTheme = true) { LongPlayerScreen(vm, base) }
     if (base is RemoteState.ShortFeed) MyDouyinTvTheme(LocalAccent.current, darkTheme = true) { ShortFeedScreen(vm, base) }
+    if (base is RemoteState.LongPlayer || base is RemoteState.ShortFeed) {
+        if (vm.diagnosticsEnabled) {
+            LaunchedEffect(vm, vm.playback.session?.sessionId, vm.background) {
+                while (!vm.background) {
+                    vm.sampleDiagnostics()
+                    kotlinx.coroutines.delay(1_000)
+                }
+            }
+            Text(vm.diagnostics, color = Color.White, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(16.dp).background(Color.Black.copy(alpha = 0.7f)).padding(8.dp))
+        }
+        val retry = vm.playback.error != null && vm.playback.session?.isLive == false
+        if (vm.waitingForNetwork || retry) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                Text(if (retry) "按确定键或点击重试" else "网络已断开，正在等待恢复",
+                    color = Color.White, modifier = Modifier.padding(48.dp).background(Color.Black)
+                        .clickable(enabled = retry) { vm.retryVod() }.padding(12.dp))
+            }
+        }
+    }
     if (base is RemoteState.Reader) ReaderScreen(vm, base)
     if (remote is RemoteState.Modal) {
         when (remote.kind) {

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"douyin/internal/hub"
+	"douyin/internal/listener"
 	"douyin/internal/media"
 	"douyin/internal/plugin"
 )
@@ -77,8 +78,9 @@ type Core struct {
 	hidden    *hiddenStore
 	update    tvUpdater
 
-	mu       sync.Mutex
-	sessions []*PlayScope // newest last; the oldest beyond keepSessions are released
+	mu            sync.Mutex
+	sessions      []*PlayScope // newest last
+	activeSession string       // TV currently rendering this scope
 }
 
 // keepSessions is how many play sessions keep their streams: the one
@@ -166,7 +168,7 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 }
 
 func (c *Core) listen() error {
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(c.cfg.APIPort)))
+	ln, err := listener.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(c.cfg.APIPort)))
 	if err != nil {
 		return err
 	}
@@ -181,7 +183,7 @@ func (c *Core) listen() error {
 	c.info = Info{APIBaseURL: c.env.apiBase, MediaBaseURL: "http://" + mediaAddr, Token: c.env.token}
 
 	if c.cfg.EnableRemoteWeb {
-		rl, err := net.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))
+		rl, err := listener.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))
 		if err != nil {
 			return err
 		}
@@ -612,9 +614,13 @@ func (c *Core) addSession(s *PlayScope) {
 		c.sessions = kept
 	}
 	c.sessions = append(c.sessions, s)
-	if n := len(c.sessions) - keepSessions; n > 0 {
-		drop = append(drop, c.sessions[:n]...)
-		c.sessions = append([]*PlayScope(nil), c.sessions[n:]...)
+	if len(c.sessions) > keepSessions {
+		i := 0
+		if c.sessions[0].id == c.activeSession {
+			i++
+		}
+		drop = append(drop, c.sessions[i])
+		c.sessions = slices.Delete(c.sessions, i, i+1)
 	}
 	c.mu.Unlock()
 	for _, old := range drop {

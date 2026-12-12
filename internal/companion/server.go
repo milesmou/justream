@@ -28,6 +28,7 @@ import (
 	"github.com/coder/websocket"
 
 	"douyin/internal/hub"
+	"douyin/internal/listener"
 )
 
 // Handlers is the desktop's side of the work a TV asks for. A nil func
@@ -159,7 +160,7 @@ func (s *Server) Start() error {
 
 func (s *Server) listen() (ln net.Listener, persist bool, err error) {
 	if s.cfg.Port > 0 {
-		ln, err = net.Listen("tcp", companionListenAddr(s.cfg.Port))
+		ln, err = listener.Listen("tcp", companionListenAddr(s.cfg.Port))
 		return ln, err == nil, err
 	}
 	s.mu.Lock()
@@ -168,12 +169,12 @@ func (s *Server) listen() (ln net.Listener, persist bool, err error) {
 	if preferred <= 0 || preferred > 65535 {
 		preferred = DefaultPort
 	}
-	if ln, err = net.Listen("tcp", companionListenAddr(preferred)); err == nil {
+	if ln, err = listener.Listen("tcp", companionListenAddr(preferred)); err == nil {
 		return ln, true, nil
 	}
 	// Fall back to an ephemeral port if the preferred port is occupied (e.g.
 	// another instance or OS reservation) without overwriting the saved port.
-	ln, err = net.Listen("tcp", companionListenAddr(0))
+	ln, err = listener.Listen("tcp", companionListenAddr(0))
 	return ln, false, err
 }
 

@@ -10,7 +10,8 @@ internal fun episodeExit(automatic: Boolean, durationSec: Int, manual: EpisodeEx
 
 /** Tracks consecutive stalls within one episode, using the player's monotonic clock. */
 internal class VodRecovery {
-    private var attempts = 0
+    var attempts = 0
+        private set
     private var bufferingSince: Long? = null
     private var frameSince: Long? = null
     private var lastFrames = -1

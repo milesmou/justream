@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/net/ipv4"
+
+	"douyin/internal/listener"
 )
 
 const (
@@ -59,7 +61,7 @@ func DiscoverCastDevices(ctx context.Context) ([]CastDevice, error) {
 		// Unit tests replace the multicast target with a loopback responder.
 		listenAddr.IP = net.IPv4(127, 0, 0, 1)
 	}
-	conn, err := net.ListenUDP("udp4", listenAddr)
+	conn, err := listener.ListenUDP("udp4", listenAddr)
 	if err != nil {
 		return nil, fmt.Errorf("tvbox: SSDP listen: %w", err)
 	}

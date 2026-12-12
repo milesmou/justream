@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"douyin/internal/hub"
+	"douyin/internal/listener"
 )
 
 func startPair(t *testing.T, h Handlers) (*Server, *Client) {
@@ -238,7 +239,7 @@ func TestAuthedMapsStatusAndUnpairedErrors(t *testing.T) {
 
 func freeTCPPort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := listener.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +275,7 @@ func TestServerPersistsAndRebindsPortAcrossRestarts(t *testing.T) {
 
 func TestServerDefaultPortAndOccupiedFallback(t *testing.T) {
 	// Occupy a known port and seed companion.json with it.
-	occupy, err := net.Listen("tcp", "127.0.0.1:0")
+	occupy, err := listener.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +327,7 @@ func TestServerDefaultPortAndOccupiedFallback(t *testing.T) {
 }
 
 func TestServerBindsDefaultPortWhenFree(t *testing.T) {
-	probe, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(DefaultPort)))
+	probe, err := listener.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(DefaultPort)))
 	if err != nil {
 		t.Skipf("DefaultPort %d is busy on this host: %v", DefaultPort, err)
 	}

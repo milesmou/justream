@@ -447,6 +447,111 @@ class HongguoNextSeasonTest {
     }
 
     @Test
+    fun manualSelectionJoinsInFlightPreload() {
+        val vm = createReadyVm()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val episodes = List(2) { Episode(index = it, id = "ep-$it", title = "第$it") }
+        playResponder = { req ->
+            if (req.episodeIndex == 1) gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            season2Session.copy(id = req.id, sessionId = "ep-" + req.episodeIndex, episodes = episodes,
+                currentEpisodeIndex = req.episodeIndex, nextCard = null)
+        }
+        try {
+            vm.openCard(season1Card, listOf(season1Card), "hongguo/recommend")
+            waitUntil { playRequests.any { it.episodeIndex == 1 } }
+            vm.playEpisode(1)
+            gate.countDown()
+            waitUntil { vm.playback.session?.currentEpisodeIndex == 1 }
+            assertEquals(1, playRequests.count { it.episodeIndex == 1 })
+        } finally {
+            gate.countDown()
+            vm.playback.close()
+        }
+    }
+
+    @Test
+    fun offlineRecoverySurvivesBackgroundAndUsesBackup() {
+        val vm = createReadyVm()
+        val first = season2Session.copy(durationSec = 100, episodes = emptyList(), routes = listOf(
+            dev.margbug.mydouyin.tv.core.RouteOption("a", active = true),
+            dev.margbug.mydouyin.tv.core.RouteOption("b"),
+        ))
+        playResponder = { first.copy(sessionId = "backup") }
+        vm.offline = { true }
+        try {
+            vm.intent(UiIntent.PlayShort)
+            vm.playback.open(first, PlayRequest(first.source, first.id), startAtSec = 37)
+            vm.playback.handlePlayerError(PlaybackException("offline", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+            waitUntil { vm.waitingForNetwork }
+            vm.onStop()
+            vm.offline = { false }
+            ShadowLooper.idleMainLooper()
+            assertTrue(playRequests.isEmpty())
+            vm.onStart()
+            waitUntil { vm.playback.session?.sessionId == "backup" }
+            assertEquals("b", playRequests.first().routeId)
+            assertEquals(37000L, vm.playback.positionMs())
+            assertFalse(vm.waitingForNetwork)
+        } finally {
+            vm.playback.close()
+        }
+    }
+
+    @Test
+    fun decoderIsRebuiltAndLowerQualityRequiresOptIn() {
+        val vm = createReadyVm()
+        val first = season2Session.copy(durationSec = 100, episodes = emptyList(), qualities = listOf(
+            dev.margbug.mydouyin.tv.core.QualityOption("high", active = true),
+            dev.margbug.mydouyin.tv.core.QualityOption("low"),
+        ))
+        playResponder = { first.copy(sessionId = "retry-" + playRequests.size) }
+        try {
+            vm.intent(UiIntent.PlayShort)
+            vm.playback.open(first, PlayRequest(first.source, first.id, quality = "high"), startAtSec = 12)
+            val before = vm.playback.player
+            assertFalse(vm.autoLowerQuality)
+            vm.playback.handlePlayerError(PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED))
+            waitUntil { vm.playback.session?.sessionId == "retry-1" }
+            assertTrue(vm.playback.player !== before)
+            assertEquals("high", playRequests.first().quality)
+            vm.toggleAutoLowerQuality()
+            val error = PlaybackException("cdn", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+            vm.playback.handlePlayerError(error)
+            waitUntil { vm.playback.session?.sessionId == "retry-2" }
+            assertEquals("low", playRequests.last().quality)
+            vm.playback.handlePlayerError(error)
+            assertTrue(vm.playback.error != null)
+            vm.retryVod()
+            waitUntil { vm.playback.session?.sessionId == "retry-3" }
+            assertEquals(12000L, vm.playback.positionMs())
+        } finally {
+            if (vm.autoLowerQuality) vm.toggleAutoLowerQuality()
+            vm.playback.close()
+        }
+    }
+
+    @Test
+    fun diagnosticsOnlyExposeCountersWhenEnabled() {
+        val vm = createReadyVm()
+        val item = season2Session.copy(title = "private-title", headers = mapOf("Cookie" to "private-token"))
+        vm.playback.open(item, PlayRequest(item.source, item.id))
+        try {
+            vm.sampleDiagnostics()
+            assertTrue(vm.diagnostics.isEmpty())
+            vm.toggleDiagnostics()
+            vm.sampleDiagnostics()
+            assertTrue(vm.diagnostics.contains("丢帧"))
+            assertFalse(vm.diagnostics.contains("private"))
+            assertFalse(vm.diagnostics.contains("http"))
+            assertFalse(vm.diagnostics.contains(item.sessionId))
+            vm.toggleDiagnostics()
+            assertTrue(vm.diagnostics.isEmpty())
+        } finally {
+            vm.playback.close()
+        }
+    }
+
+    @Test
     fun expiredVodUrlReopensAtSamePositionWithBoundedRetries() {
         val vm = createReadyVm()
         val first = season2Session.copy(durationSec = 100, episodes = emptyList())
@@ -470,9 +575,66 @@ class HongguoNextSeasonTest {
     }
 
     @Test
+    fun rapidEpisodeAndQualityChangesKeepLastSelection() {
+        val vm = createReadyVm()
+        val episodes = List(5) { Episode(index = it, id = "ep-$it", title = "第$it") }
+        val first = season2Session.copy(episodes = episodes, durationSec = 100)
+        playResponder = { req ->
+            first.copy(sessionId = "item-" + playRequests.size, currentEpisodeIndex = req.episodeIndex)
+        }
+        try {
+            vm.intent(UiIntent.PlayShort)
+            vm.playback.open(first, PlayRequest(first.source, first.id))
+            repeat(30) { vm.playEpisode(if (it % 2 == 0) 1 else 2) }
+            vm.playEpisode(3)
+            waitUntil { vm.playback.session?.currentEpisodeIndex == 3 }
+            repeat(12) { i ->
+                val quality = if (i % 2 == 0) "high" else "low"
+                vm.switchQuality(quality)
+                waitUntil { vm.playback.request?.quality == quality }
+                assertEquals(3, vm.playback.session?.currentEpisodeIndex)
+            }
+            vm.intent(UiIntent.ClosePlayer)
+            assertTrue(prefetchedMap(vm).isEmpty())
+            assertTrue(vm.playback.player == null)
+        } finally {
+            vm.playback.close()
+        }
+    }
+
+    @Test
+    fun repeatedPlayerEntrySourceChangesAndSuspendPreservePosition() {
+        val vm = createReadyVm()
+        val first = season2Session.copy(episodes = emptyList(), durationSec = 120)
+        playResponder = { req ->
+            first.copy(source = req.source, id = req.id, sessionId = "resume-" + playRequests.size)
+        }
+        try {
+            repeat(10) { i ->
+                vm.intent(UiIntent.PlayShort)
+                vm.playback.open(first.copy(sessionId = "open-$i"), PlayRequest(first.source, first.id), 25)
+                vm.onStop()
+                assertTrue(vm.playback.player == null)
+                vm.onStart()
+                waitUntil { vm.playback.player != null && vm.playback.session?.sessionId?.startsWith("resume-") == true }
+                assertEquals(25000L, vm.playback.positionMs())
+                val previous = vm.playback.session!!.sessionId
+                val other = season2Card.copy(source = Mode.DOUYIN, id = "clip-$i")
+                vm.openCard(other, listOf(other))
+                waitUntil { vm.playback.session?.source == Mode.DOUYIN && previous in deletedSessions }
+                vm.intent(UiIntent.ClosePlayer)
+                assertTrue(vm.playback.session == null && vm.playback.player == null)
+                assertTrue(prefetchedMap(vm).isEmpty())
+            }
+        } finally {
+            vm.playback.close()
+        }
+    }
+
+    @Test
     fun consecutiveEpisodesKeepProgressOrderedAndReleaseOldSessions() {
         val vm = createReadyVm()
-        val episodes = List(24) { Episode(index = it, id = "ep-$it", title = "第$it") }
+        val episodes = List(100) { Episode(index = it, id = "ep-$it", title = "第$it") }
         playResponder = { req ->
             season2Session.copy(
                 id = req.id, sessionId = "chain-${req.episodeIndex}",
@@ -570,14 +732,14 @@ class HongguoNextSeasonTest {
                 prefetchedMap(vm).values.any { it.sessionId == "hg-jump-ep-1" }
         }
 
-        // Jump to Ep 4 -> prefetches Ep 5 (cache size = 2: {ep1, ep5}).
+        // Jump to Ep 4 releases the stale Ep 1 and prefetches Ep 5.
         vm.playEpisode(4)
         waitUntil {
             vm.playback.session?.currentEpisodeIndex == 4 &&
                 prefetchedMap(vm).values.any { it.sessionId == "hg-jump-ep-5" }
         }
 
-        // Jump to Ep 7 -> prefetches Ep 8 -> exceeds MAX_PREFETCHED (2) and evicts/closes ep1.
+        // Another jump must not revive Ep 1.
         vm.playEpisode(7)
         waitUntil {
             vm.playback.session?.currentEpisodeIndex == 7 &&

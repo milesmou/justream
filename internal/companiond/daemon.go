@@ -18,6 +18,7 @@ import (
 
 	"douyin/internal/companion"
 	"douyin/internal/hub"
+	"douyin/internal/listener"
 	"douyin/internal/netproxy"
 	"douyin/internal/plugin"
 )
@@ -259,7 +260,7 @@ func (s *Server) Start() error {
 	if adminAddr == "" {
 		adminAddr = DefaultAdminAddr
 	}
-	ln, err := net.Listen("tcp", adminAddr)
+	ln, err := listener.Listen("tcp", adminAddr)
 	if err != nil {
 		s.comp.Close()
 		s.comp = nil
@@ -351,7 +352,7 @@ func (s *Server) AdminPortConflict(companionPort int) bool {
 }
 
 func pickFreeTCPPort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := listener.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
 	}

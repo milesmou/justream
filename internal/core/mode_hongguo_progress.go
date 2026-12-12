@@ -57,7 +57,7 @@ func (h *hongguoMode) drainPendingUploads() {
 			nextWait time.Duration
 		)
 		h.mu.Lock()
-		if h.closed || h.uploadBusy || len(h.pendingUpload) == 0 {
+		if h.closed || h.uploadDone != nil || len(h.pendingUpload) == 0 {
 			h.mu.Unlock()
 			return
 		}
@@ -75,7 +75,7 @@ func (h *hongguoMode) drainPendingUploads() {
 			hasPick = true
 			delete(h.pendingUpload, id)
 			h.lastUpload[key] = now
-			h.uploadBusy = true
+			h.uploadDone = make(chan struct{})
 			break
 		}
 		if !hasPick {
@@ -92,7 +92,8 @@ func (h *hongguoMode) drainPendingUploads() {
 		cancel()
 
 		h.mu.Lock()
-		h.uploadBusy = false
+		close(h.uploadDone)
+		h.uploadDone = nil
 		if err != nil {
 			if _, newer := h.pendingUpload[picked.progress.Series.ID]; !newer {
 				h.pendingUpload[picked.progress.Series.ID] = picked
@@ -120,6 +121,11 @@ func (h *hongguoMode) drainPendingUploads() {
 // uploads it to the account when signed in, retaining and retrying any
 // progress skipped by throttle or cooldown (#505).
 func (h *hongguoMode) Report(ctx context.Context, r ProgressReport) error {
+	return h.report(ctx, r, false)
+}
+
+// Queued reports must finish the ordered local write without waiting for cloud I/O.
+func (h *hongguoMode) report(ctx context.Context, r ProgressReport, queued bool) error {
 	s, eps, err := h.seriesAndEpisodes(ctx, r.ID)
 	if err != nil {
 		return err
@@ -178,9 +184,17 @@ func (h *hongguoMode) Report(ctx context.Context, r ProgressReport) error {
 		h.mu.Unlock()
 		return nil
 	}
+	if queued {
+		h.pendingUpload[s.ID] = hgPendingProgress{progress: p, urgent: urgent}
+		if h.uploadDone == nil {
+			h.schedulePendingUploadLocked(10 * time.Millisecond)
+		}
+		h.mu.Unlock()
+		return nil
+	}
 	last := h.lastUpload[key]
 	throttled := !urgent && !last.IsZero() && now.Sub(last) < hgUploadEvery
-	if throttled || h.uploadBusy {
+	if throttled || h.uploadDone != nil {
 		h.pendingUpload[s.ID] = hgPendingProgress{progress: p, urgent: urgent}
 		wait := hgUploadRetryDelay
 		if throttled {
@@ -194,13 +208,14 @@ func (h *hongguoMode) Report(ctx context.Context, r ProgressReport) error {
 	}
 	delete(h.pendingUpload, s.ID)
 	h.lastUpload[key] = now
-	h.uploadBusy = true
+	h.uploadDone = make(chan struct{})
 	h.mu.Unlock()
 
 	err = h.acct.UploadCloudProgress(ctx, p)
 
 	h.mu.Lock()
-	h.uploadBusy = false
+	close(h.uploadDone)
+	h.uploadDone = nil
 	if err != nil {
 		if _, newer := h.pendingUpload[s.ID]; !newer {
 			h.pendingUpload[s.ID] = hgPendingProgress{progress: p, urgent: urgent}

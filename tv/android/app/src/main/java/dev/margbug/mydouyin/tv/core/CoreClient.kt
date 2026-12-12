@@ -128,7 +128,10 @@ class CoreClient(
 
     // --- playback ---
 
-    suspend fun play(request: PlayRequest): PlaySession = post(v1("play"), request)
+    suspend fun play(request: PlayRequest, activeSession: String? = null): PlaySession =
+        post(v1("play").apply {
+            if (!activeSession.isNullOrBlank()) addQueryParameter("activeSession", activeSession)
+        }, request)
     suspend fun closePlay(sessionId: String) {
         if (sessionId.isBlank()) return
         send<Unit>("DELETE", v1("play", sessionId))

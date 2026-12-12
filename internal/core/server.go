@@ -443,6 +443,12 @@ func (c *Core) play(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Pin before resolving, so a late result cannot restore an obsolete pin.
+	if id := r.URL.Query().Get("activeSession"); id != "" {
+		c.mu.Lock()
+		c.activeSession = id
+		c.mu.Unlock()
+	}
 	scope := newScope(c.env)
 	s, err := a.Play(r.Context(), scope, req)
 	if err != nil {

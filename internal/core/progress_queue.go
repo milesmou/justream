@@ -46,7 +46,12 @@ func (q *progressQueue) drain(a adapter, p ProgressReport) {
 	k := progressKey{p.Source, p.ID}
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err := a.Report(ctx, p)
+		var err error
+		if h, ok := a.(*hongguoMode); ok {
+			err = h.report(ctx, p, true)
+		} else {
+			err = a.Report(ctx, p)
+		}
 		cancel()
 		if err != nil {
 			log.Printf("progress: %s report failed (%T)", p.Source, err)

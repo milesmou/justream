@@ -818,6 +818,12 @@ private fun LazyListScope.generalSettingsItems(
     item { SettingRow("当前版本", appVersionLine()) { vm.checkUpdate() } }
     item { SettingRow("检查更新", updateLabel(vm.update)) { if (vm.update.release == null) vm.checkUpdate() } }
     vm.update.release?.let { release -> item(key = "update-card") { UpdateCard(vm, vm.update, release) } }
+    item { SettingsHeader("播放恢复与诊断") }
+    item { SettingRow("播放诊断", onOff(vm.diagnosticsEnabled)) { vm.toggleDiagnostics() } }
+    if (vm.diagnosticsEnabled) {
+        item { SettingRow("导出播放诊断", "分享最近一次采样") { vm.shareDiagnostics() } }
+    }
+    item { SettingRow("连续卡顿时自动降低画质", onOff(vm.autoLowerQuality)) { vm.toggleAutoLowerQuality() } }
 }
 
 private fun LazyListScope.danmakuSubtitleSettingsItems(

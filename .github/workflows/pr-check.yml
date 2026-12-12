@@ -256,7 +256,20 @@ jobs:
           wait "$pid_win"
           wait "$pid_mac"
 
+  guard:
+    name: Loopback listeners and JuStream upstream invariants
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check network and fork policy before running tests
+        shell: pwsh
+        run: ./scripts/test-safe.ps1 -CheckOnly
+
   test:
+    needs: guard
     name: Fast tests & release script check
     runs-on: ubuntu-latest
     steps:
@@ -281,6 +294,7 @@ jobs:
         run: ./scripts/test-build-release.sh
 
   windows:
+    needs: guard
     name: Windows x64 playback and desktop tests
     runs-on: windows-latest
     timeout-minutes: 30
@@ -291,9 +305,11 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Test desktop, Windows media and core
-        run: go test -short -parallel 4 -count=1 . ./internal/...
+        shell: pwsh
+        run: ./scripts/test-safe.ps1
 
   android-tv:
+    needs: guard
     name: Android TV arm64 build and UI tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -329,7 +345,15 @@ jobs:
           lib=arm64-v8a/libmydouyin_core.so
           unzip -p "$apk" "lib/$lib" | cmp - "generated/tvCore/$lib"
 
+      - name: Save Android test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-tv-test-reports
+          path: tv/android/app/build/reports/tests/testDebugUnitTest/
+
   race:
+    needs: guard
     name: Race detector on core & protocol packages
     runs-on: ubuntu-latest
     steps:

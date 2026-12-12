@@ -83,10 +83,9 @@ import dev.margbug.mydouyin.tv.ui.theme.AppThemeMode
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -600,6 +599,80 @@ class AppViewModel internal constructor(
 
     // --- browsing ---
     private val modePreferences = app.getSharedPreferences("browsing", Context.MODE_PRIVATE)
+    var diagnosticsEnabled by mutableStateOf(modePreferences.getBoolean("diagnostics", false))
+        private set
+    var diagnostics by mutableStateOf("")
+        private set
+
+    fun toggleDiagnostics() {
+        diagnosticsEnabled = !diagnosticsEnabled
+        if (!diagnosticsEnabled) diagnostics = ""
+        modePreferences.edit().putBoolean("diagnostics", diagnosticsEnabled).apply()
+    }
+
+    fun sampleDiagnostics() {
+        if (!diagnosticsEnabled) return
+        val p = playback.player
+        val format = p?.videoFormat
+        // Only numeric counters and known codec names may enter the shareable snapshot.
+        val codec = when (format?.sampleMimeType) {
+            "video/avc" -> "AVC"
+            "video/hevc" -> "HEVC"
+            "video/av01" -> "AV1"
+            "video/x-vnd.on2.vp9" -> "VP9"
+            else -> "—"
+        }
+        val dropped = p?.videoDecoderCounters?.apply { ensureUpdated() }?.droppedBufferCount ?: 0
+        val heap = Runtime.getRuntime().run { (totalMemory() - freeMemory()) / 1048576 }
+        val preload = if (preloadJob?.isActive == true) "解析中" else "就绪 ${prefetched.size}"
+        diagnostics = buildString {
+            appendLine("${format?.width ?: 0}×${format?.height ?: 0}  ${format?.frameRate?.takeIf { it > 0 } ?: "—"} fps  $codec")
+            appendLine("缓冲 ${p?.totalBufferedDuration ?: 0} ms  丢帧 $dropped")
+            appendLine("解析 $resolveMs ms  首帧 ${playback.firstFrameMs ?: "—"} ms")
+            appendLine("预加载 $preload  本机会话 ${playback.coreSessionCount + prefetched.size}")
+            append("重试 ${playback.recoveryAttempts}  JVM 堆 $heap MiB")
+        }
+    }
+
+    fun shareDiagnostics() {
+        if (diagnostics.isBlank()) return showToast("请先播放视频以采集诊断信息")
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_TEXT, diagnostics)
+        }
+        val chooser = android.content.Intent.createChooser(send, "导出播放诊断")
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { getApplication<Application>().startActivity(chooser) }
+            .onFailure { showToast("设备没有可用的分享应用") }
+    }
+
+    var autoLowerQuality by mutableStateOf(modePreferences.getBoolean("autoLowerQuality", false))
+        private set
+    fun toggleAutoLowerQuality() {
+        autoLowerQuality = !autoLowerQuality
+        modePreferences.edit().putBoolean("autoLowerQuality", autoLowerQuality).apply()
+    }
+
+    private val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+    @Suppress("DEPRECATION")
+    internal var offline: () -> Boolean = { connectivity != null && connectivity.activeNetworkInfo?.isConnected != true }
+    var waitingForNetwork by mutableStateOf(false)
+        private set
+    private var recoveryPosition: Int? = null
+
+    private suspend fun awaitConnection(): Boolean {
+        if (!offline()) return true
+        waitingForNetwork = true
+        try {
+            repeat(60) {
+                delay(1_000)
+                if (!offline()) return true
+            }
+            return false
+        } finally {
+            waitingForNetwork = false
+        }
+    }
     private var channelsJob: Job? = null
 
     var themeMode by mutableStateOf(loadThemeMode(modePreferences))
@@ -667,12 +740,16 @@ class AppViewModel internal constructor(
     private var liveAutoDowngradeCount = 0
     private var liveFreshReconnectAttempted = false
     private var resolveJob: Job? = null
-    private var detailPrefetchDeferred: Deferred<Result<PlaySession>>? = null
-    private var detailPrefetchKey: String? = null
-    private var episodePrefetchJob: Job? = null
+    private var preloadJob: Job? = null
+    private var preloadKey: String? = null
     private var episodePrefetchKey: String? = null
     private val prefetched = LinkedHashMap<String, PlaySession>()
-    private val prefetchInFlight = HashSet<String>()
+    private val lowRam = (app.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+    internal var background by mutableStateOf(false)
+        private set
+    private var pendingOpen: Pair<PlayRequest, Int?>? = null
+    private var interruptedOpen: Pair<PlayRequest, Int?>? = null
+    private var resolveMs = 0L
     var comments by mutableStateOf<CommentsState?>(null)
         private set
     private var commentsJob: Job? = null
@@ -838,6 +915,12 @@ class AppViewModel internal constructor(
             return false
         }
         if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN && remote == RemoteState.BrowseContent && backInsidePage()) return true
+        if ((remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) &&
+            playback.session?.isLive == false && playback.error != null && input.key == RemoteKey.OK
+        ) {
+            if (input.phase == KeyPhase.DOWN && input.repeat == 0) retryVod()
+            return true
+        }
         val longLive = remote as? RemoteState.LongPlayer
         if (longLive != null && longLive.live && longLive.phase == LongPhase.Playing && playback.error != null && input.key == RemoteKey.OK) {
             if (input.phase == KeyPhase.DOWN && input.repeat == 0) reconnectLive()
@@ -904,6 +987,8 @@ class AppViewModel internal constructor(
             Effect.ClosePlayer -> {
                 resolveJob?.cancel()
                 cancelEpisodePrefetch()
+                recoveryPosition = null
+                interruptedOpen = null
                 playback.close()
                 playbackQueue = null
                 liveList = null
@@ -1560,23 +1645,7 @@ class AppViewModel internal constructor(
 
     private fun prefetchHongguoDetail(det: Detail, fallbackCard: MediaCard) {
         if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) return
-        val c = client ?: return
-        val req = hongguoDetailPreloadRequest(det, fallbackCard) ?: return
-        val key = prefetchKey(req)
-        if (prefetched.containsKey(key)) return
-        if (detailPrefetchKey == key && detailPrefetchDeferred?.isActive == true) return
-        detailPrefetchDeferred?.cancel()
-        detailPrefetchKey = key
-        val deferred = viewModelScope.async { runCatching { c.play(req) } }
-        detailPrefetchDeferred = deferred
-        viewModelScope.launch {
-            val res = runCatching { deferred.await() }.getOrNull() ?: return@launch
-            res.onSuccess { session -> storePrefetched(key, session) }
-            if (detailPrefetchDeferred === deferred) {
-                detailPrefetchDeferred = null
-                detailPrefetchKey = null
-            }
-        }
+        startPreload(hongguoDetailPreloadRequest(det, fallbackCard) ?: return)
     }
 
     fun selectRoute(routeId: String) { detail = detail?.copy(routeId = routeId, group = 0) }
@@ -1623,33 +1692,41 @@ class AppViewModel internal constructor(
     private fun resolve(request: PlayRequest, startAtSec: Int? = null, recovering: Boolean = false) {
         val c = client ?: return
         resolveJob?.cancel()
-        cancelEpisodePrefetch()
+        if (background && request.source != Mode.XIMALAYA) {
+            interruptedOpen = request to startAtSec
+            return
+        }
+        val reqKey = prefetchKey(request)
+        val matching = preloadJob?.takeIf { !recovering && preloadKey == reqKey }
+        if (matching == null) cancelEpisodePrefetch()
+        pendingOpen = request to startAtSec
         resolveJob = viewModelScope.launch {
-            val reqKey = prefetchKey(request)
+            val started = SystemClock.elapsedRealtime()
+            matching?.join()
+            ensureActive()
             val cached = if (recovering) null else prefetched.remove(reqKey)
-            val inflight = if (!recovering && cached == null && detailPrefetchKey == reqKey) {
-                detailPrefetchDeferred.also {
-                    detailPrefetchDeferred = null
-                    detailPrefetchKey = null
-                }
-            } else {
-                null
-            }
+            val active = playback.session?.sessionId
             val r = when {
                 recovering -> {
-                    val first = runCatching { c.play(request) }
+                    if (playback.networkFailure && !awaitConnection()) {
+                        pendingOpen = null
+                        playback.failSwitch("网络未连接，恢复后请重试")
+                        return@launch
+                    }
+                    val first = runCatching { c.play(request, active) }
                     val failure = first.exceptionOrNull()
                     ensureActive()
                     if (failure != null && errorOf(failure).action == ErrorAction.RETRY) {
                         delay(3_000)
-                        runCatching { c.play(request) }
+                        if (awaitConnection()) runCatching { c.play(request, active) } else first
                     } else first
                 }
                 cached != null -> Result.success(cached)
-                inflight != null -> inflight.await().also { prefetched.remove(reqKey) }
-                else -> runCatching { c.play(request) }
+                else -> runCatching { c.play(request, active) }
             }
             ensureActive()
+            pendingOpen = null
+            resolveMs = SystemClock.elapsedRealtime() - started
             r.onSuccess { s ->
                 onSessionResolved(s, request, startAtSec)
             }.onFailure { e ->
@@ -1662,6 +1739,8 @@ class AppViewModel internal constructor(
 
     private fun onSessionResolved(s: PlaySession, request: PlayRequest, startAtSec: Int?) {
         if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) {
+            clearPrefetched()
+            recoveryPosition = null
             playback.open(s, request, startAtSec, playOrigin)
             resetComments()
             if (remote is RemoteState.ShortFeed) {
@@ -1704,6 +1783,7 @@ class AppViewModel internal constructor(
         if (cached != null) {
             resolveJob?.cancel()
             cancelEpisodePrefetch()
+            resolveMs = 0
             onSessionResolved(cached, req, startAtSec = 0)
             return
         }
@@ -1790,8 +1870,9 @@ class AppViewModel internal constructor(
     }
 
     private fun cancelEpisodePrefetch() {
-        episodePrefetchJob?.cancel()
-        episodePrefetchJob = null
+        preloadJob?.cancel()
+        preloadJob = null
+        preloadKey = null
         episodePrefetchKey = null
         episodeRetry.reset()
     }
@@ -1801,35 +1882,15 @@ class AppViewModel internal constructor(
     private fun onPlaybackProgressTick(session: PlaySession, positionMs: Long, durationMs: Long) {
         val nextReq = nextHongguoEpisodeRequest(session, playback.request, positionMs, durationMs) ?: return
         val key = prefetchKey(nextReq)
-        if (sleepTimer.state.isExpired || episodePrefetchKey == key || key in prefetchInFlight) return
-        if (key !in prefetched && !episodeRetry.allowed(key, SystemClock.elapsedRealtime())) return
-        val c = client ?: return
+        if (background || sleepTimer.state.isExpired || episodePrefetchKey == key || resolveJob?.isActive == true) return
+        if (remote !is RemoteState.ShortFeed && !settings.autoplayNext) return
+        val resolved = prefetched[key] ?: return startPreload(nextReq)
         episodePrefetchKey = key
-        episodePrefetchJob?.cancel()
-        val forSessionId = session.sessionId
-        episodePrefetchJob = viewModelScope.launch {
-            val cached = prefetched[key]
-            val resolved = cached ?: runCatching { c.play(nextReq) }.getOrNull()
-            if (!isActive || playback.session?.sessionId != forSessionId || episodePrefetchKey != key) {
-                if (cached == null && resolved != null) closeCorePlayAsync(resolved.sessionId)
-                return@launch
-            }
-            if (resolved == null) {
-                episodeRetry.failed(key, SystemClock.elapsedRealtime())
-                episodePrefetchKey = null
-                return@launch
-            }
-            episodeRetry.reset()
-            if (cached == null) storePrefetched(key, resolved)
-            val autoAdvance = canSeamlessAutoAdvance(
-                session = playback.session,
-                isShortFeed = remote is RemoteState.ShortFeed,
-                autoplayNext = settings.autoplayNext,
-                skipIntroOutro = settings.skipIntroOutro,
-                sleepTimerState = sleepTimer.state,
-            )
-            playback.queueNext(forSessionId, resolved, nextReq, autoAdvance)
-        }
+        val autoAdvance = canSeamlessAutoAdvance(
+            session, remote is RemoteState.ShortFeed, settings.autoplayNext,
+            settings.skipIntroOutro, sleepTimer.state,
+        )
+        playback.queueNext(session.sessionId, resolved, nextReq, autoAdvance)
     }
 
     private fun onSeamlessEpisodeTransition(nextSession: PlaySession, nextRequest: PlayRequest) {
@@ -1837,6 +1898,8 @@ class AppViewModel internal constructor(
         cancelEpisodePrefetch()
         if (remote is RemoteState.ShortFeed) {
             comments = null
+            resolveMs = 0
+            prefetchNext()
         }
     }
 
@@ -1956,30 +2019,39 @@ class AppViewModel internal constructor(
 
     /** Resolves the next episode, season, or feed card in the background so advance starts at once. */
     private fun prefetchNext() {
-        val req = nextPrefetchRequest() ?: return
+        if (playback.session?.isLive == true) return
+        val next = nextPrefetchRequest() ?: return
+        startPreload(next)
+    }
+
+    // Main-thread ownership. Manual selection joins the same job and consumes its cache entry.
+    private fun startPreload(req: PlayRequest) {
+        val c = client ?: return
         val key = prefetchKey(req)
-        if (prefetched.containsKey(key) || !prefetchInFlight.add(key)) return
-        val c = client ?: run {
-            prefetchInFlight.remove(key)
-            return
-        }
-        viewModelScope.launch {
+        if (background || sleepTimer.state.isExpired || key in prefetched || key == preloadKey ||
+            !episodeRetry.allowed(key, SystemClock.elapsedRealtime())) return
+        preloadJob?.cancel()
+        preloadKey = key
+        val active = playback.session?.sessionId
+        preloadJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                runCatching { c.play(req) }.onSuccess { s ->
-                    if (remote is RemoteState.ShortFeed && nextPrefetchRequest()?.let(::prefetchKey) == key) {
-                        storePrefetched(key, s)
-                    } else {
-                        closeCorePlayAsync(s.sessionId)
-                    }
-                }.onFailure {
-                    if (isActive && req.source == Mode.HONGGUO && nextPrefetchRequest()?.let(::prefetchKey) == key) {
-                        episodeRetry.failed(key, SystemClock.elapsedRealtime())
-                    }
+                val result = runCatching { c.play(req, active) }
+                if (!isActive || preloadKey != key || active != playback.session?.sessionId) {
+                    result.getOrNull()?.let { closeCorePlayAsync(it.sessionId) }
+                    return@launch
                 }
+                result.onSuccess {
+                    episodeRetry.reset()
+                    storePrefetched(key, it)
+                }.onFailure { episodeRetry.failed(key, SystemClock.elapsedRealtime()) }
             } finally {
-                prefetchInFlight.remove(key)
+                if (preloadJob === coroutineContext[Job]) {
+                    preloadJob = null
+                    preloadKey = null
+                }
             }
         }
+        preloadJob?.start()
     }
 
     private fun storePrefetched(key: String, session: PlaySession) {
@@ -1987,7 +2059,7 @@ class AppViewModel internal constructor(
             if (previous.sessionId != session.sessionId) closeCorePlayAsync(previous.sessionId)
         }
         prefetched[key] = session
-        while (prefetched.size > MAX_PREFETCHED) {
+        while (prefetched.size > (if (lowRam) 1 else MAX_PREFETCHED)) {
             val iterator = prefetched.entries.iterator()
             if (!iterator.hasNext()) break
             val evicted = iterator.next().value
@@ -2003,6 +2075,8 @@ class AppViewModel internal constructor(
     }
 
     private fun clearPrefetched() {
+        cancelEpisodePrefetch()
+        playback.discardQueuedNext()
         val unused = prefetched.values.map { it.sessionId }
         prefetched.clear()
         unused.forEach(::closeCorePlayAsync)
@@ -2207,17 +2281,35 @@ class AppViewModel internal constructor(
         }
     }
 
-    private var recoveryJob: Job? = null
+
+    fun retryVod() {
+        val request = playback.request ?: return
+        if (playback.session?.isLive != false || playback.error == null) return
+        playback.resetRecovery()
+        recoverVod(request, recoveryPosition ?: (playback.positionMs() / 1000).toInt())
+    }
 
     private fun recoverVod(request: PlayRequest, positionSec: Int): Boolean {
-        if (client == null || resolveJob?.isActive == true || sleepTimer.state.isExpired ||
+        if (background || client == null || resolveJob?.isActive == true || sleepTimer.state.isExpired ||
             (remote !is RemoteState.LongPlayer && remote !is RemoteState.ShortFeed)
         ) return false
         // Refresh the stream URL without consuming a prefetched copy of the failed session.
         prefetched.remove(prefetchKey(request))?.let { closeCorePlayAsync(it.sessionId) }
+        val session = playback.session ?: return false
+        val attempt = playback.recoveryAttempts
+        val route = session.routes.firstOrNull { it.active }?.id ?: request.routeId
+        val backup = session.routes.firstOrNull { route.isNotBlank() && it.id.isNotBlank() && it.id != route }
+        val lower = nextLowerLiveQuality(session.qualities)
+        val target = when {
+            playback.decoderFailure -> request
+            attempt == 1 && backup != null -> request.copy(routeId = backup.id)
+            attempt >= 2 && lower != null && autoLowerQuality -> request.copy(quality = lower.id)
+            else -> request
+        }
+        if (attempt >= 2 && lower != null && !autoLowerQuality) showToast("播放不稳定，可在菜单中降低画质")
+        recoveryPosition = positionSec
         playback.prepareEpisodeSwitch()
-        resolve(request, positionSec, recovering = true)
-        recoveryJob = resolveJob
+        resolve(target, positionSec, recovering = true)
         return true
     }
 
@@ -3348,18 +3440,24 @@ class AppViewModel internal constructor(
     // ---------------------------------------------------------------- lifecycle
 
     fun onStart() {
-        val reopen = playback.reopenRequestAfterSuspend()
+        background = false
+        val reopen = interruptedOpen ?: playback.reopenRequestAfterSuspend()
+        interruptedOpen = null
         if (reopen != null) {
-            if (!sleepTimer.state.isExpired) resolve(reopen.first, reopen.second)
+            if (!sleepTimer.state.isExpired) resolve(reopen.first, reopen.second, recovering = recoveryPosition != null)
         } else {
             playback.resume()
         }
     }
     fun onStop() {
-        recoveryJob?.cancel()
-        recoveryJob = null
+        background = true
+        if (resolveJob?.isActive == true && playback.session?.source != Mode.XIMALAYA) {
+            interruptedOpen = pendingOpen
+            resolveJob?.cancel()
+        }
         cancelEpisodePrefetch()
         playback.suspend()
+        if (lowRam) trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
     }
 
     fun trimMemory(level: Int) {
@@ -3378,7 +3476,7 @@ class AppViewModel internal constructor(
                 activeMode = mode,
                 activeFeedKey = activeKey,
                 playingFeedKey = playbackQueue?.feedKey,
-                evictInactiveChannels = plan.evictInactiveChannels,
+                evictInactiveChannels = plan.evictInactiveChannels || lowRam,
             )
             evict.forEach(feeds::remove)
         }

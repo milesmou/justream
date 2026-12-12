@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"douyin/internal/listener"
 )
 
 const nestedRendererXML = `<?xml version="1.0"?>
@@ -42,7 +44,7 @@ func urlBaseRendererXML(base string) string {
 // fakeSSDP answers every M-SEARCH it receives with one response per location.
 func fakeSSDP(t *testing.T, locations ...string) {
 	t.Helper()
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	conn, err := listener.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
