@@ -34,6 +34,7 @@ import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.ErrorAction
 import dev.margbug.mydouyin.tv.core.ErrorDetail
 import dev.margbug.mydouyin.tv.core.FeedPage
+import dev.margbug.mydouyin.tv.core.Shelf
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.InteractRequest
 import dev.margbug.mydouyin.tv.core.LiveGroup
@@ -127,7 +128,43 @@ data class FeedState(
     val load: Load<FeedPage> = Load.Loading,
     val filter: Map<String, String> = emptyMap(),
     val loadingMore: Boolean = false,
+    val switchingSite: String? = null,
+    val loadingShelves: Set<String> = emptySet(),
+    val failedShelves: Set<String> = emptySet(),
 )
+
+// The core puts the effective site first, including after automatic failover.
+internal fun FeedState.libraryFilter(key: String? = null, value: String = ""): Map<String, String> {
+    if (key == "site") return mapOf("site" to value)
+    val site = load.valueOrNull?.filters?.firstOrNull { it.key == "site" }?.options?.firstOrNull()?.value
+    val pinned = if (site == null) filter else filter + ("site" to site)
+    return if (key == null) pinned else pinned + (key to value)
+}
+
+internal fun FeedState.beginShelf(row: Shelf): FeedState? {
+    val page = load.valueOrNull ?: return null
+    if (!row.hasMore || row.cursor.isEmpty() || row.id in loadingShelves || page.shelves.none { it === row }) return null
+    // Keep the retry button mounted while loading so the remote focus stays in the row.
+    return copy(loadingShelves = loadingShelves + row.id)
+}
+
+// Merge into the latest page so concurrent rows survive. A reload replaces the row objects.
+internal fun FeedState.finishShelf(row: Shelf, next: FeedPage?): FeedState {
+    val page = load.valueOrNull ?: return this
+    if (row.id !in loadingShelves || page.shelves.none { it === row }) return this
+    val done = copy(loadingShelves = loadingShelves - row.id)
+    if (next == null) return done.copy(failedShelves = failedShelves + row.id)
+    val items = dedupCards(row.items, next.items)
+    val updated = next.shelves.firstOrNull { it.id == row.id } ?: row.copy(
+        items = items,
+        hasMore = items.size > row.items.size && next.hasMore && next.nextCursor.isNotEmpty() && next.nextCursor != row.cursor,
+        cursor = next.nextCursor,
+    )
+    return done.copy(
+        failedShelves = failedShelves - row.id,
+        load = Load.Ready(page.copy(shelves = page.shelves.map { if (it === row) updated else it })),
+    )
+}
 
 data class CommentsState(
     val sessionKey: String = "",
@@ -1290,21 +1327,55 @@ class AppViewModel internal constructor(
 
     fun setFilter(key: String, value: String) {
         val ch = channelId ?: return
-        val old = feeds[feedKey(mode, ch)]?.filter ?: emptyMap()
-        loadFeed(mode, ch, old + (key to value))
+        val state = feeds[feedKey(mode, ch)] ?: FeedState()
+        if (state.switchingSite != null) return
+        val filter = if (mode == Mode.TVBOX && ch == "library") {
+            state.libraryFilter(key, value)
+        } else state.filter + (key to value)
+        loadFeed(mode, ch, filter)
     }
 
     private fun loadFeed(m: Mode, channel: String, filter: Map<String, String>) {
         val c = client ?: return
         val key = feedKey(m, channel)
-        val pending = FeedState(Load.Loading, filter)
+        val library = m == Mode.TVBOX && channel == "library"
+        val previous = feeds[key]?.takeIf { library && it.load is Load.Ready }
+        val requested = filter["site"]?.takeIf { previous != null && filter.size == 1 }
+        val pending = if (requested != null && previous != null) {
+            previous.copy(loadingMore = true, switchingSite = requested)
+        } else FeedState(Load.Loading, filter)
         if (feeds[key] == pending) return
         feeds[key] = pending
         viewModelScope.launch {
-            val r = runCatching { c.feed(m, channel, "", filter) }
+            val query = if (m == Mode.TVBOX && channel == "discover") filter + ("lazy" to "1") else filter
+            val r = runCatching { c.feed(m, channel, "", query) }
             if (feeds[key] === pending) {
-                feeds[key] = FeedState(r.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) }), filter)
+                if (requested != null && previous != null && r.isFailure) {
+                    feeds[key] = previous.copy(loadingMore = false)
+                    if (mode == m && channelId == channel) showToast("切换失败，已保留原片源")
+                    return@launch
+                }
+                // Site selection is a one-shot preference. Do not pin a failed request on refresh.
+                val applied = if (library && filter.size == 1 && r.isSuccess) filter - "site" else filter
+                feeds[key] = FeedState(r.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) }), applied)
+                if (requested != null && r.isSuccess) {
+                    feeds.remove(feedKey(m, "discover"))
+                    val winner = r.getOrNull()?.filters?.firstOrNull { it.key == "site" }?.options?.firstOrNull()
+                    if (winner != null && winner.value != requested && mode == m && channelId == channel) {
+                        showToast("所选站点暂不可用，当前使用 ${winner.label}")
+                    }
+                }
             }
+        }
+    }
+
+    fun loadDiscoverShelf(key: String, row: Shelf) {
+        val c = client ?: return
+        if (key != feedKey(Mode.TVBOX, "discover")) return
+        feeds[key] = feeds[key]?.beginShelf(row) ?: return
+        viewModelScope.launch {
+            val next = runCatching { c.feed(Mode.TVBOX, "discover", row.cursor) }.getOrNull()
+            feeds[key]?.let { feeds[key] = it.finishShelf(row, next) }
         }
     }
 
@@ -1318,7 +1389,8 @@ class AppViewModel internal constructor(
         val pending = st.copy(loadingMore = true)
         feeds[key] = pending
         viewModelScope.launch {
-            val next = runCatching { c.feed(m, channel, pageNow.nextCursor, st.filter) }.getOrNull()
+            val filter = if (m == Mode.TVBOX && channel == "library") st.libraryFilter() else st.filter
+            val next = runCatching { c.feed(m, channel, pageNow.nextCursor, filter) }.getOrNull()
             val current = feeds[key] ?: return@launch
             val base = current.load.valueOrNull ?: return@launch
             // A dislike can remove cards while this one-use cursor is in flight.

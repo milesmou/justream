@@ -115,7 +115,7 @@ private fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
             val page = load.value
             val asGrid = tab.kind == ChannelKind.GRID || tab.kind == ChannelKind.SHORT_FEED || tab.kind == ChannelKind.LIVE ||
                 page.shelves.isEmpty()
-            if (asGrid) GridFeed(vm, key, tab, page, state) else ShelvesFeed(vm, key, page)
+            if (asGrid) GridFeed(vm, key, tab, page, state) else ShelvesFeed(vm, key, page, state)
         }
     }
 }
@@ -157,13 +157,14 @@ private fun HeroHeader(card: MediaCard?, compact: Boolean = false) {
 /** Horizontal modes: hero header plus rows; vertical modes: rows of 9:16 covers. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
+private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage, state: FeedState) {
     val isTv = LocalIsTv.current
+    val discover = key == vm.feedKey(Mode.TVBOX, "discover")
     val horizontal = !vm.modeInfo().isVertical
     val continueRow = vm.history.valueOrNull?.filter { it.source == vm.mode && it.progressSec > 0 }.orEmpty()
     val shelves = buildList {
         if (horizontal && continueRow.isNotEmpty()) add(Shelf("continue", "继续观看", Aspect.LANDSCAPE, continueRow.take(20)))
-        addAll(page.shelves.filter { it.items.isNotEmpty() })
+        addAll(page.shelves.filter { it.items.isNotEmpty() || (discover && it.hasMore) })
         if (page.items.isNotEmpty()) add(Shelf("all", "全部", page.items.first().aspect, page.items))
     }
     if (shelves.isEmpty()) {
@@ -173,7 +174,7 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
     Column(Modifier.fillMaxSize()) {
         if (isTv && horizontal) {
             HeroHeader(
-                card = vm.hero ?: page.hero ?: shelves.firstOrNull()?.items?.firstOrNull(),
+                card = vm.hero ?: page.hero ?: shelves.firstNotNullOfOrNull { it.items.firstOrNull() },
                 compact = modeSupportsSearch(vm.mode, vm.modeInfo()),
             )
         }
@@ -183,7 +184,18 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
                 contentPadding = PaddingValues(top = 12.dp, bottom = if (isTv) 120.dp else 20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                itemsIndexed(shelves, key = { i, s -> "${s.id}:$i" }) { row, shelf -> ShelfRow(vm, key, shelf, first = row == 0) }
+                itemsIndexed(shelves, key = { i, s -> if (discover) s.id else "${s.id}:$i" }) { row, shelf ->
+                    if (discover) {
+                        // Start the visible row and one ahead so down navigation has a target.
+                        for (candidate in shelves.subList(row, minOf(row + 2, shelves.size))) {
+                            if (candidate.items.isEmpty() && candidate.id !in state.failedShelves) {
+                                LaunchedEffect(candidate.id, candidate.cursor) { vm.loadDiscoverShelf(key, candidate) }
+                            }
+                        }
+                    }
+                    ShelfRow(vm, key, shelf, first = row == shelves.indexOfFirst { it.items.isNotEmpty() },
+                        discover = discover, state = state)
+                }
             }
         }
     }
@@ -191,10 +203,19 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean) {
+private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean, discover: Boolean, state: FeedState) {
+    val failed = shelf.id in state.failedShelves
+    val retrying = shelf.id in state.loadingShelves
     val aspect = if (vm.modeInfo().isVertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
     Column {
         SectionTitle(shelf.title)
+        if (shelf.items.isEmpty()) {
+            Box(Modifier.fillMaxWidth().height(if (shelf.id == "home") 52.dp else 116.dp), contentAlignment = Alignment.CenterStart) {
+                if (failed) PillButton(if (retrying) "重试中…" else "加载失败，重试", { vm.loadDiscoverShelf(key, shelf) })
+                else Text("加载中…", color = TvColors.textDim)
+            }
+            return@Column
+        }
         CompositionLocalProvider(LocalBringIntoViewSpec provides RowPivot) {
             LazyRow(
                 Modifier.focusRestorer(),
@@ -202,6 +223,9 @@ private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean
                 contentPadding = PaddingValues(vertical = 10.dp, horizontal = 6.dp),
             ) {
                 itemsIndexed(shelf.items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
+                    if (discover && shelf.hasMore && !failed && i == (shelf.items.size - 3).coerceAtLeast(0)) {
+                        LaunchedEffect(shelf.cursor) { vm.loadDiscoverShelf(key, shelf) }
+                    }
                     val focusKey = "$key/${shelf.id}/${card.id}/$i"
                     MediaCardView(
                         card = card,
@@ -212,6 +236,7 @@ private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean
                         onRestored = { vm.restoreFocusKey = null },
                     )
                 }
+                if (failed) item { PillButton(if (retrying) "重试中…" else "重试加载更多", { vm.loadDiscoverShelf(key, shelf) }) }
             }
         }
     }
@@ -251,9 +276,11 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(group.label, style = MaterialTheme.typography.labelMedium, color = TvColors.textDim, modifier = Modifier.width(56.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)) {
-                            itemsIndexed(group.options, key = { i, opt -> "${opt.value}:$i" }) { _, opt ->
+                            val sites = mode == Mode.TVBOX && tab.id == "library" && group.key == "site"
+                            itemsIndexed(group.options, key = { i, opt -> if (sites) opt.value else "${opt.value}:$i" }) { _, opt ->
                                 val selected = (state.filter[group.key] ?: group.options.first().value) == opt.value
-                                PillButton(opt.label, { vm.setFilter(group.key, opt.value) }, selected = selected)
+                                val label = if (sites && state.switchingSite == opt.value) "${opt.label} · 测速中…" else opt.label
+                                PillButton(label, { vm.setFilter(group.key, opt.value) }, selected = selected)
                             }
                         }
                     }

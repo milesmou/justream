@@ -56,12 +56,14 @@ type tvboxMode struct {
 	// discover is one page of a 发现 shelf (Douban, or TMDB with a key).
 	discover func(ctx context.Context, catID string, page int, tmdbKey string) ([]tvbox.DiscoverItem, bool, error)
 
-	cfgMu sync.Mutex // one config load at a time
+	cfgMu     sync.Mutex    // one config load at a time
+	selecting chan struct{} // serialize discovery and library home selection
 
 	mu       sync.Mutex
 	cfg      *tvbox.LoadedConfig
 	cfgKey   string // subscription URL and depot cfg was loaded for
 	homes    map[string]tvboxHome
+	chosen   string // temporary winner, not the user's saved preference
 	details  map[string]tvboxDetail
 	liveData map[string]tvboxLiveData
 	disc     map[string]tvboxDisc
@@ -70,8 +72,9 @@ type tvboxMode struct {
 }
 
 type tvboxHome struct {
-	res *tvbox.HomeResult
-	at  time.Time
+	res     *tvbox.HomeResult
+	at      time.Time
+	latency time.Duration
 }
 
 type tvboxDetail struct {
@@ -101,6 +104,7 @@ func newTVBoxMode(e *env) (adapter, error) {
 		noEngineDir: filepath.Join(e.cacheDir, "tvbox-no-local-engine"),
 		discover:    svc.Discover,
 		homes:       map[string]tvboxHome{},
+		selecting:   make(chan struct{}, 1),
 		details:     map[string]tvboxDetail{},
 		liveData:    map[string]tvboxLiveData{},
 		disc:        map[string]tvboxDisc{},
@@ -117,6 +121,7 @@ func (t *tvboxMode) Info(context.Context) ModeInfo { return ModeInfo{Ready: true
 func (t *tvboxMode) Trim() {
 	t.mu.Lock()
 	t.cfg, t.cfgKey = nil, ""
+	t.chosen = ""
 	t.homes = map[string]tvboxHome{}
 	t.details = map[string]tvboxDetail{}
 	t.liveData = map[string]tvboxLiveData{}
@@ -198,6 +203,7 @@ func (t *tvboxMode) cachedConfig(key string) *tvbox.LoadedConfig {
 func (t *tvboxMode) setConfig(key string, cfg *tvbox.LoadedConfig) {
 	t.mu.Lock()
 	t.cfg, t.cfgKey = cfg, key
+	t.chosen = ""
 	t.homes = map[string]tvboxHome{}
 	t.details = map[string]tvboxDetail{}
 	t.liveData = map[string]tvboxLiveData{}
@@ -224,6 +230,11 @@ func tvboxSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 func (t *tvboxMode) activeSite(cfg *tvbox.LoadedConfig) (tvbox.Site, bool) {
 	sites := tvboxSites(cfg)
 	key := t.store.LoadState().ActiveSiteKey
+	t.mu.Lock()
+	if h, ok := t.homes[t.chosen]; t.cfg == cfg && ok && time.Since(h.at) < tvboxCacheTTL {
+		key = t.chosen
+	}
+	t.mu.Unlock()
 	for _, s := range sites {
 		if s.Key == key {
 			return s, true
@@ -279,9 +290,10 @@ func (t *tvboxMode) searchSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	return out
 }
 
-func (t *tvboxMode) home(ctx context.Context, site tvbox.Site) (*tvbox.HomeResult, error) {
+func (t *tvboxMode) home(ctx context.Context, cfg *tvbox.LoadedConfig, site tvbox.Site) (*tvbox.HomeResult, error) {
 	t.mu.Lock()
 	h, ok := t.homes[site.Key]
+	ok = ok && t.cfg == cfg
 	t.mu.Unlock()
 	if ok && time.Since(h.at) < tvboxCacheTTL {
 		return h.res, nil
@@ -292,15 +304,18 @@ func (t *tvboxMode) home(ctx context.Context, site tvbox.Site) (*tvbox.HomeResul
 	}
 	ctx, cancel := context.WithTimeout(ctx, homeTimeout)
 	defer cancel()
+	start := time.Now()
 	res, err := t.svc.Home(ctx, site)
 	if err != nil {
 		return nil, t.siteErr(site, err)
 	}
-	if res == nil {
-		res = &tvbox.HomeResult{}
+	if res == nil || (isCMS(site) && len(res.Items) == 0 && len(res.Categories) == 0) {
+		return nil, ErrUpstream(fmt.Errorf("片源「%s」首页为空", site.Name))
 	}
 	t.mu.Lock()
-	t.homes[site.Key] = tvboxHome{res: res, at: time.Now()}
+	if t.cfg == cfg && ctx.Err() == nil {
+		t.homes[site.Key] = tvboxHome{res: res, at: time.Now(), latency: time.Since(start)}
+	}
 	t.mu.Unlock()
 	return res, nil
 }
@@ -458,8 +473,12 @@ func (t *tvboxMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 	var err error
 	switch q.Channel {
 	case "", "discover":
-		if q.Cursor != "" {
+		if q.Cursor == "home" {
+			p, err = t.discoverHome(ctx)
+		} else if q.Cursor != "" {
 			p, err = t.discoverPage(ctx, q.Cursor)
+		} else if q.Filter.Get("lazy") == "1" {
+			p = t.discoverIndex()
 		} else {
 			p, err = t.discoverFeed(ctx)
 		}
@@ -498,10 +517,7 @@ func filledPage(p FeedPage) FeedPage {
 	return p
 }
 
-// discoverFeed is 发现: what was being watched, the active site's
-// recommendations, and the Douban (or TMDB) shelves, fetched together.
-// A shelf that fails is left out.
-func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
+func (t *tvboxMode) discoverHistory() FeedPage {
 	var page FeedPage
 	if hist := t.store.History(); len(hist) > 0 {
 		sh := Shelf{ID: "history", Title: "继续观看", Aspect: Aspect2x3}
@@ -510,6 +526,43 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 		}
 		page.Shelves = append(page.Shelves, sh)
 	}
+	return page
+}
+
+// Android requests only local data first. Each empty row carries its own first-page cursor.
+func (t *tvboxMode) discoverIndex() FeedPage {
+	page := t.discoverHistory()
+	if _, ok := activeSubscription(t.store.LoadState()); ok {
+		page.Shelves = append(page.Shelves, Shelf{ID: "home", Title: "片源推荐", Aspect: Aspect2x3,
+			Items: []MediaCard{}, HasMore: true, Cursor: "home"})
+	}
+	for _, cat := range tvbox.DiscoverCategories() {
+		page.Shelves = append(page.Shelves, Shelf{ID: "disc-" + cat.ID, Title: cat.Name, Aspect: Aspect2x3,
+			Items: []MediaCard{}, HasMore: true, Cursor: "disc:" + cat.ID + ":1"})
+	}
+	return page
+}
+
+func (t *tvboxMode) discoverHome(ctx context.Context) (FeedPage, error) {
+	ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
+	defer cancel()
+	cfg, err := t.config(ctx)
+	if err != nil || cfg == nil {
+		return FeedPage{}, err
+	}
+	if len(tvboxSites(cfg)) == 0 {
+		return FeedPage{}, nil
+	}
+	site, h, err := t.selectHome(ctx, cfg, "", false)
+	if err != nil || len(h.Items) == 0 {
+		return FeedPage{}, err
+	}
+	return FeedPage{Shelves: []Shelf{{ID: "home", Title: site.Name + " · 推荐", Aspect: Aspect2x3, Items: t.vodCards(h.Items, site)}}}, nil
+}
+
+// Keep the complete response for clients that do not request lazy rows.
+func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
+	page := t.discoverHistory()
 	cats := tvbox.DiscoverCategories()
 	shelves := make([]Shelf, len(cats)+1)
 	ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
@@ -518,16 +571,8 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		cfg, err := t.config(ctx)
-		if err != nil || cfg == nil {
-			return
-		}
-		site, ok := t.activeSite(cfg)
-		if !ok {
-			return
-		}
-		if h, err := t.home(ctx, site); err == nil {
-			shelves[0] = Shelf{ID: "home", Title: site.Name + " · 推荐", Aspect: Aspect2x3, Items: t.vodCards(h.Items, site)}
+		if home, err := t.discoverHome(ctx); err == nil && len(home.Shelves) > 0 {
+			shelves[0] = home.Shelves[0]
 		}
 	}()
 	for i, cat := range cats {
@@ -565,6 +610,8 @@ func (t *tvboxMode) discoverPage(ctx context.Context, cursor string) (FeedPage, 
 	if len(parts) != 3 || parts[0] != "disc" || err != nil || n < 1 {
 		return FeedPage{}, errBadRequest("cursor 无效")
 	}
+	ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
+	defer cancel()
 	items, more, err := t.discoverItems(ctx, parts[1], n)
 	if err != nil {
 		return FeedPage{}, tvboxErr(err)
@@ -616,18 +663,9 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 		}
 		return FeedPage{}, ErrUnsupported("这个订阅没有点播站点，去「直播」看看")
 	}
-	site, _ := t.activeSite(cfg)
-	if want := q.Filter.Get("site"); want != "" && want != site.Key {
-		for _, s := range sites {
-			if s.Key == want {
-				site = s
-				st := t.store.LoadState()
-				st.ActiveSiteKey = s.Key
-				_ = t.store.SaveState(st)
-			}
-		}
-	}
-	home, err := t.home(ctx, site)
+	// Category ids, folder ids and cursors only make sense at their original site.
+	pinned := q.Cursor != "" || q.Filter.Get("type") != "" || q.Filter.Get("folder") != ""
+	site, home, err := t.selectHome(ctx, cfg, q.Filter.Get("site"), pinned)
 	if err != nil {
 		return FeedPage{}, err
 	}
@@ -641,7 +679,7 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 			cat = c
 		}
 	}
-	page := FeedPage{Filters: libraryFilters(sites, site, home, cat)}
+	page := FeedPage{Filters: t.libraryFilters(cfg, sites, site, home, cat)}
 	if folder := q.Filter.Get("folder"); folder != "" {
 		tid = folder
 	} else if tid == "" {
@@ -674,10 +712,18 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	return page, nil
 }
 
-func libraryFilters(sites []tvbox.Site, site tvbox.Site, home *tvbox.HomeResult, cat tvbox.Category) []FilterGroup {
+func (t *tvboxMode) libraryFilters(cfg *tvbox.LoadedConfig, sites []tvbox.Site, site tvbox.Site, home *tvbox.HomeResult, cat tvbox.Category) []FilterGroup {
 	sg := FilterGroup{Key: "site", Label: "站点"}
+	// The first option is the effective selection, including after failover.
+	label := site.Name
+	t.mu.Lock()
+	if h, ok := t.homes[site.Key]; ok && cfg == t.cfg && isCMS(site) {
+		label = fmt.Sprintf("%s · %d ms", label, max(1, h.latency.Milliseconds()))
+	}
+	t.mu.Unlock()
+	sg.Options = append(sg.Options, FilterOption{Value: site.Key, Label: label})
 	for _, s := range sites {
-		if s.Hide == 0 || s.Key == site.Key {
+		if s.Hide == 0 && s.Key != site.Key {
 			sg.Options = append(sg.Options, FilterOption{Value: s.Key, Label: s.Name})
 		}
 	}

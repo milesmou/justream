@@ -108,6 +108,50 @@ func (a apiClient) do(method, path string, in, out any) {
 	}
 }
 
+func TestTVBoxLazyDiscover(t *testing.T) {
+	c, err := Start(t.TempDir(), t.TempDir(), Config{ConfigDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop()
+	api := apiClient{t: t, base: c.Info().APIBaseURL, tok: c.Info().Token}
+	a, err := c.mode(ModeTVBox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := make(chan string, 32)
+	a.(*tvboxMode).discover = func(_ context.Context, cat string, page int, _ string) ([]tvbox.DiscoverItem, bool, error) {
+		calls <- fmt.Sprintf("%s:%d", cat, page)
+		return []tvbox.DiscoverItem{{Source: "douban", Title: "三体"}}, page == 1, nil
+	}
+	const feed = "/api/v1/modes/tvbox/feed?channel=discover"
+	index := func() []Shelf {
+		var p FeedPage
+		api.do("GET", feed+"&filter=lazy%3D1", nil, &p)
+		return p.Shelves
+	}
+	n := len(tvbox.DiscoverCategories())
+	if rows := index(); len(rows) != n || rows[0].Cursor != "disc:movie_hot:1" || rows[0].Items == nil {
+		t.Fatalf("unexpected rows without subscription: %+v", rows)
+	}
+	srv := fakeTVBox(t, 2)
+	api.do("POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: srv.URL + "/config.json"}, &TVSourceAdded{})
+	rows := index()
+	if len(rows) != n+1 || rows[0].Cursor != "home" || len(calls) != 0 {
+		t.Fatalf("index fetched remote rows or lost home: %+v", rows)
+	}
+	var first, second, home FeedPage
+	api.do("GET", feed+"&cursor="+rows[1].Cursor, nil, &first)
+	if len(calls) != 1 || <-calls != "movie_hot:1" || len(first.Items) != 1 || first.NextCursor != "disc:movie_hot:2" {
+		t.Fatalf("first page: %+v", first)
+	}
+	api.do("GET", feed+"&cursor="+first.NextCursor, nil, &second)
+	api.do("GET", feed+"&cursor=home", nil, &home)
+	if len(calls) != 1 || <-calls != "movie_hot:2" || second.HasMore || len(home.Shelves) != 1 || len(home.Shelves[0].Items) != 1 {
+		t.Fatalf("second page or home: %+v %+v", second, home)
+	}
+}
+
 func TestTVBoxSubscriptionToPlayback(t *testing.T) {
 	srv := fakeTVBox(t, 2)
 	c, err := Start(t.TempDir(), t.TempDir(), Config{ConfigDir: t.TempDir()})
