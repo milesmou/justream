@@ -1957,7 +1957,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                         state = grid,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(4.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
                         modifier = listModifier,
                     ) {
                         if (seasons.size > 1) {
@@ -1983,7 +1983,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                             item(key = "hg-ep-groups", span = { GridItemSpan(maxLineSpan) }) {
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     for (g in 0 until epGroupCount) {
