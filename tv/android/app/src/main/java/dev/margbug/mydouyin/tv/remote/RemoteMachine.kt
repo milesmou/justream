@@ -24,13 +24,22 @@ sealed interface RemoteState {
     data object DetailSheet : RemoteState
     data object CreatorSheet : RemoteState
     data class Modal(val kind: ModalKind, val returnTo: RemoteState) : RemoteState
+    sealed interface Player : RemoteState {
+        val returnTo: RemoteState
+        val pendingOk: Boolean
+    }
     data class LongPlayer(
         val live: Boolean,
-        val returnTo: RemoteState,
+        override val returnTo: RemoteState,
         val phase: LongPhase = LongPhase.Playing,
-        val pendingOk: Boolean = false,
-    ) : RemoteState
-    data class ShortFeed(val returnTo: RemoteState, val phase: ShortPhase = ShortPhase.FEED_PLAYING) : RemoteState
+        override val pendingOk: Boolean = false,
+    ) : Player
+    data class ShortFeed(
+        override val returnTo: RemoteState,
+        val phase: ShortPhase = ShortPhase.FEED_PLAYING,
+        override val pendingOk: Boolean = false,
+        val preview: LongPhase.SeekPreview? = null,
+    ) : Player
     /** MyFanqie's reader. [overlay] is the settings menu or in-reader TOC; [pendingOk] a pressed OK not yet a tap or a hold. */
     data class Reader(
         val returnTo: RemoteState,
@@ -51,7 +60,7 @@ sealed interface LongPhase {
 }
 
 /** [OPTIONS] is the quality and speed picker, opened from the action dock. */
-enum class ShortPhase { FEED_PLAYING, SPEED_2X, SIDE_DRAWER, ACTION_DOCK, OPTIONS }
+enum class ShortPhase { FEED_PLAYING, SIDE_DRAWER, ACTION_DOCK, OPTIONS }
 
 /** Mutually exclusive overlays on top of the MyFanqie reader. */
 enum class ReaderOverlay { NONE, MENU, TOC }
@@ -75,6 +84,7 @@ sealed interface UiIntent {
     data object LeftDrawerEdge : UiIntent
     /** The vertical feed's 「画质 · 倍速」 button. */
     data object OpenPlaybackOptions : UiIntent
+    data object OpenShortDrawer : UiIntent
     data class OpenModal(val kind: ModalKind) : UiIntent
     data object CloseModal : UiIntent
     data object ClosePlayer : UiIntent
@@ -97,8 +107,6 @@ sealed interface Effect {
     data object TogglePlayPause : Effect
     data class SetPlaying(val playing: Boolean) : Effect
     data class SeekBy(val seconds: Int) : Effect
-    /** A held 2× starts ([on]) or ends; the picked speed comes back after it. */
-    data class Boost(val on: Boolean) : Effect
     data class FeedStep(val delta: Int) : Effect
     data class VideoStep(val delta: Int) : Effect
     data class ChannelStep(val delta: Int) : Effect
@@ -143,8 +151,7 @@ object RemoteMachine {
                 else -> pass(state)
             }
         }
-        is RemoteState.LongPlayer -> longPlayer(state, input)
-        is RemoteState.ShortFeed -> shortFeed(state, input)
+        is RemoteState.Player -> player(state, input)
         is RemoteState.Reader -> reader(state, input)
     }
 
@@ -168,14 +175,17 @@ object RemoteMachine {
         UiIntent.PlayShort -> Transition(RemoteState.ShortFeed(returnTarget(state)))
         UiIntent.PlayerSurfaceClick -> playerSurfaceClick(state)
         UiIntent.PickedFromList -> when (state) {
-            is RemoteState.LongPlayer -> Transition(state.copy(phase = LongPhase.Playing))
-            is RemoteState.ShortFeed -> Transition(state.copy(phase = ShortPhase.FEED_PLAYING))
+            is RemoteState.Player -> Transition(state.playing())
             else -> Transition(state)
         }
         UiIntent.LeftDrawerEdge ->
             if (state is RemoteState.ShortFeed && state.phase == ShortPhase.SIDE_DRAWER) Transition(state.copy(phase = ShortPhase.FEED_PLAYING)) else Transition(state)
         UiIntent.OpenPlaybackOptions ->
             (state as? RemoteState.ShortFeed)?.let { Transition(it.copy(phase = ShortPhase.OPTIONS)) } ?: Transition(state)
+        UiIntent.OpenShortDrawer ->
+            (state as? RemoteState.ShortFeed)?.let {
+                Transition(it.copy(phase = ShortPhase.SIDE_DRAWER, pendingOk = false, preview = null))
+            } ?: Transition(state)
         is UiIntent.OpenModal -> Transition(RemoteState.Modal(intent.kind, state))
         UiIntent.CloseModal -> (state as? RemoteState.Modal)?.let(::closeModal) ?: Transition(state)
         UiIntent.ClosePlayer -> when (state) {
@@ -224,16 +234,14 @@ object RemoteMachine {
 
     private fun playerSurfaceClick(state: RemoteState): Transition = when (state) {
         is RemoteState.LongPlayer -> when (state.phase) {
-            LongPhase.Playing -> if (state.live) Transition(state.copy(phase = LongPhase.ChannelList))
-                else Transition(state.copy(pendingOk = false), listOf(Effect.TogglePlayPause))
+            LongPhase.Playing -> Transition(state.playing(), listOf(Effect.TogglePlayPause))
             LongPhase.BottomDrawer, LongPhase.ChannelList -> Transition(state.copy(phase = LongPhase.Playing))
             is LongPhase.SeekPreview -> Transition(state)
         }
         is RemoteState.ShortFeed -> when (state.phase) {
-            ShortPhase.FEED_PLAYING -> Transition(state, listOf(Effect.TogglePlayPause))
+            ShortPhase.FEED_PLAYING -> Transition(state.playing(), listOf(Effect.TogglePlayPause))
             ShortPhase.SIDE_DRAWER, ShortPhase.ACTION_DOCK, ShortPhase.OPTIONS ->
                 Transition(state.copy(phase = ShortPhase.FEED_PLAYING))
-            ShortPhase.SPEED_2X -> Transition(state)
         }
         else -> Transition(state)
     }
@@ -260,125 +268,96 @@ object RemoteMachine {
         }
     }
 
-    private fun longPlayer(state: RemoteState.LongPlayer, input: KeyInput): Transition {
+    private fun RemoteState.Player.playing(pending: Boolean = false, preview: LongPhase.SeekPreview? = null): RemoteState.Player = when (this) {
+        is RemoteState.LongPlayer -> copy(phase = preview ?: LongPhase.Playing, pendingOk = pending)
+        is RemoteState.ShortFeed -> copy(phase = ShortPhase.FEED_PLAYING, pendingOk = pending, preview = preview)
+    }
+
+    private fun settings(state: RemoteState.Player) = Transition(when (state) {
+        is RemoteState.LongPlayer -> state.copy(phase = LongPhase.BottomDrawer, pendingOk = false)
+        is RemoteState.ShortFeed -> state.copy(phase = ShortPhase.ACTION_DOCK, pendingOk = false, preview = null)
+    })
+
+    private fun player(state: RemoteState.Player, input: KeyInput): Transition {
         val key = input.key
-        // A tap of OK pauses, or on live opens the channel list; held, it opens the playback settings,
-        // which live reached by ↓ before ↑↓ changed channels (#352).
-        if (state.phase == LongPhase.Playing && key == RemoteKey.OK) {
-            return when {
-                input.phase == KeyPhase.UP && state.pendingOk ->
-                    if (state.live) Transition(state.copy(phase = LongPhase.ChannelList, pendingOk = false))
-                    else Transition(state.copy(pendingOk = false), listOf(Effect.TogglePlayPause))
-                input.phase == KeyPhase.UP -> pass(state)
-                input.repeat > 0 && state.pendingOk ->
-                    Transition(state.copy(phase = LongPhase.BottomDrawer, pendingOk = false))
-                input.repeat > 0 -> Transition(state)
-                else -> Transition(state.copy(pendingOk = true))
+        // Holding Menu or Back must not close the layer just opened or dismissed.
+        if (input.repeat > 0 && (key == RemoteKey.MENU || key == RemoteKey.BACK)) return Transition(state)
+        val preview = when (state) {
+            is RemoteState.LongPlayer -> when (val phase = state.phase) {
+                LongPhase.Playing -> null
+                is LongPhase.SeekPreview -> phase
+                else -> return panel(state, input)
             }
+            is RemoteState.ShortFeed -> if (state.phase == ShortPhase.FEED_PLAYING) state.preview else return panel(state, input)
         }
-        return when (val phase = state.phase) {
-            LongPhase.Playing -> onDown(state, input) {
-                when (key) {
-                    RemoteKey.LEFT, RemoteKey.RIGHT ->
-                        if (state.live) Transition(state.copy(phase = LongPhase.ChannelList))
-                        else Transition(state.copy(phase = LongPhase.SeekPreview(direction(key) * SEEK_STEP_SEC, key), pendingOk = false))
-                    RemoteKey.UP, RemoteKey.DOWN ->
-                        Transition(state, if (input.repeat == 0) listOf(step(state.live, if (key == RemoteKey.UP) -1 else 1)) else emptyList())
-                    RemoteKey.MENU -> Transition(state.copy(phase = LongPhase.BottomDrawer, pendingOk = false))
-                    RemoteKey.OK -> Transition(state) // handled above
-                    RemoteKey.PLAY_PAUSE -> Transition(state, listOf(Effect.TogglePlayPause))
-                    RemoteKey.PLAY -> Transition(state, listOf(Effect.SetPlaying(true)))
-                    RemoteKey.PAUSE -> Transition(state, listOf(Effect.SetPlaying(false)))
-                    RemoteKey.FAST_FORWARD -> Transition(state, if (state.live) emptyList() else listOf(Effect.SeekBy(SKIP_STEP_SEC)))
-                    RemoteKey.REWIND -> Transition(state, if (state.live) emptyList() else listOf(Effect.SeekBy(-SKIP_STEP_SEC)))
-                    RemoteKey.CHANNEL_UP, RemoteKey.PREVIOUS ->
-                        Transition(state, if (input.repeat == 0) listOf(step(state.live, -1)) else emptyList())
-                    RemoteKey.CHANNEL_DOWN, RemoteKey.NEXT ->
-                        Transition(state, if (input.repeat == 0) listOf(step(state.live, +1)) else emptyList())
-                    RemoteKey.BACK -> Transition(state.returnTo, listOf(Effect.ClosePlayer))
-                }
-            }
-            is LongPhase.SeekPreview -> when {
+        val live = state is RemoteState.LongPlayer && state.live
+        if (preview != null) {
+            return when {
+                key == preview.held && input.phase == KeyPhase.UP ||
+                    key == RemoteKey.OK && input.phase == KeyPhase.DOWN ->
+                    Transition(state.playing(), listOfNotNull(preview.offsetSec.takeIf { it != 0 }?.let { Effect.SeekBy(it) }))
+                key == RemoteKey.BACK && input.phase == KeyPhase.DOWN -> Transition(state.playing())
                 (key == RemoteKey.LEFT || key == RemoteKey.RIGHT) && input.phase == KeyPhase.DOWN ->
-                    Transition(state.copy(phase = LongPhase.SeekPreview(phase.offsetSec + direction(key) * seekStep(input.repeat), key)))
-                key == phase.held && input.phase == KeyPhase.UP -> commitSeek(state, phase)
-                key == RemoteKey.OK && input.phase == KeyPhase.DOWN -> commitSeek(state, phase)
-                key == RemoteKey.BACK && input.phase == KeyPhase.DOWN -> Transition(state.copy(phase = LongPhase.Playing))
+                    Transition(state.playing(preview = LongPhase.SeekPreview(preview.offsetSec + direction(key) * seekStep(input.repeat), key)))
                 else -> Transition(state)
             }
-            LongPhase.BottomDrawer -> onDown(state, input) {
-                if (key == RemoteKey.BACK || key == RemoteKey.MENU) Transition(state.copy(phase = LongPhase.Playing)) else pass(state)
-            }
-            LongPhase.ChannelList -> onDown(state, input) {
-                when (key) {
-                    RemoteKey.BACK -> Transition(state.copy(phase = LongPhase.Playing))
-                    RemoteKey.CHANNEL_UP -> Transition(state, listOf(Effect.ChannelStep(-1)))
-                    RemoteKey.CHANNEL_DOWN -> Transition(state, listOf(Effect.ChannelStep(+1)))
-                    else -> pass(state)
-                }
+        }
+        if (key == RemoteKey.OK) {
+            return when {
+                input.phase == KeyPhase.UP && state.pendingOk -> Transition(state.playing(), listOf(Effect.TogglePlayPause))
+                input.phase == KeyPhase.UP -> pass(state)
+                input.repeat == 0 -> Transition(state.playing(pending = true))
+                state.pendingOk -> settings(state)
+                else -> Transition(state)
             }
         }
-    }
-
-    private fun shortFeed(state: RemoteState.ShortFeed, input: KeyInput): Transition {
-        val key = input.key
-        if (key == RemoteKey.MENU && input.repeat > 0) return Transition(state)
-        return when (state.phase) {
-            ShortPhase.FEED_PLAYING -> when {
-                key == RemoteKey.RIGHT && input.phase == KeyPhase.DOWN ->
-                    // A held → plays at 2x; a tap (released before the first repeat) opens the side drawer.
-                    if (input.repeat > 0) Transition(state.copy(phase = ShortPhase.SPEED_2X), listOf(Effect.Boost(true)))
-                    else Transition(state)
-                key == RemoteKey.RIGHT && input.phase == KeyPhase.UP -> Transition(state.copy(phase = ShortPhase.SIDE_DRAWER))
-                else -> onDown(state, input) {
-                    when (key) {
-                        RemoteKey.UP, RemoteKey.CHANNEL_UP, RemoteKey.PREVIOUS ->
-                            Transition(state, if (input.repeat == 0) listOf(Effect.FeedStep(-1)) else emptyList())
-                        RemoteKey.DOWN, RemoteKey.CHANNEL_DOWN, RemoteKey.NEXT ->
-                            Transition(state, if (input.repeat == 0) listOf(Effect.FeedStep(+1)) else emptyList())
-                        RemoteKey.LEFT, RemoteKey.MENU -> Transition(state.copy(phase = ShortPhase.ACTION_DOCK))
-                        RemoteKey.OK, RemoteKey.PLAY_PAUSE ->
-                            Transition(state, if (input.repeat == 0) listOf(Effect.TogglePlayPause) else emptyList())
-                        RemoteKey.PLAY -> Transition(state, listOf(Effect.SetPlaying(true)))
-                        RemoteKey.PAUSE -> Transition(state, listOf(Effect.SetPlaying(false)))
-                        RemoteKey.FAST_FORWARD -> Transition(state, listOf(Effect.SeekBy(SEEK_STEP_SEC)))
-                        RemoteKey.REWIND -> Transition(state, listOf(Effect.SeekBy(-SEEK_STEP_SEC)))
-                        RemoteKey.BACK -> Transition(state.returnTo, listOf(Effect.ClosePlayer))
-                        RemoteKey.RIGHT -> Transition(state)
+        return onDown(state, input) {
+            if (input.repeat > 0) return@onDown Transition(state)
+            val playing = state.playing()
+            when (key) {
+                RemoteKey.LEFT, RemoteKey.RIGHT ->
+                    if (state is RemoteState.LongPlayer && state.live) Transition(state.copy(phase = LongPhase.ChannelList, pendingOk = false))
+                    else Transition(state.playing(preview = LongPhase.SeekPreview(direction(key) * SEEK_STEP_SEC, key)))
+                RemoteKey.UP, RemoteKey.CHANNEL_UP, RemoteKey.PREVIOUS,
+                RemoteKey.DOWN, RemoteKey.CHANNEL_DOWN, RemoteKey.NEXT -> {
+                    val delta = if (key == RemoteKey.UP || key == RemoteKey.CHANNEL_UP || key == RemoteKey.PREVIOUS) -1 else 1
+                    val step = when {
+                        live -> Effect.ChannelStep(delta)
+                        state is RemoteState.ShortFeed -> Effect.FeedStep(delta)
+                        else -> Effect.VideoStep(delta)
                     }
+                    Transition(playing, listOf(step))
                 }
-            }
-            ShortPhase.SPEED_2X ->
-                if (key == RemoteKey.RIGHT && input.phase == KeyPhase.UP) {
-                    Transition(state.copy(phase = ShortPhase.FEED_PLAYING), listOf(Effect.Boost(false)))
-                } else {
-                    Transition(state)
+                RemoteKey.MENU -> settings(state)
+                RemoteKey.PLAY_PAUSE -> Transition(playing, listOf(Effect.TogglePlayPause))
+                RemoteKey.PLAY, RemoteKey.PAUSE -> Transition(playing, listOf(Effect.SetPlaying(key == RemoteKey.PLAY)))
+                RemoteKey.FAST_FORWARD, RemoteKey.REWIND -> {
+                    val offset = if (key == RemoteKey.FAST_FORWARD) SKIP_STEP_SEC else -SKIP_STEP_SEC
+                    Transition(playing, if (live) emptyList() else listOf(Effect.SeekBy(offset)))
                 }
-            // ← moves through the episode grid first: the drawer reports LeftDrawerEdge when it cannot.
-            // 菜单 always reaches the menu, even over comments that have nothing to focus (#267).
-            ShortPhase.SIDE_DRAWER -> onDown(state, input) {
-                when (key) {
-                    RemoteKey.BACK -> Transition(state.copy(phase = ShortPhase.FEED_PLAYING))
-                    RemoteKey.MENU -> Transition(state.copy(phase = ShortPhase.ACTION_DOCK))
-                    else -> pass(state)
-                }
-            }
-            ShortPhase.OPTIONS -> onDown(state, input) {
-                if (key == RemoteKey.BACK || key == RemoteKey.MENU) Transition(state.copy(phase = ShortPhase.FEED_PLAYING)) else pass(state)
-            }
-            // → closes the dock on release: closing on press handed the release to the feed, where a
-            // released → opens the side drawer (#267).
-            ShortPhase.ACTION_DOCK -> when {
-                key == RemoteKey.RIGHT ->
-                    if (input.phase == KeyPhase.UP) Transition(state.copy(phase = ShortPhase.FEED_PLAYING)) else Transition(state)
-                else -> onDown(state, input) {
-                    if (key == RemoteKey.BACK || key == RemoteKey.MENU) Transition(state.copy(phase = ShortPhase.FEED_PLAYING)) else pass(state)
-                }
+                RemoteKey.BACK -> Transition(state.returnTo, listOf(Effect.ClosePlayer))
+                RemoteKey.OK -> Transition(state)
             }
         }
     }
 
-    /** Closing a modal over the browse layer hands focus back to the zone it came from. */
+    private fun panel(state: RemoteState.Player, input: KeyInput): Transition = onDown(state, input) { key ->
+        when {
+            key == RemoteKey.BACK -> Transition(state.playing())
+            key == RemoteKey.MENU && (state is RemoteState.ShortFeed && state.phase == ShortPhase.SIDE_DRAWER ||
+                state is RemoteState.LongPlayer && state.phase == LongPhase.ChannelList) -> settings(state)
+            key == RemoteKey.MENU -> Transition(state.playing())
+            state is RemoteState.LongPlayer && state.phase == LongPhase.ChannelList &&
+                (key == RemoteKey.CHANNEL_UP || key == RemoteKey.CHANNEL_DOWN) -> {
+                val step = Effect.ChannelStep(if (key == RemoteKey.CHANNEL_UP) -1 else 1)
+                Transition(state, if (input.repeat == 0) listOf(step) else emptyList())
+            }
+            state is RemoteState.ShortFeed && state.phase == ShortPhase.ACTION_DOCK && key == RemoteKey.RIGHT ->
+                Transition(state.playing())
+            else -> pass(state)
+        }
+    }
+
     private fun closeModal(state: RemoteState.Modal) =
         Transition(state.returnTo, listOfNotNull((state.returnTo as? RemoteState.Browse)?.let(::focusOf)))
 
@@ -397,9 +376,6 @@ object RemoteMachine {
     private fun baseOf(state: RemoteState): RemoteState =
         if (state is RemoteState.Modal) baseOf(state.returnTo) else state
 
-    private fun commitSeek(state: RemoteState.LongPlayer, phase: LongPhase.SeekPreview) =
-        Transition(state.copy(phase = LongPhase.Playing), if (phase.offsetSec != 0) listOf(Effect.SeekBy(phase.offsetSec)) else emptyList())
-
     /** Seek grows from 10 s taps to 30 s and then 60 s steps the longer ←/→ is held. */
     fun seekStep(repeat: Int): Int = when {
         repeat < 10 -> SEEK_STEP_SEC
@@ -408,8 +384,6 @@ object RemoteMachine {
     }
 
     private fun direction(key: RemoteKey) = if (key == RemoteKey.LEFT) -1 else 1
-
-    private fun step(live: Boolean, delta: Int): Effect = if (live) Effect.ChannelStep(delta) else Effect.VideoStep(delta)
 
     private fun focusOf(state: RemoteState.Browse): Effect =
         if (state == RemoteState.BrowseRail) Effect.FocusRail else Effect.FocusContent

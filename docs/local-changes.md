@@ -118,6 +118,14 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 `player/LoudnessAudioProcessor.kt` 跳过空音频输入，避免首帧前将 Media3 的共享空缓冲区复制到自身导致播放失败。`player/LoudnessAndDefaultSpeedTest.kt` 验证空输入后首帧 PCM 数据仍能正常输出。真机核对红果和懂片帝起播及切集。
 
+### TV 播放器遥控器按键
+
+长视频、短视频、短剧和直播在播放画面短按确定暂停或继续，长按确定或按菜单打开功能面板。播放报错时确定键重试。上下键、频道键和上一首或下一首键按内容切集、切视频或换台。返回键先关闭面板，在播放画面才退出。
+
+点播左右键快退或快进 10 秒，按住加速预览，松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 30 秒。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
+
+主要文件有 `remote/RemoteMachine.kt`、`ui/AppViewModel.kt`、`player/PlayerScreens.kt`。用 `RemoteMachineTest` 核对各播放模式短按、长按、重复事件和返回路径，用 `ShortProgressUiTest`、`SleepTimerUiTest`、`TouchImmersiveSystemBarsRobolectricTest` 核对进度预览、选集、评论、定时和触屏切换。
+
 ### 导航、焦点与模式选择
 
 侧栏固定窄栏。通用菜单用图标加文字，各频道栏目直接显示大字。修复触屏设备通过遥控器或方向键操作时的焦点显示。模式切换面板按本地频道顺序用独立卡片展示，不合并分组，移除顶部标题并居中排列。TVBox 可一键添加内置 CineFlow 源。

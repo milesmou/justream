@@ -970,16 +970,19 @@ class AppViewModel internal constructor(
             return false
         }
         if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN && remote == RemoteState.BrowseContent && backInsidePage()) return true
-        if ((remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) &&
-            playback.session?.isLive == false && playback.error != null && input.key == RemoteKey.OK
-        ) {
-            if (input.phase == KeyPhase.DOWN && input.repeat == 0) retryVod()
-            return true
-        }
-        val longLive = remote as? RemoteState.LongPlayer
-        if (longLive != null && longLive.live && longLive.phase == LongPhase.Playing && playback.error != null && input.key == RemoteKey.OK) {
-            if (input.phase == KeyPhase.DOWN && input.repeat == 0) reconnectLive()
-            return true
+        if (playback.error != null && input.key == RemoteKey.OK) {
+            val player = remote
+            val onVideo = when (player) {
+                is RemoteState.LongPlayer -> player.phase == LongPhase.Playing
+                is RemoteState.ShortFeed -> player.phase == ShortPhase.FEED_PLAYING && player.preview == null
+                else -> false
+            }
+            if (onVideo) {
+                if (input.phase == KeyPhase.DOWN && input.repeat == 0) {
+                    if (player is RemoteState.LongPlayer && player.live) reconnectLive() else retryVod()
+                }
+                return true
+            }
         }
         if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) showPlayerChrome()
         return apply(RemoteMachine.onKey(remote, input))
@@ -1058,7 +1061,6 @@ class AppViewModel internal constructor(
             Effect.TogglePlayPause -> playback.togglePlayPause()
             is Effect.SetPlaying -> playback.playWhenReady(effect.playing)
             is Effect.SeekBy -> playback.seekBy(effect.seconds)
-            is Effect.Boost -> playback.boost(effect.on)
             is Effect.FeedStep -> shortStep(effect.delta)
             is Effect.VideoStep -> videoStep(effect.delta)
             is Effect.ChannelStep -> liveStep(effect.delta)
@@ -2267,8 +2269,7 @@ class AppViewModel internal constructor(
         val st = remote as? RemoteState.ShortFeed ?: return
         selectShortDrawerTab(tab)
         if (st.phase == ShortPhase.SIDE_DRAWER) return
-        if (st.phase != ShortPhase.FEED_PLAYING) intent(UiIntent.PickedFromList)
-        onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
+        intent(UiIntent.OpenShortDrawer)
     }
 
     fun openRelatedWorksDrawer() = openShortDrawer(ShortDrawerTab.RELATED)

@@ -8,7 +8,7 @@ package dev.margbug.mydouyin.tv.remote
  *
  * A DOWN of the same key within [windowMs] of that key's last UP is one repeat of the same press, and
  * so is the UP that follows it. A held key keeps its DOWN (the UP arrives after the window) and its
- * auto-repeats, so seeking and 2× still work. A deliberate second press comes after the window.
+ * auto-repeats, so accelerated seeking and held OK still work. A deliberate second press comes after the window.
  */
 class KeyRepeatFilter(private val windowMs: Long) {
     private var lastUpCode = 0

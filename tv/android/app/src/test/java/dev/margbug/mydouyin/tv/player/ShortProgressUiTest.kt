@@ -53,7 +53,6 @@ import dev.margbug.mydouyin.tv.ui.AppRoot
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.CoreUi
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
-import dev.margbug.mydouyin.tv.ui.ShortDrawerTab
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -494,11 +493,20 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
 
-        // FEED_PLAYING RIGHT tap still opens SIDE_DRAWER cleanly; BACK returns to FEED_PLAYING.
+        // Remote seeks preview without moving the player until release.
         composeRule.runOnIdle {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN))
-            vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
         }
+        composeRule.onNodeWithText("+10s → 01:10").assertExists()
+        composeRule.runOnIdle {
+            vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
+            assertEquals(70_000L, fakePlayer.seeks.last())
+            vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.DOWN))
+            vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.UP))
+            assertEquals(60_000L, fakePlayer.seeks.last())
+            vm.onKey(KeyInput(RemoteKey.MENU))
+        }
+        composeRule.onNode(hasText("评论") and hasClickAction()).performClick()
         composeRule.waitForIdle()
         assertEquals(ShortPhase.SIDE_DRAWER, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
@@ -506,8 +514,12 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
         assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
-        // LEFT opens ActionDock with focusable seek controls; seeking keeps dock open for repeated jumps.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.DOWN)) }
+        // Holding OK opens the dock without toggling playback.
+        composeRule.runOnIdle {
+            vm.onKey(KeyInput(RemoteKey.OK))
+            vm.onKey(KeyInput(RemoteKey.OK, KeyPhase.DOWN, 1))
+            vm.onKey(KeyInput(RemoteKey.OK, KeyPhase.UP))
+        }
         composeRule.waitForIdle()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.onNodeWithText("进度 01:00 / 05:00").assertExists()
@@ -564,7 +576,8 @@ class ShortProgressUiTest {
             assertEquals(1.75f, fakePlayer.playbackSpeed, 0f)
         }
 
-        composeRule.runOnIdle { vm.openShortDrawer(ShortDrawerTab.EPISODES) }
+        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU)) }
+        composeRule.onNode(hasText("选集") and hasClickAction()).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("选集 · 第2季 · 共 2 集").fetchSemanticsNodes().isNotEmpty()
         }

@@ -12,6 +12,7 @@ import dev.margbug.mydouyin.tv.remote.RemoteKey.RIGHT
 import dev.margbug.mydouyin.tv.remote.RemoteKey.UP
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -135,13 +136,15 @@ class RemoteMachineTest {
     }
 
     @Test
-    fun clickingLiveVideoOpensChannelListAndClickingOutsideDismissesIt() {
+    fun clickingLiveVideoTogglesPlaybackAndClickingOutsideDismissesChannelList() {
         val live = Driver(RemoteState.LongPlayer(true, RemoteState.BrowseContent))
         live.intent(UiIntent.PlayerSurfaceClick)
+        assertEquals(listOf(Effect.TogglePlayPause), live.effects)
+        live.tap(LEFT)
         assertEquals(LongPhase.ChannelList, (live.state as RemoteState.LongPlayer).phase)
         live.intent(UiIntent.PlayerSurfaceClick)
         assertEquals(LongPhase.Playing, (live.state as RemoteState.LongPlayer).phase)
-        assertTrue(live.effects.isEmpty())
+        assertEquals(1, live.effects.size)
     }
 
     @Test
@@ -156,7 +159,7 @@ class RemoteMachineTest {
 
     @Test
     fun livePlayerKeepsChannelListAndChannelStep() {
-        val live = Driver(RemoteState.LongPlayer(true, RemoteState.BrowseContent)).down(CHANNEL_DOWN).tap(OK)
+        val live = Driver(RemoteState.LongPlayer(true, RemoteState.BrowseContent)).down(CHANNEL_DOWN).tap(LEFT)
         assertEquals(LongPhase.ChannelList, (live.state as RemoteState.LongPlayer).phase)
         live.intent(UiIntent.PickedFromList)
         assertEquals(LongPhase.Playing, (live.state as RemoteState.LongPlayer).phase)
@@ -176,28 +179,36 @@ class RemoteMachineTest {
         assertEquals(LongPhase.BottomDrawer, (live.state as RemoteState.LongPlayer).phase)
         listOf(UP, DOWN).forEach { live.down(it); assertFalse("settings keep ${it.name}", live.lastConsumed) }
         live.tap(BACK).tap(OK)
+        assertEquals(Effect.TogglePlayPause, live.effects.last())
+        live.tap(RIGHT)
         assertEquals(LongPhase.ChannelList, (live.state as RemoteState.LongPlayer).phase)
         listOf(UP, DOWN).forEach { live.down(it); assertFalse("channel list keeps ${it.name}", live.lastConsumed) }
-        assertEquals("no step while a panel is open", 2, live.effects.size)
+        assertEquals("no step while a panel is open", 3, live.effects.size)
     }
 
     @Test
-    fun shortFeedSwitchesItemsAndHoldRightIsDoubleSpeed() {
+    fun shortFeedSwitchesItemsAndSeeksLikeLongVideo() {
         val d = Driver(RemoteState.BrowseContent).intent(UiIntent.PlayShort)
-        d.down(DOWN).down(DOWN, repeat = 1).down(UP).down(OK).down(OK, repeat = 1).up(OK)
+        d.down(DOWN).down(DOWN, repeat = 1).down(UP).tap(OK)
         assertEquals(listOf(Effect.FeedStep(1), Effect.FeedStep(-1), Effect.TogglePlayPause), d.effects)
 
         d.effects.clear()
         d.down(RIGHT).down(RIGHT, repeat = 1).down(RIGHT, repeat = 2)
-        assertEquals(ShortPhase.SPEED_2X, (d.state as RemoteState.ShortFeed).phase)
+        assertEquals(30, (d.state as RemoteState.ShortFeed).preview?.offsetSec)
+        assertTrue(d.effects.isEmpty())
         d.up(RIGHT)
         assertEquals(ShortPhase.FEED_PLAYING, (d.state as RemoteState.ShortFeed).phase)
-        assertEquals(listOf(Effect.Boost(true), Effect.Boost(false)), d.effects)
+        assertEquals(listOf(Effect.SeekBy(30)), d.effects)
+        d.down(LEFT).down(BACK).up(LEFT)
+        assertEquals(1, d.effects.size)
+        assertNull((d.state as RemoteState.ShortFeed).preview)
+        d.tap(LEFT)
+        assertEquals(Effect.SeekBy(-10), d.effects.last())
     }
 
     @Test
     fun shortFeedPlaybackOptionsHandFocusToThePanelAndCloseOnBackOrPick() {
-        val d = Driver(RemoteState.ShortFeed(RemoteState.BrowseContent)).down(LEFT).intent(UiIntent.OpenPlaybackOptions)
+        val d = Driver(RemoteState.ShortFeed(RemoteState.BrowseContent)).down(MENU).intent(UiIntent.OpenPlaybackOptions)
         assertEquals(ShortPhase.OPTIONS, (d.state as RemoteState.ShortFeed).phase)
         listOf(UP, DOWN, LEFT, RIGHT, OK).forEach { d.down(it); assertFalse(it.name, d.lastConsumed) }
         d.down(BACK)
@@ -208,8 +219,8 @@ class RemoteMachineTest {
     }
 
     @Test
-    fun shortFeedTapRightOpensDrawerAndLeftOpensDock() {
-        val d = Driver(RemoteState.ShortFeed(RemoteState.BrowseContent)).tap(RIGHT)
+    fun shortFeedDockOpensDrawerAndReturnsWithoutSeeking() {
+        val d = Driver(RemoteState.ShortFeed(RemoteState.BrowseContent)).tap(MENU).intent(UiIntent.OpenShortDrawer)
         assertEquals(ShortPhase.SIDE_DRAWER, (d.state as RemoteState.ShortFeed).phase)
         d.down(DOWN)
         assertFalse(d.lastConsumed)
@@ -219,7 +230,7 @@ class RemoteMachineTest {
         assertEquals(ShortPhase.SIDE_DRAWER, (d.state as RemoteState.ShortFeed).phase)
         d.intent(UiIntent.LeftDrawerEdge)
         assertEquals(ShortPhase.FEED_PLAYING, (d.state as RemoteState.ShortFeed).phase)
-        d.down(LEFT)
+        d.down(MENU)
         assertEquals(ShortPhase.ACTION_DOCK, (d.state as RemoteState.ShortFeed).phase)
         // → closes the dock without its release opening the drawer (#267).
         d.tap(RIGHT)
@@ -231,10 +242,30 @@ class RemoteMachineTest {
 
     @Test
     fun shortFeedMenuOpensDockOverTheSideDrawer() {
-        val d = Driver(RemoteState.ShortFeed(RemoteState.BrowseContent)).tap(RIGHT)
+        val d = Driver(RemoteState.ShortFeed(RemoteState.BrowseContent)).intent(UiIntent.OpenShortDrawer)
         assertEquals(ShortPhase.SIDE_DRAWER, (d.state as RemoteState.ShortFeed).phase)
         d.down(MENU).up(MENU)
         assertEquals(ShortPhase.ACTION_DOCK, (d.state as RemoteState.ShortFeed).phase)
+    }
+
+    @Test
+    fun playerKeysHaveTheSameTapHoldAndMediaSemantics() {
+        val parent = RemoteState.BrowseContent
+        for (player in listOf(RemoteState.LongPlayer(false, parent), RemoteState.LongPlayer(true, parent), RemoteState.ShortFeed(parent))) {
+            val d = Driver(player)
+            d.down(OK).down(OK, 1).down(OK, 2).up(OK)
+            assertEquals(Driver(player).tap(MENU).state, d.state)
+            assertTrue(d.effects.isEmpty())
+            d.down(MENU).down(MENU, 1).up(MENU)
+            assertEquals(player, d.state)
+            d.tap(OK).down(RemoteKey.PLAY_PAUSE).down(RemoteKey.PLAY_PAUSE, 1).up(RemoteKey.PLAY_PAUSE)
+            d.tap(RemoteKey.PAUSE).tap(RemoteKey.PLAY)
+            assertEquals(listOf(Effect.TogglePlayPause, Effect.TogglePlayPause, Effect.SetPlaying(false), Effect.SetPlaying(true)), d.effects)
+            d.effects.clear()
+            d.tap(RemoteKey.FAST_FORWARD).tap(RemoteKey.REWIND)
+            if (player is RemoteState.LongPlayer && player.live) assertTrue(d.effects.isEmpty())
+            else assertEquals(listOf(Effect.SeekBy(30), Effect.SeekBy(-30)), d.effects)
+        }
     }
 
     @Test

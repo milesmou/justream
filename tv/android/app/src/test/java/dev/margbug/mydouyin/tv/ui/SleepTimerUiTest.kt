@@ -317,7 +317,7 @@ class SleepTimerUiTest {
         composeRule.runOnIdle {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(hgSession, PlayRequest(Mode.HONGGUO, "7701"), startAtSec = 0)
-            vm.onKey(KeyInput(RemoteKey.LEFT))
+            vm.onKey(KeyInput(RemoteKey.MENU))
         }
         composeRule.waitForIdle()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)

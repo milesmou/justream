@@ -771,7 +771,8 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
         ) {
             if (s.isLive) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("● 直播中", color = TvColors.danger, style = MaterialTheme.typography.titleSmall)
+                    Text(if (pb.player?.playWhenReady == false) "❚❚ 已暂停" else "● 直播中",
+                        color = TvColors.danger, style = MaterialTheme.typography.titleSmall)
                     if (vm.sleepTimer.state.isActive) {
                         Text("  ${sleepTimerButtonLabel(vm.sleepTimer.state)}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
                     }
@@ -811,7 +812,8 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 if (s.isLive) {
                     if ((vm.liveList?.flat?.size ?: 0) > 1) KeyHint("↑ ↓", "换台")
-                    KeyHint("OK / ← →", "频道列表") { vm.onKey(KeyInput(RemoteKey.LEFT)) }
+                    KeyHint("← →", "频道列表") { vm.onKey(KeyInput(RemoteKey.LEFT)) }
+                    KeyHint("OK", if (pb.isPlaying) "暂停" else "继续播放") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
                     KeyHint("长按 OK / 菜单", "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
                 } else {
                     KeyHint("← →", "快退快进 · 按住加速")
@@ -1232,6 +1234,7 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     canOpenDetail = canOpenDetail,
                     danmakuEnabled = danmakuEnabled,
                     includeSwitchMode = true,
+                    includeDrawer = true,
                     videoScale = scale,
                 )
             }
@@ -1240,11 +1243,14 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
             val durationMs = progress.durationMs
             val hasProgress = canShowProgress && durationMs > 0L
             var pointerSeekMs by remember(session?.sessionId) { mutableStateOf<Long?>(null) }
-            val displayPositionMs = pointerSeekMs ?: progress.positionMs
+            val preview = state.preview?.offsetSec
+            val displayPositionMs = pointerSeekMs ?: preview?.let {
+                shortSeekTarget(progress.positionMs, durationMs, it)
+            } ?: progress.positionMs
             fun seekToPosition(targetMs: Long) {
                 pb.seekTo(targetMs)
             }
-            val chrome = rememberChromeVisible(vm, pinned = docked || drawer || options || pointerSeekMs != null)
+            val chrome = rememberChromeVisible(vm, pinned = docked || drawer || options || pointerSeekMs != null || preview != null)
             val expandProgress = !drawer && !options && chrome
 
             ShortVideoStage(
@@ -1265,6 +1271,14 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 } else null,
             )
 
+            if (preview != null && hasProgress) {
+                Text(
+                    "${if (preview >= 0) "+" else ""}${preview}s → ${formatTime(displayPositionMs / 1000)}",
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp)
+                        .background(Color(0xCC000000), RoundedCornerShape(12.dp)).padding(12.dp),
+                    color = Color.White, style = MaterialTheme.typography.titleLarge,
+                )
+            }
             if (docked && !cleanScreen) {
                 ShortRightPanelBox(layout, scrim = layout.rightPanelOverlapsStage, modifier = Modifier.align(Alignment.CenterEnd)) {
                     InfoPanel(vm, session, buttons, positionMs = displayPositionMs, durationMs = if (hasProgress) durationMs else 0L)
@@ -1301,8 +1315,8 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
             }
         }
     }
-    LaunchedEffect(state.phase == ShortPhase.FEED_PLAYING || state.phase == ShortPhase.SPEED_2X, overlayBlocking) {
-        if (!overlayBlocking && (state.phase == ShortPhase.FEED_PLAYING || state.phase == ShortPhase.SPEED_2X)) {
+    LaunchedEffect(state.phase == ShortPhase.FEED_PLAYING, overlayBlocking) {
+        if (!overlayBlocking && state.phase == ShortPhase.FEED_PLAYING) {
             withFrameNanos { }
             runCatching { root.requestFocus() }
         }
@@ -1690,15 +1704,8 @@ private fun InfoPanel(
         Spacer(Modifier.height(28.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             KeyHint("↑ ↓", if (s != null && s.episodes.size > 1) "上下集" else "上下条")
-            KeyHint("按住 →", "2 倍速")
-            KeyHint("→", when {
-                s?.source == Mode.HONGGUO && s.episodes.size > 1 -> "选集 / 相关作品"
-                s?.source == Mode.HONGGUO -> "相关作品 / 评论"
-                s != null && s.episodes.size > 1 -> "选集"
-                s?.douyinMix() != null -> "合集 / 评论"
-                s?.source == Mode.TIKTOK -> "双语文案"
-                else -> "评论"
-            }) { vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP)) }
+            KeyHint("← →", "快退快进 · 按住加速")
+            KeyHint("OK", if (vm.playback.isPlaying) "暂停" else "继续播放") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
             val (shortcuts, otherButtons) = buttons.partition {
                 it.action == DockAction.RefreshDouyin || it.action == DockAction.DislikeDouyin
             }
@@ -1709,7 +1716,7 @@ private fun InfoPanel(
                 if (hasProgress) add("进度")
                 addAll(otherButtons.map { it.label })
             }.joinToString(" ")
-            KeyHint("← / 菜单", dockLabels) { vm.onKey(KeyInput(RemoteKey.MENU)) }
+            KeyHint("长按 OK / 菜单", dockLabels) { vm.onKey(KeyInput(RemoteKey.MENU)) }
         }
     }
 }
@@ -2113,6 +2120,7 @@ private fun CommentRow(c: Comment, modifier: Modifier, onFocus: ((Boolean) -> Un
 }
 
 internal sealed interface DockAction {
+    data class Drawer(val tab: ShortDrawerTab) : DockAction
     data class Interact(val action: InteractAction) : DockAction
     data object RefreshDouyin : DockAction
     data object DislikeDouyin : DockAction
@@ -2161,8 +2169,16 @@ internal fun shortFeedButtons(
     canOpenDetail: Boolean = false,
     danmakuEnabled: Boolean? = null,
     includeSwitchMode: Boolean = false,
+    includeDrawer: Boolean = false,
     videoScale: VideoScaleMode? = null,
 ) = buildList {
+    if (includeDrawer && session != null && !session.isLive) {
+        if (session.episodes.size > 1) add(DockButton("选集", DockAction.Drawer(ShortDrawerTab.EPISODES)))
+        if (session.episodes.size <= 1 || session.source == Mode.HONGGUO || session.source == Mode.DOUYIN) {
+            val label = if (session.douyinMix() != null) "合集 / 评论" else "评论"
+            add(DockButton(label, DockAction.Drawer(ShortDrawerTab.COMMENTS)))
+        }
+    }
     val actions = session?.actions
     if (actions?.canLike == true) {
         val text = when {
@@ -2213,6 +2229,7 @@ internal fun shortFeedButtons(
 }
 
 private fun AppViewModel.pressDock(action: DockAction, toggleClean: () -> Unit) = when (action) {
+    is DockAction.Drawer -> openShortDrawer(action.tab)
     is DockAction.Interact -> interact(action.action)
     DockAction.RefreshDouyin, DockAction.DislikeDouyin -> {
         if ((remote as? RemoteState.ShortFeed)?.phase == ShortPhase.ACTION_DOCK) intent(UiIntent.PickedFromList)
