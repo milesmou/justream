@@ -1651,11 +1651,9 @@ func TestHGPlayerUpcomingSeasonKeepsPlaybackAndEmptySeriesShowsNotice(t *testing
 		t.Fatalf("season pills did not wrap: first=%+v, upcoming=%+v, texts=%q", first, upcoming, tt.Texts())
 	}
 	fifth, fifthShown := tt.Find("第5季")
-	secondEp, secondEpShown := tt.Find("第2集")
-	seasonCenter := (first.X + fifth.X + fifth.W) / 2
-	episodeCenter := (episode.X + secondEp.X + secondEp.W) / 2
-	if !fifthShown || fifth.Y != first.Y || !secondEpShown || math.Abs(float64(seasonCenter-episodeCenter)) > 1 {
-		t.Fatalf("season and episode rows do not share a center: season=%v, episode=%v", seasonCenter, episodeCenter)
+	_, secondEpShown := tt.Find("第2集")
+	if !fifthShown || fifth.Y != first.Y || !secondEpShown || math.Abs(float64(first.X-episode.X)) > 1 {
+		t.Fatalf("season and episode rows are not left-aligned: season=%+v, episode=%+v", first, episode)
 	}
 	if err := tt.Click("第8季 · 待上线"); err != nil {
 		t.Fatalf("click upcoming season pill in drawer failed: %v", err)

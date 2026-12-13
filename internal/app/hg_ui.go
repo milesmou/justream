@@ -395,7 +395,7 @@ func (a *app) hgSeasonPicker(c *ui.Context, key string, seasons []hg.Season, ser
 		*state = hgSeasonPickerState{seriesID: seriesID, activeGroup: activeGroup, group: activeGroup}
 	}
 	if groupCount > 1 {
-		ui.Row(c.Key(key + "-groups")).FillWidth().Wrap().Gap(6).Justify(ui.Center).Children(func() {
+		ui.Row(c.Key(key + "-groups")).FillWidth().Wrap().Gap(6).Children(func() {
 			for group := range groupCount {
 				start := group * hgSeasonGroupSize
 				end := min(start+hgSeasonGroupSize, len(seasons))
@@ -408,7 +408,7 @@ func (a *app) hgSeasonPicker(c *ui.Context, key string, seasons []hg.Season, ser
 	}
 	start := state.group * hgSeasonGroupSize
 	end := min(start+hgSeasonGroupSize, len(seasons))
-	ui.Row(c.Key(key)).FillWidth().Wrap().Gap(hgEpisodeGap).Justify(ui.Center).Children(func() {
+	ui.Row(c.Key(key)).FillWidth().Wrap().Gap(hgEpisodeGap).Children(func() {
 		for i := start; i < end; i++ {
 			sn := seasons[i]
 			label := a.hgSeasonLabel(sn, i)
