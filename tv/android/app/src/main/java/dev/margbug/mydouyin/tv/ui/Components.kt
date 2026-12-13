@@ -269,6 +269,14 @@ internal fun Modifier.tvPointerClick(onClick: () -> Unit, onLongClick: (() -> Un
     }
 }
 
+internal fun jpegFallbackCoverUrl(url: String): String? {
+    val base = url.substringBefore('#')
+    if (!base.substringBefore('?').endsWith("/api/v1/image") || '?' !in base) return null
+    val query = base.substringAfter('?')
+    if (query.split('&').any { it.equals("format=jpeg", true) || it.equals("format=jpg", true) }) return null
+    return base + "&format=jpeg" + url.substring(base.length)
+}
+
 @Composable
 fun Cover(url: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, alpha: Float = 1f) {
     val loader = LocalImageLoader.current
@@ -276,21 +284,28 @@ fun Cover(url: String, modifier: Modifier = Modifier, contentScale: ContentScale
         Box(modifier.background(TvColors.surfaceHigh))
         return
     }
+    var activeUrl by remember(url) { mutableStateOf(url) }
+    var loaded by remember(url) { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val model = remember(context, url) {
+    val model = remember(context, activeUrl) {
         val manager = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
         if (manager?.isLowRamDevice == true) {
-            coil3.request.ImageRequest.Builder(context).data(url).size(480, 480).build()
-        } else url
+            coil3.request.ImageRequest.Builder(context).data(activeUrl).size(480, 480).build()
+        } else activeUrl
     }
     AsyncImage(
         model = model,
         imageLoader = loader,
+        onSuccess = { loaded = true },
+        onError = {
+            loaded = false
+            jpegFallbackCoverUrl(activeUrl)?.let { activeUrl = it }
+        },
         contentDescription = null,
         contentScale = contentScale,
         alpha = alpha,
         filterQuality = FilterQuality.Low,
-        modifier = modifier,
+        modifier = if (loaded) modifier else modifier.background(TvColors.surfaceHigh),
     )
 }
 

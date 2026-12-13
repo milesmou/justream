@@ -398,32 +398,46 @@ const (
 
 var contentLeft = onOff(embeddedDock, dockEmbeddedW+8, floatingDockContentLeft)
 
-// dockAway reports whether 播放时隐藏侧栏 has the dock out of the way: a
-// video plays, and the page takes the room the dock had (#331).
-func (a *app) dockAway() bool { return a.dockAwayWhilePlaying && a.showsPlayer() }
+type dockAwayMode string
+
+const (
+	dockAwayOff     = ""
+	dockAwayPlaying = "playing"
+	dockAwayAlways  = "always"
+)
+
+func normalizeDockAwayMode(mode string, legacyBool bool) string {
+	switch mode {
+	case dockAwayAlways, dockAwayPlaying:
+		return mode
+	case "":
+		if legacyBool {
+			return dockAwayPlaying
+		}
+	}
+	return dockAwayOff
+}
+
+func (a *app) dockAway() bool {
+	if a.mode == modeLive || a.split.on && !a.split.detached && a.split.zoomed {
+		return false
+	}
+	if a.mode == modeFanqie && (a.fqBeside() || a.fq != nil && a.fq.top() != nil && a.fq.top().kind == fqPageReader) {
+		return false
+	}
+	return a.dockAwayMode == dockAwayAlways || a.dockAwayMode == dockAwayPlaying && a.showsPlayer()
+}
 
 // pageDockAtEdge reports whether the active mode parks its left dock off-edge
 // for hover slide-out: 播放时隐藏侧栏 (#331) or short-video theater playback (#548).
 func (a *app) pageDockAtEdge() bool {
-	if embeddedDock {
-		return false
-	}
-	if a.split.on && !a.split.detached && a.split.zoomed {
-		return false
-	}
-	if !a.showsPlayer() {
-		return false
-	}
-	if a.theater {
-		return a.isShortVideo()
-	}
-	if a.mode == modeLive {
-		return false
+	if a.theater && a.showsPlayer() {
+		return a.isShortVideo() && !(a.split.on && !a.split.detached && a.split.zoomed)
 	}
 	if a.mode == modeBili && a.biliPlaying() && a.biliImmersiveWatch() && !a.commentsBelow {
 		return false
 	}
-	return a.dockAwayWhilePlaying
+	return a.dockAway()
 }
 
 // pageLeft is where a page's content starts: right of the dock at rest, or
@@ -1319,7 +1333,7 @@ func (a *app) dockFrame(c *ui.Context, key string, winH float32, rows, divs int)
 			Background(pal.dockTint).Border(1, pal.dockBorder).
 			InsetShadow(0, 1, 0, 0, pal.dockInset).Shadow(0, 16, 38, -8, pal.dockShadow).ZIndex(35)
 	}
-	if a.dockAway() || a.theater && a.isShortVideo() && a.showsPlayer() {
+	if a.dockFrameRect.atEdge {
 		// Away, it waits past the window's left edge: the pointer at that edge
 		// brings it out over the page, until it leaves the dock.
 		edge := ui.Box(c.Key(key + "-edge")).Absolute().Left(0).Top(topBarHeight).Bottom(0).ZIndex(34)

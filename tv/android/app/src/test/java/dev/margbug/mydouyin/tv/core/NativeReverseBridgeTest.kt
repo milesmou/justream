@@ -3,7 +3,10 @@ package dev.margbug.mydouyin.tv.core
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebView
+import okhttp3.Cookie
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,7 +42,8 @@ class NativeReverseBridgeTest {
         override fun acceptThirdPartyCookies(webview: WebView?): Boolean =
             thirdPartyAccepted && thirdPartyWebView === webview
 
-        override fun setCookie(url: String?, value: String?) = Unit
+        val writes = mutableListOf<Pair<String?, String?>>()
+        override fun setCookie(url: String?, value: String?) { writes.add(url to value) }
         override fun setCookie(url: String?, value: String?, callback: ValueCallback<Boolean>?) = Unit
         override fun getCookie(url: String?): String = cookiesByUrl[url].orEmpty()
         @Deprecated("Deprecated in Java")
@@ -52,6 +56,60 @@ class NativeReverseBridgeTest {
         @Deprecated("Deprecated in Java")
         override fun removeExpiredCookie() = Unit
         override fun flush() { flushCalls++ }
+    }
+
+    @Test
+    fun importedLoginSeedsAnEmptyViewAndReplacesAnotherAccount() {
+        val site = WebLoginSite.DOUYIN
+        val seeds = CoreJson.decodeFromString<List<SeedCookie>>(
+            """[{"name":"sessionid","value":"new","domain":".douyin.com","path":"/","httpOnly":true},
+                {"name":"ttwid","value":"new-device"}]""",
+        )
+        for (header in listOf("", "sessionid=old; ttwid=old-device")) {
+            val manager = RecordingCookieManager(mapOf(site.cookieUrl to header))
+            assertTrue(seedWebCookies(manager, "https://www-hj.douyin.com/", seeds))
+            assertEquals(1, manager.flushCalls)
+            assertEquals(2, manager.writes.size)
+            for (host in listOf("www.douyin.com", "www-hj.douyin.com")) {
+                val target = "https://$host/".toHttpUrl()
+                val parsed = manager.writes.map { (origin, header) -> Cookie.parse(origin!!.toHttpUrl(), header!!)!! }
+                assertTrue(parsed.all { it.secure && it.matches(target) })
+                assertTrue(parsed.first().httpOnly)
+                assertEquals(listOf("new", "new-device"), parsed.map { it.value })
+            }
+        }
+    }
+
+    @Test
+    fun sameLoginOnlyFillsMissingCookiesAndPreservesRenewedValues() {
+        val url = WebLoginSite.DOUYIN.cookieUrl
+        val header = "sessionid=same; msToken=fresh=="
+        val manager = RecordingCookieManager(mapOf(url to header, "https://www-hj.douyin.com/" to header))
+        val seeds = listOf(SeedCookie("sessionid", "same"), SeedCookie("msToken", "stale"))
+        assertFalse(seedWebCookies(manager, url, seeds))
+        assertEquals(0, manager.flushCalls)
+        assertFalse(seedWebCookies(manager, url, seeds + SeedCookie("ttwid", "missing")))
+        assertEquals(listOf(url to "ttwid=missing; Domain=.douyin.com; Path=/; Secure"), manager.writes)
+        assertEquals(1, manager.flushCalls)
+
+        val wwwOnly = RecordingCookieManager(mapOf(url to header))
+        assertFalse(seedWebCookies(wwwOnly, url, seeds))
+        assertEquals(listOf(url to "sessionid=same; Domain=.douyin.com; Path=/; Secure"), wwwOnly.writes)
+    }
+
+    @Test
+    fun tiktokSidAndUntrustedCookieScopesStayIsolated() {
+        val url = WebLoginSite.TIKTOK.cookieUrl
+        val manager = RecordingCookieManager()
+        val seeds = listOf(
+            SeedCookie("sid_tt", "login", ".tiktok.com"), SeedCookie("other", "x", ".douyin.com"),
+            SeedCookie("bad", "x; Domain=example.org"), SeedCookie("expired", "x", expires = 1),
+        )
+        assertFalse(seedWebCookies(manager, "https://www.tiktok.com.example.org/", seeds))
+        assertFalse(seedWebCookies(manager, WebLoginSite.DOUYIN.cookieUrl, seeds))
+        assertTrue(manager.writes.isEmpty())
+        assertTrue(seedWebCookies(manager, url, seeds))
+        assertEquals(listOf(url to "sid_tt=login; Domain=.tiktok.com; Path=/; Secure"), manager.writes)
     }
 
     @Test

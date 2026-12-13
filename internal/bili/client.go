@@ -68,6 +68,7 @@ type Client struct {
 	webURL      string
 
 	mu        sync.RWMutex
+	pgcConds  map[int][]PGCFilterGroup
 	buvid3    string
 	buvid4    string
 	session   Session
@@ -274,8 +275,15 @@ func (e *apiError) Error() string {
 
 func (c *Client) doRawJSON(ctx context.Context, endpoint string, query map[string]string, referer, cookie string, dst any) error {
 	u := endpoint
-	if len(query) > 0 {
+	if query["w_rid"] != "" {
 		u += "?" + wbiEncodeQuery(query)
+	} else if len(query) > 0 {
+		// WBI strips parentheses, including the upper bound of PGC year ranges.
+		values := make(url.Values, len(query))
+		for k, v := range query {
+			values.Set(k, v)
+		}
+		u += "?" + values.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -1228,27 +1236,28 @@ func (c *Client) parsePlayURLPayload(data json.RawMessage, bvid string, cid int6
 		preferH264 := c.cfg.PreferH264 || !media.SupportsHEVCHardware()
 		allowAV1 := !c.cfg.PreferH264 && media.SupportsAV1Hardware()
 		aTracks := usable(payload.Dash.Audio)
-		// Windows' muxed fMP4 bridge carries only AAC; AVPlayer plays Dolby and
-		// FLAC in the fMP4 HLS the proxy serves.
-		if runtime.GOOS != "windows" {
-			if d := payload.Dash.Dolby; d != nil {
-				aTracks = append(aTracks, usable(d.Audio)...)
-			}
-			if f := payload.Dash.Flac; f != nil && f.Audio != nil {
-				aTracks = append(aTracks, usable([]rawDashItem{*f.Audio})...)
-			}
+		if d := payload.Dash.Dolby; d != nil {
+			aTracks = append(aTracks, usable(d.Audio)...)
+		}
+		if f := payload.Dash.Flac; f != nil && f.Audio != nil {
+			aTracks = append(aTracks, usable([]rawDashItem{*f.Audio})...)
 		}
 		ranked := rankDASHVideoTracks(vTracks, qn, preferH264, allowAV1)
 		if len(ranked) > 0 {
-			var selA *DASHMedia
-			if a, ok := selectDASHAudio(aTracks); ok {
-				cp := a
-				selA = &cp
-			}
 			selV := ranked[0]
-			pb.DASH = &DASHStream{Video: selV, Audio: selA}
+			pb.DASH = &DASHStream{Video: selV}
 			for _, fb := range ranked[1:] {
-				pb.FallbackDASH = append(pb.FallbackDASH, &DASHStream{Video: fb, Audio: selA})
+				pb.FallbackDASH = append(pb.FallbackDASH, &DASHStream{Video: fb})
+			}
+			pb.AudioTracks = rankDASHAudioTracks(aTracks)
+			for _, t := range pb.AudioTracks {
+				pb.AcceptAudioQualities = append(pb.AcceptAudioQualities, QualityOption{QN: t.ID, Label: AudioQualityLabel(t.ID, t.Codecs)})
+			}
+			// Windows' muxed fMP4 bridge only carries AAC.
+			if runtime.GOOS == "windows" {
+				pb = pb.WithAudio(0, AudioTier192K)
+			} else {
+				pb = pb.WithAudio(0, AudioTierHighest)
 			}
 			pb.Quality = selV.ID
 			pb.QualityLabel = QualityLabel(selV.ID)
@@ -1540,42 +1549,129 @@ func selectDASHVideo(tracks []DASHMedia, wantQN int, preferH264, allowAV1 bool) 
 	return best, found
 }
 
-// selectDASHAudio prefers Dolby (E-AC-3, Atmos among it) over Hi-Res FLAC over
-// AAC (30280 > 30232 > 30216). The caller offers Dolby and FLAC only where the
-// player carries them.
-func selectDASHAudio(tracks []DASHMedia) (DASHMedia, bool) {
-	if len(tracks) == 0 {
-		return DASHMedia{}, false
-	}
-	rank := func(t DASHMedia) int {
-		low := strings.ToLower(t.Codecs)
-		isAAC := strings.HasPrefix(low, "mp4a") || t.ID == 30280 || t.ID == 30232 || t.ID == 30216
-		score := 0
-		switch {
-		case strings.HasPrefix(low, "ec-3"), strings.HasPrefix(low, "ac-3"), t.ID == 30250:
-			score += 3000
-		case strings.HasPrefix(low, "flac"), t.ID == 30251:
-			score += 2000
-		case isAAC:
-			score += 1000
-		}
-		switch t.ID {
-		case 30280:
-			score += 300
-		case 30232:
-			score += 200
-		case 30216:
-			score += 100
-		}
-		return score
-	}
-	best := tracks[0]
-	for _, t := range tracks[1:] {
-		if rank(t) > rank(best) || (rank(t) == rank(best) && t.Bandwidth > best.Bandwidth) {
-			best = t
+const (
+	AudioTierHighest = ""
+	AudioTierFLAC    = "flac"
+	AudioTier192K    = "192k"
+	AudioTier132K    = "132k"
+	AudioTier64K     = "64k"
+)
+
+// Ordered best first. Bilibili's track IDs don't increase with quality.
+var audioTiers = [...]struct {
+	tier  string
+	id    int
+	label string
+}{
+	{AudioTierHighest, 30250, "杜比全景声"},
+	{AudioTierFLAC, 30251, "Hi-Res 无损"},
+	{AudioTier192K, 30280, "高音质 192K"},
+	{AudioTier132K, 30232, "标准 132K"},
+	{AudioTier64K, 30216, "流畅 64K"},
+}
+
+func ValidAudioTier(v string) bool {
+	for _, t := range audioTiers {
+		if t.tier == v {
+			return true
 		}
 	}
-	return best, true
+	return false
+}
+
+func NormalizeAudioTier(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if ValidAudioTier(v) {
+		return v
+	}
+	return AudioTierHighest
+}
+
+func audioRank(id int, codecs string) int {
+	low := strings.ToLower(codecs)
+	switch {
+	case strings.HasPrefix(low, "ec-3"), strings.HasPrefix(low, "ac-3"):
+		id = 30250
+	case strings.HasPrefix(low, "flac"):
+		id = 30251
+	}
+	for i, t := range audioTiers {
+		if t.id == id {
+			return i
+		}
+	}
+	return len(audioTiers)
+}
+
+func AudioQualityLabel(id int, codecs string) string {
+	if i := audioRank(id, codecs); i < len(audioTiers) {
+		return audioTiers[i].label
+	}
+	if codecs != "" {
+		return codecs
+	}
+	return itoa(id)
+}
+
+func rankDASHAudioTracks(tracks []DASHMedia) []DASHMedia {
+	best := make(map[int]DASHMedia, len(tracks))
+	for _, t := range tracks {
+		if prev, ok := best[t.ID]; !ok || t.Bandwidth > prev.Bandwidth {
+			best[t.ID] = t
+		}
+	}
+	out := tracks[:0]
+	for _, t := range best {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		ra, rb := audioRank(a.ID, a.Codecs), audioRank(b.ID, b.Codecs)
+		if ra == rb {
+			return a.Bandwidth > b.Bandwidth
+		}
+		return ra < rb
+	})
+	return out
+}
+
+// WithAudio applies the user's explicit choice ahead of the default ceiling.
+// Keep video fallbacks independent of the original playback.
+func (pb Playback) WithAudio(wantAudioQN int, maxTier string) Playback {
+	if len(pb.AudioTracks) == 0 || pb.DASH == nil {
+		return pb
+	}
+	limit := audioRank(wantAudioQN, "")
+	if wantAudioQN <= 0 {
+		tier := NormalizeAudioTier(maxTier)
+		for i, t := range audioTiers {
+			if t.tier == tier {
+				limit = i
+				break
+			}
+		}
+	}
+	chosen := pb.AudioTracks[0]
+	best := audioRank(chosen.ID, chosen.Codecs)
+	for _, t := range pb.AudioTracks {
+		if wantAudioQN > 0 && t.ID == wantAudioQN {
+			chosen = t
+			break
+		}
+		rank := audioRank(t.ID, t.Codecs)
+		if (best < limit && rank > best) || (rank >= limit && rank < best) {
+			chosen, best = t, rank
+		}
+	}
+	pb.AudioQuality, pb.AudioQualityLabel = chosen.ID, AudioQualityLabel(chosen.ID, chosen.Codecs)
+	pb.DASH = &DASHStream{Video: pb.DASH.Video, Audio: &chosen}
+	pb.FallbackDASH = slices.Clone(pb.FallbackDASH)
+	for i, fb := range pb.FallbackDASH {
+		if fb != nil {
+			pb.FallbackDASH[i] = &DASHStream{Video: fb.Video, Audio: &chosen}
+		}
+	}
+	return pb
 }
 
 // Danmaku concurrently fetches 6-minute protobuf danmaku segments from

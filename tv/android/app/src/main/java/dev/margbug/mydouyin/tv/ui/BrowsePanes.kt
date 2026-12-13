@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +30,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +49,7 @@ import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.ChannelKind
 import dev.margbug.mydouyin.tv.core.ChannelTab
 import dev.margbug.mydouyin.tv.core.FeedPage
+import dev.margbug.mydouyin.tv.core.FilterGroup
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
@@ -107,6 +115,7 @@ internal fun ModeSearchBar(vm: AppViewModel, info: ModeInfo, tab: ChannelTab) {
 @Composable
 private fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
     val key = vm.feedKey(vm.mode, tab.id)
+    var filtersExpanded by rememberSaveable(key) { mutableStateOf(false) }
     val state = vm.feeds[key] ?: return StatusMessage("加载中…")
     when (val load = state.load) {
         Load.Loading -> StatusMessage("加载中…")
@@ -115,7 +124,9 @@ private fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
             val page = load.value
             val asGrid = tab.kind == ChannelKind.GRID || tab.kind == ChannelKind.SHORT_FEED || tab.kind == ChannelKind.LIVE ||
                 page.shelves.isEmpty()
-            if (asGrid) GridFeed(vm, key, tab, page, state) else ShelvesFeed(vm, key, page, state)
+            if (asGrid) {
+                GridFeed(vm, key, tab, page, state, filtersExpanded) { filtersExpanded = !filtersExpanded }
+            } else ShelvesFeed(vm, key, page, state)
         }
     }
 }
@@ -261,22 +272,72 @@ internal fun touchGridColumns(availableWidth: Dp, aspect: Aspect, spacing: Dp): 
     else -> tabletColumns(availableWidth - 12.dp, cardWidth(aspect), spacing)
 }
 
+internal fun activeExtraFilterCount(groups: List<FilterGroup>, filter: Map<String, String>) =
+    groups.drop(2).count { group ->
+        val value = filter[group.key]
+        !value.isNullOrEmpty() && value != "-1" && value != group.options.firstOrNull()?.value
+    }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun GridFilters(
+    groups: List<FilterGroup>,
+    filter: Map<String, String>,
+    filtersExpanded: Boolean,
+    toggleFilters: () -> Unit,
+    onSelect: (String, String) -> Unit,
+) {
+    if (groups.isEmpty()) return
+    Column(Modifier.padding(bottom = 8.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        @Composable
+        fun FilterRow(group: FilterGroup, showToggle: Boolean = false) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(group.label, style = MaterialTheme.typography.labelMedium, color = TvColors.textDim, modifier = Modifier.width(56.dp))
+                if (showToggle) {
+                    val count = activeExtraFilterCount(groups, filter)
+                    val label = when {
+                        filtersExpanded -> "收起筛选"
+                        count > 0 -> "筛选 · $count"
+                        else -> "筛选"
+                    }
+                    PillButton(label, toggleFilters, selected = filtersExpanded || count > 0)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)) {
+                    itemsIndexed(group.options, key = { i, opt -> "${opt.value}:$i" }) { _, opt ->
+                        val selected = (filter[group.key] ?: group.options.first().value) == opt.value
+                        PillButton(opt.label, { onSelect(group.key, opt.value) }, selected = selected)
+                    }
+                }
+            }
+        }
+        groups.take(2).forEachIndexed { i, group -> FilterRow(group, i == 1 && groups.size > 2) }
+        if (filtersExpanded && groups.size > 2) {
+            Column(Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                groups.drop(2).forEach { FilterRow(it) }
+            }
+        }
+    }
+}
+
 /** Filterable, paging grid: 4 landscape or 6 portrait cards per row on TV. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedPage, state: FeedState) {
+private fun GridFeed(
+    vm: AppViewModel, key: String, tab: ChannelTab, page: FeedPage, state: FeedState,
+    filtersExpanded: Boolean, toggleFilters: () -> Unit,
+) {
     val items = page.items.ifEmpty { page.shelves.flatMap { it.items } }
     val isTv = LocalIsTv.current
     val mode = vm.mode
     val aspect = gridFeedAspect(mode, vm.modeInfo().isVertical, tab, items)
     Column(Modifier.fillMaxSize()) {
-        if (page.filters.isNotEmpty()) {
+        if (mode == Mode.TVBOX && tab.id == "library" && page.filters.isNotEmpty()) {
             Column(Modifier.padding(bottom = 8.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 page.filters.forEach { group ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(group.label, style = MaterialTheme.typography.labelMedium, color = TvColors.textDim, modifier = Modifier.width(56.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)) {
-                            val sites = mode == Mode.TVBOX && tab.id == "library" && group.key == "site"
+                            val sites = group.key == "site"
                             itemsIndexed(group.options, key = { i, opt -> if (sites) opt.value else "${opt.value}:$i" }) { _, opt ->
                                 val selected = (state.filter[group.key] ?: group.options.first().value) == opt.value
                                 val label = if (sites && state.switchingSite == opt.value) "${opt.label} · 测速中…" else opt.label
@@ -286,6 +347,8 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                     }
                 }
             }
+        } else {
+            GridFilters(page.filters, state.filter, filtersExpanded, toggleFilters, vm::setFilter)
         }
         if (mode == Mode.HONGGUO && tab.id == "track" && state.filter["track"] == "reservations" && items.isNotEmpty()) {
             Text(

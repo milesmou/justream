@@ -382,13 +382,24 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 // BytesProgress returns total upstream bytes received on this stream's
 // loopback proxy route and the timestamp of the last received chunk (#408).
 func (l *Live) BytesProgress() (int64, time.Time) {
+	return l.loopbackRoute().progress()
+}
+
+func (l *Live) loopbackRoute() *proxyRoute {
 	if l == nil {
-		return 0, time.Time{}
+		return nil
 	}
 	l.mu.Lock()
-	r := l.route
-	l.mu.Unlock()
-	return r.progress()
+	defer l.mu.Unlock()
+	return l.route
+}
+
+func (l *Live) LoopbackMediaUnreached() bool {
+	return l.loopbackRoute().mediaUnreached()
+}
+
+func (l *Live) LoopbackStallDiagnostic(reason string) (diagLine, userHint string) {
+	return l.loopbackRoute().stallDiagnostic(reason)
 }
 
 // Player returns the underlying mygo/ui/video player so ui.Video presents the
@@ -411,6 +422,7 @@ func (l *Live) SourcePlayer() *SourcePlayer {
 }
 
 func (l *Live) UsedSourceReader() bool { return l.SourcePlayer() != nil }
+func (l *Live) IsLiveStream() bool     { return !l.vod }
 
 // Sync applies deferred seeks once Media Foundation has loaded metadata and
 // settles seeking state as the playhead reaches its target.
@@ -820,7 +832,7 @@ func (l *Live) Frame() (ui.VideoFrame, error) {
 		l.mu.Unlock()
 		return ui.VideoFrame{}, io.EOF
 	}
-	vod := l.vod
+	vod, loop := l.vod, l.loop
 	fallback := l.fallback
 	if fallback != nil && fallback.cancel != nil {
 		err := fallback.err
@@ -842,6 +854,9 @@ func (l *Live) Frame() (ui.VideoFrame, error) {
 			return ui.VideoFrame{Duration: time.Second / 30}, nil
 		}
 		return ui.VideoFrame{}, err
+	}
+	if !vod && !loop && vp.Ended() {
+		return ui.VideoFrame{}, io.ErrUnexpectedEOF
 	}
 	if vod && vp.Ended() { // a looping player never ends
 		l.mu.Lock()

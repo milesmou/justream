@@ -43,6 +43,8 @@ func contractFixtures() map[string]any {
 	settings := defaultSettings
 	settings.DanmakuBlock = []string{"剧透"}
 	settings.PreferredQuality = "1080P"
+	settings.BiliAudioQuality = "flac"
+	settings.AllowAdSources = true
 	settings.HideDouyinPicks = true
 	settings.HiddenModes = []Mode{ModeTikTok}
 	settings.NewModesDisabled = true
@@ -160,6 +162,7 @@ func contractFixtures() map[string]any {
 			EpisodeIndex: 0,
 			EpisodeID:    "",
 			Quality:      "",
+			AudioQuality: "30280",
 			Extra:        map[string]any{},
 		},
 		"playSession": PlaySession{
@@ -185,6 +188,7 @@ func contractFixtures() map[string]any {
 			SkipIntroSec:      0,
 			SkipOutroSec:      0,
 			Qualities:         []Quality{{ID: "80", Label: "1080P 高清", Active: true}},
+			AudioQualities:    []Quality{{ID: "30251", Label: "Hi-Res 无损"}, {ID: "30280", Label: "高音质 192K", Active: true}},
 			Routes:            []RouteRef{{ID: "route-0", Name: "主线路", Active: true}},
 			Episodes:          []Episode{},
 			Subtitles: []Subtitle{

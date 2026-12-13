@@ -1,9 +1,14 @@
 package app
 
 import (
+	"bytes"
+	"errors"
 	"image"
 	"image/color"
+	"io"
+	"log"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -126,6 +131,36 @@ func TestStreamPlayerDrawsAndLoops(t *testing.T) {
 	}
 }
 
+type liveEndEngine struct {
+	*ui.VideoPlayer
+	ended bool
+}
+
+func (e *liveEndEngine) Ended() bool { return e.ended }
+
+func TestStreamLiveEnded(t *testing.T) {
+	for _, muted := range []bool{false, true} {
+		vp, err := ui.NewVideoPlayer(still{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer vp.Close()
+		vp.SetMuted(muted)
+		e := &liveEndEngine{VideoPlayer: vp}
+		p := &streamPlayer{room: true, engine: e}
+		tt := ui.NewTester(p.watch, 4, 4)
+		tt.Frame()
+		if err := p.Err(); err != nil {
+			t.Fatal(err)
+		}
+		e.ended = true
+		tt.Frame()
+		if err := p.Err(); err != io.ErrUnexpectedEOF {
+			t.Errorf("muted=%v: ended live error = %v, want unexpected EOF", muted, err)
+		}
+	}
+}
+
 func TestLivePictureTimeoutAfterWindowReturns(t *testing.T) {
 	t.Parallel()
 	vp, err := ui.NewVideoPlayer(still{})
@@ -221,6 +256,79 @@ func TestStreamWatchKeepsAVideoShowingNewPicturesAtAHeldPosition(t *testing.T) {
 func stallFor(p *streamPlayer, from time.Time, d time.Duration) {
 	for at := time.Duration(0); at <= d; at += 500 * time.Millisecond {
 		p.watchState(from.Add(at), false, false, true, 0, 0)
+	}
+}
+
+func TestStreamLiveLoopbackTimeoutAndRecovery(t *testing.T) {
+	vp, err := ui.NewVideoPlayer(still{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vp.Close()
+	vp.SetMuted(false)
+	var buf bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&buf)
+	const hint = "请检查代理软件是否绕过本地回环地址（127.0.0.1）"
+	p := &streamPlayer{
+		room: true, engine: vp,
+		unreachedFn: func() bool { return true },
+		stallDiagFn: func(reason string) (string, string) {
+			if reason != errNoPicture.Error() {
+				t.Errorf("stall reason = %q", reason)
+			}
+			return "requests=1 media_requests=0 self_probe=(ok)", hint
+		},
+	}
+	start := time.Now()
+	stallFor(p, start, 5500*time.Millisecond)
+	if err := p.Err(); err != nil {
+		t.Fatalf("failed before 6 s: %v", err)
+	}
+	p.watchState(start.Add(6*time.Second), false, true, false, 0, 0)
+	if err := p.Err(); !errors.Is(err, errNoPicture) || err.Error() != hint {
+		t.Fatalf("expected loopback hint wrapping errNoPicture at 6 s, got %v", err)
+	}
+	p.watchState(start.Add(7*time.Second), false, true, false, 0, 0)
+	if got := buf.String(); strings.Count(got, "player stall:") != 1 || !strings.Contains(got, "wait=6s room=true ready=false buffering=true pos=0s pictures=0 requests=1 media_requests=0 self_probe=(ok)") {
+		t.Fatalf("stall log = %q", got)
+	}
+	p.watchState(start.Add(8*time.Second), true, false, true, time.Second, 1)
+	if err := p.Err(); err != nil {
+		t.Fatalf("error after first picture: %v", err)
+	}
+}
+
+func TestStreamLiveMediaRequestKeepsOriginalTimeout(t *testing.T) {
+	start := time.Now()
+	unreached := true
+	p := &streamPlayer{room: true, unreachedFn: func() bool { return unreached }}
+	stallFor(p, start, 5500*time.Millisecond)
+	unreached = false
+	stallFor(p, start.Add(6*time.Second), 13500*time.Millisecond)
+	if err := p.Err(); err != nil {
+		t.Fatalf("failed before 20 s despite a media request: %v", err)
+	}
+	p.watchState(start.Add(20*time.Second), false, false, true, 0, 0)
+	if p.Err() != errNoPicture {
+		t.Fatalf("error at 20 s = %v", p.Err())
+	}
+}
+
+func TestStreamStallLogOncePerEpisode(t *testing.T) {
+	var buf bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&buf)
+	p := &streamPlayer{}
+	start := time.Now()
+	stallFor(p, start, 22*time.Second)
+	if !errors.Is(p.Err(), errNoPicture) || strings.Count(buf.String(), "player stall:") != 1 {
+		t.Fatalf("VOD stall error=%v log=%q", p.Err(), buf.String())
+	}
+	p.watchState(start.Add(23*time.Second), true, false, true, time.Second, 1)
+	stallFor(p, start.Add(24*time.Second), 22*time.Second)
+	if strings.Count(buf.String(), "player stall:") != 2 {
+		t.Fatalf("second stall log=%q", buf.String())
 	}
 }
 

@@ -67,6 +67,7 @@ type biliWindow struct {
 	clear       bool
 	winBg       string
 	toast       string
+	picViewer   picViewer
 	indicator   indicator
 	fwd         forward
 	blurClick   blurResumeClick
@@ -834,6 +835,7 @@ func (bw *biliWindow) teardownPlayer() {
 		bw.player = nil
 	}
 	bw.dlPickerOpen = false
+	bw.picViewer = picViewer{}
 	bw.fwd = forward{}
 }
 
@@ -999,6 +1001,10 @@ func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 }
 
 func (bw *biliWindow) escape() {
+	if bw.picViewer.open {
+		bw.picViewer.open = false
+		return
+	}
 	if bw.dlPickerOpen {
 		bw.dlPickerOpen = false
 		return
@@ -1012,8 +1018,8 @@ func (bw *biliWindow) escape() {
 			bp.chaptersOpen = false
 			return
 		}
-		if bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.coinOpen || bp.sponsor.menuOpen || bp.accel.menuOpen {
-			bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.coinOpen = false, false, false, false, false, false
+		if bp.audioOpen || bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.coinOpen || bp.sponsor.menuOpen || bp.accel.menuOpen {
+			bp.audioOpen, bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.coinOpen = false, false, false, false, false, false, false
 			bp.sponsor.menuOpen, bp.accel.menuOpen = false, false
 			return
 		}
@@ -1197,6 +1203,10 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 	}
 
 	if bp.pl.vp != nil {
+		bindOnce(actSeekStart, func() {
+			a.biliSeek(bp, 0)
+			bw.indicate("回到开头", "00:00")
+		})
 		back := func() {
 			if now := time.Now(); !c.ShortcutRepeated() || now.Sub(bw.fwd.backAt) >= backEvery {
 				bw.fwd.backAt = now
@@ -1282,10 +1292,10 @@ func (bw *biliWindow) view(c *ui.Context) {
 	}
 	bw.video.rotation = &bw.rot
 	defer bw.video.end()
-	bw.video.off = bp == nil || bp.favOpen || bw.dlPickerOpen
+	modalOpen := (bp != nil && bp.favOpen) || bw.dlPickerOpen || bw.picViewer.open
+	bw.video.off = bp == nil || modalOpen
 
 	inputFocused := bp != nil && (c.Focused(bp.dmInputBox) || c.Focused(bp.cmInputBox))
-	modalOpen := (bp != nil && bp.favOpen) || bw.dlPickerOpen
 
 	root := ui.Box(c.Key(fmt.Sprintf("bili-win-root-%d", bw.id))).Fill().Font(t.Font)
 	bw.registerShortcuts(c, root, modalOpen || inputFocused)
@@ -1321,6 +1331,7 @@ func (bw *biliWindow) view(c *ui.Context) {
 		a.biliDownloadPickerDialogFor(c, b, bw.player)
 	})
 
+	a.picViewerDialogFor(c, &bw.picViewer, bw.win, func(msg string) { a.biliNotify(bp, msg) })
 	if bw.indicator.fresh && !bw.indicator.drawn {
 		c.AddToast(ui.Toast{ID: "indicator", Title: tl(strings.TrimSpace(bw.indicator.label + " " + bw.indicator.value))})
 		bw.indicator = indicator{}

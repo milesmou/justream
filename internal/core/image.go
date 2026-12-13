@@ -32,9 +32,7 @@ const maxImageBytes = 12 << 20
 var imageClient = &http.Client{Timeout: 20 * time.Second, Transport: netproxy.NewTransport()}
 
 // image is GET /api/v1/image: the mode fetches a cover it guards, else a
-// plain GET with its site's Referer. Bytes pass through as they are (HEIC
-// too: a box that decodes it says so in Accept); the TV's image loader
-// caches them on disk.
+// plain GET with its site's Referer. Both paths negotiate HEIC before caching.
 func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	raw := q.Get("url")
@@ -43,6 +41,7 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errBadRequest("图片地址无效"))
 		return
 	}
+	w.Header().Add("Vary", "Accept")
 	m, _ := c.parseMode(q.Get("source"))
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -54,11 +53,7 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if ok {
-				if ct == "image/heic" && !acceptsHEIF(r) {
-					if jpg := heicToJPEG(data); jpg != nil {
-						data, ct = jpg, "image/jpeg"
-					}
-				}
+				data, ct = maybeTranscodeHEIC(r, ct, data)
 				writeImage(w, ct, data)
 				return
 			}
@@ -83,9 +78,13 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &Error{Status: http.StatusBadGateway, Code: "upstream", Message: "图片加载失败：" + resp.Status, Action: ActionRetry})
 		return
 	}
-	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxImageBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes))
+	if err != nil {
+		writeError(w, ErrUpstream(err))
+		return
+	}
+	data, ct := maybeTranscodeHEIC(r, resp.Header.Get("Content-Type"), data)
+	writeImage(w, ct, data)
 }
 
 func writeImage(w http.ResponseWriter, ct string, data []byte) {
@@ -97,11 +96,25 @@ func writeImage(w http.ResponseWriter, ct string, data []byte) {
 	_, _ = w.Write(data)
 }
 
-// acceptsHEIF is false for the TV app below Android 9, whose Accept names no
-// HEIF type (CoverImages.ACCEPT): it gets Hongguo's HEIC covers as JPEG, which
-// its BitmapFactory decodes. A request without Accept keeps the original bytes.
+func maybeTranscodeHEIC(r *http.Request, ct string, data []byte) ([]byte, string) {
+	if strings.EqualFold(ct, "image/heic") || strings.EqualFold(ct, "image/heif") || hgImageType(data) == "image/heic" {
+		ct = "image/heic"
+		if !acceptsHEIF(r) {
+			if jpg := heicToJPEG(data); jpg != nil {
+				return jpg, "image/jpeg"
+			}
+		}
+	}
+	return data, ct
+}
+
+// An explicit retry overrides Accept. Legacy clients without Accept keep the original.
 func acceptsHEIF(r *http.Request) bool {
-	accept := r.Header.Get("Accept")
+	format := strings.TrimSpace(r.URL.Query().Get("format"))
+	if strings.EqualFold(format, "jpeg") || strings.EqualFold(format, "jpg") {
+		return false
+	}
+	accept := strings.ToLower(r.Header.Get("Accept"))
 	return accept == "" || strings.Contains(accept, "image/heic") || strings.Contains(accept, "image/heif")
 }
 

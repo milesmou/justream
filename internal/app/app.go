@@ -579,9 +579,7 @@ type app struct {
 	commentsDrag   sideDrag
 	biliDrawerDrag sideDrag
 
-	// 播放时隐藏侧栏: while a video plays the dock waits past the window's
-	// left edge, and the page takes its room (dockAway, #331).
-	dockAwayWhilePlaying bool
+	dockAwayMode         dockAwayMode
 	dockFrameRect        dockFrameMetrics
 	backToTop            backToTopTarget
 	dockBackToTopKey     string
@@ -702,6 +700,9 @@ type app struct {
 	dragTrack           modeDragTrack // a mode dragged out of the menu or the dock, to go beside (split_drag.go)
 	hg                  *hgApp
 	bili                *biliApp
+	biliAudioQuality    string
+	pgcQuery            bili.PGCIndexQuery
+	pgcFilterOpen       bool
 	yt                  *ytApp
 	ytWeb               ytWeb
 	rr                  *rrApp
@@ -768,11 +769,14 @@ type app struct {
 	openHGStream         func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
 	newBiliService       func(bili.Config) bili.Service // test hook for lazy Bilibili service creation
 	openBiliStream       func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
-	biliGridDensity      string                     // "", "medium", or "compact" (MyBili wide feed grid density)
-	biliWatchLayout      string                     // "" (classic wide) or "immersive" (full-height player + integrated sidebar)
-	newYTService         func(yt.Config) yt.Service // test hook for lazy YouTube service creation
-	openYTStream         func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
-	prepareYTSABR        func(ctx context.Context, svc yt.Service, ws *yt.WatchSession) (string, []byte, error)
+
+	biliGridDensity        string // "" (large), "medium", or "compact"
+	biliDynamicGridDensity string // "large", "medium" (default), or "compact"
+	biliWatchLayout        string // "" (classic wide) or "immersive" (full-height player + integrated sidebar)
+
+	newYTService  func(yt.Config) yt.Service // test hook for lazy YouTube service creation
+	openYTStream  func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
+	prepareYTSABR func(ctx context.Context, svc yt.Service, ws *yt.WatchSession) (string, []byte, error)
 	// saveYTSABR is media.DownloadSABR; tests can supply a local downloader.
 	saveYTSABR           func(ctx context.Context, client *http.Client, headers map[string]string, src media.SABRSource, dst string, progress func(done, total time.Duration)) error
 	newRRService         func(rr.Config) rr.Service // test hook for lazy Renren Video service creation
@@ -3252,8 +3256,8 @@ func (a *app) escape() {
 				bp.favOpen = false
 				return
 			}
-			if bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.coinOpen {
-				bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.coinOpen = false, false, false, false, false, false
+			if bp.audioOpen || bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.coinOpen {
+				bp.audioOpen, bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.coinOpen = false, false, false, false, false, false, false
 				return
 			}
 		}
@@ -3593,6 +3597,7 @@ func (a *app) post(fn func()) {
 			a.splitWin.Invalidate()
 		}
 		a.biliInvalidateWindows()
+		a.liveInvalidateWindows()
 	})
 }
 
@@ -4554,6 +4559,7 @@ func (a *app) build(ctx context.Context, v dy.Video, quality string, resume time
 			if ctx.Err() != nil {
 				return players{}, ctx.Err()
 			}
+			log.Printf("douyin live: room %s candidate %d/%d failed: %v", v.ID, i+1, len(candidates), err)
 		}
 		return players{}, lastErr
 	}
@@ -4634,6 +4640,10 @@ func (a *app) switchStream(s *slot) bool {
 				log.Printf("douyin: reconnect live room %s: %v", s.v.Live.WebRID, cause)
 				s.liveFreshAt, s.liveFrom = time.Time{}, 0
 			} else {
+				if cause == nil {
+					cause = errNoPicture
+				}
+				log.Printf("douyin live: room %s candidate %d playback error: %v", s.v.ID, s.stream+1, cause)
 				s.liveFrom = s.stream + 1
 			}
 			a.release(s)
@@ -4793,7 +4803,7 @@ func (a *app) syncAwake() {
 	if sp, ok := a.sidePlayback(); !on && ok && sp.vp != nil && sp.vp.Playing() { // 分屏's side plays on
 		on, display = true, true
 	}
-	if !on && a.biliAnyWindowPlaying() {
+	if (!on || !display) && (a.biliAnyWindowPlaying() || a.liveAnyWindowPlaying()) {
 		on, display = true, true
 	}
 	if on == (a.awake != nil) && (!on || display == a.awakeDisplay) {
@@ -5061,10 +5071,7 @@ func (a *app) windowAway() bool {
 	if a.splitWin != nil && (a.awaySideMin || a.awaySideOff || a.splitWin.IsMinimized()) {
 		return true
 	}
-	if a.biliAnyWindowAway() {
-		return true
-	}
-	return false
+	return a.biliAnyWindowAway() || a.liveAnyWindowAway()
 }
 
 // awayPlaybackActive reports whether any player is actively playing (or
@@ -5076,7 +5083,7 @@ func (a *app) awayPlaybackActive() bool {
 	if sp, ok := a.sidePlayback(); ok && !sp.paused {
 		return true
 	}
-	if a.biliAnyWindowPlaybackActive() {
+	if a.biliAnyWindowPlaybackActive() || a.liveAnyWindowPlaybackActive() {
 		return true
 	}
 	switch {
@@ -5151,6 +5158,7 @@ func (a *app) followVideo() {
 		sp.tick()
 	}
 	a.biliFollowWindows(follow)
+	a.liveFollowWindows(follow)
 	switch {
 	case a.hgPlaying():
 		if hp := a.hg.player; hp != nil && !hp.paused {
@@ -5705,6 +5713,9 @@ func Run() error {
 		// mygo.App.Run points SetCrashOutput at PathLogs/crash.log (MyDouyin/logs);
 		// restore Douyin/logs/crash.log so crashes and diagnostics stay together.
 		setCrashLog(logDir())
+		if f := stallFile(); f != "" {
+			go watchMainThread(context.Background(), func(fn func()) { go mygo.RunOnMain(fn) }, f, mainStallAfter)
+		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     tl(a.windowTitle()),
 			Hidden:    os.Getenv("DY_LIVE_WRITE") != "",
@@ -5803,9 +5814,6 @@ func Run() error {
 		cliQueue.attach(a)
 		a.watchUpdates()
 		a.watchPluginUpdates()
-		if f := stallFile(); f != "" {
-			go watchMainThread(context.Background(), func(fn func()) { go mygo.RunOnMain(fn) }, f, mainStallAfter)
-		}
 		mygo.Theme.OnUpdated(func() { a.post(func() {}) })
 		if dir := os.Getenv("DY_SHOT"); dir != "" {
 			go a.selfCheck(dir)

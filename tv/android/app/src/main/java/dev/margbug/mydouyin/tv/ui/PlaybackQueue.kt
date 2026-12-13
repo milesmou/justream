@@ -35,7 +35,7 @@ private fun PlaySession.playableNextCard(): MediaCard? = nextCard?.takeIf { next
 }
 
 internal fun prefetchKey(r: PlayRequest): String =
-    "${r.source.id}|${r.id}|${r.routeId}|${r.episodeIndex}|${r.episodeId}|${r.quality}"
+    "${r.source.id}|${r.id}|${r.routeId}|${r.episodeIndex}|${r.episodeId}|${r.quality}|${r.audioQuality}"
 
 internal fun nextPrefetchRequest(
     session: PlaySession?,

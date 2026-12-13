@@ -375,22 +375,26 @@ type DASHStream struct {
 
 // Playback is a resolved playable media stream for one video part.
 type Playback struct {
-	BVID            string
-	CID             int64
-	Quality         int
-	QualityLabel    string
-	AcceptQualities []QualityOption
-	URL             string
-	BackupURLs      []string
-	DASH            *DASHStream
-	FallbackDASH    []*DASHStream // ordered fallback codec/quality candidates if primary DASH fails
-	DurlURL         string        // optional single-file MP4/FLV fallback when present alongside DASH
-	DurlBackupURLs  []string
-	Duration        time.Duration
-	MediaHeaders    map[string]string
-	Loudness        media.LoudnessMeta // from playurl's volume (measured_i, measured_tp)
-	VIPProviderName string             // non-empty when stream was fetched via another saved Big VIP account
-	VIPProviderMID  int64              // MID of the borrowed Big VIP account when VIPProviderName != ""
+	BVID                 string
+	CID                  int64
+	Quality              int
+	QualityLabel         string
+	AcceptQualities      []QualityOption
+	AudioQuality         int
+	AudioQualityLabel    string
+	AudioTracks          []DASHMedia
+	AcceptAudioQualities []QualityOption
+	URL                  string
+	BackupURLs           []string
+	DASH                 *DASHStream
+	FallbackDASH         []*DASHStream // ordered fallback codec/quality candidates if primary DASH fails
+	DurlURL              string        // optional single-file MP4/FLV fallback when present alongside DASH
+	DurlBackupURLs       []string
+	Duration             time.Duration
+	MediaHeaders         map[string]string
+	Loudness             media.LoudnessMeta // from playurl's volume (measured_i, measured_tp)
+	VIPProviderName      string             // non-empty when stream was fetched via another saved Big VIP account
+	VIPProviderMID       int64              // MID of the borrowed Big VIP account when VIPProviderName != ""
 }
 
 // Danmaku is one bullet comment decoded from /x/v2/dm/web/seg.so.
@@ -707,7 +711,29 @@ type LiveEvent struct {
 	Popularity uint32
 }
 
-// PGCCategories lists the Bilibili PGC index tabs (番剧/国创/纪录片/电影/电视剧).
+type PGCIndexQuery struct {
+	SeasonType, Page                            int
+	Order, Sort                                 string
+	IsFinish, SeasonStatus, Area, Year, StyleID string
+}
+
+type PGCFilterOption struct {
+	Value string
+	Label string
+}
+
+type PGCFilterGroup struct {
+	Key, Label string
+	Options    []PGCFilterOption
+}
+
+// PGCFilterService extends Service for clients with a filterable catalog.
+type PGCFilterService interface {
+	PGCIndexFiltered(context.Context, PGCIndexQuery) ([]PGCSeason, bool, error)
+	PGCConditions(context.Context, int) ([]PGCFilterGroup, error)
+}
+
+// PGCCategories lists the Bilibili PGC index tabs.
 var PGCCategories = []Partition{
 	{ID: 1, Name: "番剧"},
 	{ID: 4, Name: "国创"},

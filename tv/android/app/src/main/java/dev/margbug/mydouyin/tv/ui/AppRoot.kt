@@ -3,9 +3,11 @@ package dev.margbug.mydouyin.tv.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -40,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -69,6 +72,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import dev.margbug.mydouyin.tv.core.ChannelKind
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
@@ -88,6 +95,9 @@ import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
 import dev.margbug.mydouyin.tv.ui.theme.accentOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AppRoot(vm: AppViewModel, onExit: () -> Unit = vm::exitForSleep) {
@@ -676,20 +686,47 @@ private fun PhoneRemoteModal(vm: AppViewModel) {
     }
 }
 
+// The creator and SSO pages usually supply a PNG, while some poll results already contain the URL.
+internal fun douyinLoginUri(code: String): Uri? {
+    val target = if (code.startsWith("data:image/")) {
+        val base64 = decodeDataImageBase64(code) ?: return null
+        runCatching {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val width = bitmap.width
+            val height = bitmap.height
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(width, height, pixels)))).text
+        }.getOrNull() ?: return null
+    } else code
+    val uri = Uri.parse(target)
+    return when (uri.scheme?.lowercase()) {
+        "https" -> Uri.parse("snssdk1128://webview?url=" + Uri.encode(target))
+        "snssdk1128", "snssdk2329", "aweme" -> uri
+        else -> null
+    }
+}
+
 @Composable
 private fun LoginModal(vm: AppViewModel) {
     val login = vm.login ?: return
     val isTv = LocalIsTv.current
     val readyQr = (login.start as? Load.Ready)?.value
     val code = readyQr?.let { it.qrUrl.ifEmpty { it.verificationUrl } }.orEmpty()
-    val showFallbacks = login.retry || login.start is Load.Failed || (readyQr != null && code.isEmpty())
+    val showFallbacks = !isTv || login.retry || login.start is Load.Failed || (readyQr != null && code.isEmpty())
     ModalFrame("扫码登录 ${vm.modeInfo(login.mode).label}", vm::closeLogin) {
         when (val s = login.start) {
             Load.Loading -> Text("正在获取二维码…", color = TvColors.textDim)
             is Load.Failed -> Text(s.error.message, color = TvColors.danger)
             is Load.Ready -> {
                 val q = s.value
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                val canOpenDouyin = !isTv && login.mode == Mode.DOUYIN && code.isNotEmpty() && !login.retry
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (code.isNotEmpty() && !login.retry) {
                         QrCode(code, 220.dp)
                     } else if (!login.retry) {
@@ -700,13 +737,32 @@ private fun LoginModal(vm: AppViewModel) {
                             Text("正在加载二维码…", style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim)
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.width(300.dp)) {
+                    Column(
+                        modifier = Modifier.width(300.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = if (isTv) Alignment.Start else Alignment.CenterHorizontally,
+                    ) {
                         if (q.userCode.isNotEmpty()) {
                             Text("设备码", style = MaterialTheme.typography.labelMedium, color = TvColors.textDim)
                             Text(q.userCode, style = MaterialTheme.typography.displaySmall, color = LocalAccent.current)
                             if (q.verificationUrl.isNotEmpty()) Text(q.verificationUrl, style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
                         }
-                        Text(q.hint.ifEmpty { "打开对应 App 扫一扫" }, style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
+                        if (canOpenDouyin) {
+                            val context = LocalContext.current
+                            val scope = rememberCoroutineScope()
+                            PillButton("打开抖音 App 确认登录", {
+                                scope.launch {
+                                    val uri = withContext(Dispatchers.Default) { douyinLoginUri(code) }
+                                    if (uri == null) {
+                                        vm.showToast("无法识别二维码，请使用网页登录或另一台设备扫码", ToastLevel.WARN)
+                                    } else {
+                                        openDouyinApp(context, uri) { vm.showToast(DOUYIN_APP_UNAVAILABLE, ToastLevel.WARN) }
+                                    }
+                                }
+                            }, selected = true)
+                        }
+                        val hint = if (canOpenDouyin) "也可用另一台设备打开抖音扫码" else q.hint.ifEmpty { "打开对应 App 扫一扫" }
+                        Text(hint, style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
                         Text(
                             login.message.ifEmpty { if (code.isEmpty()) "正在获取二维码…" else "等待扫码…" },
                             style = MaterialTheme.typography.bodySmall,
@@ -717,9 +773,9 @@ private fun LoginModal(vm: AppViewModel) {
             }
         }
         if (showFallbacks) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (login.retry || login.start is Load.Failed) {
-                    PillButton("刷新二维码", { vm.startLogin(login.mode, preferWeb = !isTv) }, selected = true)
+                    PillButton("刷新二维码", { vm.startLogin(login.mode) }, selected = true)
                 }
                 if (WebLoginSite.forMode(login.mode) != null) {
                     PillButton("网页登录", { vm.startLogin(login.mode, preferWeb = true) })

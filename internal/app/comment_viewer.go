@@ -38,13 +38,17 @@ type picViewer struct {
 }
 
 func (a *app) openPicViewer(img *images, pics []dy.CommentPic, idx int) {
+	a.picViewer.show(img, pics, idx)
+}
+
+func (v *picViewer) show(img *images, pics []dy.CommentPic, idx int) {
 	if len(pics) == 0 || img == nil {
 		return
 	}
 	if idx < 0 || idx >= len(pics) {
 		idx = 0
 	}
-	a.picViewer = picViewer{open: true, img: img, pics: pics, idx: idx, zoom: 1}
+	*v = picViewer{open: true, img: img, pics: pics, idx: idx, zoom: 1, saving: v.saving}
 }
 
 func (v *picViewer) step(delta int) {
@@ -70,7 +74,10 @@ func (v *picViewer) setZoom(z float32) {
 }
 
 func (a *app) picViewerDialog(c *ui.Context) {
-	v := &a.picViewer
+	a.picViewerDialogFor(c, &a.picViewer, a.win, func(msg string) { a.toast = msg })
+}
+
+func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Window, setToast func(string)) {
 	if !v.open || len(v.pics) == 0 || v.img == nil {
 		v.open = false
 		return
@@ -161,10 +168,10 @@ func (a *app) picViewerDialog(c *ui.Context) {
 				v.setZoom(v.zoom + 0.25)
 			}
 			if toolBtn("copy-pic", iconCopy, "复制图片") {
-				a.copyCommentPic(fullURL)
+				a.copyCommentPic(v.img, fullURL, setToast)
 			}
 			if toolBtn("save-pic", iconDownload, "保存图片") {
-				a.saveCommentPic(fullURL)
+				a.saveCommentPic(v, fullURL, parent, setToast)
 			}
 			if toolBtn("close-pic", iconClose, "关闭图片预览") {
 				v.open = false
@@ -258,8 +265,7 @@ func (a *app) picViewerDialog(c *ui.Context) {
 // copyCommentPic puts the picture on the clipboard as its own file and as a
 // PNG of its picture: the file keeps an animated GIF or WebP whole, where
 // the PNG, the only form the clipboard took before, showed one frame.
-func (a *app) copyCommentPic(rawURL string) {
-	im := a.picViewer.img
+func (a *app) copyCommentPic(im *images, rawURL string, setToast func(string)) {
 	if im == nil || rawURL == "" {
 		return
 	}
@@ -275,9 +281,9 @@ func (a *app) copyCommentPic(rawURL string) {
 		}
 		a.post(func() {
 			if err != nil {
-				a.toast = "复制图片失败：" + err.Error()
+				setToast("复制图片失败：" + err.Error())
 			} else {
-				a.toast = "图片已复制"
+				setToast("图片已复制")
 			}
 		})
 	}()
@@ -362,31 +368,33 @@ func picturePNG(data []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (a *app) saveCommentPic(rawURL string) {
-	im := a.picViewer.img
-	if im == nil || rawURL == "" || a.picViewer.saving {
+func (a *app) saveCommentPic(v *picViewer, rawURL string, parent *mygo.Window, setToast func(string)) {
+	im := v.img
+	if im == nil || rawURL == "" || v.saving {
 		return
 	}
-	a.picViewer.saving = true
-	win := a.win
-	saveTitle := a.picViewer.saveTitle
+	v.saving = true
+	if parent == nil {
+		parent = a.win
+	}
+	saveTitle := v.saveTitle
 	if saveTitle == "" {
 		saveTitle = "保存评论图片"
 	}
-	saveBase := a.picViewer.saveBase
+	saveBase := v.saveBase
 	if saveBase == "" {
 		saveBase = "comment"
 	}
 	go func() {
-		defer a.post(func() { a.picViewer.saving = false })
+		defer a.post(func() { v.saving = false })
 		data, err := im.fetch(rawURL)
 		if err != nil {
-			a.post(func() { a.toast = "下载图片失败：" + err.Error() })
+			a.post(func() { setToast("下载图片失败：" + err.Error()) })
 			return
 		}
 		ext := guessImageExt(rawURL, data)
 		dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-			Parent:      win,
+			Parent:      parent,
 			Title:       tl(saveTitle),
 			DefaultPath: saveBase + ext,
 		})
@@ -394,10 +402,10 @@ func (a *app) saveCommentPic(rawURL string) {
 			return
 		}
 		if err := os.WriteFile(dest, data, 0o644); err != nil {
-			a.post(func() { a.toast = "保存失败：" + err.Error() })
+			a.post(func() { setToast("保存失败：" + err.Error()) })
 			return
 		}
-		a.post(func() { a.toast = "已保存图片" })
+		a.post(func() { setToast("已保存图片") })
 	}()
 }
 

@@ -92,7 +92,7 @@ func (a *app) fqListW(c *ui.Context) float32 {
 	if a.fqBeside() {
 		return w
 	}
-	return w - contentLeft
+	return w - a.pageLeft()
 }
 
 // fqQuery is MyFanqie's search text: the side pane's own while it is beside,
@@ -148,7 +148,7 @@ func (a *app) fqView(c *ui.Context) {
 			} else {
 				a.fqTopBar(c, f)
 			}
-			ui.Column(c.Key("fq-main-body")).Grow(1).MinHeight(0).PaddingStart(onOff(beside, 0, contentLeft)).Children(func() {
+			ui.Column(c.Key("fq-main-body")).Grow(1).MinHeight(0).PaddingStart(onOff(beside, 0, a.pageLeft())).Children(func() {
 				if f.err != "" && f.svc == nil {
 					ui.Column(c.Key("fq-init-err")).Fill().Center().Padding(24).Children(func() {
 						a.fqErrorBanner(c, "init", f.err, func() {

@@ -15,6 +15,30 @@ import (
 	"douyin/internal/hg"
 )
 
+type hgCommentsService struct{ hg.Service }
+
+func (hgCommentsService) ListSeriesComments(_ context.Context, series, cursor string) (hg.CommentPage, error) {
+	return hg.CommentPage{Items: []hg.Comment{{Text: series + " 剧评 " + cursor}}}, nil
+}
+
+func (hgCommentsService) ListEpisodeComments(_ context.Context, series, episode, cursor string) (hg.CommentPage, error) {
+	return hg.CommentPage{Items: []hg.Comment{{Text: series + " 本集 " + episode + " " + cursor}}}, nil
+}
+
+func TestHongguoCommentsFollowEpisode(t *testing.T) {
+	h := hongguoMode{svc: hgCommentsService{}}
+	for id, want := range map[string]string{
+		"series1:ep1":   "series1 本集 ep1 next",
+		" series1:ep2 ": "series1 本集 ep2 next",
+		"series1":       "series1 剧评 next",
+	} {
+		page, err := h.Comments(t.Context(), id, "next")
+		if err != nil || len(page.Items) != 1 || page.Items[0].Text != want {
+			t.Errorf("Comments(%q) = %+v, %v, want %q", id, page, err, want)
+		}
+	}
+}
+
 type fakeHGRelatedService struct {
 	hg.Service
 

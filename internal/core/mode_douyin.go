@@ -1669,6 +1669,19 @@ func isAllowedDouyinRedirect(raw string) bool {
 		host == "bytedance.com" || strings.HasSuffix(host, ".bytedance.com")
 }
 
+// The shared text parser assigns its own default domain to every pasted
+// pair. Older Douyin profiles also contain this exact header export shape.
+func fixDouyinHeaderDomain(cs []dy.Cookie) {
+	for _, ck := range cs {
+		if ck.Domain != ".tiktok.com" || !ck.Secure || ck.Expires <= 0 {
+			return
+		}
+	}
+	for i := range cs {
+		cs[i].Domain = ".douyin.com"
+	}
+}
+
 // ImportAuth takes cookies.json as the desktop keeps it (a JSON array of
 // cookies), or what a browser exports.
 func (m *dyMode) ImportAuth(_ context.Context, raw []byte) (AuthState, error) {
@@ -1678,6 +1691,7 @@ func (m *dyMode) ImportAuth(_ context.Context, raw []byte) (AuthState, error) {
 		if cs, err = tiktok.ParseImportedCookies(string(raw)); err != nil {
 			return AuthState{}, errBadRequest("Cookie 格式不对：" + err.Error())
 		}
+		fixDouyinHeaderDomain(cs)
 	}
 	if !dy.LoggedIn(cs) {
 		return AuthState{}, errBadRequest("这份 Cookie 里没有 sessionid，不是登录后的抖音 Cookie")

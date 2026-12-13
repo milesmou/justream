@@ -18,6 +18,10 @@ import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
 import dev.margbug.mydouyin.tv.ui.SleepTimerState
+import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
+import dev.margbug.mydouyin.tv.ui.TvPlayerClockMode
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -55,6 +59,57 @@ class TouchPlaybackTest {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, orientation(false))
         assertEquals(original, orientation(null, aspect = null))
         assertEquals(original, orientation(null, aspect = 9f / 16f))
+    }
+
+    @Test
+    fun mixedVideoSizesRespectTheDevicePreferenceUntilManuallyRotated() {
+        val original = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val portrait = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        val landscape = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        assertEquals(original, TouchScreenOrientation.AUTO.baseActivityOrientation())
+        assertEquals(portrait, TouchScreenOrientation.PORTRAIT.baseActivityOrientation())
+        assertEquals(landscape, TouchScreenOrientation.LANDSCAPE.baseActivityOrientation())
+        for (width in listOf(390, 720)) {
+            for (aspect in listOf(1.77f, 0.56f, null)) {
+                for (auto in listOf(true, false)) {
+                    fun target(pref: TouchScreenOrientation, manual: Boolean? = null) =
+                        touchPlayerOrientation(width, aspect, manual, original, auto, pref)
+                    val expectedAuto = when {
+                        !auto || width == 720 -> original
+                        aspect == null -> null
+                        aspect == 1.77f -> landscape
+                        else -> original
+                    }
+                    assertEquals(expectedAuto, target(TouchScreenOrientation.AUTO))
+                    assertEquals(portrait, target(TouchScreenOrientation.PORTRAIT))
+                    assertEquals(landscape, target(TouchScreenOrientation.LANDSCAPE))
+                    assertEquals(landscape, target(TouchScreenOrientation.PORTRAIT, true))
+                    assertEquals(portrait, target(TouchScreenOrientation.LANDSCAPE, false))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun tvClockFollowsControlsUnlessHiddenByCleanScreenOrRightPanel() {
+        for (chrome in listOf(false, true)) {
+            assertFalse(shouldShowTvPlayerClock(TvPlayerClockMode.OFF, chrome))
+            assertEquals(chrome, shouldShowTvPlayerClock(TvPlayerClockMode.WITH_CONTROLS, chrome))
+            assertTrue(shouldShowTvPlayerClock(TvPlayerClockMode.ALWAYS, chrome))
+            for (mode in TvPlayerClockMode.entries) {
+                assertFalse(shouldShowTvPlayerClock(mode, chrome, cleanScreen = true))
+                assertFalse(shouldShowTvPlayerClock(mode, chrome, rightDrawerOpen = true))
+            }
+        }
+    }
+
+    @Test
+    fun clockUsesLocal24HourTimeAcrossMidnightAndNoon() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val midnight = Instant.parse("2026-12-12T16:00:00Z").toEpochMilli()
+        assertEquals("23:59", formatWallClockHm(midnight - 1, zone))
+        assertEquals("00:00", formatWallClockHm(midnight, zone))
+        assertEquals("12:05", formatWallClockHm(midnight + 725 * 60_000L, zone))
     }
 
     @Test
@@ -233,9 +288,18 @@ class TouchPlaybackTest {
     fun shortFeedShowsOnlySupportedInteractionsAndRetainsTheirSelection() {
         val actions = PlayActions(canLike = true, liked = true, likeCount = 27, canFollow = true)
         val buttons = shortFeedButtons(session(actions), clean = false).filter { it.action is DockAction.Interact }
-        assertEquals(listOf(InteractAction.LIKE, InteractAction.FOLLOW), buttons.map { (it.action as DockAction.Interact).action })
-        assertEquals(listOf("点赞 27", "关注"), buttons.map { it.text })
-        assertEquals(listOf(true, false), buttons.map { it.selected })
+        assertEquals(listOf(InteractAction.FOLLOW, InteractAction.LIKE), buttons.map { (it.action as DockAction.Interact).action })
+        assertEquals(listOf("关注", "点赞 27"), buttons.map { it.text })
+        assertEquals(listOf(false, true), buttons.map { it.selected })
+    }
+
+    @Test
+    fun followPrecedesLikeAndCollectEvenWhenAlreadyFollowing() {
+        val actions = PlayActions(canFollow = true, followed = true, canLike = true, canCollect = true)
+        val buttons = shortFeedButtons(session(actions), clean = false)
+        assertEquals(DockAction.Interact(InteractAction.FOLLOW), buttons.first().action)
+        assertEquals(listOf("已关注", "点赞", "收藏"), buttons.take(3).map { it.text })
+        assertTrue(buttons.first().selected)
     }
 
     @Test

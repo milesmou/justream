@@ -111,8 +111,9 @@ const (
 
 type proxyRoute struct {
 	playlist      http.HandlerFunc
-	addr          string       // host:port the route's player reaches the proxy at
-	requests      atomic.Int32 // the route's requests the proxy got, as logMFPlaybackFailure tells
+	addr          string // host:port the route's player reaches the proxy at
+	requests      atomic.Int32
+	mediaRequests atomic.Int32 // requests other than playlist loads and refreshes
 	originSource  string       // original registered URL before redirect pinning
 	source        string
 	sourceHost    string
@@ -144,7 +145,7 @@ type proxyRoute struct {
 	// Optional one-shot cached playlist from preflight probe so the first
 	// Media Foundation request does not fetch the .m3u8 a second time.
 	mu                 sync.Mutex
-	playerURL          string // loopback URL handed to Media Foundation, for 0xc00d0035 diagnostics (#258)
+	playerURL          string // loopback URL handed to the player
 	hevcRemux          *tsFMP4Plan
 	avcVariants        map[string]bool
 	avcProbeGeneration map[string]string
@@ -443,6 +444,43 @@ func (r *proxyRoute) loggedPlayerURL() string {
 		return u
 	}
 	return "<unknown>"
+}
+
+func winSystemProxyBlocksLoopback(enabled uint64, server, override, pac string) bool {
+	return strings.TrimSpace(pac) != "" ||
+		enabled != 0 && strings.TrimSpace(server) != "" && !bypassesLoopback(override)
+}
+
+// ProxyDiagnostics reports the current listener without starting it.
+func ProxyDiagnostics() string {
+	addr := localProxy.listenAddr()
+	if addr == "<stopped>" {
+		return "listen=未启动" + platformProxyDiagFields()
+	}
+	return fmt.Sprintf("listen=%s self_probe=(%s)%s", addr, localProxy.probeStatus(), platformProxyDiagFields())
+}
+
+func (r *proxyRoute) mediaUnreached() bool {
+	return r != nil && r.mediaRequests.Load() == 0
+}
+
+func (r *proxyRoute) stallDiagnostic(reason string) (diagLine, userHint string) {
+	if r == nil {
+		return "", ""
+	}
+	probe := localProxy.probeStatus()
+	playerURL := r.loggedPlayerURL()
+	mediaRequests, requests := r.mediaRequests.Load(), r.requests.Load()
+	diagLine = fmt.Sprintf("reason=%q url=%s listen=%s requests=%d media_requests=%d upstream_bytes=%d self_probe=(%s)%s",
+		reason, playerURL, localProxy.listenAddr(), requests, mediaRequests, r.bytesRead.Load(), probe, platformProxyDiagFields())
+	if mediaRequests == 0 {
+		if probe != "ok" && !strings.HasPrefix(probe, "ok;") {
+			userHint = "本地回环代理连接异常（127.0.0.1），请检查防火墙或网络过滤驱动"
+		} else {
+			userHint = platformLoopbackHint(playerURL, requests, mediaRequests)
+		}
+	}
+	return diagLine, userHint
 }
 
 func (r *proxyRoute) logMFPlaybackFailure(message string) {
@@ -2137,6 +2175,11 @@ func MKVSubtitleCuesForProxy(proxyURL string, trackNum uint64) []SubtitleCue {
 	return nil
 }
 
+func isPlaylistLeaf(leaf string) bool {
+	leaf = strings.ToLower(strings.TrimSpace(leaf))
+	return strings.HasSuffix(leaf, ".m3u8") || strings.HasSuffix(leaf, ".m3u")
+}
+
 func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == loopbackProbePath {
 		w.Header().Set("Cache-Control", "no-store")
@@ -2161,6 +2204,9 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route.requests.Add(1)
+	if !isPlaylistLeaf(leaf) {
+		route.mediaRequests.Add(1)
+	}
 	if route.playlist != nil {
 		route.playlist(w, r)
 		return

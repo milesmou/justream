@@ -242,6 +242,9 @@ type liveApp struct {
 	huyaLoggedIn   bool
 	douyuLoggedIn  bool
 
+	windows   []*liveWindow
+	nextWinID uint64
+
 	// Multi-pane stage state
 	layout                 liveGridLayout
 	colPct                 float32 // 20..80 (percent for SplitPercent; 50 = 0.5 ratio)
@@ -338,13 +341,7 @@ func newLiveApp() *liveApp {
 		statuses:      map[string]livepkg.RoomStatus{},
 	}
 	for i := range l.cells {
-		l.cells[i] = &liveCell{
-			idx:       i,
-			volume:    1.0,
-			muted:     i > 0, // slot 0 audible by default; slots 1..3 start muted so multi-open doesn't blast 4 streams at once
-			videoFit:  "contain",
-			danmakuOn: true,
-		}
+		l.cells[i] = newLiveCell(i)
 	}
 	return l
 }
@@ -639,7 +636,7 @@ func (a *app) liveSuspend() {
 				cell.stopDanmaku()
 			}
 		}
-		if l.img != nil {
+		if l.img != nil && len(l.windows) == 0 {
 			l.img.clear()
 		}
 	}
@@ -647,6 +644,7 @@ func (a *app) liveSuspend() {
 }
 
 func (a *app) liveClose() {
+	a.liveCloseAllWindows()
 	a.liveSuspend()
 	if a.ml != nil {
 		for i := range a.ml.cells {
@@ -1527,6 +1525,9 @@ func (l *liveApp) liveCounts() (liveNow, total int) {
 }
 
 func (l *liveApp) isChannelPlaying(ch livepkg.Channel) bool {
+	if l.findRoomWindow(ch.Platform, ch.RoomID) != nil {
+		return true
+	}
 	vis := l.layout.visibleCount()
 	for i := range vis {
 		c := l.cells[i]
@@ -1930,6 +1931,14 @@ func (a *app) liveDiscoverShelf(c *ui.Context, l *liveApp) {
 	}).Grow(1).Padding(6, 8)
 }
 
+func (a *app) liveRoomMenu(room liveChanDrag) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		if m.Item(tl("独立窗口打开")).Chosen() {
+			a.liveOpenRoomInWindow(room.Platform, room.RoomID, room.Title, room.Name, room.Cover, room.ChanID)
+		}
+	}
+}
+
 func (a *app) liveDiscoverRow(c *ui.Context, l *liveApp, rm livepkg.SearchRoom) {
 	isLive := rm.State == livepkg.StateLive || rm.State == livepkg.StateReplay
 	playing := l.isChannelPlaying(livepkg.Channel{Platform: rm.Platform, RoomID: rm.RoomID})
@@ -1962,7 +1971,7 @@ func (a *app) liveDiscoverRow(c *ui.Context, l *liveApp, rm livepkg.SearchRoom) 
 			AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).
 			Label(rawStr(firstNonEmptyStr(rm.Anchor, rm.Title))).
 			Tooltip(tl("点击观看，或直接拖入右侧画面分区")).
-			Drag(dragPayload)
+			Drag(dragPayload).ContextMenu(a.liveRoomMenu(dragPayload))
 		openBtn.Children(func() {
 			livePlatformIconTile(c, rm.Platform, isLive)
 
@@ -2096,7 +2105,7 @@ func (a *app) liveChannelRow(c *ui.Context, l *liveApp, ch livepkg.Channel) {
 			AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).
 			Label(rawStr(ch.Name)).
 			Tooltip(tl("点击切换，或拖动到右侧画面自动分屏")).
-			Drag(dragPayload)
+			Drag(dragPayload).ContextMenu(a.liveRoomMenu(dragPayload))
 		mainBtn.Children(func() {
 			livePlatformIconTile(c, ch.Platform, isLive)
 

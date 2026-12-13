@@ -351,13 +351,24 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 // BytesProgress returns total upstream bytes received on this stream's
 // loopback proxy route and the timestamp of the last received chunk (#408).
 func (l *Live) BytesProgress() (int64, time.Time) {
+	return l.loopbackRoute().progress()
+}
+
+func (l *Live) loopbackRoute() *proxyRoute {
 	if l == nil {
-		return 0, time.Time{}
+		return nil
 	}
 	l.mu.Lock()
-	r := l.route
-	l.mu.Unlock()
-	return r.progress()
+	defer l.mu.Unlock()
+	return l.route
+}
+
+func (l *Live) LoopbackMediaUnreached() bool {
+	return l.loopbackRoute().mediaUnreached()
+}
+
+func (l *Live) LoopbackStallDiagnostic(reason string) (diagLine, userHint string) {
+	return l.loopbackRoute().stallDiagnostic(reason)
 }
 
 func openVideoURL(pu string) (*ui.VideoPlayer, error) {
@@ -382,6 +393,7 @@ func openVideoFile(path string) (*ui.VideoPlayer, error) {
 
 func (l *Live) SourcePlayer() *SourcePlayer { return nil }
 func (l *Live) UsedSourceReader() bool      { return false }
+func (l *Live) IsLiveStream() bool          { return !l.vod }
 
 func (l *Live) Player() *ui.VideoPlayer {
 	l.mu.Lock()
@@ -546,7 +558,10 @@ func (l *Live) Frame() (ui.VideoFrame, error) {
 	if err := l.vp.Err(); err != nil {
 		return ui.VideoFrame{}, err
 	}
-	if l.vod && l.vp.Ended() {
+	if l.vp.Ended() {
+		if !l.vod {
+			return ui.VideoFrame{}, io.ErrUnexpectedEOF
+		}
 		return ui.VideoFrame{}, io.EOF
 	}
 	return ui.VideoFrame{Duration: time.Second / 30}, nil

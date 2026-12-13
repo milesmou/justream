@@ -446,6 +446,57 @@ jobs:
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" "${flags[@]}" release-assets/*
           fi
 
+      - name: Prune old GitHub Releases (keep latest 5)
+        if: ${{ !inputs.draft && !inputs.prerelease }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP_COUNT: "5"
+          CURRENT_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          keep = int(os.environ.get("KEEP_COUNT", "5"))
+          current_tag = os.environ.get("CURRENT_TAG", "").strip()
+
+          raw = subprocess.check_output(
+              ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"],
+              text=True,
+          )
+          pages = json.loads(raw)
+          releases = [r for page in pages for r in page if not r.get("draft")]
+          releases.sort(key=lambda r: (r.get("published_at") or r.get("created_at") or ""), reverse=True)
+
+          kept = []
+          for r in releases:
+              tag = (r.get("tag_name") or "").strip()
+              if tag == current_tag and tag not in kept:
+                  kept.append(tag)
+          for r in releases:
+              if len(kept) >= keep:
+                  break
+              tag = (r.get("tag_name") or "").strip()
+              if tag and tag not in kept:
+                  kept.append(tag)
+
+          kept_set = set(kept)
+          to_delete = [r for r in releases if (r.get("tag_name") or "").strip() not in kept_set]
+          print(f"Keeping {len(kept)} latest releases: {kept}")
+          if not to_delete:
+              print("No old releases to prune.")
+          for r in to_delete:
+              tag = (r.get("tag_name") or "").strip()
+              if not tag:
+                  continue
+              print(f"Pruning old release and tag: {tag}")
+              subprocess.run(
+                  ["gh", "release", "delete", tag, "-R", repo, "--yes", "--cleanup-tag"],
+                  check=True,
+              )
+          PY
+
       - name: Write workflow summary
         env:
           VERSION: ${{ needs.prepare.outputs.version }}

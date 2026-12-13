@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"douyin/internal/dy"
+	"douyin/internal/tiktok"
 )
 
 // Each platform's page, where a script gets the site's signing.
@@ -47,12 +51,45 @@ func (w *brokerWeb) run(ctx context.Context, op, js string) (WebResult, error) {
 		}
 	}
 	if w.desktopOnly() {
-		return WebResult{}, ErrNeedCompanion("电脑伴侣离线：抖音的操作要在电脑上的 MyDouyin 打开时进行")
+		return WebResult{}, ErrNeedCompanion("电脑伴侣离线：请打开电脑上的 MyDouyin。若要独立使用，请在「设置 → 客厅伴侣」中断开配对")
 	}
 	if !w.e.bridge.Connected() {
 		return WebResult{}, ErrNeedCompanion("此操作需要网页签名：请在电脑上打开 MyDouyin 的「客厅伴侣服务」并配对，或使用带 WebView 的电视系统")
 	}
-	return bridgeEval(ctx, w.e.bridge, w.page(), js, false)
+	page := w.page()
+	return bridgeEval(ctx, w.e.bridge, page, js, false, w.e.seedCookies(w.platform, page)...)
+}
+
+// Read the current profile for each local call: an import or account switch
+// can replace it while the broker and the Android page are both still alive.
+func (e *env) seedCookies(platform, page string) []dy.Cookie {
+	u, err := url.Parse(page)
+	if err != nil || u.Scheme != "https" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
+		return nil
+	}
+	host, domain := strings.ToLower(u.Hostname()), platform+".com"
+	if host != domain && !strings.HasSuffix(host, "."+domain) {
+		return nil
+	}
+	var raw []byte
+	loggedIn := dy.LoggedIn
+	switch platform {
+	case "douyin":
+		raw, err = os.ReadFile(filepath.Join(e.profileDir, "cookies.json"))
+	case "tiktok":
+		raw, err = tiktok.ExportPersistedCookiesJSON()
+		loggedIn = tiktok.LoggedIn
+	default:
+		return nil
+	}
+	var cookies []dy.Cookie
+	if err != nil || json.Unmarshal(raw, &cookies) != nil || !loggedIn(cookies) {
+		return nil
+	}
+	if platform == "douyin" {
+		fixDouyinHeaderDomain(cookies)
+	}
+	return cookies
 }
 
 // desktopOnly is Douyin with a desktop paired: its login came from the
@@ -68,15 +105,19 @@ func (w *brokerWeb) desktopOnly() bool {
 // body returns; the app awaits it and answers it as result.value. A blank
 // page is an empty document at pageURL's origin, fetched from nowhere: the
 // WebView reaches the network without the proxy the core uses (#142).
-func bridgeEval(ctx context.Context, b *bridge, pageURL, js string, blank bool) (WebResult, error) {
+func bridgeEval(ctx context.Context, b *bridge, pageURL, js string, blank bool, seedCookies ...dy.Cookie) (WebResult, error) {
 	wrapped := "(async () => { " + js + "\n})().then(v => JSON.stringify(v === undefined ? null : v))"
 	timeout := webEvalTimeout
 	if dl, ok := ctx.Deadline(); ok {
 		timeout = time.Until(dl)
 	}
-	raw, err := b.Call(ctx, "webview.eval", map[string]any{
+	params := map[string]any{
 		"url": pageURL, "js": wrapped, "timeoutMs": timeout.Milliseconds(), "blank": blank,
-	})
+	}
+	if len(seedCookies) != 0 {
+		params["seedCookies"] = seedCookies
+	}
+	raw, err := b.Call(ctx, "webview.eval", params)
 	if err != nil {
 		return WebResult{}, err
 	}

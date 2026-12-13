@@ -18,6 +18,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type endedWindowsPlayer struct{ windowsPlayer }
+
+func (endedWindowsPlayer) Err() error  { return nil }
+func (endedWindowsPlayer) Ended() bool { return true }
+
+func TestWindowsLiveFrameEnded(t *testing.T) {
+	for _, tc := range []struct {
+		vod, loop bool
+		want      error
+	}{
+		{false, false, io.ErrUnexpectedEOF},
+		{true, false, io.EOF},
+		{false, true, nil},
+	} {
+		l := &Live{vp: endedWindowsPlayer{}, vod: tc.vod, loop: tc.loop}
+		if _, err := l.Frame(); err != tc.want {
+			t.Errorf("vod=%v loop=%v: Frame error = %v, want %v", tc.vod, tc.loop, err, tc.want)
+		}
+	}
+}
+
 func TestWindowsMFOpenAndDecodeSilentMP4(t *testing.T) {
 	t.Parallel()
 	path, err := filepath.Abs("../../testdata/silent.mp4")

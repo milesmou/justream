@@ -21,6 +21,31 @@ func useConfigHome(t *testing.T) string {
 	return home
 }
 
+func TestDiagnosticsIncludesLoopbackProxy(t *testing.T) {
+	useConfigHome(t)
+	if err := os.MkdirAll(logDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l := &logFile{path: LogFile()}
+	if err := l.open(); err != nil {
+		t.Fatal(err)
+	}
+	defer l.f.Close()
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(l)
+	p := &streamPlayer{stallDiagFn: func(reason string) (string, string) {
+		return `reason="` + reason + `" url=http://127.0.0.1:54321/s/` + strings.Repeat("x", 32) +
+			"/stream.m3u8 listen=127.0.0.1:54321 requests=1 media_requests=0 upstream_bytes=0 self_probe=(ok) system_proxy=(manual=off) locator_calls=0", ""
+	}}
+	p.failWithStall(errNoPicture, noPictureFor, false, true, 0, 0)
+	d := (&app{}).diagnostics()
+	for _, want := range []string{"\n本地代理：listen=", "player stall:", "media_requests=0", "locator_calls=0"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("copied diagnostics missing %q", want)
+		}
+	}
+}
+
 // A panic on any goroutine leaves its stack in crash.log, and 复制诊断信息
 // brings it, with the start the log wrote before it (#87 crashed with
 // nothing to show).

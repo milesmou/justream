@@ -649,6 +649,17 @@ private fun <T> cycle(options: List<T>, current: T): T = options[(options.indexO
 
 private fun pct(v: Float) = "${(v * 100).toInt()}%"
 
+private val biliAudioTiers = linkedMapOf(
+    "" to "最高（含杜比）",
+    "flac" to "无损（跳过杜比）",
+    "192k" to "高音质 192K",
+    "132k" to "标准 132K",
+    "64k" to "流畅 64K",
+)
+
+internal fun biliAudioTierLabel(tier: String) = biliAudioTiers[tier] ?: biliAudioTiers.getValue("")
+internal fun nextBiliAudioTier(tier: String) = cycle(biliAudioTiers.keys.toList(), tier)
+
 /** Settings.PreferredQuality's values (internal/core qualityRank), "" for 自动 (Douyin's 智能). */
 private val PREFERRED_QUALITIES = listOf("", "4K", "2K", "1080P", "720P", "540P")
 
@@ -786,7 +797,6 @@ private fun LazyListScope.generalSettingsItems(
             }
             SettingRow("自动连播下一集", onOff(s.autoplayNext)) { set { it.copy(autoplayNext = !it.autoplayNext) } }
             SettingRow("跳过片头片尾", onOff(s.skipIntroOutro)) { set { it.copy(skipIntroOutro = !it.skipIntroOutro) } }
-            SettingRow("允许含水印广告的源", onOff(s.allowAdSources)) { set { it.copy(allowAdSources = !it.allowAdSources) } }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 androidx.compose.foundation.layout.FlowRow(
                     maxItemsInEachRow = if (maxWidth >= 560.dp) 2 else 1,
@@ -821,6 +831,13 @@ private fun LazyListScope.generalSettingsItems(
             vm.cycleThemeMode()
         }
     }
+    item {
+        if (isTv) {
+            SettingRow("播放时间显示", vm.tvPlayerClockMode.label) { vm.cycleTvPlayerClockMode() }
+        } else {
+            SettingRow("屏幕方向", vm.touchOrientation.label) { vm.cycleTouchOrientation() }
+        }
+    }
     item { SettingRow("竖屏氛围光", if (s.oledPureBlack) "OLED 纯黑" else "柔光") { set { it.copy(oledPureBlack = !it.oledPureBlack) } } }
     item {
         SettingRow("短视频画面缩放", s.shortVideoScale.label) {
@@ -844,6 +861,12 @@ private fun LazyListScope.generalSettingsItems(
         item { SettingRow("导出播放诊断", "分享最近一次采样") { vm.shareDiagnostics() } }
     }
     item { SettingRow("连续卡顿时自动降低画质", onOff(vm.autoLowerQuality)) { vm.toggleAutoLowerQuality() } }
+    item { SettingsHeader("片源与广告过滤") }
+    item {
+        SettingRow("允许含水印广告的源", onOff(s.allowAdSources)) {
+            set { it.copy(allowAdSources = !it.allowAdSources) }
+        }
+    }
 }
 
 private fun LazyListScope.danmakuSubtitleSettingsItems(
@@ -928,6 +951,14 @@ private fun LazyListScope.platformAccountSettingsItems(
                 SettingRow("TikTok 地区", s.tiktokRegion) {
                     set { it.copy(tiktokRegion = cycle(listOf("US", "JP", "GB", "SG", "TW", "KR", "DE"), it.tiktokRegion)) }
                 }
+            }
+        }
+    }
+    if (Mode.BILI !in hidden) {
+        item { SettingsHeader("哔哩哔哩") }
+        item {
+            SettingRow("B 站默认最高音质", biliAudioTierLabel(s.biliAudioQuality)) {
+                set { it.copy(biliAudioQuality = nextBiliAudioTier(it.biliAudioQuality)) }
             }
         }
     }

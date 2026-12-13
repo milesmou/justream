@@ -192,6 +192,9 @@ func (a *app) diagnostics() string {
 		fmt.Fprintln(&b, line)
 	}
 	fmt.Fprintf(&b, "HEVC 硬解：%s\n", onOff(media.SupportsHEVCHardware(), "支持", "不支持"))
+	if pd := media.ProxyDiagnostics(); pd != "" {
+		fmt.Fprintf(&b, "本地代理：%s\n", pd)
+	}
 	fmt.Fprintf(&b, "当前模式：%s\n", a.mode)
 	if res := processResources(); res != "" {
 		fmt.Fprintf(&b, "进程资源：%s\n", res)
@@ -234,15 +237,22 @@ func stallFile() string {
 	return ""
 }
 
-// lastLines is d's last n lines, each cut to diagLineChars.
+// Keep extra space for the latest stall's counters and Windows proxy fields
+// without raising the copy limit for every log line.
 func lastLines(d []byte, n int) []byte {
 	lines := strings.Split(strings.TrimRight(string(d), "\n"), "\n")
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
-	for i, l := range lines {
-		if r := []rune(l); len(r) > diagLineChars {
-			lines[i] = string(r[:diagLineChars]) + "…"
+	keptStall := false
+	for i := len(lines) - 1; i >= 0; i-- {
+		limit := diagLineChars
+		if !keptStall && strings.Contains(lines[i], "player stall:") {
+			limit = 1024
+			keptStall = true
+		}
+		if r := []rune(lines[i]); len(r) > limit {
+			lines[i] = string(r[:limit]) + "…"
 		}
 	}
 	return []byte(strings.Join(lines, "\n"))

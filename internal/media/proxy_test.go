@@ -230,6 +230,10 @@ func TestStreamProxyHLSRewriteAndHTTPProxy(t *testing.T) {
 	if !strings.Contains(text, "/seg.ts?u=") || !strings.Contains(text, "/seg.key?u=") {
 		t.Fatalf("playlist was not rewritten: %s", text)
 	}
+	route := localProxy.routeOf(pu)
+	if route.requests.Load() != 1 || !route.mediaUnreached() {
+		t.Fatalf("HLS playlist: requests=%d media=%d", route.requests.Load(), route.mediaRequests.Load())
+	}
 	// Fetch the rewritten segment URL and verify Referer is injected.
 	var segURL string
 	for _, line := range strings.Split(text, "\n") {
@@ -248,6 +252,12 @@ func TestStreamProxyHLSRewriteAndHTTPProxy(t *testing.T) {
 	sresp.Body.Close()
 	if string(sdata) != "TSDATA" || segReqs.Load() != 1 {
 		t.Fatalf("segment fetch: data=%q reqs=%d", string(sdata), segReqs.Load())
+	}
+
+	line, hint := route.stallDiagnostic("no picture")
+	want := fmt.Sprintf(`reason="no picture" url=%s listen=%s requests=2 media_requests=1 upstream_bytes=6 self_probe=(ok)`, pu, localProxy.listenAddr())
+	if route.mediaUnreached() || !strings.HasPrefix(line, want) || hint != "" {
+		t.Fatalf("after HLS segment: %q hint=%q", line, hint)
 	}
 
 	// Verify HTTP_PROXY routing through environment variables.
@@ -944,6 +954,50 @@ func TestExposeCoreProxyRemuxesLiveFLVAndPassthroughsVOD(t *testing.T) {
 	defer vodRelease()
 	if got := get(t, vodURL); !bytes.Equal(got, file) {
 		t.Fatal("ExposeCoreProxy vod did not preserve passthrough bytes")
+	}
+}
+
+func TestLoopbackLiveFLVMediaRequests(t *testing.T) {
+	flv := rewriteFLV(readFLVFixture(t, "hevc_aac.flv"), huyaAnnexBHEVC)
+	srv := fastLiveFLV(t, flv)
+	u, release, err := localProxy.register(t.Context(), srv.URL+"/room.flv", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	route := localProxy.routeOf(u)
+	playlist := getText(t, u)
+	if !strings.Contains(playlist, `URI="flv/init0.mp4"`) || !route.mediaUnreached() {
+		t.Fatalf("expected only a playlist request, got %d media requests", route.mediaRequests.Load())
+	}
+	line, _ := route.stallDiagnostic("waiting")
+	if !strings.Contains(line, " requests=1 media_requests=0 upstream_bytes=0 self_probe=(ok)") {
+		t.Fatalf("before FLV init: %s", line)
+	}
+	get(t, strings.TrimSuffix(u, "stream.m3u8")+"flv/init0.mp4")
+	if route.mediaUnreached() || route.requests.Load() != 2 || route.mediaRequests.Load() != 1 {
+		t.Fatalf("after FLV init: requests=%d media=%d", route.requests.Load(), route.mediaRequests.Load())
+	}
+}
+
+func TestWinSystemProxyBlocksLoopback(t *testing.T) {
+	for _, tc := range []struct {
+		enabled               uint64
+		server, override, pac string
+		want                  bool
+	}{
+		{1, "127.0.0.1:7890", "", "", true},
+		{1, "proxy:8080", "<local>", "", true}, // <local> covers dotless names only.
+		{1, "proxy:8080", "127.0.0.1;<local>", "", false},
+		{1, "http=proxy:8080;https=proxy:8080", "localhost;127.*", "", false},
+		{1, "proxy:8080", "127.0.0.1", "http://proxy/auto.pac", true},
+		{0, "", "", "http://proxy/auto.pac", true},
+		{0, "proxy:8080", "", "", false},
+		{1, "  ", "", "  ", false},
+	} {
+		if got := winSystemProxyBlocksLoopback(tc.enabled, tc.server, tc.override, tc.pac); got != tc.want {
+			t.Errorf("%+v: got %v", tc, got)
+		}
 	}
 }
 

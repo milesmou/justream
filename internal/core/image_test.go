@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"douyin/internal/hg"
@@ -77,25 +78,61 @@ func hongguoCardCover(t *testing.T, c *Core) string {
 	return feed.Items[0].Cover
 }
 
-// A decoder without HEIF (the TV app below Android 9) gets the cover as JPEG,
-// so Hongguo's posters show instead of a blank box.
-func TestHEIFCoverAsJPEGForOldBoxes(t *testing.T) {
+func TestHEIFCoverBrands(t *testing.T) {
+	cover := heicCover(t)
+	for _, brand := range []string{"heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"} {
+		copy(cover[8:12], brand)
+		if got := hgImageType(cover); got != "image/heic" {
+			t.Errorf("%s detected as %q", brand, got)
+		}
+	}
+}
+
+func TestHEIFCoverNegotiation(t *testing.T) {
 	cover := heicCover(t)
 	c := hgCoverCore(t, cover)
-	url := hongguoCardCover(t, c)
-
-	resp, body := coverBytes(t, c, url, "image/webp,image/jpeg,image/png;q=0.9")
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/jpeg" {
-		t.Fatalf("cover: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
-	}
-	if _, err := jpeg.Decode(bytes.NewReader(body)); err != nil {
-		t.Fatalf("cover is not JPEG: %v", err)
-	}
-
-	// A decoder with HEIF (Android 9 and later) keeps the original bytes.
-	resp, body = coverBytes(t, c, url, "image/avif,image/heic,image/heif,image/webp,image/jpeg,image/png,*/*;q=0.5")
-	if resp.Header.Get("Content-Type") != "image/heic" || !bytes.Equal(body, cover) {
-		t.Fatalf("cover for HEIF decoder: %q %d bytes", resp.Header.Get("Content-Type"), len(body))
+	hongguo := hongguoCardCover(t, c)
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(cover)
+	}))
+	defer cdn.Close()
+	direct := c.env.ImageURL("", cdn.URL+"/cover.heic")
+	const basic = "image/webp,image/jpeg,image/png;q=0.9"
+	const heif = "image/heic,*/*;q=0.5"
+	for _, tc := range []struct {
+		name, url, accept, want string
+	}{
+		{"unsupported", hongguo, basic, "image/jpeg"},
+		{"retry", hongguo + "&format=jpeg", heif, "image/jpeg"},
+		{"direct", direct, basic, "image/jpeg"},
+		{"direct retry", direct + "&format=%20JpG%20", heif, "image/jpeg"},
+		{"legacy", hongguo, "", "image/heic"},
+		{"supported", hongguo, heif, "image/heic"},
+		{"direct supported", direct, "IMAGE/HEIF", "image/heic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, body := coverBytes(t, c, tc.url, tc.accept)
+			if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != tc.want {
+				t.Fatalf("cover: %d %q, want %q", resp.StatusCode, resp.Header.Get("Content-Type"), tc.want)
+			}
+			if resp.Header.Get("Vary") != "Accept" {
+				t.Errorf("Vary = %q, want Accept", resp.Header.Get("Vary"))
+			}
+			if tc.want == "image/heic" {
+				if !bytes.Equal(body, cover) {
+					t.Fatal("original HEIC changed")
+				}
+				return
+			}
+			img, err := jpeg.Decode(bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := img.Bounds().Size(); got != image.Pt(32, 48) {
+				t.Fatalf("JPEG size = %v, want 32x48", got)
+			}
+		})
 	}
 }
 

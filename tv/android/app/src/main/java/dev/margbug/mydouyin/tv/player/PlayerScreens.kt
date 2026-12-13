@@ -1,7 +1,9 @@
 package dev.margbug.mydouyin.tv.player
 
 import android.content.res.Configuration
+import android.os.Build
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -158,6 +160,7 @@ import dev.margbug.mydouyin.tv.ui.ShortDrawerTab
 import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
 import dev.margbug.mydouyin.tv.ui.SleepTimerState
 import dev.margbug.mydouyin.tv.ui.StatusMessage
+import dev.margbug.mydouyin.tv.ui.TvPlayerClockMode
 import dev.margbug.mydouyin.tv.ui.commentSessionKey
 import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.sleepTimerButtonLabel
@@ -166,6 +169,12 @@ import dev.margbug.mydouyin.tv.ui.valueOrNull
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
@@ -237,6 +246,48 @@ fun SubtitleLayer(pb: PlaybackController, settings: TvSettings, modifier: Modifi
                 ),
             )
         }
+    }
+}
+
+internal fun shouldShowTvPlayerClock(
+    mode: TvPlayerClockMode,
+    chromeVisible: Boolean,
+    cleanScreen: Boolean = false,
+    rightDrawerOpen: Boolean = false,
+): Boolean = !cleanScreen && !rightDrawerOpen && when (mode) {
+    TvPlayerClockMode.OFF -> false
+    TvPlayerClockMode.WITH_CONTROLS -> chromeVisible
+    TvPlayerClockMode.ALWAYS -> true
+}
+
+@RequiresApi(26)
+internal fun formatWallClockHm(epochMillis: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
+    Instant.ofEpochMilli(epochMillis).atZone(zoneId).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
+
+private fun localClockTime(now: Long): String = if (Build.VERSION.SDK_INT >= 26) {
+    formatWallClockHm(now)
+} else {
+    SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(now))
+}
+
+@Composable
+private fun TvPlayerClockBadge(visible: Boolean, modifier: Modifier = Modifier) {
+    AnimatedVisibility(visible, modifier, enter = fadeIn(), exit = fadeOut()) {
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(visible) {
+            while (visible) {
+                now = System.currentTimeMillis()
+                delay(60_000L - now % 60_000L + 50L)
+            }
+        }
+        Text(
+            remember(now) { localClockTime(now) },
+            modifier = Modifier.background(Color(0x88000000), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            color = Color.White,
+            maxLines = 1,
+        )
     }
 }
 
@@ -373,9 +424,12 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 }
             }
             val chrome = rememberChromeVisible(vm, pinned = phase != LongPhase.Playing || !pb.isPlaying || pointerSeekMs != null)
-            AnimatedVisibility(chrome && phase !is LongPhase.ChannelList && phase != LongPhase.BottomDrawer, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            val panelOpen = phase == LongPhase.ChannelList || phase == LongPhase.BottomDrawer
+            val showClock = shouldShowTvPlayerClock(vm.tvPlayerClockMode, chromeVisible = chrome || panelOpen)
+            AnimatedVisibility(chrome && !panelOpen, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 PlayerChrome(vm, session, state, pointerSeekMs) { pointerSeekMs = it }
             }
+            TvPlayerClockBadge(showClock, Modifier.align(Alignment.TopEnd).padding(top = TvDims.overscanV, end = TvDims.overscanH))
             when (phase) {
                 LongPhase.BottomDrawer -> BottomDrawer(vm, session, Modifier.align(Alignment.BottomCenter))
                 LongPhase.ChannelList -> ChannelList(vm, Modifier.align(Alignment.CenterStart))
@@ -488,7 +542,7 @@ private fun TouchLongPlayer(vm: AppViewModel, state: RemoteState.LongPlayer) {
             }
         }
         TouchPlayerHeader(pb, (session?.title ?: audio?.albumTitle).orEmpty(), (chrome || showPanel || session == null) && !lock.locked,
-            Modifier.align(Alignment.TopCenter), autoLandscape = true) { vm.onKey(KeyInput(RemoteKey.BACK)) }
+            Modifier.align(Alignment.TopCenter), orientationPref = vm.touchOrientation) { vm.onKey(KeyInput(RemoteKey.BACK)) }
         TouchLockLayer(lock, controlsShown = chrome && !showPanel && session != null) { next ->
             if (next.locked != lock.locked) chrome = !next.locked
             lock = next
@@ -773,6 +827,7 @@ private fun TouchLongControls(vm: AppViewModel, s: PlaySession, seekPreview: Mut
                 val text = when (tab) {
                     DrawerTab.ROUTES -> s.routes.firstOrNull { it.active }?.let { "$tabLabel ${it.name}" } ?: tabLabel
                     DrawerTab.QUALITY -> s.qualities.firstOrNull { it.active }?.let { "$tabLabel ${it.label}" } ?: tabLabel
+                    DrawerTab.AUDIO_QUALITY -> s.audioQualities.firstOrNull { it.active }?.let { "$tabLabel ${it.label}" } ?: tabLabel
                     DrawerTab.SPEED -> "倍速 ${speedText(pb.speed)}"
                     DrawerTab.COMMENTS -> commentTabLabel(s.actions.commentCount)
                     DrawerTab.SLEEP -> sleepTimerButtonLabel(vm.sleepTimer.state)
@@ -798,7 +853,8 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
-                .padding(horizontal = TvDims.overscanH, vertical = TvDims.overscanV),
+                .padding(horizontal = TvDims.overscanH, vertical = TvDims.overscanV)
+                .padding(end = if (vm.tvPlayerClockMode == TvPlayerClockMode.OFF) 0.dp else 96.dp),
         ) {
             Text(s.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = listOf(s.subtitle, s.author).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -867,7 +923,7 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
 }
 
 internal enum class DrawerTab(val label: String) {
-    EPISODES("选集"), ROUTES("线路"), QUALITY("画质"), SPEED("倍速"), SUBTITLES("字幕"), DANMAKU("弹幕"), SKIP("片头片尾"), COMMENTS("评论"), INTERACT("互动"), SLEEP("定时");
+    EPISODES("选集"), ROUTES("线路"), QUALITY("画质"), AUDIO_QUALITY("音质"), SPEED("倍速"), SUBTITLES("字幕"), DANMAKU("弹幕"), SKIP("片头片尾"), COMMENTS("评论"), INTERACT("互动"), SLEEP("定时");
 
     fun labelFor(source: Mode): String = when {
         source == Mode.XIMALAYA && this == ROUTES -> "选集区间"
@@ -906,6 +962,7 @@ internal fun drawerTabs(s: PlaySession) = buildList {
     if (s.episodes.size > 1) add(DrawerTab.EPISODES)
     if (s.routes.size > 1) add(DrawerTab.ROUTES)
     if (s.qualities.isNotEmpty()) add(DrawerTab.QUALITY)
+    if (s.audioQualities.isNotEmpty()) add(DrawerTab.AUDIO_QUALITY)
     if (!s.isLive) add(DrawerTab.SPEED)
     if (s.subtitles.isNotEmpty()) add(DrawerTab.SUBTITLES)
     if (s.danmaku.supported) add(DrawerTab.DANMAKU)
@@ -1090,6 +1147,7 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                     DrawerTab.EPISODES, DrawerTab.COMMENTS -> Unit
                     DrawerTab.ROUTES -> itemsIndexed(s.routes, key = { i, r -> "${r.id}:$i" }) { _, r -> PillButton(r.name, { vm.switchRoute(r.id); picked() }, selected = r.active) }
                     DrawerTab.QUALITY -> itemsIndexed(s.qualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { vm.switchQuality(q.id); picked() }, selected = q.active) }
+                    DrawerTab.AUDIO_QUALITY -> itemsIndexed(s.audioQualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { if (!q.active) vm.switchAudioQuality(q.id); picked() }, selected = q.active) }
                     DrawerTab.SPEED -> items(PlaybackController.SPEEDS) { sp ->
                         PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, selected = pb.speed == sp)
                     }
@@ -1343,6 +1401,11 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 }
             }
 
+            val showClock = shouldShowTvPlayerClock(
+                vm.tvPlayerClockMode, chromeVisible = chrome || docked,
+                cleanScreen = cleanScreen, rightDrawerOpen = drawer || options,
+            )
+            TvPlayerClockBadge(showClock, Modifier.align(Alignment.TopEnd).padding(top = TvDims.overscanV, end = TvDims.overscanH))
             when {
                 drawer -> ShortRightPanelBox(layout, scrim = true, modifier = Modifier.align(Alignment.CenterEnd)) {
                     SideDrawer(vm, session)
@@ -1450,6 +1513,7 @@ private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     card?.title.orEmpty(),
                     avatarUrl = avatarUrl,
                     onOpenCreator = if (canOpenCreator) vm::openCurrentPlayerCreator else null,
+                    onFollowToggle = { vm.interact(InteractAction.FOLLOW) },
                 )
                 if (hasProgress) {
                     TouchShortSeekBar(positionMs, durationMs, seekPreview, ::seekToPosition)
@@ -1509,6 +1573,7 @@ private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
             pb, "", (showControls || drawer || options || session == null) && !lock.locked,
             Modifier.align(Alignment.TopCenter),
             autoLandscape = session?.isDouyinShortVideo != true,
+            orientationPref = vm.touchOrientation,
         ) { vm.onKey(KeyInput(RemoteKey.BACK)) }
         TouchLockLayer(lock, controlsShown = showControls && session != null) { next ->
             if (next.locked != lock.locked) chrome = !next.locked
@@ -1786,32 +1851,42 @@ private fun ShortInfo(
     fallbackTitle: String,
     avatarUrl: String = "",
     onOpenCreator: (() -> Unit)? = null,
+    onFollowToggle: (() -> Unit)? = null,
 ) {
     val author = s?.author?.ifEmpty { null } ?: fallbackAuthor
     if (author.isNotEmpty()) {
-        if (onOpenCreator != null) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0x44000000))
-                    .clickable(onClick = onOpenCreator)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (avatarUrl.isNotEmpty()) {
-                    Cover(avatarUrl, Modifier.size(24.dp).clip(CircleShape))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val authorModifier = Modifier.weight(1f, fill = false)
+            if (onOpenCreator != null) {
+                Row(
+                    modifier = authorModifier.clip(CircleShape).background(Color(0x44000000))
+                        .clickable(onClick = onOpenCreator).padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (avatarUrl.isNotEmpty()) Cover(avatarUrl, Modifier.size(24.dp).clip(CircleShape))
+                    Text("@$author", modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+                        color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("›", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 }
+            } else {
+                Text("@$author", modifier = authorModifier, style = MaterialTheme.typography.titleMedium, color = Color.White,
+                    maxLines = if (onFollowToggle == null) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (onFollowToggle != null && s?.actions?.canFollow == true) {
+                val followed = s.actions.followed
                 Text(
-                    "@$author ›",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    if (followed) "已关注" else "+ 关注",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (followed) Color(0xE6FFFFFF) else Color.White,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(CircleShape)
+                        .background(if (followed) Color(0x99000000) else LocalAccent.current)
+                        .then(if (followed) Modifier.border(1.dp, Color(0x55FFFFFF), CircleShape) else Modifier)
+                        .clickable(onClick = onFollowToggle).padding(horizontal = 14.dp, vertical = 9.dp),
                 )
             }
-        } else {
-            Text("@$author", style = MaterialTheme.typography.titleMedium, color = Color.White)
         }
     }
     Text(s?.title ?: fallbackTitle, style = MaterialTheme.typography.bodyLarge, color = TvColors.text,
@@ -2271,6 +2346,7 @@ private fun playbackSpeeds(source: Mode, isTv: Boolean) =
 internal fun playbackOptionsText(s: PlaySession, speed: Float, videoScale: VideoScaleMode? = null): String? {
     val base = listOfNotNull(
         if (s.qualities.isEmpty()) null else s.qualities.firstOrNull { it.active }?.let { "画质 ${it.label}" } ?: "画质",
+        if (s.audioQualities.isEmpty()) null else s.audioQualities.firstOrNull { it.active }?.let { "音质 ${it.label}" } ?: "音质",
         if (s.isLive) null else "倍速 ${speedText(speed)}",
     )
     val scalePart = videoScale?.let { if (base.isEmpty()) "画面 ${it.label}" else it.label }
@@ -2298,6 +2374,16 @@ internal fun shortFeedButtons(
         }
     }
     val actions = session?.actions
+    if (actions?.canFollow == true) {
+        val isDrama = session.source == Mode.HONGGUO
+        val text = when {
+            isDrama && actions.followed -> "已追剧"
+            isDrama -> "追剧"
+            actions.followed -> "已关注"
+            else -> "关注"
+        }
+        add(DockButton("关注", DockAction.Interact(InteractAction.FOLLOW), if (actions.followed) null else "+", actions.followed, text))
+    }
     if (actions?.canLike == true) {
         val text = when {
             includeSwitchMode && actions.liked -> "取消点赞"
@@ -2309,16 +2395,6 @@ internal fun shortFeedButtons(
     if (actions?.canCollect == true) {
         val text = if (actions.collected) "取消收藏" else "收藏"
         add(DockButton("收藏", DockAction.Interact(InteractAction.COLLECT), "★", actions.collected, text))
-    }
-    if (actions?.canFollow == true) {
-        val isDrama = session.source == Mode.HONGGUO
-        val text = when {
-            isDrama && actions.followed -> "已追剧"
-            isDrama -> "追剧"
-            actions.followed -> "已关注"
-            else -> "关注"
-        }
-        add(DockButton("关注", DockAction.Interact(InteractAction.FOLLOW), "+", actions.followed, text))
     }
     if (session?.isDouyinShortVideo == true) {
         add(DockButton("刷新推荐", DockAction.RefreshDouyin, "↻"))
@@ -2389,11 +2465,20 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
                 }
             }
         }
+        if (s.audioQualities.isNotEmpty()) {
+            val audioFocused = s.audioQualities.indexOfFirst { it.active }.coerceAtLeast(0)
+            Text("音质", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.audioQualities.forEachIndexed { i, q ->
+                    PillButton(q.label, { if (!q.active) vm.switchAudioQuality(q.id); picked() }, focusFirst(s.qualities.isEmpty() && i == audioFocused), selected = q.active)
+                }
+            }
+        }
         if (!s.isLive) {
             Text("倍速", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 speeds.forEachIndexed { i, sp ->
-                    PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, focusFirst(s.qualities.isEmpty() && i == speedFocused), selected = sp == pb.speed)
+                    PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, focusFirst(s.qualities.isEmpty() && s.audioQualities.isEmpty() && i == speedFocused), selected = sp == pb.speed)
                 }
             }
         }
@@ -2407,7 +2492,7 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
                         vm.updateSettings { it.copy(shortVideoScale = mode) }
                         picked()
                     },
-                    focusFirst(s.qualities.isEmpty() && s.isLive && selected),
+                    focusFirst(s.qualities.isEmpty() && s.audioQualities.isEmpty() && s.isLive && selected),
                     selected = selected,
                 )
             }

@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
@@ -46,7 +47,7 @@ internal const val DESKTOP_CHROME_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Wi
 
 internal enum class WebLoginSite(
     val mode: Mode,
-    private val domain: String,
+    val domain: String,
     val loginUrl: String,
     private val sessionCookies: Set<String>,
     val cookieUrl: String = "https://www.$domain/",
@@ -150,7 +151,8 @@ class NativeReverseBridge(
         val response = when (request.method) {
             "webview.eval" -> runCatching {
                 val params = CoreJson.decodeFromJsonElement<WebEvalParams>(request.params)
-                BridgeResponse(request.id, CoreJson.encodeToJsonElement(evalInWebView(params)))
+                val seeds = request.params["seedCookies"]?.let { CoreJson.decodeFromJsonElement<List<SeedCookie>>(it) }.orEmpty()
+                BridgeResponse(request.id, CoreJson.encodeToJsonElement(evalInWebView(params, seeds)))
             }.getOrElse { BridgeResponse(request.id, error = it.message ?: it.toString()) }
             else -> BridgeResponse(request.id, error = "unsupported method: ${request.method}")
         }
@@ -190,10 +192,15 @@ class NativeReverseBridge(
      * internal/core/web.go bridgeEval) in the page at [WebEvalParams.url]. `evaluateJavascript` does not
      * await Promises, so the settled value comes back through a JS interface keyed by call id.
      */
-    private suspend fun evalInWebView(params: WebEvalParams): WebEvalResult = evalLock.withLock {
+    private suspend fun evalInWebView(params: WebEvalParams, seeds: List<SeedCookie>): WebEvalResult = evalLock.withLock {
         withContext(Dispatchers.Main) {
             oldWebView?.let { throw IllegalStateException(it) }
             withTimeout(params.timeoutMs) {
+                if (seeds.isNotEmpty() && !params.blank) {
+                    val manager = CookieManager.getInstance()
+                    val changedLogin = withContext(Dispatchers.IO) { seedWebCookies(manager, params.url, seeds) }
+                    if (changedLogin) pageUrl = null
+                }
                 var value: String? = null
                 for (attempt in 0..1) {
                     val view = page(params.url, params.blank)
@@ -336,6 +343,60 @@ class NativeReverseBridge(
                 "function(e){ $JS_CALLBACK.fail($key, String(e && e.message || e)); });"
         }
     }
+}
+
+@Serializable
+internal class SeedCookie(
+    val name: String,
+    val value: String,
+    val domain: String = "",
+    val path: String = "/",
+    val httpOnly: Boolean = false,
+    val expires: Long = 0,
+)
+
+/** Returns true when the page must reload under a different login. Called under evalLock, before page(). */
+internal fun seedWebCookies(manager: CookieManager, url: String, seeds: List<SeedCookie>): Boolean {
+    val site = WebLoginSite.entries.firstOrNull { it.allowsNavigation(url) } ?: return false
+    if (site != WebLoginSite.DOUYIN && site != WebLoginSite.TIKTOK) return false
+    val now = System.currentTimeMillis() / 1000
+    val valid = seeds.filter { cookie ->
+        val domain = cookie.domain.trimStart('.').lowercase()
+        (domain.isEmpty() || domain == site.domain ||
+            (domain.endsWith(".${site.domain}") && domain.all { it.isLetterOrDigit() || it in "-." })) &&
+            cookie.name.isNotBlank() && '=' !in cookie.name && cookie.value.isNotEmpty() &&
+            (cookie.expires <= 0 || cookie.expires > now) && (cookie.path.isEmpty() || cookie.path.startsWith('/')) &&
+            listOf(cookie.name, cookie.value, cookie.path).none { it.any { ch -> ch == ';' || ch.isISOControl() } }
+    }
+    val session = valid.firstOrNull { it.name == "sessionid" }
+        ?: valid.firstOrNull { it.name == "sid_tt" || it.name == "sessionid_ss" } ?: return false
+    manager.setAcceptCookie(true)
+    val headers = mutableMapOf<String, Map<String, String>>()
+    fun current(origin: String) = headers.getOrPut(origin) {
+        manager.getCookie(origin).orEmpty().split(';').associate { part ->
+            part.substringBefore('=').trim() to part.substringAfter('=', "").trim()
+        }
+    }
+    val changedLogin = current(site.cookieUrl)[session.name] != session.value
+    var wrote = false
+    for (cookie in valid) {
+        val domain = cookie.domain.trimStart('.').lowercase().ifEmpty { site.domain }
+        val path = cookie.path.ifEmpty { "/" }
+        val origin = if (domain == site.domain) site.cookieUrl.removeSuffix("/") + path else "https://$domain$path"
+        // A host-only www session won't accompany writes to www-hj. Keep refreshed
+        // tokens for the same account, but fill that missing domain login too.
+        val missingWriteSession = cookie === session && site == WebLoginSite.DOUYIN && domain == site.domain &&
+            current("https://www-hj.douyin.com/")[session.name] != session.value
+        if (!changedLogin && !missingWriteSession && !current(origin)[cookie.name].isNullOrEmpty()) continue
+        val header = buildString {
+            append("${cookie.name}=${cookie.value}; Domain=.$domain; Path=$path; Secure")
+            if (cookie.httpOnly) append("; HttpOnly")
+        }
+        manager.setCookie(origin, header)
+        wrote = true
+    }
+    if (wrote) manager.flush()
+    return changedLogin
 }
 
 /**

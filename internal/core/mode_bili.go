@@ -173,14 +173,37 @@ func (b *biliMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 	case biliChPGC:
 		out.Filters = []FilterGroup{biliPartitionFilter("type", "类型", bili.PGCCategories)}
 		st := max(1, adaptAtoi(q.Filter.Get("type")))
-		ss, smore, serr := svc.PGCIndex(ctx, st, page)
-		if serr != nil {
-			return FeedPage{}, serr
+		filters, ok := svc.(bili.PGCFilterService)
+		var groups []bili.PGCFilterGroup
+		if ok {
+			groups, _ = filters.PGCConditions(ctx, st)
+		}
+		if len(groups) == 0 {
+			groups = bili.DefaultPGCConditions(st)
+		}
+		for _, g := range groups {
+			group := FilterGroup{Key: g.Key, Label: g.Label}
+			for _, o := range g.Options {
+				group.Options = append(group.Options, FilterOption(o))
+			}
+			out.Filters = append(out.Filters, group)
+		}
+		query := bili.PGCIndexQuery{SeasonType: st, Page: page, Order: q.Filter.Get("order"), Sort: q.Filter.Get("sort"),
+			IsFinish: q.Filter.Get("is_finish"), SeasonStatus: q.Filter.Get("season_status"), Area: q.Filter.Get("area"),
+			Year: q.Filter.Get("year"), StyleID: q.Filter.Get("style_id")}
+		var ss []bili.PGCSeason
+		if ok && (query.Order != "" || query.IsFinish != "" || query.SeasonStatus != "" || query.Area != "" || query.Year != "" || query.StyleID != "") {
+			ss, more, err = filters.PGCIndexFiltered(ctx, query)
+		} else {
+			ss, more, err = svc.PGCIndex(ctx, st, page)
+		}
+		if err != nil {
+			return FeedPage{}, err
 		}
 		for _, s := range ss {
 			out.Items = append(out.Items, b.seasonCard(s))
 		}
-		if smore {
+		if more {
 			out.NextCursor, out.HasMore = strconv.Itoa(page+1), true
 		}
 		return out, nil
@@ -976,6 +999,7 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 	if err != nil {
 		return PlaySession{}, err
 	}
+	pb = pb.WithAudio(adaptAtoi(req.AudioQuality), b.e.settings.Get().BiliAudioQuality)
 	s, err := b.openPlayback(ctx, scope, svc, pb)
 	if err != nil {
 		return PlaySession{}, err
@@ -1050,6 +1074,7 @@ func (b *biliMode) playPGC(ctx context.Context, scope *PlayScope, t biliTarget, 
 	if err != nil {
 		return PlaySession{}, err
 	}
+	pb = pb.WithAudio(adaptAtoi(req.AudioQuality), b.e.settings.Get().BiliAudioQuality)
 	out, err := b.openPlayback(ctx, scope, svc, pb)
 	if err != nil {
 		return PlaySession{}, err
@@ -1093,6 +1118,11 @@ func (b *biliMode) openPlayback(ctx context.Context, scope *PlayScope, svc bili.
 			cancel()
 			if err == nil {
 				streamURL, s.StreamType, active = u, "hls", cand.Video.ID
+				if streamURL != "" {
+					for _, aq := range pb.AcceptAudioQualities {
+						s.AudioQualities = append(s.AudioQualities, Quality{ID: strconv.Itoa(aq.QN), Label: aq.Label, Active: aq.QN == pb.AudioQuality})
+					}
+				}
 				break
 			}
 			lastErr = err

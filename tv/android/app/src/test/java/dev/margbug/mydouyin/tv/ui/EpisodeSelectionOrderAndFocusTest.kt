@@ -80,6 +80,10 @@ class EpisodeSelectionOrderAndFocusTest {
                     "/api/v1/modes/${detailPayload.card!!.source.id}/detail" -> MockResponse()
                         .setResponseCode(200)
                         .setBody(CoreJson.encodeToString(detailPayload))
+                    "/api/v1/modes/hongguo/comments" -> {
+                        val id = request.requestUrl?.queryParameter("id")
+                        MockResponse().setBody("""{"items":[{"id":"1","text":"评论 $id"}]}""")
+                    }
                     "/api/v1/play" -> {
                         val req = CoreJson.decodeFromString(PlayRequest.serializer(), request.body.readUtf8())
                         recordedPlayRequests.add(req)
@@ -170,6 +174,32 @@ class EpisodeSelectionOrderAndFocusTest {
 
         assertEquals(159, currentEpisodeListIndex(List(170) { Episode(index = it) }, 159))
         assertEquals(0, currentEpisodeListIndex(List(10) { Episode(index = it) }, 999))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xhdpi")
+    fun hongguoOpenCommentsFollowEpisodeEvenWithTheSameSessionId() {
+        val vm = createReadyVm()
+        val session = PlaySession(
+            sessionId = "same", source = Mode.HONGGUO, id = "series1", streamUrl = server.url("/video.mp4").toString(),
+            episodes = listOf(Episode(0, "ep1"), Episode(1, " ep2 ")),
+        )
+        val request = PlayRequest(Mode.HONGGUO, session.id)
+        assertEquals("series1", commentTargetId(session.copy(episodes = emptyList())))
+        composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        composeRule.runOnIdle {
+            vm.intent(UiIntent.PlayShort)
+            vm.playback.applyOpenedState(session, request, startAtSec = 0)
+            vm.openShortDrawer(ShortDrawerTab.COMMENTS)
+        }
+        waitForCondition { vm.comments?.load is Load.Ready }
+        composeRule.onNodeWithText("评论 series1:ep1").assertIsDisplayed()
+        composeRule.runOnIdle {
+            vm.playback.applyOpenedState(session.copy(currentEpisodeIndex = 1), request.copy(episodeIndex = 1), startAtSec = 0)
+        }
+        waitForCondition { vm.comments?.load?.valueOrNull?.items?.firstOrNull()?.text == "评论 series1:ep2" }
+        composeRule.onNodeWithText("评论 series1:ep1").assertDoesNotExist()
+        composeRule.onNodeWithText("评论 series1:ep2").assertIsDisplayed()
     }
 
     @Test

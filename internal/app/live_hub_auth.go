@@ -726,6 +726,12 @@ func (a *app) liveReloadPlatformCells(p livepkg.Platform) {
 			a.liveConnectCellDanmaku(i)
 		}
 	}
+	for _, lw := range l.windows {
+		if !lw.closed && lw.cell != nil && lw.cell.hasRoom() && lw.cell.platform == p && !lw.cell.paused {
+			a.liveLoadStreamForCell(lw.cell, true)
+			a.liveConnectDanmakuForCell(lw.cell)
+		}
+	}
 }
 
 func (a *app) liveAuthUsesDouyinWeb() bool {

@@ -303,6 +303,7 @@ data class PlayRequest(
     val episodeId: String = "",
     val quality: String = "",
     val extra: JsonObject = EmptyExtra,
+    val audioQuality: String = "",
 )
 
 enum class StreamType { HLS, DASH, PROGRESSIVE }
@@ -374,6 +375,7 @@ data class PlaySession(
     val skipIntroSec: Int = 0,
     val skipOutroSec: Int = 0,
     val qualities: List<QualityOption> = emptyList(),
+    val audioQualities: List<QualityOption> = emptyList(),
     val routes: List<RouteOption> = emptyList(),
     val episodes: List<Episode> = emptyList(),
     val currentEpisodeIndex: Int = 0,
@@ -686,6 +688,7 @@ data class TvSettings(
     val defaultMode: Mode = Mode.HONGGUO,
     /** The definition Douyin and TikTok videos play in unless picked in the player; "" is 智能. */
     val preferredQuality: String = "",
+    val biliAudioQuality: String = "",
     /** Platforms hidden by the user; always leaves at least one platform visible. */
     val hiddenModes: List<Mode> = emptyList(),
     /** When true, future platforms not yet in [knownModes] default to hidden. */

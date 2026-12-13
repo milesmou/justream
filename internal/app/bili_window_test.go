@@ -51,6 +51,94 @@ func waitMultiWin(t *testing.T, a *app, testers []*ui.Tester, desc string, cond 
 	}
 }
 
+func TestBiliWindowCommentPicture(t *testing.T) {
+	t.Parallel()
+	pic := samplePNG(t, 800, 600)
+	svc := &stubBiliService{
+		fetchImageFn: func(string) ([]byte, error) { return pic, nil },
+		commentsFn: func(context.Context, int64, string, int) (bili.CommentPage, error) {
+			return bili.CommentPage{Items: []bili.Comment{{
+				RPID: 1, Author: "观众", Content: "看图",
+				Pictures: []bili.CommentPicture{{URL: "https://example.invalid/a.png"}, {URL: "https://example.invalid/b.png"}},
+			}}}, nil
+		},
+	}
+	a, main, _ := newBiliTestApp(t, svc)
+	a.switchMode(modeBili)
+	a.setBiliWindowMode(biliWindowModeMulti)
+	a.biliOpenVideo(bili.Video{AID: 1, BVID: "BV1pic000001", CID: 11, Title: "评论图片"})
+	bw := a.bili.windows[0]
+	bw.theater = true
+	child := newBiliWinTester(bw, 1180, 720)
+	child.Frame()
+	child.Key(0, ui.KeyX) // theater starts with the drawer closed
+	waitMultiWin(t, a, []*ui.Tester{main, child}, "playing with comment pictures", func() bool {
+		_, ok := child.Find("查看评论图片")
+		return ok && bw.player.pl.vp != nil
+	})
+	vp := bw.player.pl.vp.(*fakeHGVideoPlayer)
+	vp.setPos(42 * time.Second)
+	if err := child.Click("查看评论图片"); err != nil {
+		t.Fatal(err)
+	}
+	child.Frame()
+	main.Frame()
+	if !bw.picViewer.open || !child.HasText("1 / 2") || main.HasText("1 / 2") || a.picViewer.open || !bw.video.off {
+		t.Fatalf("viewer in child=%v main=%v, native video off=%v", child.HasText("1 / 2"), a.picViewer.open, bw.video.off)
+	}
+	waitMultiWin(t, a, []*ui.Tester{main, child}, "picture drawn in child window", func() bool {
+		canvas, ok := child.Find("切换图片缩放")
+		if !ok {
+			return false
+		}
+		pixel := child.Image().RGBAAt(int(canvas.X+canvas.W/2), int(canvas.Y+canvas.H/2))
+		return pixel.R == 200 && pixel.G == 100 && pixel.B == 60 // samplePNG
+	})
+	child.Key(0, ui.KeyRight)
+	child.Frame()
+	if !child.HasText("2 / 2") {
+		t.Fatal("Right did not advance the picture")
+	}
+	canvas, ok := child.Find("切换图片缩放")
+	if !ok {
+		t.Fatal("missing picture canvas")
+	}
+	child.Wheel(canvas.X+canvas.W/2, canvas.Y+canvas.H/2, 0, -40)
+	child.Frame()
+	if !child.HasText("125%") {
+		t.Fatal("wheel did not zoom the picture")
+	}
+	child.Key(0, ui.KeySpace)
+	child.Key(0, ui.Key0)
+	child.Frame()
+	if !child.HasText("100%") || bw.player.paused || vp.Position() != 42*time.Second {
+		t.Fatalf("viewer keys reached player or failed to reset zoom: paused=%v pos=%v", bw.player.paused, vp.Position())
+	}
+	// Fail the download before touching the system clipboard or save panel.
+	svc.mu.Lock()
+	svc.fetchImageFn = func(string) ([]byte, error) { return nil, os.ErrNotExist }
+	svc.mu.Unlock()
+	for button, message := range map[string]string{"复制图片": "复制图片失败", "保存图片": "下载图片失败"} {
+		if err := child.Click(button); err != nil {
+			t.Fatal(err)
+		}
+		waitMultiWin(t, a, []*ui.Tester{main, child}, message, func() bool { return child.HasText(message) })
+		if main.HasText(message) {
+			t.Fatalf("%s also notified the main window", button)
+		}
+	}
+	child.Key(0, ui.KeyEscape)
+	child.Frame()
+	if bw.picViewer.open || child.HasText("2 / 2") || !bw.theater || bw.closed || bw.player.paused || vp.Position() != 42*time.Second {
+		t.Fatal("Escape must close only the picture viewer")
+	}
+	child.Key(0, ui.Key0)
+	child.Frame()
+	if vp.Position() != 0 || !child.HasText("回到开头") || !child.HasText("00:00") {
+		t.Fatalf("0 after closing viewer: pos=%v, texts=%q", vp.Position(), child.Texts())
+	}
+}
+
 func TestBiliWindowModeSettingsToggleAndPersistence(t *testing.T) {
 	t.Parallel()
 	svc := &stubBiliService{

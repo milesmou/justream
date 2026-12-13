@@ -233,26 +233,28 @@ type biliPlayer struct {
 	detailErr     string
 	detailGen     int
 
-	pb       bili.Playback
-	wantQN   int // 0 = auto (highest available durl in Phase 1)
-	pl       players
-	loading  bool
-	cancel   context.CancelFunc
-	loadGen  int
-	errMsg   string
-	paused   bool
-	resume   time.Duration
-	lastAt   time.Duration
-	seekTo   time.Duration
-	seeking  bool
-	seekWait seekWait
-	finished bool
-	dragging bool
-	dragAt   float32
+	pb          bili.Playback
+	wantQN      int // 0 = auto (highest available durl in Phase 1)
+	wantAudioQN int
+	pl          players
+	loading     bool
+	cancel      context.CancelFunc
+	loadGen     int
+	errMsg      string
+	paused      bool
+	resume      time.Duration
+	lastAt      time.Duration
+	seekTo      time.Duration
+	seeking     bool
+	seekWait    seekWait
+	finished    bool
+	dragging    bool
+	dragAt      float32
 
 	hud            hgStageHUD
 	immTopAt       time.Time
 	qualityOpen    bool
+	audioOpen      bool
 	speedOpen      bool
 	volumeOpen     bool
 	dmSettingsOpen bool
@@ -456,6 +458,7 @@ func (bp *biliPlayer) releasePlayer() {
 	}
 	bp.loading = false
 	bp.loadGen++
+	bp.audioOpen = false
 	bp.pl.close()
 	bp.pl = players{}
 	bp.accel.stop()
@@ -1073,6 +1076,11 @@ func (a *app) biliLoadStream(bp *biliPlayer, cid int64, resume time.Duration) {
 		bp.wantQN = biliPreferredQN(b)
 	}
 	qn := bp.wantQN
+	wantAudioQN, audioTier := bp.wantAudioQN, a.biliAudioQuality
+	if runtime.GOOS == "windows" && (audioTier == bili.AudioTierHighest || audioTier == bili.AudioTierFLAC) {
+		// The native Windows muxer rejects non-AAC tracks.
+		audioTier = bili.AudioTier192K
+	}
 	svc := b.svc
 	native := a.win != nil && media.NativeAvailable
 	openFn := a.biliStreamOpener(bvid)
@@ -1082,10 +1090,23 @@ func (a *app) biliLoadStream(bp *biliPlayer, cid int64, resume time.Duration) {
 		fetchPlayURL := func(reqQN int) (bili.Playback, error) {
 			rctx, rcancel := context.WithTimeout(ctx, biliRequestTimeout)
 			defer rcancel()
+			var pb bili.Playback
+			var err error
 			if pgcEPID > 0 {
-				return svc.PGCPlayURL(rctx, pgcEPID, cid, reqQN)
+				pb, err = svc.PGCPlayURL(rctx, pgcEPID, cid, reqQN)
+			} else {
+				pb, err = svc.PlayURL(rctx, bvid, cid, reqQN)
 			}
-			return svc.PlayURL(rctx, bvid, cid, reqQN)
+			if runtime.GOOS == "windows" {
+				var playable []bili.QualityOption
+				for _, o := range pb.AcceptAudioQualities {
+					if o.QN != 30250 && o.QN != 30251 {
+						playable = append(playable, o)
+					}
+				}
+				pb.AcceptAudioQualities = playable
+			}
+			return pb.WithAudio(wantAudioQN, audioTier), err
 		}
 		pb, err := fetchPlayURL(qn)
 
@@ -2194,12 +2215,13 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 		overBar := over && bounds.H > 0 && py >= bounds.H-72
 		overOverlay := over && !clear && bp.hud.overlayHovered
 		if clear && !bp.clearWas {
+			bp.audioOpen = false
 			bp.chaptersOpen = false
 		}
 		bp.clearWas = clear
 		inlineDM := !attachFooter
 		pinned := bp.paused || bp.dragging || bp.errMsg != "" ||
-			bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.chaptersOpen || bp.coinOpen || bp.favOpen ||
+			bp.audioOpen || bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.chaptersOpen || bp.coinOpen || bp.favOpen ||
 			(inlineDM && (c.Focused(bp.dmInputBox) || bp.dmSending)) ||
 			overBar || overOverlay ||
 			bp.sponsor.menuOpen || bp.sponsor.hovered || bp.accel.menuOpen
@@ -2493,10 +2515,11 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 	case inlineDM && !bp.drawerOpen:
 		drawerW = 76
 	}
+	hasAudio := bp.pb.DASH != nil && bp.pb.DASH.Audio != nil && len(bp.pb.AcceptAudioQualities) > 1
 	show, dmInputW := biliBarFit(w-fit.width(), biliBarBase, [biliBarItems]float32{
 		biliBarNav: onOff(hasMulti, float32(70), 0), biliBarDrawer: drawerW,
 		biliBarChapters: onOff(hasChapters, chapterBarNeed(w), 0),
-		biliBarDanmaku:  36, biliBarQuality: 82,
+		biliBarDanmaku:  36, biliBarQuality: 82, biliBarAudio: onOff(hasAudio, float32(116), 0),
 		biliBarSplit: onOff(inMain, float32(36), 0), biliBarPip: onOff(inMain, float32(36), 0), biliBarDownload: 36, biliBarStealth: onOff(inMain, float32(36), 0), biliBarExt: 36, biliBarSpeed: 49, biliBarSubtitle: 49, biliBarDanmakuSet: 34,
 		biliBarDanmakuInput: onOff(inlineDM, float32(biliDMInputMinW+4), 0),
 		biliBarClear:        73,
@@ -2504,6 +2527,9 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 		biliBarAccel:        onOff(bp.pb.DASH != nil, float32(49), 0),
 		biliBarRotate:       onOff(inMain && a.canShowRotateButton(), float32(rotationButtonSize+4), 0),
 	}, inlineDM)
+	if !hasAudio || !show[biliBarAudio] {
+		bp.audioOpen = false
+	}
 	col := ui.Column(c.Key("bili-controls")).Absolute().Left(0).Right(0).Bottom(0).
 		Opacity(alpha).Translate(0, (1-alpha)*8).
 		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.65), 180)
@@ -2593,10 +2619,16 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 			if show[biliBarQuality] {
 				a.biliQualityMenu(c, bp)
 			}
+			if hasAudio && show[biliBarAudio] {
+				a.biliAudioMenu(c, bp)
+			}
 			if show[biliBarSpeed] {
 				a.biliSpeedMenu(c, bp)
 			}
 			a.biliVolumeButton(c, bp)
+			if bp.speedOpen || bp.volumeOpen {
+				bp.audioOpen = false
+			}
 			a.fitButton(c, "bili-fit", fit)
 			if inMain && show[biliBarPip] && iconButton(c.Key("bili-pip"), iconPip, 16, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
 				a.setPip(!a.pipOn)
@@ -2673,12 +2705,13 @@ const (
 	biliBarDrawer   = iota // the comments and the parts beside, or over, the video
 	biliBarNav             // 上一集 and 下一集
 	biliBarChapters        // 章节要点 (#513)
-	biliBarSplit           // 分屏 (#166)
-	biliBarPip             // 小窗 (#297)
-	biliBarDownload        // 下载 (#349)
-	biliBarExt             // 外部播放 (#201)
-	biliBarDanmaku
 	biliBarQuality
+	biliBarAudio
+	biliBarSplit    // 分屏 (#166)
+	biliBarPip      // 小窗 (#297)
+	biliBarDownload // 下载 (#349)
+	biliBarExt      // 外部播放 (#201)
+	biliBarDanmaku
 	biliBarAccel // 加速 (#453), for a DASH stream
 	biliBarSpeed
 	biliBarSubtitle
@@ -2932,6 +2965,35 @@ func (a *app) biliQualityMenu(c *ui.Context, bp *biliPlayer) {
 			if choice(c, biliQualityText(opt), opt.QN == bp.pb.Quality).Clicked() {
 				bp.qualityOpen = false
 				a.biliPickQualityFor(bp, opt)
+			}
+		}
+	})
+}
+
+func (a *app) biliAudioMenu(c *ui.Context, bp *biliPlayer) {
+	if bp.qualityOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.chaptersOpen || bp.coinOpen || bp.favOpen || bp.sponsor.menuOpen || bp.accel.menuOpen {
+		bp.audioOpen = false
+	}
+	btn := chip(c.Key("bili-audio"), bp.pb.AudioQualityLabel, true)
+	btn.Label(tl("音质：" + bp.pb.AudioQualityLabel))
+	if btn.Clicked() {
+		bp.audioOpen = !bp.audioOpen
+		if bp.audioOpen {
+			bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen = false, false, false, false
+			bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen, bp.favOpen = false, false, false, false
+			bp.sponsor.menuOpen, bp.accel.menuOpen = false, false
+		}
+	}
+	barMenu(c, "bili-audio-menu", btn, &bp.audioOpen, 154, func() {
+		for _, opt := range bp.pb.AcceptAudioQualities {
+			if choice(c, opt.Label, opt.QN == bp.pb.AudioQuality).Clicked() {
+				bp.audioOpen = false
+				bp.wantAudioQN = opt.QN
+				if opt.QN != bp.pb.AudioQuality {
+					pos := bp.currentPos()
+					bp.releasePlayer()
+					a.biliLoadStream(bp, bp.currentCID(), pos)
+				}
 			}
 		}
 	})

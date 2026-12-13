@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.ComponentCallbacks2
 import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
@@ -176,14 +177,14 @@ data class CommentsState(
 
 /** Collection history uses the series ID, but comments and actions target the playing video. */
 internal fun commentTargetId(session: PlaySession): String {
-    if (session.source == Mode.BILI || session.source == Mode.DOUYIN) {
-        val epId = session.episodes.firstOrNull { it.index == session.currentEpisodeIndex }?.id.orEmpty()
-        if (session.source == Mode.DOUYIN && epId.isNotEmpty()) return epId
-        if (epId.startsWith("ep") || epId.startsWith("BV", ignoreCase = true)) {
-            return epId
-        }
+    val epId = session.episodes.firstOrNull { it.index == session.currentEpisodeIndex }?.id?.trim().orEmpty()
+    if (epId.isEmpty()) return session.id
+    return when (session.source) {
+        Mode.HONGGUO -> if (session.id.isEmpty()) session.id else "${session.id}:$epId"
+        Mode.DOUYIN -> epId
+        Mode.BILI -> if (epId.startsWith("ep") || epId.startsWith("BV", ignoreCase = true)) epId else session.id
+        else -> session.id
     }
-    return session.id
 }
 
 internal fun commentSessionKey(session: PlaySession): String =
@@ -262,6 +263,42 @@ const val READER_TOUCH_FONT_MAX = 36
 const val READER_TOUCH_FONT_DEFAULT = 18
 
 internal const val PREF_THEME_MODE = "themeMode"
+internal const val PREF_TOUCH_ORIENTATION = "touchOrientation"
+internal const val PREF_TV_PLAYER_CLOCK = "tvPlayerClock"
+
+enum class TouchScreenOrientation(val id: String, val label: String) {
+    AUTO("auto", "自动"),
+    PORTRAIT("portrait", "默认竖屏"),
+    LANDSCAPE("landscape", "默认横屏");
+
+    fun baseActivityOrientation(): Int = when (this) {
+        AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    companion object {
+        fun fromId(id: String?): TouchScreenOrientation = entries.firstOrNull { it.id == id } ?: AUTO
+        fun next(cur: TouchScreenOrientation): TouchScreenOrientation = entries[(cur.ordinal + 1) % entries.size]
+    }
+}
+
+enum class TvPlayerClockMode(val id: String, val label: String) {
+    OFF("off", "不显示"),
+    WITH_CONTROLS("controls", "按确认键显示"),
+    ALWAYS("always", "始终显示");
+
+    companion object {
+        fun fromId(id: String?): TvPlayerClockMode = entries.firstOrNull { it.id == id } ?: WITH_CONTROLS
+        fun next(cur: TvPlayerClockMode): TvPlayerClockMode = entries[(cur.ordinal + 1) % entries.size]
+    }
+}
+
+internal fun loadTouchOrientation(prefs: SharedPreferences): TouchScreenOrientation =
+    TouchScreenOrientation.fromId(prefs.getString(PREF_TOUCH_ORIENTATION, null))
+
+internal fun loadTvPlayerClockMode(prefs: SharedPreferences): TvPlayerClockMode =
+    TvPlayerClockMode.fromId(prefs.getString(PREF_TV_PLAYER_CLOCK, null))
 
 internal fun loadThemeMode(prefs: SharedPreferences): AppThemeMode =
     AppThemeMode.fromId(prefs.getString(PREF_THEME_MODE, null))
@@ -726,6 +763,26 @@ class AppViewModel internal constructor(
     fun cycleThemeMode() {
         chooseThemeMode(AppThemeMode.next(themeMode))
     }
+
+    var touchOrientation by mutableStateOf(loadTouchOrientation(modePreferences))
+        private set
+
+    fun chooseTouchOrientation(orientation: TouchScreenOrientation) {
+        modePreferences.edit().putString(PREF_TOUCH_ORIENTATION, orientation.id).apply()
+        touchOrientation = orientation
+    }
+
+    fun cycleTouchOrientation() = chooseTouchOrientation(TouchScreenOrientation.next(touchOrientation))
+
+    var tvPlayerClockMode by mutableStateOf(loadTvPlayerClockMode(modePreferences))
+        private set
+
+    fun chooseTvPlayerClockMode(mode: TvPlayerClockMode) {
+        modePreferences.edit().putString(PREF_TV_PLAYER_CLOCK, mode.id).apply()
+        tvPlayerClockMode = mode
+    }
+
+    fun cycleTvPlayerClockMode() = chooseTvPlayerClockMode(TvPlayerClockMode.next(tvPlayerClockMode))
 
     var modes by mutableStateOf(Mode.available.map { ModeInfo(it) })
         private set
@@ -1332,9 +1389,13 @@ class AppViewModel internal constructor(
         val ch = channelId ?: return
         val state = feeds[feedKey(mode, ch)] ?: FeedState()
         if (state.switchingSite != null) return
-        val filter = if (mode == Mode.TVBOX && ch == "library") {
-            state.libraryFilter(key, value)
-        } else state.filter + (key to value)
+        val filter = when {
+            mode == Mode.TVBOX && ch == "library" -> state.libraryFilter(key, value)
+            mode == Mode.BILI && ch == "pgc" && key == "type" && value != (state.filter[key] ?: "1") ->
+                // Each category advertises different years, regions, styles and sort IDs.
+                mapOf(key to value)
+            else -> state.filter + (key to value)
+        }
         loadFeed(mode, ch, filter)
     }
 
@@ -1884,6 +1945,12 @@ class AppViewModel internal constructor(
         }
         val resumeSec = if (isLive) null else (playback.positionMs() / 1000).toInt()
         resolve(r.copy(quality = id), resumeSec)
+    }
+
+    fun switchAudioQuality(id: String) {
+        val r = playback.request ?: return
+        val resumeSec = if (playback.session?.isLive == true) null else (playback.positionMs() / 1000).toInt()
+        resolve(r.copy(audioQuality = id), resumeSec)
     }
 
     fun switchRoute(id: String) {
@@ -2902,8 +2969,10 @@ class AppViewModel internal constructor(
         update = UpdateUi.Checking
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
-            update = runCatching { c.checkUpdate(Build.SUPPORTED_ABIS.toList()) }
-                .fold(::checked) { UpdateUi.Failed("检查失败：" + errorOf(it).message) }
+            val res = runCatching { c.checkUpdate(Build.SUPPORTED_ABIS.toList()) }
+                .onFailure { if (it is CancellationException) throw it }
+            ensureActive()
+            update = res.fold(::checked) { UpdateUi.Failed("检查失败：" + errorOf(it).message) }
         }
     }
 
@@ -2916,14 +2985,26 @@ class AppViewModel internal constructor(
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             var d = runCatching { c.startUpdateDownload(u.asset) }
-                .getOrElse { update = UpdateUi.Failed("下载失败：" + errorOf(it).message, u); return@launch }
+                .getOrElse {
+                    if (it is CancellationException) throw it
+                    ensureActive()
+                    update = UpdateUi.Failed("下载失败：" + errorOf(it).message, u)
+                    return@launch
+                }
             while (true) {
+                ensureActive()
                 update = downloadStep(u, d)
                 if (d.state != "downloading") break
                 delay(500)
                 d = runCatching { c.updateDownload() }
-                    .getOrElse { update = UpdateUi.Failed("下载失败：" + errorOf(it).message, u); return@launch }
+                    .getOrElse {
+                        if (it is CancellationException) throw it
+                        ensureActive()
+                        update = UpdateUi.Failed("下载失败：" + errorOf(it).message, u)
+                        return@launch
+                    }
             }
+            ensureActive()
             installUpdate()
         }
     }

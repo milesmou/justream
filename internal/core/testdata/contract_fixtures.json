@@ -387,6 +387,7 @@
     "episodeIndex": 0,
     "episodeId": "",
     "quality": "",
+    "audioQuality": "30280",
     "extra": {}
   },
   "playSession": {
@@ -415,6 +416,18 @@
       {
         "id": "80",
         "label": "1080P 高清",
+        "active": true
+      }
+    ],
+    "audioQualities": [
+      {
+        "id": "30251",
+        "label": "Hi-Res 无损",
+        "active": false
+      },
+      {
+        "id": "30280",
+        "label": "高音质 192K",
         "active": true
       }
     ],
@@ -563,6 +576,7 @@
   "settings": {
     "theme": "dark",
     "skipLive": false,
+    "allowAdSources": true,
     "hideDouyinPicks": true,
     "autoNext": true,
     "danmaku": true,
@@ -584,6 +598,7 @@
     "tiktokRegion": "US",
     "defaultMode": "hongguo",
     "preferredQuality": "1080P",
+    "biliAudioQuality": "flac",
     "hiddenModes": [
       "tiktok"
     ],
