@@ -52,6 +52,7 @@ import dev.margbug.mydouyin.tv.core.ReadChapter
 import dev.margbug.mydouyin.tv.core.ReadProgress
 import dev.margbug.mydouyin.tv.core.SearchResponse
 import dev.margbug.mydouyin.tv.core.SearchSection
+import dev.margbug.mydouyin.tv.core.Season
 import dev.margbug.mydouyin.tv.core.SuggestResponse
 import dev.margbug.mydouyin.tv.core.ToastLevel
 import dev.margbug.mydouyin.tv.core.TvSettings
@@ -2322,6 +2323,41 @@ class AppViewModel internal constructor(
         intent(UiIntent.PickedFromList)
         playback.prepareSwitch(card)
         resolve(queuedRequestFor(card))
+    }
+
+    /** Switches the active Hongguo drama player to another season from the episode drawer. */
+    fun switchHongguoSeason(season: Season) {
+        if (season.seriesId.isBlank() || season.seriesId == playback.session?.id) return
+        if (season.upcoming) {
+            showToast("${season.label.ifBlank { "该季" }}暂未上线")
+            return
+        }
+        val card = shortDetail?.valueOrNull?.related?.firstOrNull {
+            it.source == Mode.HONGGUO && it.id == season.seriesId
+        } ?: MediaCard(
+            source = Mode.HONGGUO,
+            id = season.seriesId,
+            title = season.title.ifBlank { season.label },
+        )
+        playRelatedCard(card)
+    }
+
+    /** Opens another Hongguo season from the detail screen's season picker. */
+    fun openHongguoSeasonDetail(season: Season) {
+        val currentId = detail?.load?.valueOrNull?.card?.id ?: detail?.card?.id.orEmpty()
+        if (season.seriesId.isBlank() || season.seriesId == currentId) return
+        if (season.upcoming) {
+            showToast("${season.label.ifBlank { "该季" }}暂未上线")
+            return
+        }
+        val card = detail?.load?.valueOrNull?.related?.firstOrNull {
+            it.source == Mode.HONGGUO && it.id == season.seriesId
+        } ?: MediaCard(
+            source = Mode.HONGGUO,
+            id = season.seriesId,
+            title = season.title.ifBlank { season.label },
+        )
+        openDetail(card)
     }
 
     fun refreshDouyinRecommend(showConfirmation: Boolean = true) {

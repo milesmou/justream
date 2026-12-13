@@ -1929,12 +1929,28 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                 }
             }
             activeTab == ShortDrawerTab.EPISODES || (activeTab == null && s.episodes.size > 1) -> {
-                val seasonLabel = if (isTv && s.source == Mode.HONGGUO) {
+                val hongguoDetail = if (s.source == Mode.HONGGUO) {
                     LaunchedEffect(s.id) { vm.loadRelatedWorks() }
-                    shortDetail?.valueOrNull?.seasonLabel.orEmpty()
-                } else ""
+                    shortDetail?.valueOrNull
+                } else null
+                val seasonLabel = if (isTv) hongguoDetail?.seasonLabel.orEmpty() else ""
+                val seasons = hongguoDetail?.seasons.orEmpty()
                 val heading = if (seasonLabel.isBlank()) "选集" else "选集 · $seasonLabel"
                 Text("$heading · 共 ${s.episodes.size} 集", style = MaterialTheme.typography.titleMedium, color = TvColors.text, modifier = Modifier.padding(bottom = 10.dp))
+                if (seasons.size > 1) {
+                    dev.margbug.mydouyin.tv.ui.HongguoSeasonPicker(
+                        seasons = seasons,
+                        currentSeriesId = s.id,
+                        onSelect = vm::switchHongguoSeason,
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .height(1.dp)
+                            .background(Color(0x22FFFFFF)),
+                    )
+                }
                 // The grid opens at the episode playing and focuses it: a cell scrolled out of view has no
                 // node to focus, which left the remote nowhere to go (#222).
                 val focused = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex } ?: s.episodes.first()

@@ -145,6 +145,12 @@ func TestHongguoDetailAggregatesSeasonsSameNovelVersionsAndRecommends(t *testing
 	if d.SeasonLabel != "第1季" {
 		t.Fatalf("current season label = %q, want 第1季", d.SeasonLabel)
 	}
+	if len(d.Seasons) != 3 ||
+		d.Seasons[0].SeriesID != "1001" || d.Seasons[0].Label != "第1季" || !d.Seasons[0].Current ||
+		d.Seasons[1].SeriesID != "1002" || d.Seasons[1].Label != "第2季" || d.Seasons[1].Upcoming ||
+		d.Seasons[2].SeriesID != "1003" || d.Seasons[2].Label != "第3季" || !d.Seasons[2].Upcoming {
+		t.Fatalf("seasons = %+v", d.Seasons)
+	}
 
 	// Expected order: Seasons (1002, 1003) -> Same-novel versions (2001, 2002) -> Recommend (3001).
 	wantIDs := []string{"1002", "1003", "2001", "2002", "3001"}

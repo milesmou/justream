@@ -263,6 +263,16 @@ object OptionalCardSerializer : KSerializer<MediaCard?> {
 }
 
 @Serializable
+data class Season(
+    val seriesId: String = "",
+    val label: String = "",
+    val title: String = "",
+    val upcoming: Boolean = false,
+    val status: String = "",
+    val current: Boolean = false,
+)
+
+@Serializable
 data class Detail(
     @Serializable(with = OptionalCardSerializer::class)
     val card: MediaCard? = null,
@@ -277,6 +287,7 @@ data class Detail(
     val resumePositionSec: Int = 0,
     val related: List<MediaCard> = emptyList(),
     val seasonLabel: String = "",
+    val seasons: List<Season> = emptyList(),
     val canCollect: Boolean = false,
     val collected: Boolean = false,
     val canFollow: Boolean = false,

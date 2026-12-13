@@ -146,6 +146,15 @@ type Route struct {
 	Episodes []Episode `json:"episodes"`
 }
 
+type Season struct {
+	SeriesID string `json:"seriesId"`
+	Label    string `json:"label"`
+	Title    string `json:"title,omitempty"`
+	Upcoming bool   `json:"upcoming,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Current  bool   `json:"current,omitempty"`
+}
+
 type Detail struct {
 	Card               MediaCard   `json:"card"`
 	Description        string      `json:"description"`
@@ -159,6 +168,7 @@ type Detail struct {
 	ResumePositionSec  int         `json:"resumePositionSec"`
 	Related            []MediaCard `json:"related"`
 	SeasonLabel        string      `json:"seasonLabel,omitempty"`
+	Seasons            []Season    `json:"seasons,omitempty"`
 	CanCollect         bool        `json:"canCollect"`
 	Collected          bool        `json:"collected"`
 	CanFollow          bool        `json:"canFollow"`

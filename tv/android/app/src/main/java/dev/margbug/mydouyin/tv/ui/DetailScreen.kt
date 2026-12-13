@@ -9,11 +9,14 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -49,6 +52,7 @@ import dev.margbug.mydouyin.tv.core.Detail
 import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.Mode
+import dev.margbug.mydouyin.tv.core.Season
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.RemoteKey
@@ -227,6 +231,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
             }
         }
     }
+    if (source == Mode.HONGGUO && det.seasons.size > 1) {
+        item("seasons") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("系列季数")
+                HongguoSeasonPicker(
+                    seasons = det.seasons,
+                    currentSeriesId = det.card?.id ?: ui.card.id,
+                    onSelect = vm::openHongguoSeasonDetail,
+                )
+            }
+        }
+    }
     if (det.routes.size > 1) {
         item("routes") {
             Column {
@@ -352,6 +368,78 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                     itemsIndexed(det.related, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, c ->
                         MediaCardView(c, if (c.aspect == Aspect.LANDSCAPE) Aspect.LANDSCAPE else Aspect.POSTER, onClick = { vm.openDetail(c) })
                     }
+                }
+            }
+        }
+    }
+}
+
+internal const val HONGGUO_SEASON_GROUP_SIZE = 10
+
+internal fun hongguoSeasonCellLabel(season: Season, index: Int): String {
+    val base = season.label.ifBlank { season.title.ifBlank { "第${index + 1}季" } }
+    return if (season.upcoming && season.status.isNotBlank()) "$base · ${season.status}" else base
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HongguoSeasonPicker(
+    seasons: List<Season>,
+    currentSeriesId: String,
+    onSelect: (Season) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (seasons.size <= 1) return
+    val groupCount = (seasons.size + HONGGUO_SEASON_GROUP_SIZE - 1) / HONGGUO_SEASON_GROUP_SIZE
+    val activeIdx = seasons.indexOfFirst { it.seriesId == currentSeriesId || it.current }.coerceAtLeast(0)
+    val activeGroup = activeIdx / HONGGUO_SEASON_GROUP_SIZE
+    var selectedGroup by remember(currentSeriesId, activeGroup, groupCount) { mutableStateOf(activeGroup) }
+    val safeGroup = selectedGroup.coerceIn(0, (groupCount - 1).coerceAtLeast(0))
+    val start = safeGroup * HONGGUO_SEASON_GROUP_SIZE
+    val end = minOf(start + HONGGUO_SEASON_GROUP_SIZE, seasons.size)
+    val accent = LocalAccent.current
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (groupCount > 1) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                modifier = Modifier.fillMaxWidth().focusRestorer(),
+            ) {
+                itemsIndexed(List(groupCount) { it }, key = { _, g -> "season-group-$g" }) { _, g ->
+                    val gStart = g * HONGGUO_SEASON_GROUP_SIZE + 1
+                    val gEnd = minOf((g + 1) * HONGGUO_SEASON_GROUP_SIZE, seasons.size)
+                    PillButton(
+                        text = "$gStart-${gEnd}季",
+                        onClick = { selectedGroup = g },
+                        selected = g == safeGroup,
+                    )
+                }
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (i in start until end) {
+                val season = seasons[i]
+                val isCurrent = season.seriesId == currentSeriesId || (currentSeriesId.isBlank() && season.current)
+                val label = hongguoSeasonCellLabel(season, i)
+                TvSurface(
+                    onClick = { onSelect(season) },
+                    modifier = Modifier.height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    container = if (isCurrent) accent.copy(alpha = 0.3f) else TvColors.surfaceHigh,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (season.upcoming && !isCurrent) TvColors.textDim else TvColors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
+                    )
                 }
             }
         }

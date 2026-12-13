@@ -92,7 +92,9 @@ class ShortProgressUiTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
                 "/api/v1/auth/status" -> MockResponse().setResponseCode(200).setBody("""{"modes":{}}""")
-                "/api/v1/modes/hongguo/detail" -> MockResponse().setResponseCode(200).setBody("""{"seasonLabel":"第2季"}""")
+                "/api/v1/modes/hongguo/detail" -> MockResponse().setResponseCode(200).setBody(
+                    """{"seasonLabel":"第2季","seasons":[{"seriesId":"hg-s1","label":"第1季","title":"第一季"},{"seriesId":"hg-1","label":"第2季","title":"第二季","current":true},{"seriesId":"hg-s3","label":"第3季","title":"第三季","upcoming":true,"status":"待上线"}]}""",
+                )
                 else -> MockResponse().setResponseCode(200).setBody("{}")
             }
         }
@@ -581,6 +583,13 @@ class ShortProgressUiTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("选集 · 第2季 · 共 2 集").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithText("第1季").assertExists()
+        composeRule.onNodeWithText("第2季").assertExists()
+        composeRule.onNodeWithText("第3季 · 待上线").assertExists()
+        composeRule.onNode(hasText("第3季 · 待上线") and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        assertEquals("第3季暂未上线", vm.toast?.message)
+        assertEquals(ShortPhase.SIDE_DRAWER, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
 
         // 3. Live session hides stage progress bar and dock seek controls.

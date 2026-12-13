@@ -860,13 +860,13 @@ func (h *hongguoMode) Detail(ctx context.Context, q DetailQuery) (Detail, error)
 		}
 		d.ResumePositionSec = int(e.Position.Seconds())
 	}
-	d.Related, d.SeasonLabel = h.relatedWorks(ctx, s)
+	d.Related, d.SeasonLabel, d.Seasons = h.relatedWorks(ctx, s)
 	return d, nil
 }
 
 var hgSeasonLabel = regexp.MustCompile(`第\s*[0-9０-９一二三四五六七八九十百零〇两]+\s*季`)
 
-func (h *hongguoMode) relatedWorks(ctx context.Context, s hg.Series) ([]MediaCard, string) {
+func (h *hongguoMode) relatedWorks(ctx context.Context, s hg.Series) ([]MediaCard, string, []Season) {
 	preloaded, _ := h.seasons.get(s.ID)
 	rel := hg.ResolveRelated(ctx, h.svc, s, hg.RelatedOptions{
 		PreloadedSeasons: preloaded,
@@ -876,10 +876,22 @@ func (h *hongguoMode) relatedWorks(ctx context.Context, s hg.Series) ([]MediaCar
 		h.seasons.put(s.ID, rel.Seasons)
 	}
 	var seasonLabel string
-	for _, season := range rel.Seasons {
-		if season.SeriesID == s.ID {
-			seasonLabel = hgSeasonLabel.FindString(season.Label)
-			break
+	var seasons []Season
+	if len(rel.Seasons) > 0 {
+		seasons = make([]Season, 0, len(rel.Seasons))
+		for i, season := range rel.Seasons {
+			base := adaptFirst(season.Label, season.Title, "第"+strconv.Itoa(i+1)+"季")
+			if season.SeriesID == s.ID && seasonLabel == "" {
+				seasonLabel = hgSeasonLabel.FindString(season.Label)
+			}
+			seasons = append(seasons, Season{
+				SeriesID: season.SeriesID,
+				Label:    base,
+				Title:    season.Title,
+				Upcoming: season.IsUpcoming(),
+				Status:   season.DisplayStatus(),
+				Current:  season.SeriesID == s.ID,
+			})
 		}
 	}
 	if seasonLabel == "" {
@@ -896,7 +908,7 @@ func (h *hongguoMode) relatedWorks(ctx context.Context, s hg.Series) ([]MediaCar
 	for _, rec := range rel.Recommends {
 		out = append(out, h.card(rec))
 	}
-	return out, seasonLabel
+	return out, seasonLabel, seasons
 }
 
 func (h *hongguoMode) seasonAdaptationCard(ad hg.Adaptation) MediaCard {
