@@ -285,7 +285,7 @@ func (a *app) biliDock(c *ui.Context, b *biliApp, winH float32) {
 	}
 
 	watchLaterActive := len(b.stack) == 0 && b.root == biliRootMine && b.mine != nil && b.mine.tab == biliMineTabWatchLater
-	dock, look := a.dockFrame(c, "bili-dock", winH, len(items)+3, 1) // 历史, 稍后再看, 下载列表 and their divider
+	dock, look := a.dockFrame(c, "bili-dock", winH, len(items)+3, 1) // 历史, 稍后再看, 下载 and their divider
 	dock.Children(func() {
 		if dockRow(c, "bili-dock:hist", iconHistory, "历史", a.hubUI.open, pal.accent, look, "") {
 			a.openHubHistory()
@@ -293,7 +293,7 @@ func (a *app) biliDock(c *ui.Context, b *biliApp, winH float32) {
 		if dockRow(c, "bili-dock:watchlater", iconLater, "稍后再看", watchLaterActive, pal.accent, look, "") {
 			a.biliOpenMineTab(biliMineTabWatchLater)
 		}
-		if dockRow(c, "bili-dock:downloads", iconDownload, "下载列表", a.dl.open, pal.accent, look, "") {
+		if dockRow(c, "bili-dock:downloads", iconDownload, "下载", a.dl.open, pal.accent, look, "") {
 			a.dl.open = true
 		}
 		ui.Box(c.Key("bili-div-hist")).Height(1).Margin(2, 10).Background(pal.hairline)
