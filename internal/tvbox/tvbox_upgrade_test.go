@@ -752,7 +752,7 @@ func TestBuiltinCineFlowConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig builtin: %v", err)
 	}
-	if cfg.SourceURL != BuiltinCineFlowURL || len(cfg.Sites) != 11 || cfg.Diag.SupportedSites != 11 {
+	if cfg.SourceURL != BuiltinCineFlowURL || len(cfg.Sites) != 8 || cfg.Diag.SupportedSites != 8 {
 		t.Fatalf("builtin cfg = %+v", cfg)
 	}
 	keys := map[string]bool{}

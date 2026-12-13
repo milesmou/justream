@@ -66,7 +66,7 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 相同播放地址的线路合并，同名但地址不同的线路编号区分。自动选线并行探测多个候选，线路菜单集中于播放器控制栏。选线和加载视频分别呈现加载状态。
 
-第三方直连源按实测结果分级处理：移除不可用源（`jinying`、`jszy`、`uku`、`liangzi`、`dbzy`、`wujin`）；桌面端与 Android TV 统一提供「允许含水印广告的源」（`allowAdSources`，默认关闭），关闭时隐藏硬编码博彩水印源（`hhzy`、`hongniu`、`subo`、`xinlang`、`ikun`、`mdzy`），开启时作为最末兜底；播放排序上官方线路优先，第三方源按「纯净源（`suoni`、`mgzy`、`maotai`）→ 未知源 → 可移除断点的插播源（`bfzy`、`iqiyi`、`zy360`、`yyzy1080` 等）→ 水印源」递减。
+第三方直连源按实测结果分级处理：移除不可用源（`jinying`、`jszy`、`uku`、`liangzi`、`dbzy`、`wujin`）；桌面端与 Android TV 统一提供「允许含水印广告的源」（`allowAdSources`，默认关闭），关闭时隐藏硬编码博彩水印/片头赞助文字源（`hhzy`、`hongniu`、`subo`、`xinlang`、`ikun`、`mdzy`、`suoni`、`maotai`），开启时作为最末兜底；播放排序上官方线路优先，第三方源按「纯净源（`mgzy`）→ 未知源 → 可移除断点的插播源（`bfzy`、`iqiyi`、`zy360`、`yyzy1080` 等）→ 水印源」递减。MyTV 内置源（`internal/tvbox/builtin.go`）移除不可用的 `wujin`、`lzi`、`ruyi`，保留 8 个无硬编码水印的可用站。
 
 主要文件有 `internal/app/plugin_line_probe.go`、`internal/app/plugin_player.go`、`internal/app/plugin_state.go`、`internal/app/settings.go`、`internal/plugin/builtin/dongpian/plugin.ts`、`internal/plugin/runtime.go`、`internal/plugin/registry.go`、`internal/core/settings.go`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/core/Models.kt`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/ui/Panes.kt`、`internal/plugin/dongpian_plugin_test.go`。
 

@@ -320,15 +320,17 @@ def sample_provider_frames(pid: str, checks: list[dict[str, Any]], timeout: int 
         key_cache: dict[str, bytes] = {}
 
         targets: list[tuple[str, int]] = [
+            ("INTRO", min(1, n - 1)),
             ("15%", min(max(2, int(n * 0.15)), n - 1)),
             ("45%", min(max(4, int(n * 0.45)), n - 1)),
-            ("75%", min(max(6, int(n * 0.75)), n - 1)),
         ]
-        # 挑一个 discontinuity 后紧邻的切片（优先跳过前 2 个，避免纯片头）
+        # 有 discontinuity 时第 4 格抓断点紧邻切片；无断点时抽 75% 正片
         d_idxs = parsed.get("discont_indices") or []
         if d_idxs:
             pick_d = d_idxs[min(len(d_idxs) // 2, len(d_idxs) - 1)] if len(d_idxs) > 4 else d_idxs[0]
             targets.append(("DISCONT", pick_d))
+        else:
+            targets.append(("75%", min(max(6, int(n * 0.75)), n - 1)))
 
         frames = []
         for tag, idx in targets:

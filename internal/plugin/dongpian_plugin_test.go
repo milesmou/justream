@@ -420,7 +420,7 @@ func TestDongpianResolvePlayableOfficialDirectAndQuotaFallback(t *testing.T) {
 					"next_episode_token":"av_ep_tok2"
 				},
 				"line_options":[
-					{"id":"l_m3u8","provider_id":"suoni","label":"索尼资源","url":"https://cdn.example/direct/index.m3u8","url_kind":"m3u8","resolve_required":false,"preference_weight":400},
+					{"id":"l_m3u8","provider_id":"mgzy","label":"MG资源网","url":"https://cdn.example/direct/index.m3u8","url_kind":"m3u8","resolve_required":false,"preference_weight":400},
 					{"id":"l_off_s","provider_id":"bytevod-lv3","label":"1080P-官方S","url":"resolve://av_ticket_s","url_kind":"resolve_ticket","resolve_required":true,"preference_weight":960},
 					{"id":"l_off_v","provider_id":"official-v","label":"1080P-官方V","url":"resolve://av_ticket_v","url_kind":"resolve_ticket","resolve_required":true,"preference_weight":995}
 				]
@@ -477,7 +477,7 @@ func TestDongpianResolvePlayableOfficialDirectAndQuotaFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolvePlayable direct route: %v", err)
 	}
-	if resDirect.ProviderID != "suoni" || resDirect.URLKind != "m3u8" {
+	if resDirect.ProviderID != "mgzy" || resDirect.URLKind != "m3u8" {
 		t.Fatalf("expected direct m3u8 route, got %+v", resDirect)
 	}
 
@@ -486,7 +486,7 @@ func TestDongpianResolvePlayableOfficialDirectAndQuotaFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolvePlayable quota fallback: %v", err)
 	}
-	if resFallback.ProviderID != "suoni" || resFallback.URLKind != "m3u8" || resFallback.StreamURL != "https://cdn.example/direct/index.m3u8" {
+	if resFallback.ProviderID != "mgzy" || resFallback.URLKind != "m3u8" || resFallback.StreamURL != "https://cdn.example/direct/index.m3u8" {
 		t.Fatalf("unexpected fallback stream: %+v", resFallback)
 	}
 }
@@ -936,7 +936,7 @@ func TestDongpianGuestBootstrapFastQuotaFallbackMillisecondDanmakuAndStaleDiskUp
 			}
 			lines = append(lines, map[string]any{
 				"id":                "l_hn",
-				"provider_id":       "suoni",
+				"provider_id":       "mgzy",
 				"label":             "红牛资源",
 				"url":               srvURL + "/cdn/hn.m3u8",
 				"url_kind":          "m3u8",
@@ -1036,7 +1036,7 @@ func TestDongpianGuestBootstrapFastQuotaFallbackMillisecondDanmakuAndStaleDiskUp
 	if err != nil {
 		t.Fatalf("ResolvePlayable quota short-circuit fallback: %v", err)
 	}
-	if fb.ProviderID != "suoni" || resolveLineCalls.Load() != 1 {
+	if fb.ProviderID != "mgzy" || resolveLineCalls.Load() != 1 {
 		t.Fatalf("expected instant direct fallback after 1 quota 429 (not 8 serial retries): fb=%+v resolveLineCalls=%d", fb, resolveLineCalls.Load())
 	}
 
@@ -1217,7 +1217,7 @@ func TestDongpianLegacyHostSkipsSilent4KHEVCAndDemotesAdSpliceDirectLines(t *tes
 					{"id": "l_4k_y", "provider_id": "bytevod-lv5", "label": "专享4K-Y", "url": "resolve://tk_fanren_4k", "resolve_required": true, "preference_weight": 980, "quality": "4K"},
 					{"id": "l_off_s", "provider_id": "bytevod-lv3", "label": "1080P-官方S", "url": "resolve://tk_fanren_1080", "resolve_required": true, "preference_weight": 960, "quality": "1080P"},
 					{"id": "l_yy", "provider_id": "yyzy1080", "label": "优酷", "url": srvURL + "/cdn/yyzy.m3u8", "url_kind": "m3u8", "resolve_required": false, "preference_weight": 860},
-					{"id": "l_sn", "provider_id": "suoni", "label": "索尼资源", "url": srvURL + "/cdn/suoni.m3u8", "url_kind": "m3u8", "resolve_required": false, "preference_weight": 800},
+					{"id": "l_mg", "provider_id": "mgzy", "label": "MG资源网", "url": srvURL + "/cdn/mgzy.m3u8", "url_kind": "m3u8", "resolve_required": false, "preference_weight": 800},
 				},
 			})
 		case "/v1/playback/resolve/tok_guyu_21":
@@ -1281,8 +1281,8 @@ func TestDongpianLegacyHostSkipsSilent4KHEVCAndDemotesAdSpliceDirectLines(t *tes
 	if err != nil {
 		t.Fatalf("ResolveEpisode: %v", err)
 	}
-	if len(epMeta.Lines) != 4 || epMeta.Lines[2].ProviderID != "suoni" || epMeta.Lines[3].ProviderID != "yyzy1080" {
-		t.Fatalf("expected clean direct line suoni sorted ahead of ad-spliced yyzy1080, got %+v", epMeta.Lines)
+	if len(epMeta.Lines) != 4 || epMeta.Lines[2].ProviderID != "mgzy" || epMeta.Lines[3].ProviderID != "yyzy1080" {
+		t.Fatalf("expected clean direct line mgzy sorted ahead of ad-spliced yyzy1080, got %+v", epMeta.Lines)
 	}
 
 	autoRes, err := legacyInst.ResolvePlayable(ctx, "tok_fanren_49", "")
@@ -1343,15 +1343,15 @@ func TestDongpianDirectSourceFilteringAndTieredPriority(t *testing.T) {
 					// Unavailable direct sources: must always be filtered out.
 					{"id": "l_jszy", "provider_id": "jszy", "label": "极速资源", "url": srvURL + "/jszy.m3u8", "resolve_required": false, "preference_weight": 990},
 					{"id": "l_wujin", "provider_id": "wujin", "label": "无尽资源", "url": srvURL + "/wujin.m3u8", "resolve_required": false, "preference_weight": 980},
-					// Watermark ad sources: filtered when AllowAdSources=false, sorted last when true.
+					// Watermark ad sources (mid-video or intro sponsor banners): filtered when AllowAdSources=false, sorted last when true.
 					{"id": "l_hn", "provider_id": "hongniu", "label": "红牛资源", "url": srvURL + "/hn.m3u8", "resolve_required": false, "preference_weight": 970},
+					{"id": "l_sn", "provider_id": "suoni", "label": "索尼资源", "url": srvURL + "/suoni.m3u8", "resolve_required": false, "preference_weight": 965},
 					{"id": "l_ikun", "provider_id": "ikun", "label": "ikun资源", "url": srvURL + "/ikun.m3u8", "resolve_required": false, "preference_weight": 960},
 					// Discontinuity-spliced ad source: low priority.
 					{"id": "l_bfzy", "provider_id": "bfzy", "label": "暴风资源", "url": srvURL + "/bfzy.m3u8", "resolve_required": false, "preference_weight": 950},
 					// Unknown direct source: between clean and discontinuity sources.
 					{"id": "l_new", "provider_id": "freshsite", "label": "新站资源", "url": srvURL + "/new.m3u8", "resolve_required": false, "preference_weight": 820},
-					// Clean direct sources: highest direct priority despite lower raw weight.
-					{"id": "l_sn", "provider_id": "suoni", "label": "索尼资源", "url": srvURL + "/suoni.m3u8", "resolve_required": false, "preference_weight": 700},
+					// Clean direct source: highest direct priority despite lower raw weight.
 					{"id": "l_mg", "provider_id": "mgzy", "label": "MG资源网", "url": srvURL + "/mgzy.m3u8", "resolve_required": false, "preference_weight": 680},
 				},
 			})
@@ -1384,7 +1384,7 @@ func TestDongpianDirectSourceFilteringAndTieredPriority(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveEpisode (default off): %v", err)
 	}
-	wantOff := []string{"suoni", "mgzy", "freshsite", "bfzy"}
+	wantOff := []string{"mgzy", "freshsite", "bfzy"}
 	if len(epOff.Lines) != len(wantOff) {
 		t.Fatalf("default lines = %+v, want providers %v", epOff.Lines, wantOff)
 	}
@@ -1394,13 +1394,13 @@ func TestDongpianDirectSourceFilteringAndTieredPriority(t *testing.T) {
 		}
 	}
 
-	// ResolvePlayable picks clean direct source suoni first.
+	// ResolvePlayable picks clean direct source mgzy first.
 	playRes, err := inst.ResolvePlayable(ctx, "tok_direct_mix", "")
 	if err != nil {
 		t.Fatalf("ResolvePlayable: %v", err)
 	}
-	if playRes.ProviderID != "suoni" {
-		t.Fatalf("ResolvePlayable picked %q, want suoni", playRes.ProviderID)
+	if playRes.ProviderID != "mgzy" {
+		t.Fatalf("ResolvePlayable picked %q, want mgzy", playRes.ProviderID)
 	}
 
 	// Turning AllowAdSources on via Registry propagates live to the opened instance:
@@ -1410,7 +1410,7 @@ func TestDongpianDirectSourceFilteringAndTieredPriority(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveEpisode (on): %v", err)
 	}
-	wantOn := []string{"suoni", "mgzy", "freshsite", "bfzy", "hongniu", "ikun"}
+	wantOn := []string{"mgzy", "freshsite", "bfzy", "hongniu", "suoni", "ikun"}
 	if len(epOn.Lines) != len(wantOn) {
 		t.Fatalf("allowAdSources=true lines = %+v, want providers %v", epOn.Lines, wantOn)
 	}

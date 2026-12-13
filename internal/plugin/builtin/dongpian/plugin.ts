@@ -239,8 +239,8 @@ const UNAVAILABLE_DIRECT_PROVIDERS = new Set([
   "dbzy",
   "wujin",
 ]);
-// 2. Hardcoded gambling watermark ad sources (cannot be stripped by HLS FilterAds):
-//    hidden by default, enabled only when host.config().allowAdSources is true.
+// 2. Hardcoded gambling watermark ad sources (intro sponsor banners or mid-video watermarks,
+//    cannot be stripped by HLS FilterAds): hidden by default, enabled only when allowAdSources is true.
 const WATERMARK_AD_PROVIDERS = new Set([
   "hhzy",
   "hongniu",
@@ -248,9 +248,11 @@ const WATERMARK_AD_PROVIDERS = new Set([
   "xinlang",
   "ikun",
   "mdzy",
+  "suoni",
+  "maotai",
 ]);
-// 3. Clean direct sources (no m3u8 discontinuity ads, no hardcoded watermarks): highest direct priority.
-const CLEAN_DIRECT_PROVIDERS = new Set(["suoni", "mgzy", "maotai"]);
+// 3. Clean direct sources (no m3u8 discontinuity ads, no intro or mid-video watermarks): highest direct priority.
+const CLEAN_DIRECT_PROVIDERS = new Set(["mgzy"]);
 // 4. Discontinuity-spliced ad sources (strippable by HLS FilterAds): lower direct priority.
 const DISCONTINUITY_AD_PROVIDERS = new Set([
   "bfzy",
