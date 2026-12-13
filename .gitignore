@@ -7,3 +7,5 @@ build.noindex/
 .wrangler/
 .DS_Store
 /douyin
+__pycache__/
+*.pyc
