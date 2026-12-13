@@ -364,9 +364,33 @@ func (r *Registry) MatchOpen(text string) (pluginID, itemID, rawURL, searchQuery
 
 func (r *Registry) defaultRuntimeConfig(m Manifest) RuntimeConfig {
 	return RuntimeConfig{
-		BaseURL:    m.Network.BaseURL,
-		ProfileDir: r.opts.ProfileDir,
-		Direct:     true,
+		BaseURL:        m.Network.BaseURL,
+		ProfileDir:     r.opts.ProfileDir,
+		Direct:         true,
+		AllowAdSources: r.opts.AllowAdSources,
+	}
+}
+
+// SetAllowAdSources toggles whether plugins may include sources with hardcoded
+// watermark ads, updating both future opens and already-loaded instances.
+func (r *Registry) SetAllowAdSources(on bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.opts.AllowAdSources = on
+	loaded := make([]Instance, 0, len(r.loaded))
+	for _, inst := range r.loaded {
+		loaded = append(loaded, inst)
+	}
+	r.mu.Unlock()
+	type adSourceConfigurable interface {
+		setAllowAdSources(bool)
+	}
+	for _, inst := range loaded {
+		if c, ok := inst.(adSourceConfigurable); ok {
+			c.setAllowAdSources(on)
+		}
 	}
 }
 

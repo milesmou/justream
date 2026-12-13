@@ -464,6 +464,7 @@ type app struct {
 	blurPip        bool               // 小窗 opened as the app was left, closed as it comes back
 	skipLive       bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
 	skipAds        bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
+	allowAdSources bool               // 允许含水印广告的源（默认关闭）
 	loudnessNorm   bool               // 音量均衡: level every stream's loudness
 	comp           companionSvc       // 客厅伴侣服务 (companion.go)
 	dmOff          bool               // bullet comments hidden
@@ -3445,6 +3446,15 @@ func (a *app) setSkipAds(on bool) {
 	a.skipAds = on
 	if on {
 		a.pruneSkipped()
+	}
+}
+
+// setAllowAdSources toggles whether third-party sources with hardcoded watermark
+// ads are exposed as fallback lines (default false).
+func (a *app) setAllowAdSources(on bool) {
+	a.allowAdSources = on
+	if a.pluginReg != nil {
+		a.pluginReg.SetAllowAdSources(on)
 	}
 }
 

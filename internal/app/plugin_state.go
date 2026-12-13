@@ -266,8 +266,9 @@ func (a *app) initPluginRegistryForSettingsFile(file string) *plugin.Registry {
 	if a.pluginReg == nil && strings.TrimSpace(file) != "" {
 		profileDir := filepath.Dir(file)
 		reg, err := plugin.NewRegistry(plugin.RegistryOptions{
-			PluginsDir: pluginsDirForProfileDir(profileDir),
-			ProfileDir: profileDir,
+			PluginsDir:     pluginsDirForProfileDir(profileDir),
+			ProfileDir:     profileDir,
+			AllowAdSources: a.allowAdSources,
 		})
 		if err == nil {
 			a.pluginReg = reg
@@ -282,11 +283,12 @@ func (a *app) ensurePluginRegistry() *plugin.Registry {
 	}
 	if a.pluginReg == nil {
 		reg, err := plugin.NewRegistry(plugin.RegistryOptions{
-			PluginsDir: a.pluginsDir(),
-			ProfileDir: a.pluginProfileDir(),
+			PluginsDir:     a.pluginsDir(),
+			ProfileDir:     a.pluginProfileDir(),
+			AllowAdSources: a.allowAdSources,
 		})
 		if err != nil {
-			reg, _ = plugin.NewRegistry(plugin.RegistryOptions{})
+			reg, _ = plugin.NewRegistry(plugin.RegistryOptions{AllowAdSources: a.allowAdSources})
 		}
 		a.pluginReg = reg
 	}

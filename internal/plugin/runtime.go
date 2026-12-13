@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moejs"
@@ -72,6 +73,7 @@ type scriptInstance struct {
 	kv   map[string]string
 
 	legacyHostConfig bool
+	allowAdSources   atomic.Bool
 
 	poolMu sync.Mutex
 	idle   []*runtimeWorker
@@ -88,6 +90,7 @@ func newScriptInstance(m Manifest, cfg RuntimeConfig, hist *HistoryStore, compil
 		compiled: compiled,
 		kv:       map[string]string{},
 	}
+	inst.allowAdSources.Store(cfg.AllowAdSources)
 	netHost, err := newPluginNetHost(m, cfg, func(isAuth bool) {
 		if isAuth {
 			inst.kvSet("__session_authenticated", "true")
@@ -116,7 +119,14 @@ func (s *scriptInstance) Reconfigure(cfg RuntimeConfig) error {
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = s.manifest.Network.BaseURL
 	}
+	s.allowAdSources.Store(cfg.AllowAdSources)
 	return s.net.applyConfig(cfg)
+}
+
+func (s *scriptInstance) setAllowAdSources(on bool) {
+	if s != nil {
+		s.allowAdSources.Store(on)
+	}
 }
 
 func (s *scriptInstance) Close() error {
@@ -264,9 +274,10 @@ func (s *scriptInstance) hostGlobals() map[string]any {
 		"config": moejs.NativeFunc(func(r *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
 			baseURL, proxyURL, _, direct := s.net.snapshotConfig()
 			cfg := map[string]any{
-				"baseUrl":  baseURL,
-				"proxyUrl": proxyURL,
-				"direct":   direct,
+				"baseUrl":        baseURL,
+				"proxyUrl":       proxyURL,
+				"direct":         direct,
+				"allowAdSources": s.allowAdSources.Load(),
 			}
 			if !s.legacyHostConfig {
 				cfg["hevcAudioProbe"] = true

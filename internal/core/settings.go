@@ -33,6 +33,7 @@ var playbackSpeeds = []float64{0.5, 0.75, 1, 1.25, 1.5, 2}
 type Settings struct {
 	Theme             string   `json:"theme"` // dark oled
 	SkipLive          bool     `json:"skipLive"`
+	AllowAdSources    bool     `json:"allowAdSources,omitempty"`
 	HideDouyinPicks   bool     `json:"hideDouyinPicks,omitempty"`
 	AutoNext          bool     `json:"autoNext"`
 	Danmaku           bool     `json:"danmaku"`

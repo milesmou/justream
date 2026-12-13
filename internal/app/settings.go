@@ -37,7 +37,8 @@ type settings struct {
 	FollowLatest          bool          `json:"followLatest,omitempty"` // 关注 sorted 最新, the newest videos first (#227)
 	SearchVideos          bool          `json:"searchVideos,omitempty"` // 抖音 searches 视频 only, not 综合 (#358)
 	SkipLive              bool          `json:"skipLive,omitempty"`
-	SkipAds               bool          `json:"skipAds,omitempty"`      // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
+	SkipAds               bool          `json:"skipAds,omitempty"`        // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
+	AllowAdSources        bool          `json:"allowAdSources,omitempty"` // 允许含水印广告的源（默认关闭）
 	LoudnessNorm          bool          `json:"loudnessNorm,omitempty"` // 音量均衡
 	Danmaku               bool          `json:"danmaku"`
 	DanmakuSpeed          float64       `json:"danmakuSpeed,omitempty"`
@@ -196,6 +197,7 @@ func (s settings) equal(other settings) bool {
 		s.SearchVideos == other.SearchVideos &&
 		s.SkipLive == other.SkipLive &&
 		s.SkipAds == other.SkipAds &&
+		s.AllowAdSources == other.AllowAdSources &&
 		s.LoudnessNorm == other.LoudnessNorm &&
 		s.Danmaku == other.Danmaku &&
 		s.DanmakuSpeed == other.DanmakuSpeed &&
@@ -533,6 +535,7 @@ func (a *app) loadSettings(file string) {
 	a.reverseNext, a.followLatest, a.searchVideos = s.ReverseNext, s.FollowLatest, s.SearchVideos
 	a.setSkipLive(s.SkipLive)
 	a.setSkipAds(s.SkipAds)
+	a.setAllowAdSources(s.AllowAdSources)
 	a.setDanmakuStyle(danmakuStyle{
 		Speed:   s.DanmakuSpeed,
 		Size:    s.DanmakuSize,
@@ -789,6 +792,7 @@ func (a *app) current() settings {
 		SearchVideos:          a.searchVideos,
 		SkipLive:              a.skipLive,
 		SkipAds:               a.skipAds,
+		AllowAdSources:        a.allowAdSources,
 		LoudnessNorm:          a.loudnessNorm,
 		Danmaku:               !a.dmOff,
 		DanmakuSpeed:          dm.Speed,
@@ -2269,6 +2273,15 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 		aiPill := onOff(a.aiSub.cfg.Ready(), "已配置", "未配置")
 		s.disclosure("aisub", "AI 实时字幕接口", "自填 OpenAI 兼容语音识别与翻译接口", aiPill, a.aiSub.cfg.Ready(), &a.settingsAISubOpen, func() {
 			a.aiSubRows(c, s.row)
+		})
+	})
+
+	s.group("片源与广告过滤", func() {
+		s.row("允许含水印广告的源", "关闭时隐藏已知带硬编码博彩水印的第三方线路；开启后作为最后兜底", func() {
+			on := a.allowAdSources
+			if ui.Switch(c.Key("allowAdSources"), &on).Label(tl("允许含水印广告的源开关")).Changed() {
+				a.setAllowAdSources(on)
+			}
 		})
 	})
 

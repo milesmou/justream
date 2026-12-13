@@ -37,9 +37,10 @@ const (
 
 // RuntimeConfig configures network and persistence paths for one plugin instance.
 type RuntimeConfig struct {
-	BaseURL    string // optional override of Manifest.Network.BaseURL (e.g. httptest server)
-	ProfileDir string // directory holding <id>-session.json and <id>-history.json ("" for in-memory)
-	Direct     bool   // always direct
+	BaseURL        string // optional override of Manifest.Network.BaseURL (e.g. httptest server)
+	ProfileDir     string // directory holding <id>-session.json and <id>-history.json ("" for in-memory)
+	Direct         bool   // always direct
+	AllowAdSources bool   // allow third-party sources with hardcoded watermark ads (default false)
 }
 
 type NetworkPolicy struct {
@@ -542,4 +543,5 @@ type RegistryOptions struct {
 	PluginsDir     string
 	ProfileDir     string
 	DisableBuiltin bool
+	AllowAdSources bool
 }

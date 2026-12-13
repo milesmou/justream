@@ -837,5 +837,8 @@ func (c *Core) putSettings(r *http.Request) (any, error) {
 // applySettings patches the settings.
 func (c *Core) applySettings(patch []byte) (Settings, error) {
 	_, cur, err := c.env.settings.Patch(patch)
+	if err == nil && c.plugins != nil {
+		c.plugins.SetAllowAdSources(cur.AllowAdSources)
+	}
 	return cur, err
 }

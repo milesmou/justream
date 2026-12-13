@@ -126,13 +126,16 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	ownsPlugins := false
 	if reg == nil {
 		reg, err = plugin.NewRegistry(plugin.RegistryOptions{
-			PluginsDir: plugin.DefaultPluginsDir(configDir),
-			ProfileDir: profileDir,
+			PluginsDir:     plugin.DefaultPluginsDir(configDir),
+			ProfileDir:     profileDir,
+			AllowAdSources: settings.Get().AllowAdSources,
 		})
 		if err != nil {
 			return nil, err
 		}
 		ownsPlugins = true
+	} else {
+		reg.SetAllowAdSources(settings.Get().AllowAdSources)
 	}
 	c := &Core{
 		cfg:         cfg,

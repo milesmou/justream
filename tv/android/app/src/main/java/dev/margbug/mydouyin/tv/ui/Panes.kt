@@ -786,6 +786,7 @@ private fun LazyListScope.generalSettingsItems(
             }
             SettingRow("自动连播下一集", onOff(s.autoplayNext)) { set { it.copy(autoplayNext = !it.autoplayNext) } }
             SettingRow("跳过片头片尾", onOff(s.skipIntroOutro)) { set { it.copy(skipIntroOutro = !it.skipIntroOutro) } }
+            SettingRow("允许含水印广告的源", onOff(s.allowAdSources)) { set { it.copy(allowAdSources = !it.allowAdSources) } }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 androidx.compose.foundation.layout.FlowRow(
                     maxItemsInEachRow = if (maxWidth >= 560.dp) 2 else 1,

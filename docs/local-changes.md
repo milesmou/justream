@@ -66,7 +66,9 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 相同播放地址的线路合并，同名但地址不同的线路编号区分。自动选线并行探测多个候选，线路菜单集中于播放器控制栏。选线和加载视频分别呈现加载状态。
 
-主要文件有 `internal/app/plugin_line_probe.go`、`internal/app/plugin_player.go`、`internal/app/plugin_state.go`、`internal/app/plugin_test.go`、`internal/app/plugin_line_probe_test.go`。
+第三方直连源按实测结果分级处理：移除不可用源（`jinying`、`jszy`、`uku`、`liangzi`、`dbzy`、`wujin`）；桌面端与 Android TV 统一提供「允许含水印广告的源」（`allowAdSources`，默认关闭），关闭时隐藏硬编码博彩水印源（`hhzy`、`hongniu`、`subo`、`xinlang`、`ikun`、`mdzy`），开启时作为最末兜底；播放排序上官方线路优先，第三方源按「纯净源（`suoni`、`mgzy`、`maotai`）→ 未知源 → 可移除断点的插播源（`bfzy`、`iqiyi`、`zy360`、`yyzy1080` 等）→ 水印源」递减。
+
+主要文件有 `internal/app/plugin_line_probe.go`、`internal/app/plugin_player.go`、`internal/app/plugin_state.go`、`internal/app/settings.go`、`internal/plugin/builtin/dongpian/plugin.ts`、`internal/plugin/runtime.go`、`internal/plugin/registry.go`、`internal/core/settings.go`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/core/Models.kt`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/ui/Panes.kt`、`internal/plugin/dongpian_plugin_test.go`。
 
 ## 红果与共享核心
 
@@ -168,3 +170,9 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 `scripts/test-safe.ps1` 先检查监听代码与 JuStream 约定，通过后执行 Go 短测试。`-CheckOnly` 只预检，`-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。上游同步回归需确认品牌、更新仓库、发布目标、频道顺序及菜单行为。Android 核对红果 60% 预加载、连续切集和恢复。弹幕压力测试用 12 小时媒体时间检查保留条目数，真机内存需另行测量。
 
 主要文件有 `scripts/test-safe.ps1`、`justream_policy_test.go`、`ui/HongguoPreloadTest.kt`、`player/DanmakuWindowTest.kt`。
+
+### 懂片帝片源抽检工具
+
+新增 `scripts/dongpian_source_audit.py`，用于离线抽样检测懂片帝各第三方直连源的 m3u8 可用性、SSL 状态、AES-128 加密、`#EXT-X-DISCONTINUITY` 插播断点，以及对正片时间点与断点切片进行抽帧拼图，辅助核验硬编码博彩水印、滚动跑马灯与切片插播广告。输出默认写入已被 `.gitignore` 忽略的 `build.noindex/dongpian-audit`。
+
+核对方法：运行 `python -X utf8 scripts/dongpian_source_audit.py` 生成 `report.md`、`report.json` 与 `grid_*.png`。
