@@ -386,7 +386,7 @@ type hgSeasonPickerState struct {
 	group       int
 }
 
-func (a *app) hgSeasonPicker(c *ui.Context, key string, seasons []hg.Season, seriesID string, state *hgSeasonPickerState, selectSeason func(hg.Season)) {
+func (a *app) hgSeasonPicker(c *ui.Context, key string, seasons []hg.Season, seriesID string, state *hgSeasonPickerState, cols int, selectSeason func(hg.Season)) {
 	groupCount := (len(seasons) + hgSeasonGroupSize - 1) / hgSeasonGroupSize
 	activeGroup := max(0, slices.IndexFunc(seasons, func(sn hg.Season) bool {
 		return sn.SeriesID == seriesID
@@ -408,6 +408,24 @@ func (a *app) hgSeasonPicker(c *ui.Context, key string, seasons []hg.Season, ser
 	}
 	start := state.group * hgSeasonGroupSize
 	end := min(start+hgSeasonGroupSize, len(seasons))
+	if cols > 0 {
+		ui.Column(c.Key(key)).FillWidth().Gap(hgEpisodeGap).Children(func() {
+			for rowStart := start; rowStart < end; rowStart += cols {
+				rowEnd := min(rowStart+cols, end)
+				ui.Row(c.Key(fmt.Sprintf("%s-row:%d", key, rowStart))).FillWidth().Gap(hgEpisodeGap).Children(func() {
+					for i := rowStart; i < rowEnd; i++ {
+						sn := seasons[i]
+						label := a.hgSeasonLabel(sn, i)
+						cell := hgEpisodeCell(c, fmt.Sprintf("%s-season:%s:%d", key, sn.SeriesID, i), label, hgSeasonBaseLabel(sn, i), sn.SeriesID == seriesID, false)
+						if cell.Tooltip(tl(label)).Clicked() {
+							selectSeason(sn)
+						}
+					}
+				})
+			}
+		})
+		return
+	}
 	ui.Row(c.Key(key)).FillWidth().Wrap().Gap(hgEpisodeGap).Children(func() {
 		for i := start; i < end; i++ {
 			sn := seasons[i]
@@ -1347,7 +1365,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 		if len(p.seasons) > 1 {
 			ui.Column(c.Key("hg-seasons")).Gap(10).Children(func() {
 				ui.Text(c, tl("系列季数")).FontSize(15).FontWeight(700).TextColor(pal.strong)
-				a.hgSeasonPicker(c, "hg-seasons-row", p.seasons, p.seriesID, &p.seasonPicker, func(sn hg.Season) {
+				a.hgSeasonPicker(c, "hg-seasons-row", p.seasons, p.seriesID, &p.seasonPicker, 0, func(sn hg.Season) {
 					a.hgSwitchSeason(p, sn)
 				})
 			})

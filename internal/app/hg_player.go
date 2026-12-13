@@ -1790,12 +1790,12 @@ func (hp *hgPlayer) showEpisodes() {
 }
 
 const (
-	hgDrawerPadX   = 14
-	hgEpisodeCellW = 50
+	hgDrawerPadX   = 13
+	hgEpisodeCellW = 56
 	hgEpisodeGap   = 8
 	// hgPickCols is how many episodes a row of 选集's grid holds beside the
 	// video, which ↑ and ↓ move the pick by until the grid is laid out.
-	hgPickCols = (hgDrawerWidth - 2*hgDrawerPadX + hgEpisodeGap) / (hgEpisodeCellW + hgEpisodeGap)
+	hgPickCols = (hgDrawerWidth - 2 - 2*hgDrawerPadX + hgEpisodeGap) / (hgEpisodeCellW + hgEpisodeGap)
 )
 
 // movePick moves 选集's pick by d episodes, within the list, showing its
@@ -3240,12 +3240,11 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 		}
 
 		scroll := ui.Scroll(c.Key("hg-drawer-scroll")).Grow(1).MinHeight(0).Padding(10, hgDrawerPadX, 16, hgDrawerPadX).Gap(8)
-		gridW := cmp.Or(scroll.Bounds().W, float32(hgDrawerWidth)) - 2*hgDrawerPadX
+		gridW := cmp.Or(scroll.Bounds().W, float32(hgDrawerWidth-2)) - 2*hgDrawerPadX
 		hp.pickCols = max(1, int((gridW+hgEpisodeGap)/(hgEpisodeCellW+hgEpisodeGap)))
-		rowWidth := float32(hp.pickCols*(hgEpisodeCellW+hgEpisodeGap) - hgEpisodeGap)
 		scroll.Children(func() {
 			if len(hp.seasons) > 1 {
-				a.hgSeasonPicker(c, "hg-drawer-seasons", hp.seasons, hp.series.ID, &hp.seasonPicker, func(sn hg.Season) {
+				a.hgSeasonPicker(c, "hg-drawer-seasons", hp.seasons, hp.series.ID, &hp.seasonPicker, hp.pickCols, func(sn hg.Season) {
 					a.hgPlayerSwitchSeason(sn, false)
 				})
 				if len(hp.episodes) > 0 {
@@ -3293,24 +3292,29 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 			start := hp.epGroup * hgEpisodeGroupSize
 			end := min(len(hp.episodes), start+hgEpisodeGroupSize)
 			picking := hp.pickingEpisodes()
-			grid := ui.Row(c.Key(fmt.Sprintf("hg-drawer-grid:%d", hp.epGroup))).Width(rowWidth).Wrap().Gap(hgEpisodeGap)
-			grid.Children(func() {
-				for i := start; i < end; i++ {
-					ep := hp.episodes[i]
-					num := hp.episodeNumber(i)
-					active := i == hp.epIdx
-					watched := !active && hasHist && ((ep.ID != "" && histEntry.Positions[ep.ID] > 0) || (ep.ID != "" && histEntry.EpisodeID == ep.ID))
-					eb := hgEpisodeCell(c, fmt.Sprintf("dep:%s:%d", ep.ID, i), fmt.Sprintf("第%d集", num), strconv.Itoa(num), active, watched)
-					if picking && i == hp.pick {
-						eb.Shadow(0, 0, 0, 2.5, pal.strong).AccessSelected(true) // a ring around it, whatever its fill
-						if hp.pickMoved {
-							eb.ScrollIntoView()
-							hp.pickMoved = false
+			cols := max(1, hp.pickCols)
+			ui.Column(c.Key(fmt.Sprintf("hg-drawer-grid:%d", hp.epGroup))).FillWidth().Gap(hgEpisodeGap).Children(func() {
+				for rowStart := start; rowStart < end; rowStart += cols {
+					rowEnd := min(rowStart+cols, end)
+					ui.Row(c.Key(fmt.Sprintf("hg-drawer-row:%d:%d", hp.epGroup, rowStart))).FillWidth().Gap(hgEpisodeGap).Children(func() {
+						for i := rowStart; i < rowEnd; i++ {
+							ep := hp.episodes[i]
+							num := hp.episodeNumber(i)
+							active := i == hp.epIdx
+							watched := !active && hasHist && ((ep.ID != "" && histEntry.Positions[ep.ID] > 0) || (ep.ID != "" && histEntry.EpisodeID == ep.ID))
+							eb := hgEpisodeCell(c, fmt.Sprintf("dep:%s:%d", ep.ID, i), fmt.Sprintf("第%d集", num), strconv.Itoa(num), active, watched)
+							if picking && i == hp.pick {
+								eb.Shadow(0, 0, 0, 2.5, pal.strong).AccessSelected(true) // a ring around it, whatever its fill
+								if hp.pickMoved {
+									eb.ScrollIntoView()
+									hp.pickMoved = false
+								}
+							}
+							if eb.Clicked() {
+								a.hgPlayEpisodeSeamless(i)
+							}
 						}
-					}
-					if eb.Clicked() {
-						a.hgPlayEpisodeSeamless(i)
-					}
+					})
 				}
 			})
 		})
