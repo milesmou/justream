@@ -45,6 +45,19 @@ class TouchPlaybackTest {
     }
 
     @Test
+    fun shortFeedOnlyRotatesManuallyAndRestoresBeforeTheNextVideoIsMeasured() {
+        val original = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+        fun orientation(manual: Boolean?, aspect: Float? = 16f / 9f) =
+            touchPlayerOrientation(412, aspect, manual, original, autoLandscape = false)
+
+        assertEquals(original, orientation(null))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, orientation(true))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, orientation(false))
+        assertEquals(original, orientation(null, aspect = null))
+        assertEquals(original, orientation(null, aspect = 9f / 16f))
+    }
+
+    @Test
     fun videoFitsBothScreenOrientationsWithoutCropping() {
         val wide = 16f / 9f
         val tall = 9f / 16f

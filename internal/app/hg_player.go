@@ -1418,7 +1418,11 @@ func (a *app) hgOpenFromPlayback(
 			if attemptCancel != nil {
 				attemptCancel()
 			}
-			res.engineBack = res.engineBack || err == nil && readerTried
+			if err == nil && pl.live != nil && pl.live.UsedSourceReader() {
+				viaReader, res.readerNeeded = true, true
+			} else {
+				res.engineBack = res.engineBack || err == nil && readerTried
+			}
 		}
 		rejected := !viaReader && hgSourceReaderError(hg.ClassifyError(err).Code)
 		if rejected && !readerTried && !onlyUnsupported {
@@ -1979,6 +1983,10 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 	h := a.hg
 	if h == nil || hp == nil || hp.pl.vp == nil || hp.finished {
 		return
+	}
+	if hp.readerRetry != nil && hp.pl.live != nil && hp.pl.live.UsedSourceReader() {
+		hp.readerRetry = nil
+		a.hgSourceReader = true
 	}
 	perr := hp.pl.vp.Err()
 	frozen := perr == nil && hp.pictureFrozen(now, at, dur)

@@ -124,6 +124,11 @@ var fqRoots = []struct {
 // the dock and the window's top bar.
 func (a *app) fqView(c *ui.Context) {
 	f := a.ensureFQ()
+	if f.svc == nil && f.err == "" {
+		// Reentrant frame pumped while ensureFQ is still initializing svc.
+		ui.Box(c.Key("fq-root")).Fill().Background(pal.bg)
+		return
+	}
 	a.fqEnsureActiveLoaded()
 
 	beside := a.fqBeside()

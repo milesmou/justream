@@ -4,16 +4,16 @@
 
 # 聚合视频 · JuStream
 
-![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.10-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
+![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.11-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
 
 </div>
 
 ## 上游基线
 
 - **上游仓库**：[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin)
-- **对齐基线版本**：`v0.3.10`（commit [`9f6790c`](https://github.com/margbug01/MyDouyin/commit/9f6790c98c0dba800a12388c85fd87b7c4f6d68e)，2026-12-13，选择性合入）
-- **最近同步**：合入 [MyDouyin v0.3.10](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.10) 的红果追剧更新提醒、分享与滚轮设置，抖音直播分类、活跃视频缓存与详情回退，B 站访客 1080P 和播放窗口管理，分屏关闭任一侧、直播宫格整理、弹幕和小窗修复。Android 合入抖音与 B 站收藏合集连播、抖音刷新推荐与不感兴趣、默认倍速、响度均衡、画面缩放、播放恢复与诊断、触控手势、自动横屏和竖屏抽屉。同步相关翻译、测试和 Issue 分类修复。
-- **同步范围**：JuStream 已下线 TikTok 和 YouTube 且仅使用直连，跳过海外网页代理、YouTube 签名与响度接入。保留本地品牌、版本、发布与更新配置、频道顺序、固定窄栏和播放布局。预取复用与解码恢复沿用本地队列和每集两次的恢复上限。
+- **对齐基线版本**：`v0.3.11`（commit [`bbf581d`](https://github.com/margbug01/MyDouyin/commit/bbf581d608a851c811d4c3fff47bd0aba808a204)，2026-12-13，选择性合入）
+- **最近同步**：合入 [MyDouyin v0.3.11](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.11) 的 B 站图文动态应用内双栏评论与自动连播设置修复，聚合直播弹幕与聊天室解耦及 SC 飘屏弹幕，抖音创作者主页/作品按最新与最热排序、私信按账号本地隐藏与新消息恢复、网页 IM 身份与回执/8610 提示、评论区页面常驻与回复兜底、搜索清空按钮，番茄钥匙串与初始化防重入死锁，小窗完整倍速菜单、长按加速指示与 Windows 原生拖动，Windows 退出前排空媒体任务、点播解码恢复与损坏历史容错，客厅伴侣局域网发现恢复、防火墙网段更新与本机打开扫码助手。Android 合入 `LoudnessAudioProcessor` 防自拷贝崩溃修复、抖音竖屏方向保持、鼠标滚轮切换视频与分集及播放异常链记录。同步相关翻译与测试。
+- **同步范围**：JuStream 已下线 TikTok 和 YouTube 且仅使用直连，跳过海外网页代理、YouTube 混音播放列表、YouTube BotGuard/SABR 签名与响度接入。保留本地品牌、版本、发布与更新配置、频道顺序、固定窄栏、播放布局、TV 遥控器按键映射与测试监听限制。预取复用与解码恢复沿用本地队列和每集两次的恢复上限。
 - **合并对照**：[本仓库改动记录](docs/local-changes.md) 按模块列出相对基线仍生效的差异、关键文件和核对方法。
 
 ## Android TV 本地构建

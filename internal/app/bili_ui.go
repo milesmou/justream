@@ -165,6 +165,8 @@ func (a *app) biliView(c *ui.Context) {
 					a.biliPlayerView(c, b, top)
 				case biliPageSpace:
 					a.biliSpaceView(c, b, top)
+				case biliPageDynamic:
+					a.biliDynamicPostView(c, b, top)
 				case biliPageLive:
 					a.biliLivePlayerView(c, b, top)
 				}
@@ -1190,7 +1192,9 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 		wrap.Padding(10).Radius(8).Background(pal.raised).Border(1, onOff(cardHov, pal.cardHoverBd, pal.cardBorder))
 	}
 	open := func() {
-		if v.Link != "" {
+		if v.Dynamic != nil && v.BVID == "" && v.EPID == 0 {
+			a.biliOpenDynamicPost(v)
+		} else if v.Link != "" {
 			c.OpenURL(v.Link)
 		} else if customOpen != nil {
 			customOpen()
@@ -1200,6 +1204,7 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 	}
 	wrap.Children(func() {
 		displayTitle := biliFirstNonEmpty(v.Title, onOff(v.Invalid, "已失效视频", ""))
+		textPost := v.Dynamic != nil && v.Cover == "" && v.BVID == "" && v.EPID == 0
 		coverWrap := ui.Box(c.Key("cover")).AspectRatio(16.0 / 9.0).Radius(spec.coverRadius).Clip().Background(pal.well)
 		if spec.batchMode && spec.selected {
 			coverWrap.Border(2, pal.accent)
@@ -1209,6 +1214,12 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 		coverWrap.Children(func() {
 			coverBtn := ui.ButtonBase(c.Key("open")).Absolute().Top(0).Left(0).Right(0).Bottom(0).FocusRing(false).Label(tl(displayTitle))
 			coverBtn.Children(func() {
+				if textPost {
+					ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(12).Justify(ui.Center).Children(func() {
+						ui.Text(c, rawStr(biliFirstNonEmpty(v.Dynamic.ForwardText, v.Dynamic.Text, displayTitle))).FontSize(14).LineHeight(1.48).TextColor(pal.text).MaxLines(4)
+					})
+					return
+				}
 				if bmp := b.img.getSized(bili.ResizeImageURL(v.Cover, 672, 378), coverEdge); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
 				}
@@ -1288,6 +1299,9 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 			}
 		})
 
+		if textPost && v.Dynamic.Title == "" {
+			displayTitle = onOff(v.Dynamic.Kind == "forward", "转发动态", "文字动态")
+		}
 		titleBtn := ui.ButtonBase(c.Key("title")).FillWidth().AlignItems(ui.Start).Justify(ui.Start).FocusRing(false)
 		titleColor := pal.strong
 		if v.Invalid {

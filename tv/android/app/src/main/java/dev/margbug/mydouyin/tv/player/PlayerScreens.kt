@@ -64,11 +64,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -165,6 +167,7 @@ import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.abs
 
 /** Canvas danmaku in the top [TvSettings.danmakuArea] of the video; only draw invalidates per frame. */
 @Composable
@@ -251,6 +254,39 @@ private fun rememberChromeVisible(vm: AppViewModel, pinned: Boolean): Boolean {
 }
 
 @Composable
+private fun Modifier.playerWheel(vm: AppViewModel, blocked: () -> Boolean): Modifier {
+    val isBlocked by rememberUpdatedState(blocked)
+    // Keep the cooldown across session changes caused by the wheel itself.
+    return pointerInput(vm) {
+        var lastKey: RemoteKey? = null
+        var lastTime = 0L
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.type != PointerEventType.Scroll || isBlocked() || vm.sleepTimer.state.isExpired) continue
+                val playing = when (val state = vm.remote) {
+                    is RemoteState.ShortFeed -> state.phase == ShortPhase.FEED_PLAYING
+                    is RemoteState.LongPlayer -> state.phase == LongPhase.Playing
+                    else -> false
+                }
+                if (!playing) continue
+                val change = event.changes.firstOrNull { it.type == PointerType.Mouse && !it.isConsumed } ?: continue
+                val (x, y) = change.scrollDelta
+                if (abs(y) < 0.05f || abs(x) > abs(y)) continue
+                // Compose negates Android's AXIS_VSCROLL, so positive Y means next.
+                val key = if (y > 0f) RemoteKey.DOWN else RemoteKey.UP
+                if (key == lastKey && change.uptimeMillis - lastTime < 200L) continue
+                if (vm.onKey(KeyInput(key))) {
+                    change.consume()
+                    lastKey = key
+                    lastTime = change.uptimeMillis
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Modifier.playerPointerInput(vm: AppViewModel): Modifier = pointerInput(vm) {
     awaitPointerEventScope {
         while (true) {
@@ -298,7 +334,8 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 onEnter = { if (overlayBlocking) cancelFocusChange() }
             }
             .focusable()
-            .playerPointerInput(vm),
+            .playerPointerInput(vm)
+            .playerWheel(vm) { pointerSeekMs != null },
     ) {
         if (audio == null) {
             PlayerSurface(pb, Modifier.align(Alignment.Center).size(fittedVideoSize(maxWidth, maxHeight, pb.videoAspect)))
@@ -384,7 +421,8 @@ private fun TouchLongPlayer(vm: AppViewModel, state: RemoteState.LongPlayer) {
     var chrome by rememberSaveable { mutableStateOf(true) }
     var activeTab by rememberSaveable { mutableStateOf<DrawerTab?>(null) }
     var lock by rememberSaveable { mutableStateOf(TouchLock.OPEN) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val seekPreview = remember { mutableStateOf<Long?>(null) }
+    Box(Modifier.fillMaxSize().background(Color.Black).playerWheel(vm) { lock.locked || seekPreview.value != null }) {
         if (audio == null) {
             TouchPlayerSurface(pb, Modifier.matchParentSize())
         } else {
@@ -442,14 +480,14 @@ private fun TouchLongPlayer(vm: AppViewModel, state: RemoteState.LongPlayer) {
                     BottomDrawer(vm, session, Modifier.align(Alignment.BottomCenter), activeTab)
                 }
                 LongPhase.ChannelList -> ChannelList(vm, Modifier.align(Alignment.CenterStart))
-                else -> if (chrome && !lock.locked) TouchLongControls(vm, session, Modifier.align(Alignment.BottomCenter)) { tab ->
+                else -> if (chrome && !lock.locked) TouchLongControls(vm, session, seekPreview, Modifier.align(Alignment.BottomCenter)) { tab ->
                     activeTab = tab
                     vm.onKey(KeyInput(RemoteKey.MENU))
                 }
             }
         }
         TouchPlayerHeader(pb, (session?.title ?: audio?.albumTitle).orEmpty(), (chrome || showPanel || session == null) && !lock.locked,
-            Modifier.align(Alignment.TopCenter)) { vm.onKey(KeyInput(RemoteKey.BACK)) }
+            Modifier.align(Alignment.TopCenter), autoLandscape = true) { vm.onKey(KeyInput(RemoteKey.BACK)) }
         TouchLockLayer(lock, controlsShown = chrome && !showPanel && session != null) { next ->
             if (next.locked != lock.locked) chrome = !next.locked
             lock = next
@@ -711,7 +749,7 @@ private fun XimalayaArtworkFallback(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TouchLongControls(vm: AppViewModel, s: PlaySession, modifier: Modifier, openTab: (DrawerTab) -> Unit) {
+private fun TouchLongControls(vm: AppViewModel, s: PlaySession, seekPreview: MutableState<Long?>, modifier: Modifier, openTab: (DrawerTab) -> Unit) {
     val pb = vm.playback
     Column(
         modifier.fillMaxWidth().background(BottomScrim)
@@ -720,7 +758,7 @@ private fun TouchLongControls(vm: AppViewModel, s: PlaySession, modifier: Modifi
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!s.isLive) {
-            TouchSeekBar(rememberPlaybackPosition(pb, s.sessionId), pb.durationMs(), pb::seekTo)
+            TouchSeekBar(rememberPlaybackPosition(pb, s.sessionId), pb.durationMs(), seekPreview, pb::seekTo)
         } else {
             Text("● 直播中", color = TvColors.danger, style = MaterialTheme.typography.titleSmall)
         }
@@ -1192,6 +1230,7 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
     val root = remember { FocusRequester() }
     val canCleanScreen = session?.source != Mode.HONGGUO
     var cleanScreen by remember(canCleanScreen) { mutableStateOf(false) }
+    var pointerSeekMs by remember(session?.sessionId) { mutableStateOf<Long?>(null) }
     val coverUrl = card?.let { LocalCoverUrl.current(it) } ?: session?.cover.orEmpty()
     val docked = state.phase == ShortPhase.ACTION_DOCK
     val drawer = state.phase == ShortPhase.SIDE_DRAWER && session != null
@@ -1205,7 +1244,8 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 onEnter = { if (overlayBlocking) cancelFocusChange() }
             }
             .focusable()
-            .playerPointerInput(vm),
+            .playerPointerInput(vm)
+            .playerWheel(vm) { pointerSeekMs != null },
     ) {
         if (!vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
             Cover(coverUrl, Modifier.fillMaxSize().blur(48.dp), alpha = 0.32f)
@@ -1242,7 +1282,6 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
             val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, docked) else PlaybackProgress(0L, 0L)
             val durationMs = progress.durationMs
             val hasProgress = canShowProgress && durationMs > 0L
-            var pointerSeekMs by remember(session?.sessionId) { mutableStateOf<Long?>(null) }
             val preview = state.preview?.offsetSec
             val displayPositionMs = pointerSeekMs ?: preview?.let {
                 shortSeekTarget(progress.positionMs, durationMs, it)
@@ -1343,7 +1382,8 @@ private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
     fun seekToPosition(targetMs: Long) {
         pb.seekTo(targetMs)
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    val seekPreview = remember(durationMs) { mutableStateOf<Long?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).playerWheel(vm) { lock.locked || seekPreview.value != null }) {
         val portrait = maxHeight >= maxWidth
         val density = LocalDensity.current
         val topSafeInset = with(density) {
@@ -1411,7 +1451,7 @@ private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     onOpenCreator = if (canOpenCreator) vm::openCurrentPlayerCreator else null,
                 )
                 if (hasProgress) {
-                    TouchShortSeekBar(positionMs, durationMs, ::seekToPosition)
+                    TouchShortSeekBar(positionMs, durationMs, seekPreview, ::seekToPosition)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { PillButton(if (pb.isPlaying) "暂停" else "播放", pb::togglePlayPause, Modifier.heightIn(min = 48.dp)) }
@@ -1464,8 +1504,11 @@ private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
             )
         }
-        TouchPlayerHeader(pb, "", (showControls || drawer || options || session == null) && !lock.locked,
-            Modifier.align(Alignment.TopCenter)) { vm.onKey(KeyInput(RemoteKey.BACK)) }
+        TouchPlayerHeader(
+            pb, "", (showControls || drawer || options || session == null) && !lock.locked,
+            Modifier.align(Alignment.TopCenter),
+            autoLandscape = session?.isDouyinShortVideo != true,
+        ) { vm.onKey(KeyInput(RemoteKey.BACK)) }
         TouchLockLayer(lock, controlsShown = showControls && session != null) { next ->
             if (next.locked != lock.locked) chrome = !next.locked
             lock = next

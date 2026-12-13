@@ -25,7 +25,7 @@ git diff --name-only --no-renames $base $target | Where-Object { $_ -cin $local 
 
 产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容模式仍可保留各自图标。
 
-主要文件有 `main.go`、`mygo.json`、`resources/icon.svg`、`resources/icon.png`、`internal/app/logo.go`、`internal/app/tray.png`、`docs/app-icon.png`、`tv/android/app/src/main/res/`。
+主要文件有 `main.go`、`mygo.json`、`resources/icon.svg`、`resources/icon.png`、`internal/app/logo.go`、`internal/app/tray.png`、`internal/companion/firewall_script.go`、`docs/app-icon.png`、`tv/android/app/src/main/res/`。
 
 ### 发布目标与工作流
 
@@ -48,7 +48,7 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
 
-海外网页代理、YouTube 签名及响度接入随平台一起跳过。合并时也要核对分屏选择器、搜索、快捷键、配置备份、插件 HTTP 请求和伴侣管理页。仓库仍有 `internal/yt`、`internal/tiktok` 等代码，不能据此判断频道已开放。
+海外网页代理、YouTube 混音播放列表、YouTube BotGuard/SABR 签名及响度接入随平台一起跳过。合并时也要核对分屏选择器、搜索、快捷键、配置备份、插件 HTTP 请求和伴侣管理页。仓库仍有 `internal/yt`、`internal/tiktok` 等代码，不能据此判断频道已开放。
 
 ### Windows 导航栏与频道切换
 
@@ -116,15 +116,13 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 主要文件有 `player/VodRecovery.kt`、`player/PlaybackController.kt`、`player/PlaybackDiagnostics.kt`、`player/Danmaku.kt`、`ui/AppViewModel.kt`、`ui/AppRoot.kt`、`player/VodRecoveryTest.kt`。
 
-`player/LoudnessAudioProcessor.kt` 跳过空音频输入，避免首帧前将 Media3 的共享空缓冲区复制到自身导致播放失败。`player/LoudnessAndDefaultSpeedTest.kt` 验证空输入后首帧 PCM 数据仍能正常输出。真机核对红果和懂片帝起播及切集。
-
 ### TV 播放器遥控器按键
 
 长视频、短视频、短剧和直播在播放画面短按确定暂停或继续，长按确定或按菜单打开功能面板。播放报错时确定键重试。上下键、频道键和上一首或下一首键按内容切集、切视频或换台。返回键先关闭面板，在播放画面才退出。
 
 点播左右键快退或快进 10 秒，按住加速预览，松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 30 秒。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
 
-主要文件有 `remote/RemoteMachine.kt`、`ui/AppViewModel.kt`、`player/PlayerScreens.kt`。用 `RemoteMachineTest` 核对各播放模式短按、长按、重复事件和返回路径，用 `ShortProgressUiTest`、`SleepTimerUiTest`、`TouchImmersiveSystemBarsRobolectricTest` 核对进度预览、选集、评论、定时和触屏切换。
+主要文件有 `remote/RemoteMachine.kt`、`ui/AppViewModel.kt`、`player/PlayerScreens.kt`。用 `RemoteMachineTest` 核对各播放模式短按、长按、重复事件和返回路径，用 `ShortProgressUiTest`、`SleepTimerUiTest`、`TouchImmersiveSystemBarsRobolectricTest`、`PlayerWheelTest` 核对进度预览、选集、评论、定时、滚轮和触屏切换。
 
 ### 导航、焦点与模式选择
 
@@ -163,6 +161,8 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 合并测试时保留以下环境差异。
 
 - `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
+- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。
+- `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗英文界面下「Pop Out Window」与订阅栏开关按钮重叠。
 - `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
 
 `scripts/test-safe.ps1` 先检查监听代码与 JuStream 约定，通过后执行 Go 短测试。`-CheckOnly` 只预检，`-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。上游同步回归需确认品牌、更新仓库、发布目标、频道顺序及菜单行为。Android 核对红果 60% 预加载、连续切集和恢复。弹幕压力测试用 12 小时媒体时间检查保留条目数，真机内存需另行测量。
