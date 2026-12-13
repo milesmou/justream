@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.AudioProcessor.EMPTY_BUFFER
 import androidx.media3.common.util.UnstableApi
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
@@ -68,6 +69,19 @@ class LoudnessAndDefaultSpeedTest {
         prefs = prefs.copy(defaultSpeed = 1.75f)
         open("other")
         assertEquals(1f, playback.rate)
+    }
+
+    @Test
+    fun emptyInputBeforeFirstPcmFrameDoesNotBreakPlayback() {
+        val processor = LoudnessAudioProcessor()
+        processor.configure(AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT))
+        processor.flush()
+        processor.queueInput(EMPTY_BUFFER)
+        assertEquals(0, processor.output.remaining())
+        val input = ByteBuffer.allocateDirect(2).order(ByteOrder.nativeOrder())
+        input.putShort(1234).flip()
+        processor.queueInput(input)
+        assertEquals(1234, processor.output.short.toInt())
     }
 
     @Test

@@ -106,6 +106,8 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 主要文件有 `player/VodRecovery.kt`、`player/PlaybackController.kt`、`player/PlaybackDiagnostics.kt`、`player/Danmaku.kt`、`ui/AppViewModel.kt`、`ui/AppRoot.kt`、`player/VodRecoveryTest.kt`。
 
+`player/LoudnessAudioProcessor.kt` 跳过空音频输入，避免首帧前将 Media3 的共享空缓冲区复制到自身导致播放失败。`player/LoudnessAndDefaultSpeedTest.kt` 验证空输入后首帧 PCM 数据仍能正常输出。真机核对红果和懂片帝起播及切集。
+
 ### 导航、焦点与模式选择
 
 侧栏固定窄栏。通用菜单用图标加文字，各频道栏目直接显示大字。修复触屏设备通过遥控器或方向键操作时的焦点显示。模式切换面板按本地频道顺序用独立卡片展示，不合并分组，移除顶部标题并居中排列。TVBox 可一键添加内置 CineFlow 源。

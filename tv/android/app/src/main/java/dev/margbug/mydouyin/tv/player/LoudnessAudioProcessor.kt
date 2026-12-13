@@ -21,6 +21,8 @@ internal class LoudnessAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // Before the first PCM frame, Media3 can use the same EMPTY_BUFFER for input and output.
+        if (!inputBuffer.hasRemaining()) return
         val gain = targetGain
         val output = replaceOutputBuffer(inputBuffer.remaining())
         when {
