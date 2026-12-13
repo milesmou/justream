@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -1929,7 +1930,8 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                 }
             }
             activeTab == ShortDrawerTab.EPISODES || (activeTab == null && s.episodes.size > 1) -> {
-                val hongguoDetail = if (s.source == Mode.HONGGUO) {
+                val isHongguo = s.source == Mode.HONGGUO
+                val hongguoDetail = if (isHongguo) {
                     LaunchedEffect(s.id) { vm.loadRelatedWorks() }
                     shortDetail?.valueOrNull
                 } else null
@@ -1937,32 +1939,89 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                 val seasons = hongguoDetail?.seasons.orEmpty()
                 val heading = if (seasonLabel.isBlank()) "选集" else "选集 · $seasonLabel"
                 Text("$heading · 共 ${s.episodes.size} 集", style = MaterialTheme.typography.titleMedium, color = TvColors.text, modifier = Modifier.padding(bottom = 10.dp))
-                if (seasons.size > 1) {
-                    dev.margbug.mydouyin.tv.ui.HongguoSeasonPicker(
-                        seasons = seasons,
-                        currentSeriesId = s.id,
-                        onSelect = vm::switchHongguoSeason,
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                            .height(1.dp)
-                            .background(Color(0x22FFFFFF)),
-                    )
-                }
-                // The grid opens at the episode playing and focuses it: a cell scrolled out of view has no
-                // node to focus, which left the remote nowhere to go (#222).
-                val focused = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex } ?: s.episodes.first()
-                val grid = rememberLazyGridState(initialFirstVisibleItemIndex = s.episodes.indexOf(focused))
-                // The panel is 250–330dp wide depending on the video's shape: let the cell count follow.
-                LazyVerticalGrid(GridCells.Adaptive(52.dp), state = grid, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp), modifier = listModifier) {
-                    itemsIndexed(s.episodes, key = { i, ep -> "${ep.index}:$i" }) { _, ep ->
-                        EpisodeCell(
-                            ep.index + 1,
-                            ep.index == s.currentEpisodeIndex,
-                            if (isTv && ep == focused) Modifier.focusRequester(first) else Modifier,
-                        ) { vm.playEpisode(ep.index); vm.intent(UiIntent.PickedFromList) }
+
+                if (isHongguo) {
+                    val epGroupSize = dev.margbug.mydouyin.tv.ui.HONGGUO_EPISODE_GROUP_SIZE
+                    val epGroupCount = (s.episodes.size + epGroupSize - 1) / epGroupSize
+                    val activeEpIdx = s.episodes.indexOfFirst { it.index == s.currentEpisodeIndex }.coerceAtLeast(0)
+                    val activeEpGroup = activeEpIdx / epGroupSize
+                    var selectedEpGroup by remember(s.id, activeEpGroup, epGroupCount) { mutableStateOf(activeEpGroup) }
+                    val safeEpGroup = selectedEpGroup.coerceIn(0, (epGroupCount - 1).coerceAtLeast(0))
+                    val epStart = safeEpGroup * epGroupSize
+                    val epEnd = minOf(epStart + epGroupSize, s.episodes.size)
+                    val shownEpisodes = if (s.episodes.isEmpty()) emptyList() else s.episodes.subList(epStart, epEnd)
+                    val focused = shownEpisodes.firstOrNull { it.index == s.currentEpisodeIndex } ?: shownEpisodes.firstOrNull()
+                    val grid = rememberLazyGridState()
+                    LazyVerticalGrid(
+                        GridCells.Fixed(5),
+                        state = grid,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(4.dp),
+                        modifier = listModifier,
+                    ) {
+                        if (seasons.size > 1) {
+                            item(key = "hg-seasons", span = { GridItemSpan(maxLineSpan) }) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    dev.margbug.mydouyin.tv.ui.HongguoSeasonPicker(
+                                        seasons = seasons,
+                                        currentSeriesId = s.id,
+                                        onSelect = vm::switchHongguoSeason,
+                                        columns = 5,
+                                    )
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp, bottom = 2.dp)
+                                            .height(1.dp)
+                                            .background(Color(0x22FFFFFF)),
+                                    )
+                                }
+                            }
+                        }
+                        if (epGroupCount > 1) {
+                            item(key = "hg-ep-groups", span = { GridItemSpan(maxLineSpan) }) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    for (g in 0 until epGroupCount) {
+                                        val gStart = g * epGroupSize
+                                        val gEnd = minOf(gStart + epGroupSize, s.episodes.size)
+                                        val lo = s.episodes[gStart].index + 1
+                                        val hi = s.episodes[gEnd - 1].index + 1
+                                        dev.margbug.mydouyin.tv.ui.CompactGroupPill(
+                                            text = "$lo-$hi",
+                                            selected = g == safeEpGroup,
+                                            onClick = { selectedEpGroup = g },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        itemsIndexed(shownEpisodes, key = { i, ep -> "${ep.index}:$i" }) { _, ep ->
+                            EpisodeCell(
+                                ep.index + 1,
+                                ep.index == s.currentEpisodeIndex,
+                                if (isTv && ep == focused) Modifier.focusRequester(first) else Modifier,
+                            ) { vm.playEpisode(ep.index); vm.intent(UiIntent.PickedFromList) }
+                        }
+                    }
+                } else {
+                    // The grid opens at the episode playing and focuses it: a cell scrolled out of view has no
+                    // node to focus, which left the remote nowhere to go (#222).
+                    val focused = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex } ?: s.episodes.first()
+                    val grid = rememberLazyGridState(initialFirstVisibleItemIndex = s.episodes.indexOf(focused))
+                    // The panel is 250–330dp wide depending on the video's shape: let the cell count follow.
+                    LazyVerticalGrid(GridCells.Adaptive(52.dp), state = grid, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp), modifier = listModifier) {
+                        itemsIndexed(s.episodes, key = { i, ep -> "${ep.index}:$i" }) { _, ep ->
+                            EpisodeCell(
+                                ep.index + 1,
+                                ep.index == s.currentEpisodeIndex,
+                                if (isTv && ep == focused) Modifier.focusRequester(first) else Modifier,
+                            ) { vm.playEpisode(ep.index); vm.intent(UiIntent.PickedFromList) }
+                        }
                     }
                 }
             }
@@ -2051,7 +2110,7 @@ private fun EpisodeCell(number: Int, current: Boolean, modifier: Modifier, onCli
     val accent = LocalAccent.current
     dev.margbug.mydouyin.tv.ui.TvSurface(
         onClick = onClick,
-        modifier = modifier.height(44.dp),
+        modifier = modifier.height(40.dp),
         shape = RoundedCornerShape(10.dp),
         container = if (current) accent.copy(alpha = 0.3f) else TvColors.surfaceHigh,
     ) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.Aspect
@@ -375,10 +377,36 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
 }
 
 internal const val HONGGUO_SEASON_GROUP_SIZE = 10
+internal const val HONGGUO_EPISODE_GROUP_SIZE = 30
 
 internal fun hongguoSeasonCellLabel(season: Season, index: Int): String {
     val base = season.label.ifBlank { season.title.ifBlank { "第${index + 1}季" } }
     return if (season.upcoming && season.status.isNotBlank()) "$base · ${season.status}" else base
+}
+
+@Composable
+internal fun CompactGroupPill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = LocalAccent.current
+    TvSurface(
+        onClick = onClick,
+        modifier = modifier.height(28.dp),
+        shape = RoundedCornerShape(14.dp),
+        container = if (selected) accent.copy(alpha = 0.28f) else TvColors.surfaceHigh,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+            color = if (selected) accent else TvColors.textDim,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 10.dp),
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -388,6 +416,7 @@ internal fun HongguoSeasonPicker(
     currentSeriesId: String,
     onSelect: (Season) -> Unit,
     modifier: Modifier = Modifier,
+    columns: Int? = null,
 ) {
     if (seasons.size <= 1) return
     val groupCount = (seasons.size + HONGGUO_SEASON_GROUP_SIZE - 1) / HONGGUO_SEASON_GROUP_SIZE
@@ -397,49 +426,86 @@ internal fun HongguoSeasonPicker(
     val safeGroup = selectedGroup.coerceIn(0, (groupCount - 1).coerceAtLeast(0))
     val start = safeGroup * HONGGUO_SEASON_GROUP_SIZE
     val end = minOf(start + HONGGUO_SEASON_GROUP_SIZE, seasons.size)
+    val visible = (start until end).map { it to seasons[it] }
     val accent = LocalAccent.current
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (groupCount > 1) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-                modifier = Modifier.fillMaxWidth().focusRestorer(),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                itemsIndexed(List(groupCount) { it }, key = { _, g -> "season-group-$g" }) { _, g ->
+                for (g in 0 until groupCount) {
                     val gStart = g * HONGGUO_SEASON_GROUP_SIZE + 1
                     val gEnd = minOf((g + 1) * HONGGUO_SEASON_GROUP_SIZE, seasons.size)
-                    PillButton(
+                    CompactGroupPill(
                         text = "$gStart-${gEnd}季",
-                        onClick = { selectedGroup = g },
                         selected = g == safeGroup,
+                        onClick = { selectedGroup = g },
                     )
                 }
             }
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (i in start until end) {
-                val season = seasons[i]
-                val isCurrent = season.seriesId == currentSeriesId || (currentSeriesId.isBlank() && season.current)
-                val label = hongguoSeasonCellLabel(season, i)
-                TvSurface(
-                    onClick = { onSelect(season) },
-                    modifier = Modifier.height(44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    container = if (isCurrent) accent.copy(alpha = 0.3f) else TvColors.surfaceHigh,
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (season.upcoming && !isCurrent) TvColors.textDim else TvColors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
-                    )
+        if (columns != null && columns > 0) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                visible.chunked(columns).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for ((idx, season) in row) {
+                            val isCurrent = season.seriesId == currentSeriesId || (currentSeriesId.isBlank() && season.current)
+                            val label = hongguoSeasonCellLabel(season, idx)
+                            TvSurface(
+                                onClick = { onSelect(season) },
+                                modifier = Modifier.weight(1f).height(40.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                container = if (isCurrent) accent.copy(alpha = 0.3f) else TvColors.surfaceHigh,
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                    color = if (season.upcoming && !isCurrent) TvColors.textDim else TvColors.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 3.dp),
+                                )
+                            }
+                        }
+                        repeat(columns - row.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for ((idx, season) in visible) {
+                    val isCurrent = season.seriesId == currentSeriesId || (currentSeriesId.isBlank() && season.current)
+                    val label = hongguoSeasonCellLabel(season, idx)
+                    TvSurface(
+                        onClick = { onSelect(season) },
+                        modifier = Modifier.height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        container = if (isCurrent) accent.copy(alpha = 0.3f) else TvColors.surfaceHigh,
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                            color = if (season.upcoming && !isCurrent) TvColors.textDim else TvColors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
+                        )
+                    }
                 }
             }
         }
