@@ -768,24 +768,8 @@ func TestExtEnhanceSettingsPersistenceAndMpvArgs(t *testing.T) {
 		t.Fatalf("expand ext-adv: %v", err)
 	}
 	tt.Frame()
-	// Scroll the settings body down enough to bring the three TV enhancement rows into view.
-	clickAfterScroll := func(label string) {
-		t.Helper()
-		for range 40 {
-			err := tt.Click(label)
-			if err == nil {
-				return
-			}
-			if msg := err.Error(); !strings.Contains(msg, "outside the window") && !strings.Contains(msg, "no visible area") {
-				t.Fatal(err)
-			}
-			tt.Scroll(640, 420, 0, 100)
-			tt.Frame()
-		}
-		t.Fatalf("could not scroll %q into view", label)
-	}
 	for _, label := range []string{"画质超分", "清晰增强", "120 帧"} {
-		clickAfterScroll(label)
+		clickScrolled(t, tt, label)
 		tt.Frame()
 	}
 	want := extEnhance{Upscale: "hq", Picture: "vivid", Interp: "120"}

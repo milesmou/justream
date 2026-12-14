@@ -1610,6 +1610,21 @@ func (a *app) tvChannelRows(c *ui.Context, row func(string, string, func())) {
 			a.tvOpenSubDialog()
 		}
 	})
+	row("自定义弹幕源", "弹弹play 兼容服务地址或 XML / JSON 直链，留空清除", func() {
+		if !t.dmSourceEdited {
+			t.dmSourceDraft = t.state.DanmakuSource
+		}
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			field, in := tvFieldOpts(c, "tv-dm-source", &t.dmSourceDraft, &t.dmSourceBox, "弹幕源地址", false)
+			field.Width(186)
+			if in.Changed() {
+				t.dmSourceEdited = true
+			}
+			if ui.Button(c.Key("tv-dm-save"), tl("保存弹幕源")).Clicked() || in.Submitted() {
+				a.tvSaveDanmakuSource(t)
+			}
+		})
+	})
 	row("MyTV 去除插播广告", "跳过点播视频里插入的几秒广告，下一集起生效", func() {
 		on := t.state.AdsFiltered()
 		if ui.Switch(c.Key("tv-set-ads"), &on).Label(tl("去除插播广告开关")).Changed() {

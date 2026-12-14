@@ -562,12 +562,13 @@ func (a *app) pluginSearchList(c *ui.Context) {
 		return
 	}
 
-	if a.hub == nil || len(a.hub.Searches(1)) == 0 {
+	history := a.searchHistory(p.hubSource())
+	if len(history.Searches(1)) == 0 {
 		return
 	}
 	ui.Column(c.Key(prefix+"-recent-list")).Absolute().Top(top).Left(left).Width(width).Padding(10, 8).Gap(4).Radius(10).
 		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).ZIndex(60).Children(func() {
-		a.hubRecentRows(c, func(w string) {
+		a.hubRecentRows(c, history, func(w string) {
 			p.searchQuery = w
 			a.pluginSearchFor(p, w)
 		})

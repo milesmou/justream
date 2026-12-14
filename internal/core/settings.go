@@ -58,8 +58,9 @@ type Settings struct {
 	// PreferredQuality is the definition (a qualityRank name) a Douyin or
 	// TikTok video plays in unless picked in the player; empty is 智能.
 	// TVBox lines, 人人视频 and live rooms have qualities of their own.
-	PreferredQuality string `json:"preferredQuality"`
-	BiliAudioQuality string `json:"biliAudioQuality"`
+	PreferredQuality  string `json:"preferredQuality"`
+	HongguoResolution int    `json:"hongguoResolution"`
+	BiliAudioQuality  string `json:"biliAudioQuality"`
 	// HiddenModes lists platforms the user chose to hide; at least one mode in
 	// AllModes always remains visible.
 	HiddenModes []Mode `json:"hiddenModes,omitempty"`
@@ -211,6 +212,11 @@ func (st *settingsStore) Patch(patch []byte) (old, cur Settings, err error) {
 	}
 	if _, ok := qualityRank[next.PreferredQuality]; next.PreferredQuality != "" && !ok {
 		return old, old, errBadRequest("未知分辨率：" + next.PreferredQuality)
+	}
+	switch next.HongguoResolution {
+	case 0, 360, 480, 540, 720, 1080:
+	default:
+		return old, old, errBadRequest("未知红果分辨率")
 	}
 	if !bili.ValidAudioTier(next.BiliAudioQuality) {
 		return old, old, errBadRequest("未知 B 站音质：" + next.BiliAudioQuality)

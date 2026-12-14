@@ -2,6 +2,7 @@ package bili
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,78 @@ import (
 	"testing"
 	"time"
 )
+
+func TestDynamicDrawOpusBody(t *testing.T) {
+	const id = "1281589037558136837"
+	const title = "流形理论 | 特惠礼包"
+	const lines = "\n全新S级角色「妮夏」即将登场！我们为鉴定师带来了「流形理论」特惠礼包一览。\n*更多礼包详情，鉴定师可于版本更新后前往游戏内查看。"
+	const text = "#绯愿的终幕曲# #异环妮夏# #异环#" + lines
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/x/frontend/finger/spi":
+			w.Write([]byte(`{"code":0,"data":{"b_3":"B3","b_4":"B4"}}`))
+		case "/x/web-interface/nav":
+			w.Write([]byte(`{"code":-101,"data":{"wbi_img":{"img_url":"https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}`))
+		case "/x/polymer/web-dynamic/v1/feed/all", "/x/polymer/web-dynamic/v1/feed/space":
+			if strings.HasSuffix(r.URL.Path, "/space") && r.FormValue("w_rid") == "" {
+				w.Write([]byte(`{"code":-352}`))
+				return
+			}
+			major := `{"type":"MAJOR_TYPE_DRAW","draw":{"id":"418738527","items":[{"src":"//i0.hdslb.com/long.jpg"}]},"opus":null}`
+			if strings.Contains(r.FormValue("features"), "itemOpusStyle") && r.FormValue("offset") == "" {
+				major = fmt.Sprintf(`{"type":"MAJOR_TYPE_OPUS","opus":{
+					"title":%q,"summary":{"text":%q},
+					"pics":[{"url":"//i0.hdslb.com/long.jpg","width":750,"height":6210}]}}`, title, text+"\n")
+			}
+			fmt.Fprintf(w, `{"code":0,"data":{"items":[{"id_str":%q,"type":"DYNAMIC_TYPE_DRAW",
+				"basic":{"comment_id_str":"418738527","comment_type":11},
+				"modules":{"module_author":{"name":"异环"},"module_dynamic":{"desc":null,"major":%s}}}]}}`, id, major)
+		case "/x/polymer/web-dynamic/v1/opus/detail":
+			if r.FormValue("id") != id {
+				t.Error("wrong opus id")
+			}
+			fmt.Fprintf(w, `{"code":0,"data":{"item":{"modules":[{"module_title":{"text":%q}},{"module_content":{"paragraphs":[
+				{"text":{"nodes":[{"rich":{"text":"#绯愿的终幕曲#"}},{"word":{"words":" "}},
+					{"rich":{"text":"#异环妮夏#"}},{"word":{"words":" "}},{"rich":{"text":"#异环#"}},{"word":{"words":%q}}]}},
+				{"pic":{"pics":[{"url":"//i0.hdslb.com/long.jpg","width":750,"height":6210}]}}
+			]}}]}}}`, title, lines)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL, HTTPClient: srv.Client()})
+	c.SetSession(Session{SESSDATA: "s", BiliJCT: "j", DedeUserID: "77"})
+	for _, q := range []DynamicQuery{
+		{All: true, IncludeText: true},
+		{All: true, IncludeText: true, Space: true, MID: 3546636978489848},
+		{All: true, IncludeText: true, Offset: "legacy"},
+	} {
+		page, err := c.DynamicVideos(t.Context(), q)
+		if err != nil || len(page.Items) != 1 {
+			t.Errorf("feed %+v: %v", q, err)
+			continue
+		}
+		post := page.Items[0].Dynamic
+		if q.Offset == "" && (post.Title != title || post.Text != text) {
+			t.Errorf("preview: %q %q", page.Items[0].Title, post.Text)
+		}
+		body, err := c.PostBody(t.Context(), post.BodyRef)
+		if err != nil || post.CommentOID != 418738527 || body.Title != title || len(body.Blocks) != 2 ||
+			body.Blocks[1].Kind != "image" || body.Blocks[1].Ratio != float32(750)/6210 ||
+			len(body.Images) != 1 || body.Images[0] != "https://i0.hdslb.com/long.jpg" {
+			t.Errorf("draw %+v: %+v %v", q, body, err)
+			continue
+		}
+		var got string
+		for _, run := range body.Blocks[0].Runs {
+			got += run.Text
+		}
+		if got != text {
+			t.Errorf("body text = %q", got)
+		}
+	}
+}
 
 func TestDynamicForwardOpusBody(t *testing.T) {
 	const original = "1278163794697125911"

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -978,93 +979,79 @@ func TestCompanionLaunchFailures(t *testing.T) {
 }
 
 func TestCompanionPendingInitRetry(t *testing.T) {
-	oldDelay := spiderPendingRetryDelay
-	spiderPendingRetryDelay = time.Millisecond
-	t.Cleanup(func() { spiderPendingRetryDelay = oldDelay })
+	synctest.Test(t, func(t *testing.T) {
+		c := newCompanionClient(t, Config{})
+		c.ConfigureCompanion("", "", "http://companion.test")
+		site := Site{Key: "Douban", Name: "🍪┃片单┃精选", Type: SiteSpider, API: "csp_PianDan"}
+		var calls []map[string]string
+		ready := time.Now().Add(9 * time.Second)
+		failure := `{"code":-1,"stage":"init","error":"站点暂不可用","detail":"站点组件尚未就绪，请稍后重试"}`
+		c.companionHTTP().Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			status, data := http.StatusOK, `{"status":"ok"}`
+			if r.URL.Path == "/spider/call" {
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					return nil, err
+				}
+				calls = append(calls, body)
+				if time.Now().Before(ready) {
+					status, data = http.StatusInternalServerError, failure
+				} else {
+					data = okData(`{"class":[{"type_id":"db_trend","type_name":"综合热榜"}],"list":[{"vod_id":"1","vod_name":"测试片"}]}`)
+				}
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(data))}, nil
+		})
 
-	var mu sync.Mutex
-	var calls []map[string]string
-	failUntil := 1
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/health":
-			io.WriteString(w, `{"status":"ok","version":"1.0.0","javaVersion":"21.0.13","port":1}`)
-		case "/spider/call":
-			var body map[string]string
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			calls = append(calls, body)
-			n := len(calls)
-			limit := failUntil
-			mu.Unlock()
-			if body["siteKey"] == "callerr" {
-				w.WriteHeader(http.StatusInternalServerError)
-				io.WriteString(w, `{"code":-1,"stage":"call","error":"站点暂不可用","detail":"V2 error 4612"}`)
-				return
-			}
-			if n <= limit {
-				w.WriteHeader(http.StatusInternalServerError)
-				io.WriteString(w, `{"code":-1,"stage":"init","error":"站点暂不可用","detail":"站点组件尚未就绪，请稍后重试"}`)
-				return
-			}
-			io.WriteString(w, okData(`{"class":[{"type_id":"db_trend","type_name":"综合热榜"}],"list":[{"vod_id":"1","vod_name":"测试片"}]}`))
+		// The JVM is healthy but the catalog still returns __host_pending__ after 4s.
+		ctx := context.Background()
+		home, err := c.Home(ctx, site)
+		if err != nil || len(home.Categories) != 1 || home.Categories[0].ID != "db_trend" {
+			t.Fatalf("cold catalog: %+v, %v", home, err)
 		}
-	}))
-	defer srv.Close()
+		if len(calls) < 2 || calls[0]["rpcId"] == calls[1]["rpcId"] || calls[0]["timeoutMs"] == calls[1]["timeoutMs"] {
+			t.Fatalf("expected fresh RPCs sharing one timeout: %v", calls)
+		}
 
-	c := newCompanionClient(t, Config{})
-	c.ConfigureCompanion("", "", srv.URL)
-	ctx := context.Background()
+		// Even without a caller deadline, a permanently unavailable catalog is bounded.
+		ready = time.Now().Add(time.Hour)
+		for _, limit := range []time.Duration{companionCallTimeout, 500 * time.Millisecond} {
+			calls = nil
+			start := time.Now()
+			callCtx := ctx
+			if limit < companionCallTimeout {
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithTimeout(ctx, limit)
+				defer cancel()
+			}
+			_, err := c.Home(callCtx, site)
+			if err == nil || !strings.Contains(err.Error(), "尚未就绪") || time.Since(start) >= limit {
+				t.Fatalf("pending after %s (limit %s): %v", time.Since(start), limit, err)
+			}
+		}
 
-	// Succeeds on the second attempt with a fresh rpcId after transient pending init.
-	moyu := Site{Key: "Douban", Name: "片单", Type: SiteSpider, API: "csp_PianDan"}
-	home, err := c.Home(ctx, moyu)
-	if err != nil {
-		t.Fatalf("Home after pending init failed: %v", err)
-	}
-	if len(home.Categories) != 1 || home.Categories[0].ID != "db_trend" {
-		t.Fatalf("home = %+v", home)
-	}
-	mu.Lock()
-	if len(calls) != 2 || calls[0]["rpcId"] == calls[1]["rpcId"] {
-		t.Fatalf("expected 2 attempts with distinct rpcIds, got %v", calls)
-	}
-	calls = nil
-	failUntil = 10
-	mu.Unlock()
+		calls = nil
+		cancelCtx, cancel := context.WithCancel(ctx)
+		time.AfterFunc(time.Second, cancel)
+		if _, err := c.Home(cancelCtx, site); !errors.Is(err, context.Canceled) || len(calls) != 1 {
+			t.Fatalf("cancelled pending: %v (%d calls)", err, len(calls))
+		}
 
-	// Exhausting retries surfaces the pending-init error instead of looping forever.
-	if _, err := c.Home(ctx, moyu); err == nil || !strings.Contains(err.Error(), "尚未就绪") {
-		t.Fatalf("exhausted retry err = %v", err)
-	}
-	mu.Lock()
-	if len(calls) != 1+spiderPendingMaxRetries {
-		t.Fatalf("exhausted attempts = %d, want %d", len(calls), 1+spiderPendingMaxRetries)
-	}
-	calls = nil
-	mu.Unlock()
-
-	// Non-init errors and playerContent must not retry.
-	if _, err := c.Home(ctx, Site{Key: "callerr", Name: "摆烂", Type: SiteSpider, API: "csp_App88"}); err == nil || !strings.Contains(err.Error(), "V2 error 4612") {
-		t.Fatalf("non-init err = %v", err)
-	}
-	if _, err := c.Play(ctx, moyu, "f", "1"); err == nil || !strings.Contains(err.Error(), "尚未就绪") {
-		t.Fatalf("play pending err = %v", err)
-	}
-	mu.Lock()
-	if len(calls) != 2 {
-		t.Fatalf("expected 1 call each for callerr + play, got %d", len(calls))
-	}
-	calls = nil
-	mu.Unlock()
-
-	// A caller deadline too tight to sleep returns the spider error instead of DeadlineExceeded.
-	spiderPendingRetryDelay = 2 * time.Second
-	tightCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	if _, err := c.Home(tightCtx, moyu); err == nil || errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "尚未就绪") {
-		t.Fatalf("tight deadline err = %v", err)
-	}
+		// Don't repeat playback or permanent spider errors.
+		calls = nil
+		if _, err := c.Play(ctx, site, "f", "1"); err == nil || !strings.Contains(err.Error(), "尚未就绪") {
+			t.Fatalf("play pending: %v", err)
+		}
+		failure = `{"code":-1,"stage":"call","error":"站点暂不可用","detail":"V2 error 4612"}`
+		if _, err := c.Home(ctx, site); err == nil || !strings.Contains(err.Error(), "V2 error 4612") || len(calls) != 2 {
+			t.Fatalf("permanent error: %v (%d calls)", err, len(calls))
+		}
+		calls = nil
+		failure = `{"code":-1,"stage":"runtime_unsupported","error":"站点暂不可用","detail":"Fish 原生库版本尚未验证，无法解密配置"}`
+		if _, err := c.Home(ctx, site); err == nil || !strings.Contains(err.Error(), "原生库版本尚未验证") || len(calls) != 1 {
+			t.Fatalf("unsupported engine: %v (%d calls)", err, len(calls))
+		}
+	})
 }
 
 func TestCompanionPackageVersionAndOutdatedHint(t *testing.T) {

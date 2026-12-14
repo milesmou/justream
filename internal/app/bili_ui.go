@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
+	"douyin/internal/hub"
 )
 
 const (
@@ -560,13 +561,14 @@ func (a *app) biliSearchList(c *ui.Context) {
 		return
 	}
 
-	hasRecent := a.hub != nil && len(a.hub.Searches(1)) > 0
+	history := a.searchHistory(hub.Bili)
+	hasRecent := len(history.Searches(1)) > 0
 	if len(b.hot) == 0 && !hasRecent {
 		return
 	}
 	ui.Column(c.Key("bili-hot-list")).Absolute().Top(top).Left(left).Width(width).Padding(10, 8).Gap(4).Radius(10).
 		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).ZIndex(60).Children(func() {
-		a.hubRecentRows(c, func(w string) {
+		a.hubRecentRows(c, history, func(w string) {
 			a.query = w
 			a.biliSearch(w)
 		})

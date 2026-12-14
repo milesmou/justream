@@ -319,6 +319,21 @@ func contractFixtures() map[string]any {
 			Path:  "/data/user/0/com.tv.justream/cache/core/update/1/justream-tv-0.2.91-arm64-v8a.apk",
 			Error: "",
 		},
+		"pluginMarketResponse": map[string]any{
+			"plugins": []MarketPlugin{
+				{
+					ID: "dongpian", Label: "懂片帝", Description: "聚合影视与 AI 找片", Author: "MyDouyin Official",
+					Version: "0.2.0", InstalledVersion: "0.1.0", State: MarketUpdateAvailable, Group: "vod_drama",
+					AccentColor: "#6366F1", Capabilities: []string{"search", "ai_search"}, Tags: []string{"官方精选"},
+					Official: true, IconURL: "/api/v1/modes/dongpian/icon",
+				},
+				{ID: "radio", Label: "网络电台", Version: "0.1.0", State: MarketNotInstalled, Capabilities: []string{}, Tags: []string{}},
+			},
+		},
+		"aiSearchResponse": map[string]any{
+			"answer": "推荐《三体》",
+			"items":  []MediaCard{card},
+		},
 		"suggestResponse": map[string]any{
 			"suggestions": []string{"三体"},
 			"hot":         []string{"热门"},

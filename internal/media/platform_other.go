@@ -16,8 +16,8 @@ const (
 	fragStartHold = 0    // ms
 )
 
-// SupportsHEVCHardware reports true: every Android TV SoC since 2015 decodes
-// HEVC in hardware.
+// SupportsHEVCHardware reports true: every Android TV SoC since 2015 and every
+// iOS 17+ device/simulator decodes hvc1 HEVC natively in AVFoundation/ExoPlayer.
 func SupportsHEVCHardware() bool { return true }
 
 // SupportsAV1Hardware reports false: few TV boxes decode AV1 in hardware,

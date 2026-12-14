@@ -47,6 +47,7 @@ type Client struct {
 	savedCookies []byte       // last JSON written to cookies.json, to skip unchanged writes
 	web          Web          // the app's Douyin page, which writes go through (write.go)
 	imSeq        atomic.Int32 // the IM requests' sequence
+	imRefreshFor string       // session whose next manual send needs fresh identity, under writeGate
 	refresh      atomic.Int32 // the feed's page, which two lists of it share
 	// replyPageUntil holds a UnixNano deadline while Replies routes through
 	// pageGet, and reads Douyin holds back for verification go to the page:
@@ -2408,9 +2409,11 @@ func (c *Client) Followers(secUID string) Pager[User] {
 
 // CommentPic is a picture or sticker carried by a comment.
 type CommentPic struct {
-	Thumb   string // medium or thumbnail URL for the comment list
-	Origin  string // full-resolution (or animated) URL for viewing
-	Sticker bool
+	Thumb                 string // medium or thumbnail URL for the comment list
+	Origin                string // full-resolution (or animated) URL for viewing
+	Sticker               bool
+	StickerID, StickerURI string
+	StickerType           int
 }
 
 // Full returns Origin if present, otherwise Thumb.
@@ -2458,10 +2461,7 @@ type comment struct {
 		Thumb  addr `json:"thumb_url"`
 		Origin addr `json:"origin_url"`
 	} `json:"image_list"`
-	Sticker *struct {
-		Static  addr `json:"static_url"` // a GIF, animated or not
-		Animate addr `json:"animate_url"`
-	}
+	Sticker *DMSticker
 }
 
 func (x comment) comment() Comment {
@@ -2476,10 +2476,11 @@ func (x comment) comment() Comment {
 		}
 	}
 	if x.Sticker != nil {
-		thumb := firstNonEmpty(x.Sticker.Static.first(), x.Sticker.Animate.first())
-		origin := firstNonEmpty(x.Sticker.Animate.first(), thumb)
+		s := x.Sticker
+		static, animated := firstNonEmpty(s.Static.URLs...), firstNonEmpty(s.Animated.URLs...)
+		thumb, origin := firstNonEmpty(static, animated), firstNonEmpty(animated, static)
 		if thumb != "" {
-			cm.Pics = append(cm.Pics, CommentPic{Thumb: thumb, Origin: origin, Sticker: true})
+			cm.Pics = append(cm.Pics, CommentPic{Thumb: thumb, Origin: origin, Sticker: true, StickerID: s.stickerID(), StickerURI: s.Static.URI, StickerType: s.StickerType})
 		}
 	}
 	return cm

@@ -15,6 +15,7 @@ import (
 
 	"douyin/internal/fq"
 	"douyin/internal/hg"
+	"douyin/internal/hub"
 )
 
 const (
@@ -299,7 +300,8 @@ func (a *app) fqSearchList(c *ui.Context) {
 	}
 	query := a.fqQuery()
 	q := strings.TrimSpace(*query)
-	hasRecent := len(a.hub.Searches(1)) > 0
+	history := a.searchHistory(hub.Fanqie)
+	hasRecent := len(history.Searches(1)) > 0
 	if q == "" && !hasRecent {
 		return
 	}
@@ -313,7 +315,7 @@ func (a *app) fqSearchList(c *ui.Context) {
 	ui.Column(c.Key("fq-sug-list")).Absolute().Top(top).Left(left).Width(width).Padding(8, 6).Radius(10).
 		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).ZIndex(60).Children(func() {
 		if q == "" {
-			a.hubRecentRows(c, func(w string) {
+			a.hubRecentRows(c, history, func(w string) {
 				*query = w
 				a.fqSearch(w)
 			})

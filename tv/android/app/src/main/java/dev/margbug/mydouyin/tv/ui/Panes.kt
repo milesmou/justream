@@ -678,6 +678,7 @@ internal fun nextBiliAudioTier(tier: String) = cycle(biliAudioTiers.keys.toList(
 
 /** Settings.PreferredQuality's values (internal/core qualityRank), "" for 自动 (Douyin's 智能). */
 private val PREFERRED_QUALITIES = listOf("", "4K", "2K", "1080P", "720P", "540P")
+private val HONGGUO_RESOLUTIONS = listOf(0, 1080, 720, 540, 480, 360)
 
 internal enum class SettingsCategory(val title: String) {
     GENERAL("通用与播放"),
@@ -967,6 +968,15 @@ private fun LazyListScope.platformAccountSettingsItems(
                 SettingRow("TikTok 地区", s.tiktokRegion) {
                     set { it.copy(tiktokRegion = cycle(listOf("US", "JP", "GB", "SG", "TW", "KR", "DE"), it.tiktokRegion)) }
                 }
+            }
+        }
+    }
+    if (Mode.HONGGUO !in hidden) {
+        item { SettingsHeader("红果短剧") }
+        item {
+            val label = if (s.hongguoResolution == 0) "自动" else "${s.hongguoResolution}p"
+            SettingRow("红果偏好分辨率", label) {
+                set { it.copy(hongguoResolution = cycle(HONGGUO_RESOLUTIONS, it.hongguoResolution)) }
             }
         }
     }

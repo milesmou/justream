@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/hub"
 	"douyin/internal/yt"
 )
 
@@ -175,7 +176,8 @@ func (a *app) ytSearchList(c *ui.Context) {
 		return
 	}
 	q := strings.TrimSpace(a.query)
-	hasRecent := a.hub != nil && len(a.hub.Searches(1)) > 0
+	history := a.searchHistory(hub.YouTube)
+	hasRecent := len(history.Searches(1)) > 0
 	if q == "" && !hasRecent {
 		return
 	}
@@ -196,7 +198,7 @@ func (a *app) ytSearchList(c *ui.Context) {
 	ui.Column(c.Key("yt-sug-list")).Absolute().Top(top).Left(left).Width(width).Padding(8, 6).Radius(10).
 		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).ZIndex(60).Children(func() {
 		if q == "" {
-			a.hubRecentRows(c, func(w string) {
+			a.hubRecentRows(c, history, func(w string) {
 				a.query = w
 				a.ytSearch(w)
 			})

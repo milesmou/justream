@@ -288,6 +288,7 @@ type PlaySession struct {
 	AspectRatio         float64           `json:"aspectRatio"`
 	StreamURL           string            `json:"streamUrl"`
 	StreamType          string            `json:"streamType"` // hls dash progressive
+	VideoCodec          string            `json:"videoCodec,omitempty"`
 	Headers             map[string]string `json:"headers"`
 	AudioURL            string            `json:"audioUrl"`
 	VolumeGain          float64           `json:"volumeGain,omitempty"`

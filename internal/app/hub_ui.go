@@ -202,14 +202,26 @@ func hubRecentChipStyle(source hub.Source, src ui.Color, hovered bool) (bg, bord
 	return base.Mix(src, tint), src.Alpha(bdAlpha)
 }
 
-// hubRecentRows lists, for an empty search box, the recent searches every
-// mode shares as wrapping color-coded chips (#545). pick runs a chosen word
-// in this mode.
-func (a *app) hubRecentRows(c *ui.Context, pick func(string)) {
-	if a.hub == nil {
-		return
+func (a *app) searchHistory(src hub.Source) hub.SearchHistory {
+	return hub.SearchHistory{Log: a.hub, Source: src, Isolated: a.isolatedSearch}
+}
+
+func (a *app) toggleSearchIsolation(src hub.Source) {
+	if a.isolatedSearch[src] {
+		delete(a.isolatedSearch, src)
+	} else {
+		if a.isolatedSearch == nil {
+			a.isolatedSearch = make(map[hub.Source]bool)
+		}
+		a.isolatedSearch[src] = true
 	}
-	recent := a.hub.Searches(hubRecentExpandedLimit)
+	a.hubUI.recentExpanded = false
+	a.saveSettings()
+}
+
+// hubRecentRows shows recent searches as wrapping color-coded chips (#545).
+func (a *app) hubRecentRows(c *ui.Context, history hub.SearchHistory, pick func(string)) {
+	recent := history.Searches(hubRecentExpandedLimit)
 	if len(recent) == 0 {
 		a.hubUI.recentExpanded = false
 		return
@@ -225,9 +237,13 @@ func (a *app) hubRecentRows(c *ui.Context, pick func(string)) {
 
 	ui.Row(c.Key("hub-recent-head")).Margin(2, 8, 2, 8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, tl("搜索历史")).FontSize(12).FontWeight(600).TextColor(pal.faint).Grow(1)
+		isolated := a.isolatedSearch[history.Source]
+		hubPressText(c, "hub-recent-isolate", onOff(isolated, "本模式独立", "跨模式共享"), onOff(isolated, "关闭独立搜索历史", "开启独立搜索历史"), func() {
+			a.toggleSearchIsolation(history.Source)
+		})
 		hubPressText(c, "hub-recent-clear", "清空", "清空搜索历史", func() {
 			a.hubUI.recentExpanded = false
-			a.hub.ForgetSearch("")
+			history.ForgetSearch("")
 		})
 	})
 	ui.Row(c.Key("hub-recent-chips")).Wrap().Gap(6).Padding(4, 8, 8, 8).AlignItems(ui.Center).Children(func() {
@@ -257,7 +273,7 @@ func (a *app) hubRecentRows(c *ui.Context, pick func(string)) {
 				}
 				x.HandleInput(func(ev ui.InputEvent) bool {
 					if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
-						a.hub.ForgetSearch(text)
+						history.ForgetSearch(text)
 						return true
 					}
 					return false
@@ -342,6 +358,7 @@ type hubUIState struct {
 	clearFor hub.Source
 
 	recentExpanded bool
+	isolationOpen  bool
 
 	query     string
 	sections  []hub.Section       // one per source searched, in hub.Sources order

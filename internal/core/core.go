@@ -58,6 +58,9 @@ type Core struct {
 	plugins     *plugin.Registry
 	ownsPlugins bool
 
+	marketMu sync.Mutex
+	market   []plugin.MarketItem // the last market fetched, for installs by id
+
 	modesMu     sync.Mutex
 	modes       map[Mode]*lazyMode
 	pluginModes map[Mode]plugin.Manifest

@@ -7,12 +7,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import androidx.core.view.drawToBitmap
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.image.CoverImages
@@ -29,6 +30,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
+
+// Legacy Compose's captureToImage waits for a window redraw on Robolectric's paused main looper.
+internal fun SemanticsNodeInteraction.renderedPixel(x: Int, y: Int): Color {
+    val node = fetchSemanticsNode()
+    val bitmap = (node.root as ViewRootForTest).view.drawToBitmap()
+    val bounds = node.boundsInRoot
+    return Color(bitmap.getPixel(bounds.left.toInt() + x, bounds.top.toInt() + y))
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -94,11 +103,11 @@ class CoverFallbackTest {
                 assertEquals("$path&format=jpeg", retry.path)
                 assertEquals("image/webp,image/jpeg,image/png;q=0.9", retry.getHeader("Accept"))
                 val node = compose.onNodeWithTag("cover")
-                assertEquals(placeholder, node.captureToImage().toPixelMap()[10, 10])
+                assertEquals(placeholder, node.renderedPixel(10, 10))
                 server.enqueue(MockResponse().setHeader("Content-Type", "image/jpeg").setBody(jpeg))
                 compose.waitUntil(5_000) {
                     ShadowLooper.idleMainLooper()
-                    val pixel = node.captureToImage().toPixelMap()[10, 10]
+                    val pixel = node.renderedPixel(10, 10)
                     pixel.green > 0.95f && pixel.red < 0.05f && pixel.blue < 0.05f
                 }
                 assertEquals(2, server.requestCount)

@@ -896,10 +896,7 @@ export async function resolvePlayable(token: string, _preferredProviderId: strin
 		t.Fatalf("novavod search: st=%d sp=%+v", st, sp)
 	}
 
-	// 5. Removing novavod unmounts the mode and unregisters the hub source; builtin dongpian cannot be deleted.
-	if st := call(t, c, "DELETE", "/api/v1/plugins/dongpian", nil, nil); st != http.StatusBadRequest {
-		t.Fatalf("DELETE builtin dongpian status = %d, want 400", st)
-	}
+	// 5. Removing novavod unmounts the mode and unregisters the hub source.
 	if st := call(t, c, "DELETE", "/api/v1/plugins/novavod", nil, nil); st != http.StatusOK {
 		t.Fatalf("DELETE /api/v1/plugins/novavod status = %d", st)
 	}

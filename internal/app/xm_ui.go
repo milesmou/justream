@@ -2704,7 +2704,8 @@ func (a *app) xmSearchList(c *ui.Context) {
 		return
 	}
 	q := strings.TrimSpace(a.query)
-	hasRecent := a.hub != nil && len(a.hub.Searches(1)) > 0
+	history := a.searchHistory(hub.Ximalaya)
+	hasRecent := len(history.Searches(1)) > 0
 	hasHot := len(x.hotWords) > 0
 	if q == "" && !hasRecent && !hasHot {
 		return
@@ -2745,7 +2746,7 @@ func (a *app) xmSearchList(c *ui.Context) {
 			})
 		}
 		if q == "" && hasRecent {
-			a.hubRecentRows(c, func(w string) {
+			a.hubRecentRows(c, history, func(w string) {
 				a.query = w
 				a.xmSearch(w)
 			})

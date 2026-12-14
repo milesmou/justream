@@ -7,11 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -71,6 +70,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26], qualifiers = "w960dp-h540dp-land-xhdpi")
 class BiliLongPlayerCommentsTest {
@@ -438,7 +438,7 @@ class BiliLongPlayerCommentsTest {
             val second = composeRule.onNodeWithContentDescription("评论图片 2 / 2")
             composeRule.waitUntil(5_000) {
                 ShadowLooper.idleMainLooper()
-                val pixel = second.captureToImage().toPixelMap()[30, 30]
+                val pixel = second.renderedPixel(30, 30)
                 pixel.green > 0.95f && pixel.red < 0.05f
             }
             second.performTouchInput { click() }

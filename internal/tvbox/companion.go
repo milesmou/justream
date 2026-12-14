@@ -43,16 +43,16 @@ const (
 	companionExitWait       = 2500 * time.Millisecond
 	companionCancelWait     = 2 * time.Second
 	companionHealthWait     = 5 * time.Second
-	spiderPendingMaxRetries = 2
+	spiderPendingMaxRetries = 2 // non-home catalog calls
+	spiderPendingRetryDelay = 2 * time.Second
 	maxCompanionZipBytes    = 1 << 30
 	maxCompanionUnpacked    = 2 << 30
 	companionLogLines       = 20
 )
 
 var (
-	companionReadyRe        = regexp.MustCompile(`\[COMPANION_READY\]\s*PORT=(\d+)`)
-	engineSourceVersionRe   = regexp.MustCompile(`(?i)\bxiugou-tv\s+v([0-9]+(?:\.[0-9]+)*)\b`)
-	spiderPendingRetryDelay = 2 * time.Second
+	companionReadyRe      = regexp.MustCompile(`\[COMPANION_READY\]\s*PORT=(\d+)`)
+	engineSourceVersionRe = regexp.MustCompile(`(?i)\bxiugou-tv\s+v([0-9]+(?:\.[0-9]+)*)\b`)
 )
 
 // engineManifestURL lists the official engine package of each platform, so
@@ -879,12 +879,14 @@ func (c *Client) spiderCall(ctx context.Context, site Site, method string, field
 	st := c.CompanionStatus()
 	localEngine := st.EngineDir != ""
 
-	for attempt := 0; attempt <= spiderPendingMaxRetries; attempt++ {
+	deadline := time.Now().Add(timeout)
+	delay := spiderPendingRetryDelay
+	for attempt := 0; ; attempt++ {
 		attemptTimeout := timeout
 		if dl, ok := ctx.Deadline(); ok {
 			rem := time.Until(dl)
 			if rem <= 0 {
-				return nil, ctx.Err()
+				return nil, context.DeadlineExceeded
 			}
 			if rem < attemptTimeout {
 				attemptTimeout = max(rem, time.Second)
@@ -918,15 +920,29 @@ func (c *Client) spiderCall(ctx context.Context, site Site, method string, field
 		if err := json.Unmarshal(data, &rep); err != nil {
 			return nil, fmt.Errorf("tvbox: %s 的 T3 引擎返回了无效 JSON：%w", site.Name, err)
 		}
-		if rep.Code.v != 0 {
-			if attempt < spiderPendingMaxRetries && isPendingSpiderInit(method, rep) && waitForSpiderRetry(ctx, spiderPendingRetryDelay) {
-				continue
+		if rep.Code.v == 0 {
+			return rep.payload(site)
+		}
+		if !isPendingSpiderInit(method, rep) || (method != "homeContent" && attempt >= spiderPendingMaxRetries) {
+			return nil, spiderError(site, method, rep, localEngine, st.PackageVersion)
+		}
+		if method == "homeContent" && attempt == 0 {
+			// The JVM can serve RPCs before the catalog is ready (__host_pending__).
+			// Allow one normal call budget for readiness, within the cold-start deadline.
+			var stop context.CancelFunc
+			ctx, stop = context.WithTimeout(ctx, min(time.Until(deadline), companionCallTimeout))
+			defer stop()
+		}
+		if !waitForSpiderRetry(ctx, delay) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
 			return nil, spiderError(site, method, rep, localEngine, st.PackageVersion)
 		}
-		return rep.payload(site)
+		if method == "homeContent" {
+			delay = min(delay*2, 8*time.Second)
+		}
 	}
-	return nil, fmt.Errorf("tvbox: %s 的 T3 爬虫 %s 失败：站点组件尚未就绪，请稍后重试", site.Name, method)
 }
 
 func spiderParams(site Site, method string, fields map[string]string, rpcID string, timeout time.Duration) map[string]string {
@@ -969,9 +985,6 @@ func isPendingSpiderInit(method string, rep spiderReply) bool {
 // returning false without sleeping when the caller's deadline cannot fit both
 // the pause and another call.
 func waitForSpiderRetry(ctx context.Context, delay time.Duration) bool {
-	if delay <= 0 {
-		return ctx.Err() == nil
-	}
 	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= delay+time.Second {
 		return false
 	}

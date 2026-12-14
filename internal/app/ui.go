@@ -774,6 +774,9 @@ func (a *app) view(c *ui.Context) {
 				a.topBar(c, p)
 				ui.Column(c.Key("main-body")).Grow(1).PaddingStart(a.pageLeft()).Children(func() {
 					if !p.plays() {
+						if p.query != "" && a.mode == modeDouyin {
+							a.searchHeader(c, p)
+						}
 						switch {
 						case p == a.picks:
 							a.tabsRow(c)
@@ -1058,7 +1061,8 @@ func (a *app) searchList(c *ui.Context) {
 		words = a.sugs
 	}
 	words = words[:min(10, len(words))]
-	hasRecent := a.hub != nil && len(a.hub.Searches(1)) > 0
+	history := a.searchHistory(a.shortVideoSource())
+	hasRecent := len(history.Searches(1)) > 0
 	if len(words) == 0 && !hasRecent {
 		return
 	}
@@ -1066,7 +1070,7 @@ func (a *app) searchList(c *ui.Context) {
 	ui.Column(c.Key("hot")).Absolute().Top(52).Left(left).Width(width).Padding(8, 6).Radius(12).
 		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).Children(func() {
 		if q == "" {
-			a.hubRecentRows(c, func(w string) {
+			a.hubRecentRows(c, history, func(w string) {
 				a.query = w
 				a.search(w)
 			})
@@ -1421,12 +1425,8 @@ func (a *app) topBar(c *ui.Context, p *page) {
 			if mine {
 				ui.Text(c, tl("我的")).FontSize(15).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(220)
 			} else if a.pages[0] != p || p.grid && p.playing {
-				ui.Text(c, tl(p.title)).FontSize(15).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(220)
-				if p.query != "" && !(p.grid && p.playing) { // 综合 as Douyin's search opens, or 视频 / 直播 (#358, #467)
-					tab := a.searchTabLabel(p)
-					if trSelect(c.Key("search-tab"), &tab, []string{"综合", "视频", "直播"}).Width(112).Label(tl("搜索分类")).Changed() {
-						a.setSearchTab(p, tab)
-					}
+				if p.query == "" || p.plays() || a.mode != modeDouyin {
+					ui.Text(c, tl(p.title)).FontSize(15).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(220)
 				}
 			} else { // a root, which the dock names: the mark, where 引力场 has it
 				a.brandSwitcher(c)
@@ -1552,6 +1552,9 @@ func (a *app) grid(c *ui.Context, p *page) {
 		inner -= 360 + 16
 	}
 	cols := max(2, int((inner+16)/(p.covers.minWidth()+16)))
+	if p.query != "" && a.mode == modeDouyin {
+		cols = a.searchColumns(p, cols)
+	}
 	colW := (inner - 16*float32(cols-1)) / float32(cols)
 	// 精选's first video spans span columns and two rows; the next ones take
 	// the rest of those two rows, side to a row.
@@ -1606,6 +1609,10 @@ func (a *app) grid(c *ui.Context, p *page) {
 			ui.Row(c.Key("grid-foot")).Padding(24, 0, 32, 0).Justify(ui.Center).Children(func() {
 				ui.Text(c, tl(text)).FontSize(12.5).TextColor(pal.faint)
 			})
+			return
+		}
+		if cols == 1 {
+			a.searchCard(c.Key(fmt.Sprint(row)), p, row, viewport)
 			return
 		}
 		if hasBig && row == 0 {
@@ -2179,7 +2186,12 @@ func (a *app) stage(c *ui.Context, p *page) {
 		}
 		now := c.Now()
 		px, py, over := box.PointerPosition()
-		overBar := over && bounds.H > 0 && py >= bounds.H-68
+		controls := ui.Local(box, "controls", func() ui.Handle { return ui.Handle{} })
+		barH := controls.Bounds(c).H
+		if barH == 0 {
+			barH = 62
+		}
+		overBar := over && bounds.H > 0 && py >= bounds.H-barH-6
 		overOverlay := over && !a.clear && a.stageHUD.overlayHovered
 		pinned := (!a.clear && (a.keepOverlay || s.descOpen)) || a.paused || a.dragging || a.listen || a.pipOn ||
 			a.qualityOpen || a.speedOpen || a.volumeOpen || a.dmSettingsOpen || a.subtitleOpen || a.chaptersOpen || a.scaleOpen || a.moreOpen || a.shareOpen ||
@@ -2274,7 +2286,7 @@ func (a *app) stage(c *ui.Context, p *page) {
 			if s.vp == nil {
 				subAt = s.at()
 			}
-			subBottom := float32(44 + 64)
+			subBottom := barH + 46
 			if !wantControls {
 				subBottom = 72
 			}
@@ -2331,21 +2343,41 @@ func (a *app) stage(c *ui.Context, p *page) {
 			if a.theater && a.stageTopOverlay(c, alpha, wantControls) {
 				overlayHovered = true
 			}
-			if a.caption(c, p, s, bounds.H, alpha, wantControls) {
-				overlayHovered = true
-			}
-			if !s.v.IsReplay() && a.rail(c, p, s, bounds.H, alpha, wantControls) {
-				overlayHovered = true
-			}
 			if s.v.Live != nil && a.liveChat != nil {
 				a.liveLotteryBadge(c, a.liveChat.lottery)
 			}
 		}
+		// Lay the overlays out in the space left by the controls in this frame,
+		// including while the comments panel animates the stage width.
+		ui.Column(c.Key("stage-hud")).Absolute().Top(0).Bottom(0).Left(0).Right(0).PassThrough().Children(func() {
+			upper := ui.Box(c.Key("above-controls")).Grow(1).MinHeight(0).PassThrough()
+			if !a.clear {
+				if isLocalVideo(s.v) {
+					// Local captions and rail already reserve a single row and progress.
+					upper.MarginBottom(-62)
+				}
+				upper.Children(func() {
+					if a.caption(c, p, s, bounds.H-barH, alpha, wantControls) {
+						overlayHovered = true
+					}
+					if !s.v.IsReplay() && a.rail(c, p, s, bounds.H-barH, alpha, wantControls) {
+						overlayHovered = true
+					}
+				})
+			}
+			if s.v.IsAlbum() {
+				if alpha > 0.01 || wantControls {
+					ui.Box(c).Height(62).PassThrough()
+					a.albumControls(c, s, bounds.W, alpha, wantControls)
+				}
+			} else {
+				a.controls(c, s, at, bounds.W, alpha, wantControls, controls)
+			}
+		})
 		a.stageHUD.overlayHovered = overlayHovered
 		if overOverlay && !overlayHovered {
 			c.After(controlsHideAfter)
 		}
-		a.controls(c, s, at, bounds.W, alpha, wantControls)
 		if !s.v.IsAlbum() && s.v.Live == nil {
 			a.miniProgress(c, "mini-progress", func() time.Duration {
 				if s.vp != nil {
@@ -2510,19 +2542,34 @@ func (s *slot) clearDanmaku() {
 	s.danmaku, s.dm = nil, dmField{}
 }
 
-// caption is the author, the day and the text, over the foot of the video;
-// the fade keeps it readable over a bright frame. It fades with the controls
-// and reports whether an interactive button inside it is hovered.
+// Douyin videos keep the caption above the mini progress bar when idle.
+// Other media fade the caption with the controls.
 func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, active bool) bool {
 	if isLocalVideo(s.v) {
 		return a.localCaption(c, s, stageH, alpha, active)
 	}
-	if alpha <= 0.01 && !active {
+	left, bottom := float32(18), float32(6)
+	if a.mode == modeDouyin && s.v.Live == nil && !s.v.IsAlbum() {
+		if a.theater && stageH < 240 && (active || alpha > 0.01) {
+			// In short windows the caption can reach the theater back button.
+			padL, _ := a.windowButtonsInset(c, 16)
+			left = padL + 40
+		}
+		bottom = 1
+		if !active && alpha <= 0.01 {
+			bottom = 7 // 3 DIP mini progress and 4 DIP clearance
+		}
+		alpha = 1
+	} else if alpha <= 0.01 && !active {
 		return false
 	}
-	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64, 96, 44+18+6, 18).Gap(6). // clear of the bar and its progress
-															Opacity(alpha).Translate(0, (1-alpha)*8).
-															Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
+	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64, 96, bottom, left).Gap(4).
+		Opacity(alpha).Translate(0, (1-alpha)*8).
+		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
+	compact := stageH < 100
+	if compact {
+		col.Gap(0)
+	}
 	if !active {
 		col.PassThrough()
 	}
@@ -2530,12 +2577,12 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 	col.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			name := "@" + s.v.Author
-			b := ui.ButtonBase(c.Key("author")).FocusRing(false).Label(tl(name))
+			b := ui.ButtonBase(c.Key("author")).Shrink(1).MinWidth(0).FocusRing(false).Label(tl(name))
 			if b.Hovered() {
 				hovered = true
 			}
 			b.Children(func() {
-				t := ui.Text(c, tl(name)).FontSize(16).FontWeight(700).TextColor(white).TextShadow(0, 1, 2, ui.RGBA(0, 0, 0, 0.4))
+				t := ui.Text(c, tl(name)).SingleLine().Shrink(1).MinWidth(0).FontSize(16).FontWeight(700).TextColor(white).TextShadow(0, 1, 2, ui.RGBA(0, 0, 0, 0.4))
 				if b.Hovered() {
 					t.Underline()
 				}
@@ -2548,13 +2595,28 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 				when = "直播中"
 			}
 			ui.Text(c, tl("· "+when)).FontSize(12.5).TextColor(ui.RGBA(255, 255, 255, 0.6))
+			if compact && s.v.Mix.ID != "" {
+				b := ui.ButtonBase(c.Key("mix")).Label(tl("合集：" + s.v.Mix.Name)).PaddingX(6).FocusRing(false)
+				b.Children(func() { ui.Icon(c, iconLayers).Size(16, 16).TextColor(white) })
+				hovered = hovered || b.Hovered()
+				if b.Clicked() {
+					a.toggleVideoSheet(s, sheetTabMix)
+				}
+			}
 		})
 		descText := s.v.Desc
 		if a.isTikTok() && s.descShowTrans && s.descTrans != "" {
 			descText = s.descTrans
 		}
+		translate := a.isTikTok() && strings.TrimSpace(s.v.Desc) != "" && !tiktok.IsMostlyChinese(s.v.Desc)
+		if translate {
+			stageH -= 24
+		}
+		if !compact && s.v.Mix.ID != "" {
+			stageH -= 38
+		}
 		a.captionDesc(c, p, s, descText, a.isTikTok(), stageH, &hovered)
-		if a.isTikTok() && strings.TrimSpace(s.v.Desc) != "" && !tiktok.IsMostlyChinese(s.v.Desc) {
+		if translate {
 			label := "查看翻译"
 			switch {
 			case s.descTranslating:
@@ -2577,7 +2639,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 				a.toggleDescTranslation(s)
 			}
 		}
-		if m := s.v.Mix; m.ID != "" {
+		if m := s.v.Mix; !compact && m.ID != "" {
 			text := "合集 · " + m.Name
 			if m.Episode > 0 {
 				text += fmt.Sprintf(" · 第%d集", m.Episode)
@@ -2624,23 +2686,32 @@ func (a *app) captionDesc(c *ui.Context, p *page, s *slot, descText string, plai
 	}
 	a.descScrollHit = false
 	paraKey := "caption-desc:" + s.v.ID
+	compact := stageH < 100
 	if !s.descOpen {
-		para := draw(paraKey, 2)
 		if s.descMeasured != descText {
 			s.descMeasured = descText
 			c.After(0)
 		}
-		if para.Truncated() && captionToggleButton(c, "caption-expand:"+s.v.ID, "展开", hovered) {
-			s.descOpen = true
-			s.descScroll = ui.ScrollState{}
+		collapsed := func() {
+			para := draw(paraKey, onOff(compact, 1, 2))
+			if compact {
+				para.Grow(1).Basis(0).MinWidth(0)
+			}
+			if para.Truncated() && captionToggleButton(c, "caption-expand:"+s.v.ID, "展开", hovered) {
+				s.descOpen = true
+				s.descScroll = ui.ScrollState{}
+			}
+		}
+		if compact {
+			ui.Row(c).AlignItems(ui.Center).Children(collapsed)
+		} else {
+			collapsed()
 		}
 		return
 	}
 
-	maxH := float32(220)
-	if stageH > 0 {
-		maxH = min(float32(280), max(float32(120), stageH*0.42))
-	}
+	// Leave space for the author, the collapse button and the box padding.
+	maxH := max(float32(20), min(280, stageH*0.42, stageH-80))
 	box := ui.Column(c.Key("caption-unfolded:"+s.v.ID)).FillWidth().Gap(6).Padding(8, 10).Radius(10).
 		Background(ui.RGBA(0, 0, 0, 0.52)).
 		HandleInput(func(ev ui.InputEvent) bool {
@@ -2649,12 +2720,22 @@ func (a *app) captionDesc(c *ui.Context, p *page, s *slot, descText string, plai
 			}
 			return false
 		})
+	if compact {
+		// Put the toggle beside the scroll area to keep the author in view.
+		box.Row().Padding(0, 4)
+		maxH = max(20, stageH-24)
+	}
 	if box.Hovered() && hovered != nil {
 		*hovered = true
 	}
 	box.Children(func() {
-		ui.Scroll(c.Key("caption-scroll:" + s.v.ID)).MaxHeight(maxH).FillWidth().
-			AlignItems(ui.Stretch).TrackScroll(&s.descScroll).Children(func() {
+		scroll := ui.Scroll(c.Key("caption-scroll:" + s.v.ID)).MaxHeight(maxH)
+		if compact {
+			scroll.Grow(1).Basis(0).MinWidth(0)
+		} else {
+			scroll.FillWidth()
+		}
+		scroll.AlignItems(ui.Stretch).TrackScroll(&s.descScroll).Children(func() {
 			draw(paraKey+":open", 0)
 		})
 		if captionToggleButton(c, "caption-collapse:"+s.v.ID, "收起", hovered) {
@@ -2678,32 +2759,22 @@ func captionToggleButton(c *ui.Context, key, label string, hovered *bool) bool {
 	return btn.Clicked()
 }
 
-// controls is the bar under the video, as Douyin's: play, the time, the
-// bullet comments on the left; 连播 and 清屏, the definition, the speed, the
-// volume, filling the window and the screen on the right; above it the
-// progress, which a press or a drag moves the video to. It fades away during
-// playback when idle and reappears on pointer hover/movement.
-func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float32, active bool) {
+// The controls wrap upward so play and the clock stay on the bottom line.
+func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float32, active bool, handle *ui.Handle) {
 	if alpha <= 0.01 && !active {
 		return
 	}
-	if s.v.IsAlbum() {
-		a.albumControls(c, s, w, alpha, active)
-		return
-	}
 	live := s.v.Live != nil
-	local := isLocalVideo(s.v) // a file here: no bullet comments, definitions or 稍后再看
+	local := isLocalVideo(s.v)
 	canSkipLive := live && len(a.pages) > 0 && !a.cur().isLiveOnly()
-	fit := a.fitFor(c, s.vp, w, barBase(live), a.commentsPanel(c))
+	fit := a.fitFor(c, s.vp, w, 0, a.commentsPanel(c))
 	ordered := len(a.pages) > 0 && a.cur().ordered()
-	hasChapters := !live && !s.v.IsAlbum() && len(s.v.Chapters) > 0
-	show := barFit(w-fit.width(), live, canSkipLive, ordered, hasChapters, !a.dyScale.isDefault() || a.hasCustomZoom(), a.canShowRotateButton(), !s.v.IsAlbum())
 	of := slotDuration(s)
 	shown := at
 	if !live && a.dragging {
 		shown = time.Duration(float64(of) * float64(a.dragAt))
 	}
-	col := ui.Column(c.Key("controls")).Absolute().Left(0).Right(0).Bottom(0).
+	col := ui.Column(c.Key("controls")).Bind(handle).Shrink(0).
 		Opacity(alpha).Translate(0, (1-alpha)*8).
 		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.5), 180)
 	if !active {
@@ -2713,7 +2784,27 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 		if !live {
 			a.progress(c, s, at, of, true)
 		}
-		ui.Row(c).Height(44).PaddingX(10).Gap(6).AlignItems(ui.Center).Children(func() {
+		// Moving this group changes the order only, so the wrap threshold stays stable.
+		compact := col.Bounds().H > onOff(live, float32(44), 62)
+		row := ui.Row(c).WrapReverse().MinHeight(44).Padding(5.5, 10).Gap(6).AlignItems(ui.Center).Justify(ui.Center)
+		if w > 0 && w < 500 {
+			row.Padding(2, 6).Gap(2)
+		}
+		row.Children(func() {
+			windowButtons := func() {
+				ui.Row(c.Key("window-buttons")).Gap(6).AlignItems(ui.Center).Children(func() {
+					a.volumeButton(c)
+					a.fitButton(c, "fit", fit)
+					if iconButton(c.Key("theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
+						a.toggleTheater()
+					}
+					a.rotateVideoButton(c)
+					full := a.fullScreen()
+					if iconButton(c.Key("full"), onOff(full, iconShrink, iconExpand), 16, white, onOff(full, "退出全屏", "全屏")).Clicked() {
+						a.toggleFullScreen()
+					}
+				})
+			}
 			icon, label := iconPause, "暂停"
 			if a.paused {
 				icon, label = iconPlay, "播放"
@@ -2726,16 +2817,22 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			if live {
 				ui.Box(c).Size(7, 7).Radius(4).Background(vid.accent)
 				ui.Text(c, tl("直播中 · "+s.v.Live.Viewers+" 人在看")).FontSize(12).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.8))
+			} else {
+				ui.Text(c, tl(clock(shown)+" / "+clock(of))).FontSize(12).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.85)).Margin(0, 6, 0, 2).SingleLine()
+			}
+			if compact {
+				ui.Box(c).Grow(1)
+				windowButtons()
+			}
+			if live {
 				if chat := a.liveChat; chat != nil {
 					if chip(c.Key("live-danmaku"), "弹幕", !a.dmOff).Clicked() {
 						a.dmOff = !a.dmOff
 						s.clearDanmaku()
 					}
-					if show[barDanmakuSet] {
-						a.danmakuSettingsButton(c, "live-dm-set", &a.dmSettingsOpen, func() {
-							a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen = false, false, false, false, false
-						})
-					}
+					a.danmakuSettingsButton(c, "live-dm-set", &a.dmSettingsOpen, func() {
+						a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen = false, false, false, false, false
+					})
 					if !a.theater && chip(c.Key("live-chat"), "互动", !chat.hidden && !a.clear).Clicked() {
 						chat.hidden = !chat.hidden && !a.clear
 						if !chat.hidden {
@@ -2745,21 +2842,17 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 					}
 				}
 			} else {
-				ui.Text(c, tl(clock(shown)+" / "+clock(of))).FontSize(12).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.85)).Margin(0, 6, 0, 2).SingleLine()
 				if !a.isTikTok() && !local {
-					if show[barDanmaku] && chip(c.Key("danmaku"), "弹幕", !a.dmOff).Clicked() {
+					if chip(c.Key("danmaku"), "弹幕", !a.dmOff).Clicked() {
 						a.dmOff = !a.dmOff
 					}
-					if show[barDanmakuSet] {
-						a.danmakuSettingsButton(c, "dm-set", &a.dmSettingsOpen, func() {
-							a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen = false, false, false, false, false
-						})
-					}
-					if show[barInput] {
-						danmakuField(c, "dm", &a.dmText, &a.dmBox, func() { a.sendBullet(s) })
-					}
+					a.danmakuSettingsButton(c, "dm-set", &a.dmSettingsOpen, func() {
+						a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen = false, false, false, false, false
+					})
+					danmakuField(c, "dm", &a.dmText, &a.dmBox, func() { a.sendBullet(s) }).
+						Width(144).Basis(144).Grow(1).MaxWidth(260)
 				}
-				if hasChapters && show[barChapters] {
+				if len(s.v.Chapters) > 0 {
 					chWas := a.chaptersOpen
 					a.chaptersMenu(c, s, shown, w)
 					if !chWas && a.chaptersOpen {
@@ -2767,38 +2860,36 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 					}
 				}
 			}
-			ui.Box(c).Grow(1)
-			if !live && show[barNext] {
-				if toggleChip(c.Key("next"), "连播", a.autoNext).Clicked() {
-					a.autoNext = !a.autoNext
-				}
+			if !compact {
+				ui.Box(c).Grow(1)
 			}
-			if show[barReverse] && toggleChip(c.Key("reverse"), "倒序", a.reverseNext).Clicked() {
+			if !live && toggleChip(c.Key("next"), "连播", a.autoNext).Clicked() {
+				a.autoNext = !a.autoNext
+			}
+			if !live && ordered && toggleChip(c.Key("reverse"), "倒序", a.reverseNext).Clicked() {
 				a.reverseNext = !a.reverseNext
 			}
-			if canSkipLive && show[barSkipLive] && chip(c.Key("skip-live"), "跳过直播", false).Clicked() {
+			if canSkipLive && chip(c.Key("skip-live"), "跳过直播", false).Clicked() {
 				a.setSkipLive(true)
 				a.toast = "已开启跳过直播，可在「设置 → 播放」关闭"
 			}
-			if show[barClear] && toggleChip(c.Key("clear"), "清屏", a.clear).Clicked() {
+			if toggleChip(c.Key("clear"), "清屏", a.clear).Clicked() {
 				a.setClear(!a.clear)
 			}
-			if show[barQuality] && !local && (!live || len(s.v.Qualities) > 0) {
+			if !local && (!live || len(s.v.Qualities) > 0) {
 				a.qualityMenu(c, s)
 			}
-			if show[barScale] {
-				a.scaleMenu(c, w-fit.width(), live)
-			}
+			a.scaleMenu(c, w-fit.width(), live)
 			subWas := a.subtitleOpen
 			a.subtitleMenu(c, s)
 			if !subWas && a.subtitleOpen {
 				a.scaleOpen = false
 				a.chaptersOpen = false
 			}
-			if !live && show[barSpeed] {
+			if !live {
 				a.speedMenu(c)
 			}
-			if !live && show[barLater] && !a.isTikTok() && !local { // 稍后再看 is Douyin's own
+			if !live && !a.isTikTok() && !local { // 稍后再看 is Douyin's own
 				on := a.later[s.v.ID]
 				b := iconButton(c.Key("later"), onOff(on, iconLaterOn, iconLater), 17, onOff(on, vid.accent, white), onOff(on, "移出稍后再看", "稍后再看"))
 				if a.laterBusy[s.v.ID] {
@@ -2807,114 +2898,18 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 					a.toggleLater(s.v)
 				}
 			}
-			if show[barPip] && iconButton(c.Key("pip"), iconPip, 17, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
+			if iconButton(c.Key("pip"), iconPip, 17, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
 				a.setPip(!a.pipOn)
 			}
-			if show[barStealth] && iconButton(c.Key("stealth"), iconEyeOff, 17, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
+			if iconButton(c.Key("stealth"), iconEyeOff, 17, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
 				a.toggleStealth()
 			}
-			if !s.v.IsAlbum() && show[barExt] {
-				a.extPlayerButton(c, "dy-ext", a.dyHandoff)
-			}
-			a.volumeButton(c)
-			a.fitButton(c, "fit", fit)
-			if iconButton(c.Key("theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
-				a.toggleTheater()
-			}
-			if show[barRotate] {
-				a.rotateVideoButton(c)
-			}
-			full := a.fullScreen()
-			if iconButton(c.Key("full"), onOff(full, iconShrink, iconExpand), 16, white, onOff(full, "退出全屏", "全屏")).Clicked() {
-				a.toggleFullScreen()
+			a.extPlayerButton(c, "dy-ext", a.dyHandoff)
+			if !compact {
+				windowButtons()
 			}
 		})
 	})
-}
-
-// barItem is a control of the bar that gives way when the video is too
-// narrow for all of them, in this order, the first kept longest. Play, the
-// time, the volume, 网页全屏 and 全屏 always show.
-type barItem int
-
-const (
-	barSkipLive barItem = iota
-	barChapters
-	barSpeed
-	barQuality
-	barScale // 画面比例/铺满/缩放 (#455)
-	barDanmaku
-	barClear
-	barNext
-	barReverse // 倒序连播, in an ordered page alone (#229)
-	barPip
-	barLater
-	barRotate
-	barInput
-	barDanmakuSet
-	barStealth // 隐身模式 (#370)
-	barExt     // 外部播放 (#546)
-	barItems
-)
-
-// barWidth is how much of the bar each takes with the gap before it, as laid
-// out (measured 2026-11-24, the definition's widest, 1080P).
-var barWidth = [barItems]float32{76, chapterBarWideNeed, 51, 72, 104, 51, 75, 75, 75, 39, 39, rotationButtonSize + 6, 270, 36, 39, 39}
-
-// barFit is which items a bar w wide shows: as many as fit, in barItem's
-// order, so that a narrower video, as with the comments open beside it,
-// drops the least needed first rather than pushing 全屏 out of sight. A
-// live stream's bar has its own few, and none of the rest; before the bar
-// is laid out (w 0) all show. 倒序 shows in an ordered page alone.
-func barFit(w float32, live, canSkipLive, ordered, hasChapters, scaleExpanded, canRotate, canExt bool) (show [barItems]bool) {
-	room := w - barBase(live)
-	for it := range barItems {
-		if it == barReverse && (live || !ordered) {
-			continue
-		}
-		if it == barChapters && (live || !hasChapters) {
-			continue
-		}
-		if it == barRotate && !canRotate {
-			continue
-		}
-		if it == barExt && !canExt {
-			continue
-		}
-		if live {
-			if it != barQuality && it != barScale && it != barClear && it != barPip && it != barRotate && it != barStealth && it != barExt && it != barDanmakuSet && !(canSkipLive && it == barSkipLive) {
-				continue
-			}
-		} else if it == barSkipLive {
-			continue
-		}
-		need := barWidth[it]
-		if it == barChapters {
-			need = chapterBarNeed(w)
-		}
-		if it == barScale && (!scaleExpanded || dyScaleCompact(w, live)) {
-			need = 51
-		}
-		if w > 0 && room < need {
-			if it == barInput {
-				continue
-			}
-			break
-		}
-		room -= need
-		show[it] = true
-	}
-	return show
-}
-
-// barBase is what the bar always shows: padding, play, the time, the volume,
-// the two fills, gaps, the least room between; for a live stream, the live
-// line, its 弹幕 and 互动 for the time.
-func barBase(live bool) float32 {
-	if live {
-		return 20 + 32 + 180 + 51 + 51 + 33 + 32 + 32 + 6*6 + 24
-	}
-	return 20 + 32 + 88 + 33 + 32 + 32 + 4*6 + 24
 }
 
 // commentsPanel is the comments theaterSide shows beside a short video.
@@ -2932,9 +2927,9 @@ func (a *app) commentsPanel(c *ui.Context) theaterPanel {
 // danmakuField is where a bullet comment is written, Douyin's and 红果's:
 // Enter or 发送 calls send, which posts *text where the video plays, for
 // everyone watching to see.
-func danmakuField(c *ui.Context, key string, text *string, box *ui.Handle, send func()) {
+func danmakuField(c *ui.Context, key string, text *string, box *ui.Handle, send func()) ui.Element {
 	field := ui.Row(c.Key(key+"-bar")).Width(260).Height(30).Radius(8).PaddingStart(10).Gap(4).AlignItems(ui.Center).Background(ui.RGBA(255, 255, 255, 0.12)).Margin(0, 0, 0, 4)
-	field.Children(func() {
+	return field.Children(func() {
 		in := ui.TextInputBase(c.Key(key+"-input"), text).Bind(box).Grow(1).Placeholder(tl("发一条友好的弹幕吧")).PlaceholderColor(vid.faint).TextColor(vid.text).FontSize(12.5).Label(tl("弹幕内容"))
 		if in.Submitted() {
 			send()
@@ -4200,10 +4195,7 @@ func (a *app) speedMenu(c *ui.Context) {
 	})
 }
 
-// volumeButton shows the volume, muted or not. Hovering the speaker opens the
-// slider; clicking the speaker mutes or unmutes. The speaker and the slider
-// hover as one, so moving up through the gap between them does not close it.
-func (a *app) volumeButton(c *ui.Context) {
+func (a *app) speakerButton(c *ui.Context) ui.Element {
 	// Silent is muted, or a slider dragged to zero: either way the speaker
 	// offers sound, and a click brings it back.
 	silent := a.muted || a.volume == 0
@@ -4219,7 +4211,12 @@ func (a *app) volumeButton(c *ui.Context) {
 			a.setVolume(a.volume, true)
 		}
 	}
+	return b
+}
 
+// The speaker and slider hover as one so the gap between them stays open.
+func (a *app) volumeButton(c *ui.Context) {
+	b := a.speakerButton(c)
 	a.volumeOpen = volumeHovered(b, a.volumeRect, a.volumeHeld)
 	if !a.volumeOpen {
 		a.volumeRect, a.volumeHeld = ui.Rect{}, false
@@ -4274,13 +4271,24 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 		return false
 	}
 	icon, gap := float32(34), float32(14)
-	if height > 0 && height < 680 {
+	switch {
+	case height < 410:
+		icon, gap = 19, 2
+	case height < 470:
+		icon, gap = 22, 3
+	case height < 618:
 		icon, gap = 28, 8
 	}
 	if isLocalVideo(s.v) {
 		return a.localRail(c, s, icon, gap, alpha, active)
 	}
-	col := ui.Column(c.Key("rail")).Absolute().Right(14).Bottom(64).Gap(gap).AlignItems(ui.Center).Opacity(alpha)
+	var col ui.Element
+	if height < 400 {
+		col = ui.Scroll(c.Key("rail")).Right(8).PaddingX(6).MaxHeightPercent(98)
+	} else {
+		col = ui.Column(c.Key("rail")).Right(14)
+	}
+	col.Absolute().Bottom(2).Gap(gap).AlignItems(ui.Center).Opacity(alpha)
 	if !active {
 		col.PassThrough()
 	}

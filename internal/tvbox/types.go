@@ -351,6 +351,7 @@ type State struct {
 	ExternalPlayerID  string              `json:"externalPlayerId,omitempty"`
 	CustomPlayerPath  string              `json:"customPlayerPath,omitempty"`
 	Libraries         []RemoteLibrary     `json:"libraries,omitempty"`
+	DanmakuSource     string              `json:"danmakuSource,omitempty"`
 	TMDBKey           string              `json:"tmdbKey,omitempty"`
 	FilterAds         *bool               `json:"filterAds,omitempty"`
 	SearchHistory     []string            `json:"searchHistory,omitempty"`

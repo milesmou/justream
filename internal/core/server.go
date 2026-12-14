@@ -58,6 +58,8 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/modes/{mode}/ai_search", c.modeAISearch)
 	mode("GET /api/v1/plugins", c.listPlugins)
 	h("POST /api/v1/plugins", c.installPlugin)
+	h("GET /api/v1/plugins/market", c.listPluginMarket)
+	h("POST /api/v1/plugins/market/{id}/install", c.installMarketPlugin)
 	h("DELETE /api/v1/plugins/{id}", c.removePlugin)
 	mode("POST /api/v1/plugins/{id}/verify", c.verifyPlugin)
 	mux.HandleFunc("GET /api/v1/image", c.image)

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"reflect"
 	"regexp"
 	"slices"
@@ -437,6 +438,66 @@ func (w *imTestWeb) Eval(_ context.Context, js string) ([]byte, error) {
 	return json.Marshal(reply)
 }
 
+func TestDirectMessageWebIdentity(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed to execute the WebView script")
+	}
+	w := &fakeWeb{cookies: []Cookie{{Name: "sessionid", Value: "test"}}}
+	c := &Client{web: w, configDir: t.TempDir()}
+	c.login.Store(&login{cookie: "sessionid=test"})
+	ch := Chat{ID: "0:1:1:2", ShortID: 42, InboxType: 1, ownerSession: imSession(c.cookies())}
+	for _, check := range []string{
+		`{"status_code":8610,"raw_check_code":2}`,
+		`{"status_code":7914,"extra":"{\"identity_token_check_status\":\"fail\"}"}`,
+		`{"status_code":8610}`,
+		`{"status_code":8610}`,
+	} {
+		body := pb(nil).bytes(6, pb(nil).bytes(100, pb(nil).uint(3, 3).str(6, check)))
+		reply, _ := json.Marshal(imSendReply{HTTP: 200, Body: body})
+		w.replies = []string{string(reply)}
+		if _, err := c.SendDirectMessage(ch, "hi"); err == nil {
+			t.Fatal("rejected message reported as sent")
+		}
+	}
+	script := `
+const assert = require('node:assert/strict');
+const navigator = {platform:'Win32', userAgent:'WebView2 test', appCodeName:'Mozilla', appVersion:'test',
+  cookieEnabled:true, language:'en-US', onLine:true};
+const document = {readyState:'complete', referrer:''}, screen = {width:1440,height:900};
+const location = {origin:'https://www.douyin.com'}, refresh = [], sent = [];
+let ready = false;
+const identity = {instance: () => ({getIdentitySecurityToken: async (options, force) => {
+  assert.ok(ready); assert.equal(options.scene, 'web_im'); refresh.push(!!force);
+  return {identity_security_param:'test', real_device_id:'42'};
+}})};
+const proto = {Request:{decode:()=>({headers:{},device_id:'0'}), encode:m=>({finish:()=>m})}};
+const req = id => id === 'identity' ? {identity} : {proto};
+req.m = {identity:'getIdentitySecurityTokenRequest', proto:'SendMessageRequestBody='};
+const window = {webpackChunkdouyin_web:{push:args=>args[2](req)}, bdms:{},
+  ucSecureConsumerSDK:{getStatus:()=>({state:ready?'ready':'starting'})}};
+class XMLHttpRequest {
+  open() {} setRequestHeader() {} getResponseHeader() {}
+  send(m) { sent.push(m.headers); this.status = 200; this.onloadend(); }
+}
+setTimeout(()=>{ready=true},10);
+(async()=>{
+  for (const send of [async()=>{` + strings.Join(w.scripts, `},async()=>{`) + `}]) await send();
+  assert.equal(sent.length, 4);
+  assert.deepEqual(refresh, [false,false,true,false]);
+  for (const h of sent) {
+    assert.equal(h.browser_platform, navigator.platform); assert.equal(h.user_agent, navigator.userAgent);
+    assert.equal(h.browser_language, navigator.language); assert.equal(h.screen_width, '1440');
+    assert.equal(h.deviceId, '0'); assert.equal(h.identity_security_device_id, '42');
+  }
+})().catch(e=>{ console.error(e.message); process.exitCode=1; });`
+	cmd := exec.CommandContext(t.Context(), node)
+	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("IM WebView: %v: %s", err, out)
+	}
+}
+
 func TestSendDirectMessage(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("APPDATA", config)
@@ -533,6 +594,9 @@ func TestSendDirectMessage(t *testing.T) {
 		wantErr    error
 	}{
 		{name: "638 JSON", response: pb(restricted), want: restriction},
+		{name: "638 protobuf status", response: pb(nil).uint(3, 8610), want: restriction},
+		{name: "raw self visible", response: messageResponse(123, 0, `{"status_code":0,"raw_check_code":1}`), want: "这条私信仅自己可见，对方未收到"},
+		{name: "raw server error", response: messageResponse(123, 0, `{"raw_check_code":2}`), want: unconfirmed},
 		{name: "638 check", response: messageResponse(0, 3, restricted), want: restriction},
 		{name: "638 outer", response: pb(nil).uint(3, 9).str(4, restricted), want: restriction},
 		{name: "638 HTTP", httpCode: 403, response: pb(restricted), want: restriction},

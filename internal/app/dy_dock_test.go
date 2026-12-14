@@ -167,27 +167,6 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 	a.openModeSettings(modeDouyin)
 	tt.Frame()
 
-	clickScrolled := func(label string) {
-		t.Helper()
-		for range 40 {
-			err := tt.Click(label)
-			if err == nil {
-				return
-			}
-			if msg := err.Error(); !strings.Contains(msg, "outside the window") && !strings.Contains(msg, "no visible area") {
-				t.Fatal(err)
-			}
-			dy := float32(120)
-			if r, ok := tt.Find(label); ok && r.Y < 300 {
-				dy = -120
-			}
-			tt.Scroll(600, 360, 0, dy)
-			tt.Advance(100 * time.Millisecond)
-			tt.Frame()
-		}
-		t.Fatalf("could not scroll %q into view", label)
-	}
-
 	if !tt.HasText("抖音侧栏") {
 		t.Fatalf("missing 抖音侧栏 settings group: %q", tt.Texts())
 	}
@@ -196,7 +175,7 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 	}
 
 	// Move 我的喜欢 up, and hide 历史 and 下载列表.
-	clickScrolled("我的喜欢 上移")
+	clickScrolled(t, tt, "我的喜欢 上移")
 	tt.Frame()
 	if ord := a.dyDock.ordered(); slices.Index(ord, dyDockLikes)+1 != slices.Index(ord, dyDockDrama) {
 		t.Fatalf("expected 我的喜欢 moved above 短剧, got %v", ord)
@@ -206,7 +185,7 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 	}
 
 	for _, label := range []string{"显示 历史", "显示 下载"} {
-		clickScrolled(label)
+		clickScrolled(t, tt, label)
 		tt.Frame()
 	}
 
@@ -218,7 +197,7 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 		if err := tt.Click(label); err == nil {
 			tt.Frame()
 		} else if strings.Contains(err.Error(), "outside the window") || strings.Contains(err.Error(), "no visible area") {
-			clickScrolled(label)
+			clickScrolled(t, tt, label)
 			tt.Frame()
 		}
 		// Disabled switch on the last visible page ignores clicks; that's expected.
@@ -248,7 +227,7 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 	// Restore defaults via Settings button.
 	a.openModeSettings(modeDouyin)
 	tt.Frame()
-	clickScrolled("恢复默认")
+	clickScrolled(t, tt, "恢复默认")
 	tt.Frame()
 	if ord, hid := a.dyDock.names(); ord != nil || hid != nil {
 		t.Fatalf("after reset: order=%v hidden=%v, want nil/nil", ord, hid)

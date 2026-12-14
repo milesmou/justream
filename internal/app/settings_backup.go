@@ -1044,7 +1044,17 @@ func (a *app) tvboxStateBackupPayload() ([]byte, error) {
 			return nil, err
 		}
 	}
-	if len(st.Subscriptions) == 0 && len(st.Libraries) == 0 && len(st.SkipRules) == 0 && st.ActiveSubID == "" {
+	if u, err := url.Parse(st.DanmakuSource); err != nil || u.User != nil || u.Fragment != "" {
+		st.DanmakuSource = ""
+	} else {
+		for key := range u.Query() {
+			switch strings.ToLower(key) {
+			case "key", "apikey", "api_key", "access_token", "token", "auth", "password", "sign", "signature", "cookie":
+				st.DanmakuSource = ""
+			}
+		}
+	}
+	if len(st.Subscriptions) == 0 && len(st.Libraries) == 0 && len(st.SkipRules) == 0 && st.ActiveSubID == "" && st.DanmakuSource == "" {
 		return nil, nil
 	}
 	// Strip machine-local paths and credentials before cloud backup.
@@ -1080,6 +1090,9 @@ func (a *app) restoreTVBoxStateBackup(payload []byte) error {
 		return err
 	}
 	if a.tv != nil {
+		if merged.DanmakuSource != a.tv.state.DanmakuSource {
+			a.tv.resetDanmakuSource()
+		}
 		a.tv.state = merged
 		if a.tv.activeSubID != merged.ActiveSubID {
 			a.tv.activeSubID = ""
@@ -1144,6 +1157,9 @@ func mergeTVBoxStateBackup(local, incoming tvbox.State) tvbox.State {
 	}
 	if strings.TrimSpace(incoming.ExternalPlayerID) != "" {
 		out.ExternalPlayerID = strings.TrimSpace(incoming.ExternalPlayerID)
+	}
+	if tvbox.ValidDanmakuSource(incoming.DanmakuSource) {
+		out.DanmakuSource = incoming.DanmakuSource
 	}
 	if incoming.FilterAds != nil {
 		v := *incoming.FilterAds

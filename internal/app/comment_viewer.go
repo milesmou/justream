@@ -31,6 +31,7 @@ type picViewer struct {
 	zoom       float32
 	panX, panY float32
 	saving     bool
+	collecting bool
 	label      string // dialog label; defaults to "查看评论图片"
 	saveTitle  string // OS save dialog title; defaults to "保存评论图片"
 	saveBase   string // default save filename stem; defaults to "comment"
@@ -49,6 +50,37 @@ func (v *picViewer) show(img *images, pics []dy.CommentPic, idx int) {
 		idx = 0
 	}
 	*v = picViewer{open: true, img: img, pics: pics, idx: idx, zoom: 1, saving: v.saving}
+}
+
+func (a *app) collectCommentSticker(v *picViewer, pic dy.CommentPic) {
+	if !a.signedIn {
+		a.openActiveLogin()
+		return
+	}
+	client, gen := a.c, a.acctGen
+	if client == nil {
+		a.toast = "无法添加此表情"
+		return
+	}
+	v.collecting = true
+	go func() {
+		err := client.CollectCommentSticker(pic)
+		a.post(func() {
+			v.collecting = false
+			if gen != a.acctGen {
+				return
+			}
+			if err != nil {
+				a.toast = err.Error()
+				if errors.Is(err, dy.ErrNeedLogin) && a.mode == modeDouyin {
+					a.openLogin()
+				}
+				return
+			}
+			a.favoriteStickers = nil
+			a.toast = "已添加到表情"
+		})
+	}()
 }
 
 func (v *picViewer) step(delta int) {
@@ -166,6 +198,9 @@ func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Windo
 			}
 			if toolBtn("zoom-in", iconZoomIn, "放大") {
 				v.setZoom(v.zoom + 0.25)
+			}
+			if a.mode == modeDouyin && v == &a.picViewer && v.img == a.img && pic.CanCollectSticker() && toolBtn("collect-sticker", iconStar, "添加到表情") && !v.collecting {
+				a.collectCommentSticker(v, pic)
 			}
 			if toolBtn("copy-pic", iconCopy, "复制图片") {
 				a.copyCommentPic(v.img, fullURL, setToast)

@@ -303,6 +303,10 @@ type tvApp struct {
 	probing  bool
 	probeGen int
 
+	dmSourceDraft  string
+	dmSourceBox    ui.Handle
+	dmSourceEdited bool
+
 	// 高级设置
 	tmdbDraft  string
 	tmdbBox    ui.Handle
@@ -514,6 +518,9 @@ func (t *tvApp) top() *tvPage {
 }
 
 func (t *tvApp) inputFocused(c *ui.Context) bool {
+	if c.Focused(t.dmSourceBox) || t.player != nil && c.Focused(t.player.dm.input) {
+		return true
+	}
 	for _, h := range []ui.Handle{t.searchBox, t.onboardBoxes.name, t.onboardBoxes.url, t.dialogBoxes.name, t.dialogBoxes.url, t.liveFilterBx, t.remoteSearchBox, t.tmdbBox,
 		t.compDirBox, t.compJavaBox, t.compURLBox, t.compPkgBox, t.remNameBox, t.remURLBox, t.remUserBox, t.remPassBox, t.remTokenBox, t.remRootBox} {
 		if c.Focused(h) {

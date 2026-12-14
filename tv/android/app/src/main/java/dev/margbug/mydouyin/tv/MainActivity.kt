@@ -42,12 +42,13 @@ import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.Page
 import dev.margbug.mydouyin.tv.ui.detectIsTvDevice
+import dev.margbug.mydouyin.tv.ui.hasTouchscreen
 import dev.margbug.mydouyin.tv.ui.shouldKeepScreenOn
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
-    private val nativeTv by lazy { detectIsTvDevice(this) }
+    private val touchscreen by lazy { hasTouchscreen() }
     private var isTv by mutableStateOf(false)
     private var orientation by mutableIntStateOf(Configuration.ORIENTATION_UNDEFINED)
 
@@ -60,7 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        isTv = nativeTv
+        isTv = detectIsTvDevice(this)
         orientation = resources.configuration.orientation
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (isTv) {
@@ -174,7 +175,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (isTv && shouldRestoreTouchMode(nativeTv, ev.actionMasked, ev.source, ev.getToolType(0))) {
+        if (isTv && shouldRestoreTouchMode(touchscreen, ev.actionMasked, ev.source, ev.getToolType(0))) {
             isTv = false
             // The remote action dock pins the short feed and intercepts vertical steps.
             if ((vm.remote as? RemoteState.ShortFeed)?.phase == ShortPhase.ACTION_DOCK) {
@@ -322,8 +323,8 @@ internal fun applyTouchSystemBars(
     }
 }
 
-internal fun shouldRestoreTouchMode(nativeTv: Boolean, action: Int, source: Int, tool: Int): Boolean =
-    !nativeTv && action == MotionEvent.ACTION_DOWN &&
+internal fun shouldRestoreTouchMode(hasTouchscreen: Boolean, action: Int, source: Int, tool: Int): Boolean =
+    hasTouchscreen && action == MotionEvent.ACTION_DOWN &&
         (source and InputDevice.SOURCE_TOUCHSCREEN == InputDevice.SOURCE_TOUCHSCREEN ||
             tool == MotionEvent.TOOL_TYPE_FINGER || tool == MotionEvent.TOOL_TYPE_STYLUS)
 

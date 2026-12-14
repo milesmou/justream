@@ -254,6 +254,7 @@ type fakeHGMultiSeasonService struct {
 	hg.Service
 
 	cdn          string
+	streams      []hg.Stream
 	seriesByID   map[string]hg.Series
 	episodesByID map[string][]hg.Episode
 	seasonsByID  map[string][]hg.Season
@@ -279,6 +280,9 @@ func (f *fakeHGMultiSeasonService) Seasons(_ context.Context, id string) ([]hg.S
 	return f.seasonsByID[id], nil
 }
 func (f *fakeHGMultiSeasonService) ResolvePlayback(_ context.Context, epID string) (hg.Playback, error) {
+	if f.streams != nil {
+		return hg.Playback{EpisodeID: epID, Streams: f.streams}, nil
+	}
 	return hg.Playback{
 		EpisodeID: epID,
 		Duration:  90 * time.Second,
@@ -286,6 +290,40 @@ func (f *fakeHGMultiSeasonService) ResolvePlayback(_ context.Context, epID strin
 			{Definition: "720p", Codec: "h264", URL: f.cdn + "/ok/hg-" + epID + ".mp4", Width: 720, Height: 1280},
 		},
 	}, nil
+}
+
+func TestHongguoPreferredResolution(t *testing.T) {
+	cdn := fakeCDN(t)
+	svc := &fakeHGMultiSeasonService{
+		episodesByID: map[string][]hg.Episode{"series": {{ID: "ep", Index: 1}}},
+		streams: []hg.Stream{
+			{Definition: "1080p", Codec: "bytevc1", URL: cdn.URL + "/ok/hd.mp4", Width: 1920, Height: 1080},
+			{Definition: "540p", Codec: "bytevc1", URL: cdn.URL + "/ok/sd.mp4", Width: 540, Height: 960},
+		},
+	}
+	swap(t, &newHGService, func(hg.Config) (hg.Service, error) { return svc, nil })
+	c := startCore(t, Config{})
+	req := PlayRequest{Source: ModeHongguo, ID: "series"}
+	check := func(want, codec string) {
+		t.Helper()
+		session, body := playAndFetch(t, c, req)
+		if body != "FAKE-VIDEO:/ok/"+want+".mp4" || session.VideoCodec != codec {
+			t.Errorf("got %q (%s), want %s (%s)", body, session.VideoCodec, want, codec)
+		}
+	}
+	check("hd", "bytevc1")
+	req.Extra = map[string]any{"legacyHevc": true}
+	check("sd", "bytevc1")
+	req.Extra = nil
+	if code := call(t, c, "PUT", "/api/v1/settings", map[string]any{"hongguoResolution": 720}, nil); code != http.StatusOK {
+		t.Fatalf("save Hongguo resolution: HTTP %d", code)
+	}
+	check("sd", "bytevc1")
+	req.Quality = "1080p"
+	check("hd", "bytevc1")
+	req.Quality = ""
+	svc.streams = append(svc.streams, hg.Stream{Definition: "1080p", Codec: "avc1", URL: cdn.URL + "/ok/avc.mp4"})
+	check("avc", "avc1")
 }
 
 func TestHongguoPlayLastEpisodeSetsNextCardToNextSeason(t *testing.T) {

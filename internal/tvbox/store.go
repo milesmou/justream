@@ -235,6 +235,22 @@ func (s *Store) SetTMDBKey(key string) (State, error) {
 	return cloneState(s.state), s.write(stateFile, s.state)
 }
 
+func (s *Store) SetDanmakuSource(raw string) (State, error) {
+	source := strings.TrimSpace(raw)
+	if source != "" && !ValidDanmakuSource(source) {
+		return State{}, errors.New("弹幕源地址无效")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.state
+	next.DanmakuSource = source
+	if err := s.write(stateFile, next); err != nil {
+		return State{}, err
+	}
+	s.state = next
+	return cloneState(next), nil
+}
+
 // SetPanCookie persists (or deletes when empty) a unified netdisk cookie so
 // switching between T3 subscriptions automatically syncs the user's login.
 func (s *Store) SetPanCookie(provider, cookie string) (State, error) {

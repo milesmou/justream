@@ -915,6 +915,8 @@ func (h *hongguoMode) seasonAdaptationCard(ad hg.Adaptation) MediaCard {
 	series := ad.Series
 	c := h.card(series)
 	c.Badge = adaptFirst(ad.SeasonLabel, "同系列")
+	c.Extra["adaptationKind"] = "season"
+	c.Extra["seasonLabel"] = ad.SeasonLabel
 	if series.IsUpcoming() {
 		c.Badge = "待上线"
 		c.Extra["reservationOnly"] = true
@@ -1062,10 +1064,16 @@ func (h *hongguoMode) Play(ctx context.Context, scope *PlayScope, req PlayReques
 		Actions: PlayActions{CanCollect: true, Collected: h.isFavorited(s.ID)},
 	}
 	out.Subtitle = out.Episodes[idx].Title
-	chosen, err := h.openStream(ctx, scope, pb, req.Quality, key, &out)
+	quality := req.Quality
+	if quality == "" {
+		legacyHEVC, _ := req.Extra["legacyHevc"].(bool)
+		quality = hg.PreferredDefinition(pb, h.e.settings.Get().HongguoResolution, legacyHEVC)
+	}
+	chosen, err := h.openStream(ctx, scope, pb, quality, key, &out)
 	if err != nil {
 		return PlaySession{}, err
 	}
+	out.VideoCodec = chosen.Codec
 	if chosen.Width > 0 && chosen.Height > 0 {
 		out.AspectRatio = float64(chosen.Width) / float64(chosen.Height)
 		out.IsVertical = chosen.Height > chosen.Width

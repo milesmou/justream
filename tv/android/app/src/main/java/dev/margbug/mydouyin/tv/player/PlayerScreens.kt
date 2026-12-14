@@ -177,6 +177,7 @@ import dev.margbug.mydouyin.tv.ui.TvPlayerClockMode
 import dev.margbug.mydouyin.tv.ui.TvSurface
 import dev.margbug.mydouyin.tv.ui.commentSessionKey
 import dev.margbug.mydouyin.tv.ui.formatTime
+import dev.margbug.mydouyin.tv.ui.hasTouchscreen
 import dev.margbug.mydouyin.tv.ui.sleepTimerButtonLabel
 import dev.margbug.mydouyin.tv.ui.tvPointerClick
 import dev.margbug.mydouyin.tv.ui.valueOrNull
@@ -1334,17 +1335,31 @@ private fun ChannelList(vm: AppViewModel, modifier: Modifier) {
 
 // ------------------------------------------------------------------ vertical stage
 
+@Composable
+fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
+    val tv = LocalIsTv.current
+    val context = LocalContext.current
+    val touchscreen = remember(context) { context.hasTouchscreen() }
+    // The first down after a remote key hits the TV layout. Keep its drag alive while the layout changes.
+    TouchStageGestures(
+        vm.playback, shortFeed = true, live = vm.playback.session?.isLive == true,
+        onStep = { step -> vm.onKey(KeyInput(if (step > 0) RemoteKey.DOWN else RemoteKey.UP)) },
+        acceptsDown = { type ->
+            tv && touchscreen && (type == PointerType.Touch || type == PointerType.Stylus) &&
+                (vm.remote as? RemoteState.ShortFeed)?.phase == ShortPhase.FEED_PLAYING
+        },
+    ) {
+        if (tv) TvShortFeed(vm, state) else TouchShortFeed(vm, state)
+    }
+}
+
 /**
  * The golden 3-part stage for 9:16 video on a 16:9 screen: video centred at full height, a dim
  * ambient glow of its cover on both sides (or OLED black), and a context panel on the right that
  * expands into comments, the drama's episode list or bilingual captions.
  */
 @Composable
-fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
-    if (!LocalIsTv.current) {
-        TouchShortFeed(vm, state)
-        return
-    }
+private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
     val pb = vm.playback
     val session = pb.session
     val card = vm.playbackQueue?.current

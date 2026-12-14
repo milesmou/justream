@@ -590,6 +590,9 @@ func (a *app) hideToTray() bool {
 	if !a.makeTray() {
 		return false
 	}
+	if a.searchInline != nil {
+		a.release(a.searchInline)
+	}
 	a.setPip(false)
 	if a.win != nil {
 		a.win.Hide()

@@ -1597,7 +1597,8 @@ func (a *app) orbitPopover(c *ui.Context, hw float32, q string, focused bool) {
 	// The hub's rows (every source, the recent searches) are for a box being
 	// typed in, as in every mode's dropdown; with neither them nor words,
 	// nothing shows under the tabs.
-	showHub := focused && a.hub != nil && (q != "" || len(a.hub.Searches(1)) > 0)
+	history := a.searchHistory(a.shortVideoSource())
+	showHub := focused && a.hub != nil && (q != "" || len(history.Searches(1)) > 0)
 	if len(words) == 0 && !showHub {
 		return
 	}
@@ -1606,7 +1607,7 @@ func (a *app) orbitPopover(c *ui.Context, hw float32, q string, focused bool) {
 		Background(pal.popover).Border(1, pal.popoverBd).Label(tl("搜索建议")).
 		Shadow(0, 20, 48, -8, pal.searchShadow).Children(func() {
 		if showHub && q == "" {
-			a.hubRecentRows(c, func(w string) {
+			a.hubRecentRows(c, history, func(w string) {
 				a.query = w
 				a.orbit.hotOpen = false
 				a.search(w)

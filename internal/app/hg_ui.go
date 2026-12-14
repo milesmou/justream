@@ -10,6 +10,7 @@ import (
 
 	"douyin/internal/fq"
 	"douyin/internal/hg"
+	"douyin/internal/hub"
 )
 
 // hgView renders the full MyHongguo experience: left floating glass dock,
@@ -238,14 +239,15 @@ func (a *app) hgSearchList(c *ui.Context) {
 			break
 		}
 	}
-	hasRecent := a.hub != nil && len(a.hub.Searches(1)) > 0
+	history := a.searchHistory(hub.Hongguo)
+	hasRecent := len(history.Searches(1)) > 0
 	if len(h.hot.Guesses) == 0 && board == nil && !hasRecent {
 		return
 	}
 
 	ui.Column(c.Key("hg-hot-list")).Absolute().Top(52).Left(left).Width(width).Padding(10, 8).Gap(6).Radius(12).
 		Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).ZIndex(60).Children(func() {
-		a.hubRecentRows(c, func(w string) {
+		a.hubRecentRows(c, history, func(w string) {
 			a.query = w
 			a.hgSearch(w)
 		})

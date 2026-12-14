@@ -198,6 +198,25 @@ func TestUpdateDownloadsBehindTheVideo(t *testing.T) {
 	}
 }
 
+// Older builds relaunch short feeds without a resume argument. The main
+// window can still come back fullscreen from mygo's saved window state.
+func TestWindowsRelaunchRestoresCaption(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		a := withRoots(&app{pages: []*page{stub("推荐", 1)}, winFS: true})
+		a.restoreLaunchWindow(goos)
+		a.resumeLaunch(nil)
+		tt := newTester(a)
+		tt.Frame()
+		if goos == "windows" {
+			if a.fullScreen() || a.theater || a.buttonsHide {
+				t.Fatal("relaunch left Windows caption buttons hidden")
+			}
+		} else if !a.fullScreen() {
+			t.Fatalf("%s lost native fullscreen restoration", goos)
+		}
+	}
+}
+
 // #504: relaunchUpdated and hideToTray must synchronously flush debounced
 // settings before the updated process starts or an installer terminates a
 // tray-hidden app.

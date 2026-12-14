@@ -430,9 +430,6 @@ func (b *biliMode) dynamicCards(vs []bili.Video) []MediaCard {
 			if c.Badge == "" && v.TName == "转发" {
 				c.Badge = "转发"
 			}
-			if avatar := b.e.ImageURL(ModeBili, bili.NormalizeImageURL(v.Owner.Avatar)); avatar != "" {
-				c.Extra["authorAvatar"] = avatar
-			}
 			out = append(out, c)
 			continue
 		}
@@ -651,12 +648,23 @@ func (b *biliMode) videoCard(v bili.Video) MediaCard {
 	if v.Stat.View > 0 {
 		sub = strings.TrimPrefix(sub+" · "+adaptCount(v.Stat.View)+"播放", " · ")
 	}
+	extra := map[string]any{"aid": v.AID}
+	if avatar := b.e.ImageURL(ModeBili, bili.NormalizeImageURL(v.Owner.Avatar)); avatar != "" {
+		extra["authorAvatar"] = avatar
+	}
+	// Counts for the card's cover overlay, as the Bilibili app shows them.
+	if v.Stat.View > 0 {
+		extra["viewCount"] = adaptCount(v.Stat.View)
+	}
+	if v.Stat.Danmaku > 0 {
+		extra["danmakuCount"] = adaptCount(v.Stat.Danmaku)
+	}
 	return MediaCard{
 		Source: ModeBili, ID: v.BVID, Title: v.Title, Subtitle: sub,
 		Author: v.Owner.Name, AuthorID: adaptID(v.Owner.MID),
 		Cover:       b.e.ImageURL(ModeBili, bili.ResizeImageURL(bili.NormalizeImageURL(v.Cover), 640, 360)),
 		CoverFormat: "auto", Aspect: Aspect16x9, Badge: v.RcmdReason,
-		DurationSec: int(v.Duration.Seconds()), Extra: map[string]any{"aid": v.AID},
+		DurationSec: int(v.Duration.Seconds()), Extra: extra,
 	}
 }
 

@@ -1773,15 +1773,23 @@ func (c *Core) installPlugin(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
+	info, err := c.installBundle(bundle)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "plugin": info}, nil
+}
+
+func (c *Core) installBundle(bundle plugin.Bundle) (PluginInfo, error) {
 	c.profileMu.Lock()
 	defer c.profileMu.Unlock()
 	m, err := c.plugins.Install(bundle)
 	if err != nil {
-		return nil, errBadRequest(err.Error())
+		return PluginInfo{}, errBadRequest(err.Error())
 	}
 	c.syncPluginModes()
 	c.env.settings.updateAllModes(c.allModes())
-	return map[string]any{"ok": true, "plugin": toPluginInfo(m)}, nil
+	return toPluginInfo(m), nil
 }
 
 // removePlugin serves DELETE /api/v1/plugins/{id}.
@@ -1795,17 +1803,13 @@ func (c *Core) removePlugin(r *http.Request) (any, error) {
 	}
 	c.profileMu.Lock()
 	defer c.profileMu.Unlock()
-	m, ok := c.plugins.Manifest(id)
-	if !ok {
+	if _, ok := c.plugins.Manifest(id); !ok {
 		return nil, errNotFound("未知插件：" + id)
-	}
-	if m.Builtin {
-		return nil, errBadRequest("内置插件不能卸载")
 	}
 	if l := c.lazyModeOf(Mode(id)); l != nil {
 		l.reset()
 	}
-	if err := c.plugins.Remove(id); err != nil {
+	if err := c.plugins.Uninstall(id); err != nil {
 		return nil, errBadRequest(err.Error())
 	}
 	c.syncPluginModes()

@@ -402,6 +402,7 @@ data class PlaySession(
     val danmaku: DanmakuInfo = DanmakuInfo(),
     val actions: PlayActions = PlayActions(),
     val nextCard: MediaCard? = null,
+    val videoCodec: String = "",
 ) {
     val streamKind: StreamType
         get() = when (streamType.lowercase()) {
@@ -715,6 +716,7 @@ data class TvSettings(
     val defaultMode: Mode = Mode.HONGGUO,
     /** The definition Douyin and TikTok videos play in unless picked in the player; "" is 智能. */
     val preferredQuality: String = "",
+    val hongguoResolution: Int = 0,
     val biliAudioQuality: String = "",
     /** Platforms hidden by the user; always leaves at least one platform visible. */
     val hiddenModes: List<Mode> = emptyList(),

@@ -1,5 +1,6 @@
 package dev.margbug.mydouyin.tv.core
 
+import android.os.Build
 import java.io.IOException
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
@@ -14,6 +15,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
 import okhttp3.Call
 import okhttp3.Callback
@@ -27,6 +30,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+
+internal val legacyAmlogic: Boolean
+    get() = Build.VERSION.SDK_INT <= Build.VERSION_CODES.M && Build.HARDWARE.equals("amlogic", ignoreCase = true)
 
 /** A non-2xx reply from the core, carrying the contract's error body (§4). */
 class CoreException(val status: Int, val detail: ErrorDetail) :
@@ -132,10 +138,14 @@ class CoreClient(
 
     // --- playback ---
 
-    suspend fun play(request: PlayRequest, activeSession: String? = null): PlaySession =
-        post(v1("play").apply {
+    suspend fun play(request: PlayRequest, activeSession: String? = null): PlaySession {
+        val body = if (request.source == Mode.HONGGUO && legacyAmlogic) {
+            request.copy(extra = JsonObject(request.extra + ("legacyHevc" to JsonPrimitive(true))))
+        } else request
+        return post(v1("play").apply {
             if (!activeSession.isNullOrBlank()) addQueryParameter("activeSession", activeSession)
-        }, request)
+        }, body)
+    }
     suspend fun closePlay(sessionId: String) {
         if (sessionId.isBlank()) return
         send<Unit>("DELETE", v1("play", sessionId))

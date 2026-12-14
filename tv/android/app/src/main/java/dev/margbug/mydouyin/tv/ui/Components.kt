@@ -78,7 +78,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import dev.margbug.mydouyin.tv.BuildConfig
 import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
@@ -91,25 +90,16 @@ import dev.margbug.mydouyin.tv.ui.theme.accentOf
 
 val LocalIsTv = staticCompositionLocalOf { true }
 
-/**
- * Identifies TVs and AOSP OTT/IPTV set-top boxes.
- *
- * Domestic Android 5.1 (API 22) and AOSP boxes commonly report `UI_MODE_TYPE_NORMAL` and advertise
- * `FEATURE_TOUCHSCREEN` so phone APKs install; the `-api22` / `.legacy` package and Leanback /
- * television features catch those boxes at launch, while `MainActivity` promotes any remaining
- * AOSP box on the first hardware remote press (#489).
- */
+internal fun Context.hasTouchscreen(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+
+/** Both APKs run on tablets. AOSP boxes advertising a touchscreen switch on the first remote key (#489). */
 internal fun detectIsTvDevice(
     uiModeType: Int?,
     hasTouchscreen: Boolean,
     hasLeanback: Boolean,
     hasTelevisionFeature: Boolean,
-    packageName: String,
-    versionName: String,
 ): Boolean =
-    packageName.endsWith(".legacy") ||
-        versionName.contains("-api22", ignoreCase = true) ||
-        uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+    uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
         hasLeanback ||
         hasTelevisionFeature ||
         !hasTouchscreen
@@ -120,11 +110,9 @@ internal fun detectIsTvDevice(context: Context): Boolean {
     val mode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
     return detectIsTvDevice(
         uiModeType = mode,
-        hasTouchscreen = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN),
+        hasTouchscreen = context.hasTouchscreen(),
         hasLeanback = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK),
         hasTelevisionFeature = pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION),
-        packageName = context.packageName,
-        versionName = BuildConfig.VERSION_NAME,
     )
 }
 
