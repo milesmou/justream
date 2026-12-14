@@ -417,7 +417,7 @@ func (a *app) hgSeasonPicker(c *ui.Context, key string, seasons []hg.Season, ser
 					for i := rowStart; i < rowEnd; i++ {
 						sn := seasons[i]
 						label := a.hgSeasonLabel(sn, i)
-						cell := hgEpisodeCell(c, fmt.Sprintf("%s-season:%s:%d", key, sn.SeriesID, i), label, hgSeasonBaseLabel(sn, i), sn.SeriesID == seriesID, false)
+						cell := hgEpisodeCell(c, fmt.Sprintf("%s-season:%s:%d", key, sn.SeriesID, i), label, hgSeasonBaseLabel(sn, i), sn.SeriesID == seriesID)
 						if cell.Tooltip(tl(label)).Clicked() {
 							selectSeason(sn)
 						}
@@ -431,7 +431,7 @@ func (a *app) hgSeasonPicker(c *ui.Context, key string, seasons []hg.Season, ser
 		for i := start; i < end; i++ {
 			sn := seasons[i]
 			label := a.hgSeasonLabel(sn, i)
-			cell := hgEpisodeCell(c, fmt.Sprintf("%s-season:%s:%d", key, sn.SeriesID, i), label, hgSeasonBaseLabel(sn, i), sn.SeriesID == seriesID, false)
+			cell := hgEpisodeCell(c, fmt.Sprintf("%s-season:%s:%d", key, sn.SeriesID, i), label, hgSeasonBaseLabel(sn, i), sn.SeriesID == seriesID)
 			if cell.Tooltip(tl(label)).Clicked() {
 				selectSeason(sn)
 			}
@@ -1432,7 +1432,6 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 						if num <= 0 {
 							num = i + 1
 						}
-						watched := hasHist && histEntry.HasWatched(ep.ID, num)
 						epLabel := fmt.Sprintf("第%d集", num)
 						btnLabel := epLabel
 						epSaving, epSaved := false, false
@@ -1451,8 +1450,6 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 							eb.Background(pal.accent.Alpha(0.18)).Border(1, pal.accent.Alpha(0.6))
 						case epDownloadMode && epSaved:
 							eb.Background(tvOKColor.Alpha(0.12)).Border(1, tvOKColor.Alpha(0.45))
-						case watched:
-							eb.Background(pal.accent.Alpha(0.14)).Border(1, pal.accent.Alpha(0.5))
 						case eb.Hovered():
 							eb.Background(pal.hover).Border(1, pal.cardHoverBd)
 						default:
@@ -1463,8 +1460,8 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 								ui.Icon(c, onOff(epSaved, iconCheck, iconDownload)).Size(12, 12).
 									TextColor(onOff(epSaved, tvOKColor, onOff(epSaving, pal.accent, pal.muted)))
 							}
-							ui.Text(c, tl(epLabel)).FontSize(13).FontWeight(onOff(watched || epSaving, 700, 500)).
-								TextColor(onOff(epDownloadMode && epSaved, tvOKColor, onOff(watched || epSaving, pal.accent, pal.text))).SingleLine()
+							ui.Text(c, tl(epLabel)).FontSize(13).FontWeight(onOff(epSaving, 700, 500)).
+								TextColor(onOff(epDownloadMode && epSaved, tvOKColor, onOff(epSaving, pal.accent, pal.text))).SingleLine()
 						})
 						if eb.Clicked() {
 							if epDownloadMode {

@@ -1634,10 +1634,8 @@ func TestHGPlayerSeasonPreview(t *testing.T) {
 	if hp.pl.vp != vp || !vp.Playing() || hp.series.ID != "a" || a.hg.top().seriesID != "a" || !hp.seasons[0].Current || svc.totalResolves() != 1 {
 		t.Fatal("season preview changed playback")
 	}
-	mark, ok := tt.Find("看过")
-	cell, _ := tt.Find("第2集")
-	if !ok || mark.X < cell.X || mark.X >= cell.X+cell.W || mark.Y < cell.Y || mark.Y >= cell.Y+cell.H {
-		t.Fatalf("watched marker %+v outside %+v", mark, cell)
+	if !tt.HasText("第2集") || tt.HasText("看过") {
+		t.Fatalf("expected episode 2 without a watched marker: %q", tt.Texts())
 	}
 	click("第3集")
 	waitUntil(t, a, tt, "selected episode", func() bool { return hp.series.ID == "b" && hp.pl.vp != nil && !hp.loading })

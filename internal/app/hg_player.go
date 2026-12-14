@@ -3373,7 +3373,6 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 				}
 				return
 			}
-			histEntry, _ := hgMergedProgress(h, id)
 			start := *group * hgEpisodeGroupSize
 			end := min(len(eps), start+hgEpisodeGroupSize)
 			picking := hp.pickingEpisodes()
@@ -3386,8 +3385,7 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 							ep := eps[i]
 							num := hgEpisodeNumber(eps, i)
 							active := preview == nil && i == hp.epIdx
-							watched := !active && histEntry.HasWatched(ep.ID, num)
-							eb := hgEpisodeCell(c, fmt.Sprintf("dep:%s:%d", ep.ID, i), fmt.Sprintf("第%d集", num), strconv.Itoa(num), active, watched)
+							eb := hgEpisodeCell(c, fmt.Sprintf("dep:%s:%d", ep.ID, i), fmt.Sprintf("第%d集", num), strconv.Itoa(num), active)
 							if picking && i == hp.pick {
 								eb.Shadow(0, 0, 0, 2.5, pal.strong).AccessSelected(true) // a ring around it, whatever its fill
 								if hp.pickMoved {
@@ -3411,26 +3409,20 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 }
 
 // hgEpisodeCell styles the numbered tiles in the episode and season grids.
-func hgEpisodeCell(c *ui.Context, key, label, text string, active, watched bool) ui.Element {
+func hgEpisodeCell(c *ui.Context, key, label, text string, active bool) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Width(hgEpisodeCellW).Height(36).Radius(8).Center().FocusRing(false).Label(tl(label))
 	tc := pal.text
 	switch {
 	case active:
 		b.Background(pal.accent)
 		tc = white
-	case watched:
-		b.Background(pal.accent.Alpha(0.12)).Border(1, pal.accent.Alpha(0.35))
-		tc = pal.accent
 	case b.Hovered():
 		b.Background(pal.hover).Border(1, pal.cardHoverBd)
 	default:
 		b.Background(pal.pillBg).Border(1, pal.hairline)
 	}
 	return b.Children(func() {
-		ui.Text(c, tl(text)).MaxWidth(hgEpisodeCellW - 4).FontSize(13).FontWeight(onOff(active || watched, 700, 500)).TextColor(tc).SingleLine()
-		if watched {
-			ui.Box(c).Absolute().Left(4).Bottom(4).Size(5, 5).Radius(3).Background(pal.accent).PassThrough().Label(tl("看过"))
-		}
+		ui.Text(c, tl(text)).MaxWidth(hgEpisodeCellW - 4).FontSize(13).FontWeight(onOff(active, 700, 500)).TextColor(tc).SingleLine()
 	})
 }
 
