@@ -22,11 +22,34 @@ var (
 	)
 )
 
+// Normalize season notation without changing numbers in the title itself.
+func seasonTitle(s string) string {
+	return chineseSeason.ReplaceAllStringFunc(s, func(tag string) string {
+		n := episodeInt(chineseSeason.FindStringSubmatch(tag)[1])
+		if n <= 0 || n >= 100 {
+			return tag
+		}
+		digits := []rune("零一二三四五六七八九")
+		var b strings.Builder
+		b.WriteString("第")
+		if n >= 20 {
+			b.WriteRune(digits[n/10])
+		}
+		if n >= 10 {
+			b.WriteString("十")
+		}
+		if n%10 != 0 {
+			b.WriteRune(digits[n%10])
+		}
+		return b.String() + "季"
+	})
+}
+
 // NormalizeTitle reduces a title to a cross-site match key: lowercase, with
 // bracketed tags, quality and language noise, punctuation, and spaces removed.
 // A title that normalizes to nothing falls back to its trimmed lowercase form.
 func NormalizeTitle(title string) string {
-	s := strings.ToLower(title)
+	s := seasonTitle(strings.ToLower(title))
 	for prev := ""; prev != s; {
 		prev = s
 		s = bracketRe.ReplaceAllStringFunc(s, func(m string) string {

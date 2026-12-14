@@ -222,13 +222,21 @@ type PageResult struct {
 
 // Episode is one playable item inside a PlayRoute.
 type Episode struct {
-	Name  string
-	URL   string
-	Index int
+	Issue   int          `json:"-"`
+	Edition string       `json:"-"`
+	Cut     bool         `json:"-"`
+	Number  int          `json:"-"` // structured episode number when the title omits it
+	Origin  *RouteOrigin `json:"-"` // supplemental episode from another backend
+	Name    string
+	URL     string
+	Index   int
 }
 
 // PlayRoute groups episodes under one line/flag (e.g. "夸克原画", "115直连", "线路1").
 type PlayRoute struct {
+	Filtered bool         `json:"-"` // variety extras removed, restore history by name
+	Unified  bool         `json:"-"` // shared episode positions, empty URL means unavailable
+	Origin   *RouteOrigin `json:"-"`
 	Flag     string
 	Episodes []Episode
 }
@@ -263,6 +271,7 @@ type SubtitleTrack struct {
 
 // PlayResult holds the resolved playback payload for one episode.
 type PlayResult struct {
+	PluginFlags      map[string]bool `json:"-"`
 	URL              string
 	Streams          []PlayStream
 	Headers          map[string]string

@@ -262,7 +262,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
             }
         }
     }
-    if (episodes.size > 1) {
+    if (source == Mode.TVBOX && episodes.firstOrNull()?.issueNumber != null) {
+        item("tv_issues") {
+            IssuePicker(episodes, det.resumeEpisodeIndex) { ep ->
+                vm.playFromDetail(ep.index, resume = canResume && ep.index == det.resumeEpisodeIndex)
+            }
+        }
+    } else if (episodes.size > 1) {
         val episodeGroups = buildDetailEpisodeGroups(episodes, reversed = episodesReversed)
         val safeGroup = ui.group.coerceIn(0, (episodeGroups.size - 1).coerceAtLeast(0))
         val shown = episodeGroups.getOrNull(safeGroup)?.episodes.orEmpty()

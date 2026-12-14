@@ -18,6 +18,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -669,6 +670,38 @@ func (c *Client) Search(ctx context.Context, site Site, keyword string, page int
 	return nil, unsupported(site)
 }
 
+// Some CMS engines only accept the series name. Supplement a failed
+// exact search with the requested season, never a different season.
+func (c *Client) searchSeason(ctx context.Context, site Site, keyword string) (*PageResult, error) {
+	res, err := c.Search(ctx, site, keyword, 1)
+	if (site.Type != SiteCMSJSON && site.Type != SiteCMSXML) || ctx.Err() != nil {
+		return res, err
+	}
+	loc := chineseSeason.FindStringIndex(keyword)
+	if loc == nil || strings.TrimSpace(keyword[loc[1]:]) != "" {
+		return res, err
+	}
+	base, want := strings.TrimSpace(keyword[:loc[0]]), NormalizeTitle(keyword)
+	match := func(v Vod) bool { return NormalizeTitle(v.Title) == want }
+	if base == "" || err == nil && slices.ContainsFunc(res.Items, match) {
+		return res, err
+	}
+	more, e := c.Search(ctx, site, base, 1)
+	if e != nil {
+		return res, err
+	}
+	for _, v := range more.Items {
+		if !match(v) {
+			continue
+		}
+		if err != nil {
+			res, err = &PageResult{}, nil
+		}
+		res.Items = append(res.Items, v)
+	}
+	return res, err
+}
+
 // SearchSites searches sites concurrently (at most 6 at a time, each bounded
 // by site.Timeout seconds or 8s), calling onHit as each finishes. The returned
 // hits follow the order of sites; sites that cannot search are left out, as
@@ -704,7 +737,7 @@ func (c *Client) SearchSites(ctx context.Context, sites []Site, keyword string, 
 					timeout = time.Duration(s.Timeout) * time.Second
 				}
 				sctx, cancel := context.WithTimeout(ctx, timeout)
-				res, err := c.Search(sctx, s, keyword, 1)
+				res, err := c.searchSeason(sctx, s, keyword)
 				cancel()
 				<-sem
 				if err != nil {
@@ -751,10 +784,15 @@ func IsDirectMediaURL(raw string) bool {
 func PickDefaultRoute(routes []PlayRoute, wantFlag string) int {
 	if wantFlag != "" {
 		for i, r := range routes {
-			if r.Flag == wantFlag && len(r.Episodes) > 0 {
+			// Older Dongpian history included the site name in every route.
+			legacy := r.Origin != nil && IsBuiltinDongpianSite(r.Origin.Site) && wantFlag == BuiltinDongpianName+" · "+r.Flag
+			if (r.Flag == wantFlag || legacy) && len(r.Episodes) > 0 {
 				return i
 			}
 		}
+	}
+	if len(routes) > 0 && routes[0].Origin != nil && len(routes[0].Episodes) > 0 {
+		return 0
 	}
 	firstDirect := -1
 	firstNonEmpty := -1

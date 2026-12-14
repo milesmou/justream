@@ -58,16 +58,17 @@ type tvboxMode struct {
 	cfgMu     sync.Mutex    // one config load at a time
 	selecting chan struct{} // serialize discovery and library home selection
 
-	mu       sync.Mutex
-	cfg      *tvbox.LoadedConfig
-	cfgKey   string // subscription URL and depot cfg was loaded for
-	homes    map[string]tvboxHome
-	chosen   string // temporary winner, not the user's saved preference
-	details  map[string]tvboxDetail
-	liveData map[string]tvboxLiveData
-	disc     map[string]tvboxDisc
-	sessions map[string]tvboxSession // by play session id, for Report
-	lives    []tvboxLive             // live playlists added on the TV
+	mu          sync.Mutex
+	cfg         *tvbox.LoadedConfig
+	cfgKey      string // subscription URL and depot cfg was loaded for
+	homes       map[string]tvboxHome
+	chosen      string // temporary winner, not the user's saved preference
+	collections map[string][]tvbox.DetailSource
+	details     map[string]tvboxDetail
+	liveData    map[string]tvboxLiveData
+	disc        map[string]tvboxDisc
+	sessions    map[string]tvboxSession // by play session id, for Report
+	lives       []tvboxLive             // live playlists added on the TV
 }
 
 type tvboxHome struct {
@@ -77,8 +78,9 @@ type tvboxHome struct {
 }
 
 type tvboxDetail struct {
-	d  *tvbox.VodDetail
-	at time.Time
+	allowAds bool
+	d        *tvbox.VodDetail
+	at       time.Time
 }
 
 type tvboxDisc struct {
@@ -147,6 +149,7 @@ func (t *tvboxMode) Trim() {
 	t.chosen = ""
 	t.homes = map[string]tvboxHome{}
 	t.details = map[string]tvboxDetail{}
+	t.collections = nil
 	t.liveData = map[string]tvboxLiveData{}
 	t.disc = map[string]tvboxDisc{}
 	t.mu.Unlock()
@@ -233,6 +236,7 @@ func (t *tvboxMode) setConfig(key string, cfg *tvbox.LoadedConfig) {
 	t.chosen = ""
 	t.homes = map[string]tvboxHome{}
 	t.details = map[string]tvboxDetail{}
+	t.collections = nil
 	t.liveData = map[string]tvboxLiveData{}
 	t.mu.Unlock()
 }
@@ -995,6 +999,15 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 		}
 		if len(m.Hits) > 1 {
 			card.Author = fmt.Sprintf("%d 个片源", len(m.Hits))
+			if sources := tvbox.CollectionSources(m.Hits, sites, lead); len(sources) > 0 {
+				t.mu.Lock()
+				if t.collections == nil || len(t.collections) >= 512 {
+					t.collections = make(map[string][]tvbox.DetailSource)
+				}
+				t.collections[card.ID] = sources
+				delete(t.details, card.ID)
+				t.mu.Unlock()
+			}
 		}
 		out.Items = append(out.Items, card)
 	}

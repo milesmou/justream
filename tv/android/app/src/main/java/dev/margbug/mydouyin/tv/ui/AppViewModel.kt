@@ -2008,7 +2008,10 @@ class AppViewModel internal constructor(
         val s = playback.session ?: return
         val resumeSec = if (s.isLive) null else (playback.positionMs() / 1000).toInt()
         val current = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex }
+        val activeRoute = s.routes.firstOrNull { it.active }?.id
         val request = when {
+            s.source == Mode.TVBOX && current != null && activeRoute?.startsWith("route-") == true ->
+                r.copy(routeId = id, episodeIndex = current.index, episodeId = "from:$activeRoute")
             s.source == Mode.BILI && current != null && id == "season" && r.routeId != id ->
                 r.copy(routeId = id, episodeId = current.id)
             s.source == Mode.BILI && current != null && r.routeId == "season" && id != r.routeId ->
@@ -2043,7 +2046,7 @@ class AppViewModel internal constructor(
     private fun episodeStep(delta: Int) {
         val s = playback.session ?: return
         val pos = s.episodes.indexOfFirst { it.index == s.currentEpisodeIndex }
-        val next = s.episodes.getOrNull(pos + delta)
+        val next = s.episodes.getOrNull(pos + delta)?.takeUnless { s.source == Mode.TVBOX && it.isVarietyCut }
         if (next == null) {
             showToast(if (delta > 0) "已经是最后一集" else "已经是第一集")
             return

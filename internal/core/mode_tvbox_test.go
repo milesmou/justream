@@ -639,3 +639,19 @@ func TestTVBoxLiveCustomUserAgent(t *testing.T) {
 		t.Fatalf("cache did not invalidate on UA change: lastPlaylistUA=%q hits=%d->%d", gotPlUA2, hits1, hits2)
 	}
 }
+
+func TestTVBoxCollectionFallbackKeepsEpisode(t *testing.T) {
+	// No plugin backend: the first route fails, and the short CMS lacks episode 2.
+	m := tvboxMode{svc: tvbox.New(tvbox.Config{})}
+	dp := tvbox.BuiltinDongpianSite()
+	cms := tvbox.Site{Key: "ffzy", Type: tvbox.SiteCMSJSON, Headers: map[string]string{"Referer": "https://example.org/"}}
+	routes := []tvbox.PlayRoute{
+		{Origin: &tvbox.RouteOrigin{Site: dp}, Episodes: []tvbox.Episode{{Name: "第1集", URL: "first"}, {Name: "第2集", URL: "second"}}},
+		{Origin: &tvbox.RouteOrigin{Site: cms}, Episodes: []tvbox.Episode{{Name: "EP03", URL: "https://example.org/1.mp4"}}},
+		{Origin: &tvbox.RouteOrigin{Site: cms}, Episodes: []tvbox.Episode{{Name: "S01E02", URL: "https://example.org/2.mp4"}, {Name: "S01E01", URL: "https://example.org/1.mp4"}}},
+	}
+	res, i, ei, err := m.resolve(t.Context(), dp, routes, 0, 1)
+	if err != nil || i != 2 || ei != 0 || res.URL != routes[2].Episodes[0].URL || res.Headers["Referer"] != cms.Headers["Referer"] {
+		t.Fatalf("route=%d result=%+v err=%v", i, res, err)
+	}
+}

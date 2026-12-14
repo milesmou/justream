@@ -165,6 +165,8 @@ import dev.margbug.mydouyin.tv.ui.KeyHint
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
 import dev.margbug.mydouyin.tv.ui.LocalImageLoader
+import dev.margbug.mydouyin.tv.ui.IssuePicker
+import dev.margbug.mydouyin.tv.ui.issueNumber
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.PillButton
 import dev.margbug.mydouyin.tv.ui.ShortDrawerTab
@@ -1118,7 +1120,13 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                 PillButton("切换平台", vm::openModePickerFromContextMenu)
             }
         }
-        if (activeTab == DrawerTab.EPISODES) {
+        val groupedIssues = s.source == Mode.TVBOX && s.episodes.firstOrNull()?.issueNumber != null
+        if (activeTab == DrawerTab.EPISODES && groupedIssues) {
+            IssuePicker(s.episodes, s.currentEpisodeIndex, episodeFocusTick) { ep ->
+                if (ep.index != s.currentEpisodeIndex) vm.playEpisode(ep.index)
+                picked()
+            }
+        } else if (activeTab == DrawerTab.EPISODES) {
             val currentEpPos = currentEpisodeListIndex(s.episodes, s.currentEpisodeIndex)
             val episodeListState = rememberLazyListState(initialFirstVisibleItemIndex = currentEpPos)
             LaunchedEffect(s.sessionId, currentEpPos, episodeFocusTick) {
@@ -1189,7 +1197,14 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp), modifier = if (isTv) Modifier.focusRestorer() else Modifier) {
                 when (activeTab) {
                     DrawerTab.EPISODES, DrawerTab.CHAPTERS, DrawerTab.COMMENTS -> Unit
-                    DrawerTab.ROUTES -> itemsIndexed(s.routes, key = { i, r -> "${r.id}:$i" }) { _, r -> PillButton(r.name, { vm.switchRoute(r.id); picked() }, selected = r.active) }
+                    DrawerTab.ROUTES -> {
+                        if (groupedIssues) item("tv_auto") {
+                            PillButton("自动", { vm.switchRoute("auto"); picked() }, selected = pb.request?.routeId == "auto")
+                        }
+                        itemsIndexed(s.routes, key = { i, r -> "${r.id}:$i" }) { _, r ->
+                            PillButton(r.name, { vm.switchRoute(r.id); picked() }, selected = r.active)
+                        }
+                    }
                     DrawerTab.QUALITY -> itemsIndexed(s.qualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { vm.switchQuality(q.id); picked() }, selected = q.active) }
                     DrawerTab.AUDIO_QUALITY -> itemsIndexed(s.audioQualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { if (!q.active) vm.switchAudioQuality(q.id); picked() }, selected = q.active) }
                     DrawerTab.SPEED -> items(PlaybackController.SPEEDS) { sp ->

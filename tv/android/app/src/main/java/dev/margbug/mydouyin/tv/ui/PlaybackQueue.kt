@@ -21,6 +21,9 @@ internal sealed interface EndOfPlaybackAction {
 }
 
 private fun PlaySession.nextEpisode(): Episode? {
+    if (source == Mode.TVBOX && episodes.firstOrNull()?.issueNumber != null) {
+        return episodes.firstOrNull { it.index > currentEpisodeIndex && !it.isVarietyCut }
+    }
     val pos = episodes.indexOfFirst { it.index == currentEpisodeIndex }
     return if (pos >= 0) {
         episodes.getOrNull(pos + 1)

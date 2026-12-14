@@ -47,19 +47,35 @@ func (t *tvboxMode) Detail(ctx context.Context, q DetailQuery) (Detail, error) {
 	v.SiteKey, v.SiteName = site.Key, tvFirst(v.SiteName, site.Name)
 	out := Detail{
 		Card: t.vodCard(v), Description: v.Content, Tags: tvboxSplit(v.TypeName), Year: v.Year, Area: v.Area,
-		Actors: tvboxSplit(v.Actor), Routes: tvboxRoutes(d.Routes), Related: []MediaCard{},
+		Actors: tvboxSplit(v.Actor), Related: []MediaCard{},
 		CanCollect: true, Collected: t.store.IsFavorite(site.Key, vodID),
 	}
 	ri, ei, pos := tvbox.PickDefaultRoute(d.Routes, ""), 0, 0
 	if h, ok := t.store.LookupHistory(site.Key, vodID); ok {
 		ri = tvbox.PickDefaultRoute(d.Routes, h.RouteFlag)
-		if ri < len(d.Routes) && h.EpisodeIdx >= 0 && h.EpisodeIdx < len(d.Routes[ri].Episodes) {
-			ei, pos = h.EpisodeIdx, int(h.Position.Seconds())
+		if idx := tvbox.HistoryIndex(d.Routes[ri], h); idx >= 0 && idx < len(d.Routes[ri].Episodes) {
+			ei, pos = idx, int(h.Position.Seconds())
 		}
+	}
+	if len(d.Routes) > 0 && d.Routes[0].Unified {
+		ri = tvbox.RouteForEpisode(d.Routes, ri, ei)
+		if ri < 0 {
+			return Detail{}, tvboxErr(tvbox.ErrNoPlayableURL)
+		}
+		out.Routes = tvboxRoutes(d.Routes[ri : ri+1])
+		out.Routes[0].ID = "route-" + strconv.Itoa(ri)
+		ri = 0
+	} else {
+		out.Routes = tvboxRoutes(d.Routes)
 	}
 	if ri < len(out.Routes) {
 		out.ResumeRouteID, out.ResumeEpisodeIndex, out.ResumePositionSec = out.Routes[ri].ID, ei, pos
 		out.Card.TotalEpisodes = len(out.Routes[ri].Episodes)
+		if n := len(tvbox.IssueStarts(d.Routes[0].Episodes)); n > 0 {
+			out.Card.TotalEpisodes = n
+			out.Routes[ri].ID = "auto"
+			out.ResumeRouteID = "auto"
+		}
 	}
 	return out, nil
 }
@@ -69,19 +85,35 @@ func (t *tvboxMode) vodDetail(ctx context.Context, site tvbox.Site, vodID string
 	key := tvboxID(site.Key, vodID)
 	t.mu.Lock()
 	c, ok := t.details[key]
+	sources := t.collections[key]
+	cfg := t.cfg
 	t.mu.Unlock()
-	if ok && time.Since(c.at) < tvboxCacheTTL {
+	allowAds := t.e.settings.Get().AllowAdSources
+	if ok && c.allowAds == allowAds && time.Since(c.at) < tvboxCacheTTL {
 		return c.d, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, siteTimeout(site))
 	defer cancel()
-	d, err := t.svc.Detail(ctx, site, vodID)
+	var d *tvbox.VodDetail
+	var err error
+	if len(sources) > 0 {
+		d, err = tvbox.MergedDetail(ctx, t.svc.Detail, sources)
+	} else {
+		d, err = t.svc.Detail(ctx, site, vodID)
+		if err == nil && (site.Type == tvbox.SiteCMSJSON || site.Type == tvbox.SiteCMSXML) {
+			tvbox.FilterVariety(d)
+		}
+		if err == nil && cfg != nil && tvbox.IsBuiltinDongpianSite(site) {
+			d = tvbox.CompleteDongpianDetail(ctx, t.svc, site, vodID, d, t.searchSites(cfg))
+		}
+	}
 	if err == nil && d == nil {
 		err = tvbox.ErrNoPlayableURL
 	}
 	if err != nil {
 		return nil, t.siteErr(site, err)
 	}
+	tvbox.OrganizeIssues(d)
 	if len(d.Routes) == 0 || len(d.Routes[tvbox.PickDefaultRoute(d.Routes, "")].Episodes) == 0 {
 		if site.Type == tvbox.SiteSpider {
 			return nil, ErrUnsupported("片源未返回剧集。若是网盘资源，请在配置中心登录对应网盘后重试。")
@@ -98,7 +130,7 @@ func (t *tvboxMode) vodDetail(ctx context.Context, site tvbox.Site, vodID string
 		}
 		delete(t.details, oldest)
 	}
-	t.details[key] = tvboxDetail{d: d, at: time.Now()}
+	t.details[key] = tvboxDetail{d: d, at: time.Now(), allowAds: allowAds}
 	t.mu.Unlock()
 	return d, nil
 }
@@ -160,7 +192,15 @@ func tvboxRoutes(routes []tvbox.PlayRoute) []Route {
 	for i, r := range routes {
 		rt := Route{ID: "route-" + strconv.Itoa(i), Name: tvFirst(r.Flag, fmt.Sprintf("线路 %d", i+1)), Episodes: make([]Episode, 0, len(r.Episodes))}
 		for j, ep := range r.Episodes {
-			rt.Episodes = append(rt.Episodes, Episode{Index: j, ID: strconv.Itoa(j), Title: tvFirst(ep.Name, fmt.Sprintf("第%d集", j+1)), Extra: map[string]any{}})
+			e := Episode{Index: j, ID: strconv.Itoa(j), Title: tvFirst(ep.Name, fmt.Sprintf("第%d集", j+1)), Extra: map[string]any{}}
+			if ep.Edition != "" {
+				e.Extra["tvIssue"], e.Extra["tvCut"], e.Extra["tvEdition"] = ep.Issue, ep.Cut, ep.Edition
+				e.Title = ep.Edition
+				if ep.Issue > 0 {
+					e.Title = fmt.Sprintf("第%d期 · %s", ep.Issue, ep.Edition)
+				}
+			}
+			rt.Episodes = append(rt.Episodes, e)
 		}
 		out = append(out, rt)
 	}
@@ -235,14 +275,34 @@ func (t *tvboxMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest)
 	}
 	hist, seen := t.store.LookupHistory(site.Key, vodID)
 	ri := tvboxRouteIndex(d.Routes, req.RouteID, hist.RouteFlag)
+	if req.RouteID == "auto" {
+		ri = 0
+	}
 	ei := req.EpisodeIndex
-	if n, err := strconv.Atoi(req.EpisodeID); err == nil {
+	if src, ok := strings.CutPrefix(req.EpisodeID, "from:route-"); ok {
+		from, parseErr := strconv.Atoi(src)
+		if parseErr != nil || from < 0 || from >= len(d.Routes) {
+			return PlaySession{}, errBadRequest("原线路不可用")
+		}
+		if d.Routes[ri].Origin != nil && !d.Routes[ri].Unified && from != ri {
+			ei = tvbox.MatchEpisode(d.Routes[from].Episodes, ei, d.Routes[ri].Episodes)
+			if ei < 0 {
+				return PlaySession{}, errBadRequest("这条线路没有匹配到当前集")
+			}
+		}
+	} else if n, err := strconv.Atoi(req.EpisodeID); err == nil {
 		ei = n
 	}
 	if ei < 0 || ei >= len(d.Routes[ri].Episodes) {
 		return PlaySession{}, errBadRequest("这条线路没有第 " + strconv.Itoa(ei+1) + " 集")
 	}
-	res, ri, err := t.resolve(ctx, site, d.Routes, ri, ei)
+	if d.Routes[ri].Unified {
+		ri = tvbox.RouteForEpisode(d.Routes, ri, ei)
+		if ri < 0 {
+			return PlaySession{}, tvboxErr(tvbox.ErrNoPlayableURL)
+		}
+	}
+	res, ri, ei, err := t.resolve(ctx, site, d.Routes, ri, ei)
 	if err != nil {
 		return PlaySession{}, err
 	}
@@ -250,7 +310,7 @@ func (t *tvboxMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest)
 		t.e.events.Emit(EvToast, map[string]string{"message": res.Message, "level": "info"})
 	}
 	route := d.Routes[ri]
-	ep := route.Episodes[min(ei, len(route.Episodes)-1)]
+	ep := route.Episodes[ei]
 	src, qualities := tvboxStream(res, req.Quality)
 	opts := media.StreamOptions{Headers: res.Headers, Client: t.svc.MediaClient(), FilterAds: t.store.LoadState().AdsFiltered()}
 	u, err := scope.Stream(ctx, src, opts, true)
@@ -265,10 +325,17 @@ func (t *tvboxMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest)
 		CurrentEpisodeIndex: ei, Subtitles: t.subtitles(scope, res), Danmaku: DanmakuInfo{Mode: "vod"},
 		Actions: PlayActions{CanCollect: true, Collected: t.store.IsFavorite(site.Key, vodID)},
 	}
+	actualSite, _ := route.EpisodeSource(site, ei)
+	if actualSite.Type != tvbox.SitePlugin {
+		tvbox.CheckEpisodeMenu(ctx, t.svc, d.Routes, ei, res)
+	}
 	for i, r := range d.Routes {
+		if i != ri && !r.ListedFor(ei, res) {
+			continue
+		}
 		s.Routes = append(s.Routes, RouteRef{ID: "route-" + strconv.Itoa(i), Name: tvFirst(r.Flag, fmt.Sprintf("线路 %d", i+1)), Active: i == ri})
 	}
-	if seen && hist.EpisodeIdx == ei && (hist.Duration == 0 || hist.Position < hist.Duration-15*time.Second) {
+	if seen && tvbox.HistoryIndex(route, hist) == ei && (hist.Duration == 0 || hist.Position < hist.Duration-15*time.Second) {
 		s.ResumePositionSec = int(hist.Position.Seconds())
 	}
 	rule := t.store.GetSkipRule(site.Key, vodID)
@@ -318,31 +385,45 @@ func tvboxRouteIndex(routes []tvbox.PlayRoute, id, lastFlag string) int {
 
 // resolve asks site for episode ei of route ri. A route whose address needs
 // a web parse gives way, as on the desktop, to one with direct addresses.
-func (t *tvboxMode) resolve(ctx context.Context, site tvbox.Site, routes []tvbox.PlayRoute, ri, ei int) (*tvbox.PlayResult, int, error) {
+func (t *tvboxMode) resolve(ctx context.Context, site tvbox.Site, routes []tvbox.PlayRoute, ri, ei int) (*tvbox.PlayResult, int, int, error) {
 	res, err := t.play(ctx, site, routes[ri], ei)
-	if err != nil {
-		return nil, ri, err
+	if err != nil && routes[ri].Origin == nil {
+		return nil, ri, ei, err
 	}
-	if res.URL != "" && (!res.Parse || tvbox.IsDirectMediaURL(res.URL)) {
-		return res, ri, nil
+	if err == nil && res.URL != "" && (!res.Parse || tvbox.IsDirectMediaURL(res.URL)) {
+		return res, ri, ei, nil
 	}
 	for i, r := range routes {
-		if i != ri && len(r.Episodes) > 0 && tvbox.IsDirectMediaURL(r.Episodes[0].URL) {
-			if alt, err := t.play(ctx, site, r, min(ei, len(r.Episodes)-1)); err == nil && alt.URL != "" {
-				return alt, i, nil
+		if i == ri {
+			continue
+		}
+		idx := ei
+		if r.Unified && !r.HasEpisode(idx) {
+			continue
+		}
+		if r.Origin != nil && !r.Unified {
+			idx = tvbox.MatchEpisode(routes[ri].Episodes, ei, r.Episodes)
+		}
+		if idx >= 0 && len(r.Episodes) > idx && (r.Origin != nil || tvbox.IsDirectMediaURL(r.Episodes[idx].URL)) {
+			if alt, err := t.play(ctx, site, r, idx); err == nil && alt.URL != "" && (!alt.Parse || tvbox.IsDirectMediaURL(alt.URL)) {
+				return alt, i, idx, nil
 			}
 		}
 	}
-	if res.URL == "" {
-		return nil, ri, tvboxErr(tvbox.ErrNoPlayableURL)
+	if err != nil {
+		return nil, ri, ei, err
 	}
-	return nil, ri, tvboxErr(tvbox.ErrNeedWebSniff)
+	if res.URL == "" {
+		return nil, ri, ei, tvboxErr(tvbox.ErrNoPlayableURL)
+	}
+	return nil, ri, ei, tvboxErr(tvbox.ErrNeedWebSniff)
 }
 
 func (t *tvboxMode) play(ctx context.Context, site tvbox.Site, route tvbox.PlayRoute, ei int) (*tvbox.PlayResult, error) {
+	site, flag := route.EpisodeSource(site, ei)
 	ctx, cancel := context.WithTimeout(ctx, siteTimeout(site))
 	defer cancel()
-	res, err := t.svc.Play(ctx, site, route.Flag, route.Episodes[ei].URL)
+	res, err := t.svc.Play(ctx, site, flag, route.Episodes[ei].URL)
 	if err == nil && res == nil {
 		err = tvbox.ErrNoPlayableURL
 	}

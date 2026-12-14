@@ -3604,3 +3604,214 @@ func TestTVSubscriptionCustomUserAgentAndLivePlayback(t *testing.T) {
 		t.Fatalf("seenPlaylistUAs = %v", uas)
 	}
 }
+
+func TestTVCollectionRoundTrip(t *testing.T) {
+	t.Parallel()
+	svc := newFakeTVService()
+	svc.cfg.Sites = append([]tvbox.Site{{Key: "ffzy", Name: "非凡资源", Type: tvbox.SiteCMSJSON, API: "http://ff/api"}}, tvTestSites...)
+	svc.detail.Routes = svc.detail.Routes[:1]
+	a, tt, _ := newTVTestApp(t, svc)
+	a.switchMode(modeTVBox)
+	a.tvAddSubscription("", "http://nas/t4/tok")
+	waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+	a.tvOpenMergedVod(tvbox.MergedVod{Hits: []tvbox.Vod{
+		{SiteKey: "ffzy", ID: "f1", Title: "漫长的季节"},
+		{SiteKey: "cms", ID: "c1", Title: "漫长的季节"},
+		{SiteKey: "alist", ID: "a1", Title: "漫长的季节"},
+	}})
+	waitTV(t, a, tt, "merged playback", func() bool { return a.tv.player != nil && a.tv.player.pl.vp != nil })
+	tp := a.tv.player
+	if len(tp.detail.Routes) != 2 || len(tp.altSources) != 2 {
+		t.Fatalf("routes=%d sources=%d", len(tp.detail.Routes), len(tp.altSources))
+	}
+	a.tvPlayEpisode(1, 1, 0)
+	waitTV(t, a, tt, "episode 2", func() bool { return tp.epIdx == 1 && tp.pl.vp != nil })
+	for _, idx := range []int{1, 0} {
+		a.tvSwitchAltSource(tp, idx)
+		waitTV(t, a, tt, "switched", func() bool { return a.tv.player != tp && a.tv.player.pl.vp != nil })
+		tp = a.tv.player
+		if tp.epIdx != 1 || len(tp.detail.Routes) != 2-idx {
+			t.Fatalf("alt=%d episode=%d routes=%d", idx, tp.epIdx, len(tp.detail.Routes))
+		}
+	}
+}
+
+func TestTVLongRouteMenuScroll(t *testing.T) {
+	t.Parallel()
+	svc := newFakeTVService()
+	var eps []tvbox.Episode
+	for i := 1; i <= 131; i++ {
+		eps = append(eps, tvbox.Episode{Name: fmt.Sprintf("第%d集", i), URL: fmt.Sprintf("ep%d", i)})
+	}
+	svc.detail.Routes = nil
+	for i := 1; i <= 32; i++ {
+		svc.detail.Routes = append(svc.detail.Routes, tvbox.PlayRoute{Flag: fmt.Sprintf("测试线路%02d", i), Episodes: eps})
+	}
+	a, tt, _ := newTVTestApp(t, svc)
+	a.switchMode(modeTVBox)
+	a.tvAddSubscription("", "http://nas/t4/tok")
+	waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+	a.tvOpenVod(tvbox.Vod{SiteKey: "cms", ID: "v1", Title: "漫长的季节"})
+	waitTV(t, a, tt, "playing", func() bool { return a.tv.player != nil && a.tv.player.pl.vp != nil })
+	tp := a.tv.player
+	tp.drawerOpen = true
+	tt.Frame()
+	tt.Frame()
+	first, ok := tt.Find("测试线路01 · 131")
+	if !ok {
+		t.Fatal("first route missing")
+	}
+	group, ok := tt.Find("1-30")
+	if !ok || group.Y < first.Y || group.Y-first.Y > 200 {
+		t.Fatalf("episode group hidden: first=%+v group=%+v", first, group)
+	}
+	tt.Scroll(first.X+20, first.Y+10, 0, 1500)
+	tt.Frame()
+	last, ok := tt.Find("测试线路32 · 131")
+	if !ok || last.Y >= group.Y || last.Y < first.Y-10 {
+		t.Fatalf("last route not visible: first=%+v last=%+v group=%+v", first, last, group)
+	}
+	if err := tt.Click("测试线路32 · 131"); err != nil {
+		t.Fatal(err)
+	}
+	waitTV(t, a, tt, "last route", func() bool { return tp.routeIdx == 31 && tp.pl.vp != nil })
+	if err := tt.Click("121-131"); err != nil {
+		t.Fatal(err)
+	}
+	if tp.epGroup != 4 {
+		t.Fatal("episode picker not accessible")
+	}
+}
+
+func TestTVCollectionSwitchByEpisodeNumber(t *testing.T) {
+	t.Parallel()
+	svc := newFakeTVService()
+	origin := &tvbox.RouteOrigin{Site: tvTestSites[1], Flag: "cms"}
+	svc.detail.Routes = []tvbox.PlayRoute{
+		{Flag: "正序", Origin: origin, Episodes: []tvbox.Episode{{Name: "第1集", URL: "1"}, {Name: "第2集", URL: "2"}}},
+		{Flag: "倒序", Origin: origin, Episodes: []tvbox.Episode{{Name: "S01E02", URL: "ep2"}, {Name: "S01E01", URL: "ep1"}}},
+		{Flag: "缺集", Origin: origin, Episodes: []tvbox.Episode{{Name: "EP01", URL: "one"}, {Name: "EP03", URL: "three"}}},
+	}
+	a, tt, _ := newTVTestApp(t, svc)
+	a.switchMode(modeTVBox)
+	a.tvAddSubscription("", "http://nas/t4/tok")
+	waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+	a.tvOpenVodAt("cms", tvbox.Vod{SiteKey: "cms", ID: "v1"}, 1, "", 0)
+	waitTV(t, a, tt, "playing", func() bool { return a.tv.player != nil && a.tv.player.pl.vp != nil })
+	tp := a.tv.player
+	tp.drawerOpen = true
+	tt.Frame()
+	if err := tt.Click("倒序 · 2"); err != nil {
+		t.Fatal(err)
+	}
+	waitTV(t, a, tt, "switch", func() bool { return tp.routeIdx == 1 && tp.pl.vp != nil })
+	if ep, ok := tp.episode(); !ok || ep.URL != "ep2" {
+		t.Fatalf("wrong episode %+v", ep)
+	}
+	if err := tt.Click("缺集 · 2"); err != nil {
+		t.Fatal(err)
+	}
+	if tp.routeIdx != 1 || tp.epIdx != 0 {
+		t.Fatal("switched to missing episode")
+	}
+}
+
+func TestTVCollectionOnlyListsCurrentEpisode(t *testing.T) {
+	t.Parallel()
+	svc := newFakeTVService()
+	origin := &tvbox.RouteOrigin{Site: tvTestSites[1], Flag: "cms"}
+	svc.detail.Routes = []tvbox.PlayRoute{
+		{Unified: true, Flag: "主线路", Origin: origin, Episodes: []tvbox.Episode{{Name: "第10期下", URL: "main"}, {Name: "第10期加更"}}},
+		{Unified: true, Flag: "加更线路", Origin: origin, Episodes: []tvbox.Episode{{Name: "第10期下"}, {Name: "第10期加更", URL: "extra"}}},
+	}
+	a, tt, _ := newTVTestApp(t, svc)
+	a.switchMode(modeTVBox)
+	a.tvAddSubscription("", "http://nas/t4/tok")
+	waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+	a.tvOpenVod(tvbox.Vod{SiteKey: "cms", ID: "v1"})
+	waitTV(t, a, tt, "playing", func() bool { return a.tv.player != nil && a.tv.player.pl.vp != nil })
+	tp := a.tv.player
+	tp.drawerOpen = true
+	tt.Frame()
+	if _, ok := tt.Find("加更线路"); ok {
+		t.Fatal("extra-only route shown on main episode")
+	}
+	a.tvPlayEpisode(0, 1, 0)
+	waitTV(t, a, tt, "extra", func() bool { return tp.routeIdx == 1 && tp.epIdx == 1 && tp.pl.vp != nil })
+	tt.Frame()
+	if _, ok := tt.Find("加更线路"); !ok {
+		t.Fatal("missing extra route")
+	}
+	if _, ok := tt.Find("主线路"); ok {
+		t.Fatal("main-only route shown on extra")
+	}
+}
+
+func TestTVIssuePickerAndAutoplay(t *testing.T) {
+	svc := newFakeTVService()
+	var eps []tvbox.Episode
+	for n := 1; n <= 10; n++ {
+		eps = append(eps, tvbox.Episode{Name: fmt.Sprintf("第%d期 上 正片", n), URL: fmt.Sprintf("%da", n)},
+			tvbox.Episode{Name: fmt.Sprintf("第%d期 下 见手青纯享", n), URL: fmt.Sprintf("%dc", n)},
+			tvbox.Episode{Name: fmt.Sprintf("第%d期 下 正片", n), URL: fmt.Sprintf("%db", n)})
+	}
+	svc.detail.Vod.Title = "现在就出发 第四季"
+	svc.detail.Vod.Year = "2026"
+	svc.play.Subs = nil
+	svc.detail.Routes = []tvbox.PlayRoute{{Flag: "非凡资源", Episodes: eps}, {Flag: "暴风资源", Episodes: eps}}
+	a, tt, opened := newTVTestApp(t, svc)
+	a.switchMode(modeTVBox)
+	a.tvAddSubscription("", "http://nas/t4/tok")
+	waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+	a.tvOpenVod(tvbox.Vod{SiteKey: "cms", ID: "v1", Title: svc.detail.Vod.Title})
+	waitTV(t, a, tt, "playing", func() bool { return a.tv.player != nil && a.tv.player.pl.vp != nil })
+	tp := a.tv.player
+	tp.drawerOpen = true
+	tt.Frame()
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(token string) {
+		t.Helper()
+		waitTV(t, a, tt, token, func() bool { ep, ok := tp.episode(); return ok && ep.URL == token && tp.pl.vp != nil })
+	}
+	finish := func() { t.Helper(); _, _, _, fp := opened.last(); fp.setPos(40 * time.Minute) }
+	check("1a")
+	finish()
+	check("1b")
+	finish()
+	check("2a")
+	click("第10期")
+	check("10a")
+	click("正片·下")
+	check("10b")
+	click("暴风资源")
+	check("10b")
+	if tp.routeIdx != 1 || !tp.manualRoute {
+		t.Fatal("manual source not selected")
+	}
+	click("自动选源")
+	check("10b")
+	if tp.routeIdx != 0 || tp.manualRoute {
+		t.Fatal("automatic source not restored")
+	}
+	tt.Frame()
+	first, ok1 := tt.Find("第1期")
+	fifth, ok5 := tt.Find("第5期")
+	tenth, ok10 := tt.Find("第10期")
+	if !ok1 || !ok5 || !ok10 || first.Y != fifth.Y || tenth.Y <= fifth.Y {
+		t.Fatal("issue grid did not fit two rows")
+	}
+	finish()
+	waitTV(t, a, tt, "stop at last main", func() bool { return tp.finished && tp.paused })
+	click("纯享")
+	tt.Frame()
+	click("下 · 见手青")
+	check("10c")
+	finish()
+	waitTV(t, a, tt, "stop at cut", func() bool { return tp.finished && tp.paused })
+}

@@ -120,3 +120,44 @@ func TestDongpianTVBoxBridgeRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected Play: token=%q res=%+v", stub.lastPlay, pr)
 	}
 }
+
+type menuDongpian struct {
+	stubDongpianForTVBox
+	calls int
+	pref  string
+}
+
+func (s *menuDongpian) ResolveEpisode(context.Context, string) (EpisodeResolve, error) {
+	s.calls++
+	return EpisodeResolve{Lines: []LineOption{
+		{ProviderID: "bfzy", Label: "暴风", URL: "https://example.org/a"},
+		{ProviderID: "v", Label: "官方V", URL: "resolve://ticket", ResolveRequired: true},
+		{ProviderID: "mgzy", Label: "MG资源网", URL: "https://example.org/b"},
+	}}, nil
+}
+
+func (s *menuDongpian) ResolvePlayable(_ context.Context, token, pref string) (ResolvedStream, error) {
+	s.lastPlay, s.pref = token, pref
+	return ResolvedStream{ProviderID: "mgzy", StreamURL: "https://example.org/2.mp4"}, nil
+}
+
+func TestDongpianCollectionPlayback(t *testing.T) {
+	s := &menuDongpian{}
+	b := dongpianTVBoxBridge{open: func() (Instance, error) { return s, nil }}
+	site := tvbox.BuiltinDongpianSite()
+	d, err := b.Detail(t.Context(), site, "av_1001")
+	if err != nil || len(d.Routes) != 3 || s.calls != 1 || !d.Routes[0].Origin.Official {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if d.Routes[0].Flag != "官方V" || d.Routes[1].Flag != "MG资源网" || tvbox.PickDefaultRoute(d.Routes, "懂片帝 · MG资源网") != 1 {
+		t.Fatalf("route names or legacy history: %+v", d.Routes)
+	}
+	r := d.Routes[1]
+	actual, flag := r.PlaybackSource(site)
+	if _, err = b.Play(t.Context(), actual, flag, r.Episodes[1].URL); err != nil || s.lastPlay != "tok_ep2" || s.pref != "mgzy" {
+		t.Fatalf("%s %s %v", s.lastPlay, s.pref, err)
+	}
+	if _, err = b.Play(t.Context(), actual, "bfzy", r.Episodes[1].URL); err == nil {
+		t.Fatal("silent provider switch")
+	}
+}

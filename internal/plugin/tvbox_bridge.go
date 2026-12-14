@@ -150,35 +150,111 @@ func (b *dongpianTVBoxBridge) Detail(ctx context.Context, site tvbox.Site, vodID
 			}
 		}
 		route.Episodes = append(route.Episodes, tvbox.Episode{
-			Name:  name,
-			URL:   token,
-			Index: i,
+			Name:   name,
+			URL:    token,
+			Index:  i,
+			Number: ep.Number,
 		})
 	}
+	catalog := &tvbox.VodDetail{Vod: v, Routes: []tvbox.PlayRoute{route}}
+	tvbox.FilterVariety(catalog)
+	if len(catalog.Routes) == 0 {
+		return catalog, nil
+	}
+	route = catalog.Routes[0]
 	var routes []tvbox.PlayRoute
 	if len(route.Episodes) > 0 {
-		routes = append(routes, route)
+		// Discover providers once. Tickets and episode-specific line IDs must
+		// never be reused across episodes.
+		menu, menuErr := inst.ResolveEpisode(ctx, route.Episodes[0].URL)
+		if menuErr == nil {
+			for _, l := range menu.Lines {
+				tier := dongpianLineTier(l)
+				if tier == unavailable || l.URL == "" {
+					continue
+				}
+				pref := firstNonEmpty(l.ProviderID, l.Label, l.ID)
+				label := firstNonEmpty(l.Label, pref)
+				if tier == official {
+					pref = firstNonEmpty(l.Label, l.ProviderID, l.ID)
+					if l.Quality != "" && !strings.Contains(label, l.Quality) {
+						label += " " + l.Quality
+					}
+				}
+				if pref == "" {
+					continue
+				}
+				r := route
+				r.Flag = label
+				r.Origin = &tvbox.RouteOrigin{Site: site, Flag: pref, Provider: l.ProviderID, Official: tier == official, Watermark: tier == watermarkDirect}
+				routes = append(routes, r)
+			}
+		}
+		if len(routes) == 0 {
+			routes = append(routes, route)
+		} else {
+			routes = tvbox.RankRoutes(routes)
+		}
 	}
 	return &tvbox.VodDetail{Vod: v, Routes: routes}, nil
 }
 
-func (b *dongpianTVBoxBridge) Play(ctx context.Context, _ tvbox.Site, _ string, epURL string) (*tvbox.PlayResult, error) {
+func (b *dongpianTVBoxBridge) Play(ctx context.Context, site tvbox.Site, flag string, epURL string) (*tvbox.PlayResult, error) {
 	inst, err := b.open()
 	if err != nil {
 		return nil, err
 	}
-	stream, err := inst.ResolvePlayable(ctx, epURL, "")
+	if flag == site.Name || flag == tvbox.BuiltinDongpianName {
+		flag = ""
+	}
+	stream, err := inst.ResolvePlayable(ctx, epURL, flag)
 	if err != nil {
 		return nil, err
+	}
+	// A plugin can silently fall back to another provider. Let the shared
+	// route order choose the next source instead.
+	if flag != "" && stream.ProviderID != "" && !strings.EqualFold(flag, stream.ProviderID) && !strings.EqualFold(flag, stream.Label) {
+		return nil, tvbox.ErrNoPlayableURL
 	}
 	if strings.TrimSpace(stream.StreamURL) == "" {
 		return nil, tvbox.ErrNoPlayableURL
 	}
 	return &tvbox.PlayResult{
-		URL:     stream.StreamURL,
-		Headers: stream.Headers,
-		Format:  stream.URLKind,
+		URL:         stream.StreamURL,
+		Headers:     stream.Headers,
+		Format:      stream.URLKind,
+		PluginFlags: dongpianFlags(stream.Lines),
 	}, nil
+}
+
+func dongpianFlags(lines []LineOption) map[string]bool {
+	if len(lines) == 0 {
+		return nil
+	}
+	flags := map[string]bool{}
+	for _, l := range lines {
+		if l.URL == "" || dongpianLineTier(l) == unavailable {
+			continue
+		}
+		key := firstNonEmpty(l.ProviderID, l.Label, l.ID)
+		if dongpianLineTier(l) == official {
+			key = firstNonEmpty(l.Label, l.ProviderID, l.ID)
+		}
+		flags[key] = true
+	}
+	return flags
+}
+
+func (b *dongpianTVBoxBridge) EpisodeFlags(ctx context.Context, token string) map[string]bool {
+	inst, err := b.open()
+	if err != nil {
+		return nil
+	}
+	menu, err := inst.ResolveEpisode(ctx, token)
+	if err != nil {
+		return nil
+	}
+	return dongpianFlags(menu.Lines)
 }
 
 func dongpianCategories(m Manifest) []tvbox.Category {

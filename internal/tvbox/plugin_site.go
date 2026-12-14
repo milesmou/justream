@@ -90,6 +90,17 @@ func (c *Client) pluginBackend() PluginSiteBackend {
 	return b
 }
 
+type episodeFlagReader interface {
+	EpisodeFlags(context.Context, string) map[string]bool
+}
+
+func (c *Client) EpisodeFlags(ctx context.Context, token string) map[string]bool {
+	if b, ok := c.pluginBackend().(episodeFlagReader); ok {
+		return b.EpisodeFlags(ctx, token)
+	}
+	return nil
+}
+
 // HasPluginBackend reports whether a PluginSiteBackend has been registered.
 func (c *Client) HasPluginBackend() bool {
 	return c.pluginBackend() != nil

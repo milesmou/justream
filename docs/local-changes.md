@@ -64,6 +64,16 @@ Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频
 
 ### 懂片帝线路选择
 
+MyTV 在 `internal/tvbox/merge.go` 将「第4季」与「第四季」归为同一季。用带季号的片名搜索时，未命中目标季的 CMS 会用主标题补查，只追加目标季。打开合并结果时并发读取懂片帝和 CMS 详情，排除已知年份不同的条目。从懂片帝片库或历史直接进入时也会补查当前订阅中的可搜索 CMS。
+
+`internal/tvbox/episode_grid.go` 为同片线路生成一份选集列表。电视剧按季号、集号匹配，综艺按日期、期号、上下篇、内容类型及环节名匹配。`internal/tvbox/variety.go` 在合并前只保留综艺正片和纯享，排除加更、花絮、预告、先导、回顾、彩蛋和直播回放等附加内容。仅标日期的条目须有其他线路的同日正片佐证。分期变化后按名称恢复历史位置。每条线路保留各集原始令牌或地址。相同采集站按来源 ID 和别名去重，优先使用可直连的独立 CMS 地址，逐集补缺。`internal/tvbox/collection.go` 按官方、MG、其他未分级直连、非凡、最大、电影天堂、猫眼、暴风、爱奇艺、360、1080、已允许的水印源排序。
+
+桌面端 `internal/app/tv_player.go` 和 Android TV `internal/core/mode_tvbox*.go` 选择同一集时只列出收录该集的线路。懂片帝从首集建立候选，播放时按当前集返回的菜单过滤。切到 CMS 后查询对应的懂片帝菜单，无菜单时保留已有候选。原线路缺集时自动改用收录当前集的线路。Android TV 的 `AppViewModel.kt` 切换时传入当前线路与集位置，详情页只显示一份选集。桌面端片源与线路独立滚动，网盘和交互站点仍单独切换。线路名省略「懂片帝 · 」前缀，兼容旧历史。
+
+综艺按期选播。`internal/tvbox/issues.go` 按期号、上下篇归组，日期可唯一对应期号时补齐缺失标记。桌面端 `internal/app/tv_issues.go` 和 Android TV `ui/IssuePicker.kt` 只显示每期一个入口，点击默认从本期首段正片开始。纯享按期展开，无法归期的片段放入「其他纯享」。连播和 Android TV 的 `ui/PlaybackQueue.kt` 预加载只沿正片顺序前进，末期或纯享播完停止。自动选源按优先级选可用线路，手动换源保留当前分段与进度。
+
+运行 `go test -short ./internal/tvbox ./internal/plugin ./internal/core ./internal/app -run 'Issue|Collection|TestMatchEpisode|TestTVMergedSearchAndSwitchAltSource|TestTVLongRouteMenuScroll'`。双端搜索「现在就出发 第四季」，确认只显示 10 个期数入口，第 1 期上、下依次连播至第 2 期上，检查第 10 期下正片在懂片帝、暴风、非凡之间切换时保持同一期，确认同日的纯享片段保留，次日加更和其他附加内容不显示。
+
 相同播放地址的线路合并，同名但地址不同的线路编号区分。自动选线并行探测多个候选，线路菜单集中于播放器控制栏。选线和加载视频分别呈现加载状态。
 
 第三方直连源按实测结果分级处理：移除不可用源（`jinying`、`jszy`、`uku`、`liangzi`、`dbzy`、`wujin`）；桌面端与 Android TV 统一提供「允许含水印广告的源」（`allowAdSources`，默认关闭），关闭时隐藏硬编码博彩水印/片头赞助文字源（`hhzy`、`hongniu`、`subo`、`xinlang`、`ikun`、`mdzy`、`suoni`、`maotai`），开启时作为最末兜底；播放排序上官方线路优先，第三方源按「纯净源（`mgzy`）→ 未知源 → 可移除断点的插播源（`bfzy`、`iqiyi`、`zy360`、`yyzy1080` 等）→ 水印源」递减。MyTV 内置源（`internal/tvbox/builtin.go`）移除不可用的 `wujin`、`lzi`、`ruyi`，保留 8 个无硬编码水印的可用站。
