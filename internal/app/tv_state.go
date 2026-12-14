@@ -1057,7 +1057,13 @@ func (a *app) tvRefreshConfig() {
 
 func (a *app) tvLoadConfig() {
 	t := a.tv
-	if t == nil || t.svc == nil || t.activeSub.URL == "" {
+	if t == nil || t.svc == nil {
+		return
+	}
+	if t.activeSub.URL == "" {
+		if cli, ok := t.svc.(*tvbox.Client); ok && cli.HasPluginBackend() {
+			a.tvApplyConfig(tvbox.BuiltinDongpianOnlyConfig(), false)
+		}
 		return
 	}
 	t.configGen++
@@ -1098,9 +1104,6 @@ func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
 	a.tvSyncSavedPanCookies()
 	if added && len(cfg.Depots) <= 1 {
 		t.subDialogOpen = false
-	}
-	if added && len(t.sites()) == 0 && len(cfg.Lives) > 0 && t.root == tvRootVod {
-		t.root = tvRootLive
 	}
 	if cfg.ActiveDepot != "" && cfg.ActiveDepot != t.state.ActiveDepotURL {
 		t.state.ActiveDepotURL = cfg.ActiveDepot

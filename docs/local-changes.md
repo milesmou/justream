@@ -43,7 +43,7 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 ### 内容模式和代理取舍
 
-Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 不接入 `proxyUrl`、`tvboxUseProxy` 和 `NativeReverseBridge.kt` 的代理转发。保留 GitHub Releases 更新镜像与本地媒体流转发。
+Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频道（懂片帝已整合为 MyTV 全订阅通用内置站点），默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 不接入 `proxyUrl`、`tvboxUseProxy` 和 `NativeReverseBridge.kt` 的代理转发。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
@@ -52,7 +52,7 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 ### Windows 导航栏与频道切换
 
-左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。在 B 站侧栏（`internal/app/bili_ui.go`）核对「稍后再看」下方显示「下载」，点击可打开下载列表。红果、抖音移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。移除播放时鼠标停在窗口左缘触发的频道浮窗。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、懂片帝、TV、抖音、番茄、聚合直播、喜马拉雅。
+左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。在 B 站侧栏（`internal/app/bili_ui.go`）核对「稍后再看」下方显示「下载」，点击可打开下载列表。红果、抖音移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。移除播放时鼠标停在窗口左缘触发的频道浮窗。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、TV、抖音、番茄、聚合直播、喜马拉雅（懂片帝作为 MyTV 内置站点，不再单独占频道）。
 
 主要文件有 `internal/app/ui.go`、`internal/app/mode.go`、`internal/app/dy_dock.go`、`internal/app/dock_back_to_top_test.go`、`internal/app/dock_away_test.go`、`internal/app/hub_ui.go`、`internal/app/hub_providers.go`、`internal/app/mode_test.go`。
 
@@ -68,9 +68,9 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 第三方直连源按实测结果分级处理：移除不可用源（`jinying`、`jszy`、`uku`、`liangzi`、`dbzy`、`wujin`）；桌面端与 Android TV 统一提供「允许含水印广告的源」（`allowAdSources`，默认关闭），关闭时隐藏硬编码博彩水印/片头赞助文字源（`hhzy`、`hongniu`、`subo`、`xinlang`、`ikun`、`mdzy`、`suoni`、`maotai`），开启时作为最末兜底；播放排序上官方线路优先，第三方源按「纯净源（`mgzy`）→ 未知源 → 可移除断点的插播源（`bfzy`、`iqiyi`、`zy360`、`yyzy1080` 等）→ 水印源」递减。MyTV 内置源（`internal/tvbox/builtin.go`）移除不可用的 `wujin`、`lzi`、`ruyi`，保留 8 个无硬编码水印的可用站。
 
-懂片帝内置插件版本升至 `0.1.4`。桌面端和 Android TV 共用 Go 层的线路规则（`internal/plugin/dongpian_lines.go`）。`internal/plugin/runtime.go` 对内置和商店安装的懂片帝插件统一检查剧集线路、单条解析结果和最终播放地址。按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。桌面端关闭开关时清理当前菜单和线路缓存，保留正在播放的流。开启时水印线路不参加并行测速。
+懂片帝内置插件版本升至 `0.1.4`，并通过 `internal/tvbox/plugin_site.go` 与 `internal/plugin/tvbox_bridge.go` 以 `SitePlugin`（「内置」协议）作为全局内置站点注入到所有 MyTV 订阅（含无订阅状态）；同时 MyTV 首次启动默认启用内置 `CineFlow 内置源`（`Store.EnsureDefaultBuiltinSubscription`）。桌面端和 Android TV 共用 Go 层的线路规则（`internal/plugin/dongpian_lines.go`）。`internal/plugin/runtime.go` 对内置和商店安装的懂片帝插件统一检查剧集线路、单条解析结果和最终播放地址。按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。桌面端关闭开关时清理当前菜单和线路缓存，保留正在播放的流。开启时水印线路不参加并行测速。
 
-核对时运行 `go test -short ./internal/plugin ./internal/app -run TestDongpian`。`internal/plugin/dongpian_lines_test.go` 模拟安装忽略开关的高版本插件，检查自动选线、历史偏好、单线解析和仅剩广告源的情况。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
+核对时运行 `go test -short ./internal/tvbox ./internal/plugin ./internal/app -run 'TestDongpian|TestJuStreamPolicy'`。`internal/plugin/tvbox_bridge_test.go` 核对懂片帝站点在 MyTV 中的首页、分类、搜索、详情与播放桥接；`internal/plugin/dongpian_lines_test.go` 模拟安装忽略开关的高版本插件，检查自动选线、历史偏好、单线解析和仅剩广告源的情况。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
 
 主要文件有 `internal/app/plugin_line_probe.go`、`internal/app/plugin_player.go`、`internal/app/plugin_state.go`、`internal/app/settings.go`、`internal/plugin/builtin/dongpian/plugin.ts`、`internal/plugin/runtime.go`、`internal/plugin/registry.go`、`internal/core/settings.go`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/core/Models.kt`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/ui/Panes.kt`、`internal/plugin/dongpian_plugin_test.go`。
 
@@ -106,9 +106,9 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 主要文件有 `internal/core/model.go`、`internal/core/mode_hongguo.go`、`core/Models.kt`、`ui/AppViewModel.kt`、`ui/DetailScreen.kt`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt` 和 `player/ShortProgressUiTest.kt`。
 
-### MyTV 发现页与片源选择
+### MyTV 发现页、片源选择与模块精简
 
-本机 T3 默认关闭。开启后沿用上游的 `:tvbox_dex` 独立进程隔离与脚本源区分，同时保留本地并发测速选站，解析失败时尝试备用站点。核对 `internal/core/mode_tvbox_select.go`、`core/LocalSpider.kt`、`core/SpiderService.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
+桌面端与 Android TV 的 MyTV 移除「直播」与「网盘」模块入口（桌面侧栏保留发现、片库、我的；Android TV 频道保留发现、片库、片源；片源管理仅保留 TVBox 订阅管理，移除网盘连接与扫码登录卡片）。双端 MyTV 搜索统一默认采用「同片归并」（桌面端移除「同片归并 / 按站查看」切换按钮，Android TV 核心搜索经 `tvbox.MergeSearchHits` 按片名合并并标注片源数量），且 `MergeSearchHits` 固定将懂片帝（`dongpian`）置顶为同片归并的首选默认片源。本机 T3 默认关闭。开启后沿用上游的 `:tvbox_dex` 独立进程隔离与脚本源区分，同时保留本地并发测速选站，解析失败时尝试备用站点。核对 `internal/app/tv_ui.go`、`internal/core/mode_tvbox.go`、`internal/core/mode_tvbox_select.go`、`ui/TvboxPanes.kt`、`core/LocalSpider.kt`、`core/SpiderService.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
 
 Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独立请求屏幕附近的栏目并预取下一行。片源推荐和各分类互不等待，横向浏览到行尾时加载下一页，失败可在该行重试。未指定按需加载的客户端仍取得完整发现页。
 

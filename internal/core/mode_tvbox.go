@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"douyin/internal/hub"
+	"douyin/internal/plugin"
 	"douyin/internal/tvbox"
 )
 
@@ -91,13 +92,25 @@ type tvboxSession struct {
 	siteName, flag, epName, title, cover string
 }
 
+// enableTVBoxBuiltinDefaults seeds the built-in CineFlow subscription and
+// attaches the built-in Dongpian plugin site in production; offline TVBox unit
+// tests may disable it via swap.
+var enableTVBoxBuiltinDefaults = true
+
 func newTVBoxMode(e *env) (adapter, error) {
 	dir := filepath.Join(e.profileDir, "tvbox")
 	svc := tvbox.New(tvbox.Config{ProfileDir: dir})
+	if enableTVBoxBuiltinDefaults && e.plugins != nil {
+		svc.SetPluginBackend(plugin.NewDongpianTVBoxBridge(e.plugins))
+	}
+	store := tvbox.NewStore(dir)
+	if enableTVBoxBuiltinDefaults && e.profileDir != "" {
+		store.EnsureDefaultBuiltinSubscription()
+	}
 	t := &tvboxMode{
 		e:           e,
 		svc:         svc,
-		store:       tvbox.NewStore(dir),
+		store:       store,
 		dir:         dir,
 		noEngineDir: filepath.Join(e.cacheDir, "tvbox-no-local-engine"),
 		discover:    svc.Discover,
@@ -173,6 +186,9 @@ func (t *tvboxMode) config(ctx context.Context) (*tvbox.LoadedConfig, error) {
 	st := t.store.LoadState()
 	sub, ok := activeSubscription(st)
 	if !ok {
+		if t.svc != nil && t.svc.HasPluginBackend() {
+			return tvbox.BuiltinDongpianOnlyConfig(), nil
+		}
 		return nil, nil
 	}
 	key := subConfigKey(sub, st.ActiveDepotURL)
@@ -562,8 +578,6 @@ func (t *tvboxMode) Channels(context.Context) ([]ChannelTab, error) {
 	return []ChannelTab{
 		{ID: "discover", Title: "发现", Kind: "shelves"},
 		{ID: "library", Title: "片库", Kind: "grid"},
-		{ID: "disk", Title: "网盘", Kind: "disk"},
-		{ID: "live", Title: "直播", Kind: "live"},
 		{ID: "sources", Title: "片源", Kind: "sources"},
 	}, nil
 }
@@ -933,16 +947,56 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 	hits := t.svc.SearchSites(ctx, sites, q, nil)
 	var out SearchSection
 	succeeded := false
+	filtered := make([]tvbox.SearchHit, 0, len(hits))
 	for _, h := range hits {
 		if h.Err == "" {
 			succeeded = true
 		}
-		site := tvbox.Site{Key: h.SiteKey, Name: h.SiteName}
-		for _, c := range t.vodCards(h.Items, site) {
-			if !strings.HasPrefix(c.ID, tvboxSearchPrefix) && c.Extra["folder"] == nil {
-				out.Items = append(out.Items, c)
+		kept := make([]tvbox.Vod, 0, len(h.Items))
+		for _, v := range h.Items {
+			if v.Folder || v.Action != "" {
+				continue
 			}
+			kept = append(kept, v)
 		}
+		if len(kept) > 0 {
+			h.Items = kept
+			filtered = append(filtered, h)
+		}
+	}
+	for _, m := range tvbox.MergeSearchHits(q, filtered) {
+		if len(m.Hits) == 0 {
+			continue
+		}
+		lead := m.Hits[0]
+		if lead.CoverURL == "" {
+			lead.CoverURL = m.CoverURL
+		}
+		if lead.Year == "" {
+			lead.Year = m.Year
+		}
+		if lead.Area == "" {
+			lead.Area = m.Area
+		}
+		if lead.Remarks == "" {
+			lead.Remarks = m.Remarks
+		}
+		if lead.Score == "" {
+			lead.Score = m.Score
+		}
+		site := tvbox.Site{Key: lead.SiteKey, Name: lead.SiteName}
+		cards := t.vodCards([]tvbox.Vod{lead}, site)
+		if len(cards) == 0 {
+			continue
+		}
+		card := cards[0]
+		if strings.HasPrefix(card.ID, tvboxSearchPrefix) || card.Extra["folder"] != nil {
+			continue
+		}
+		if len(m.Hits) > 1 {
+			card.Author = fmt.Sprintf("%d 个片源", len(m.Hits))
+		}
+		out.Items = append(out.Items, card)
 	}
 	out.LocalType3, out.SkippedType3 = t.searchDiagnostics(cfg)
 	if len(out.Items) == 0 && !succeeded && allSpiderSites(sites) && (!t.svc.CompanionStatus().Running || len(out.SkippedType3) > 0) {

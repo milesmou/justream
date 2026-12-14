@@ -331,7 +331,6 @@ private val modePickerOrder = listOf(
     Mode.HONGGUO,
     Mode.BILI,
     Mode.RENREN,
-    Mode.DONGPIAN,
     Mode.TVBOX,
     Mode.DOUYIN,
     Mode.FANQIE,
@@ -352,7 +351,7 @@ internal fun modePickerVisibleModes(
 ): List<Mode> {
     val dynamic = modeInfos
         .map { it.id }
-        .filter { it !in modePickerOrder && it != Mode.YOUTUBE && it != Mode.TIKTOK }
+        .filter { it !in modePickerOrder && it != Mode.YOUTUBE && it != Mode.TIKTOK && it != Mode.DONGPIAN }
     val all = modePickerOrder + dynamic
     return all.filter { it !in hidden }.ifEmpty { all }
 }

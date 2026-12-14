@@ -109,6 +109,7 @@ func (a apiClient) do(method, path string, in, out any) {
 }
 
 func TestTVBoxLazyDiscover(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	c, err := Start(t.TempDir(), t.TempDir(), Config{ConfigDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -153,6 +154,7 @@ func TestTVBoxLazyDiscover(t *testing.T) {
 }
 
 func TestTVBoxSubscriptionToPlayback(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	srv := fakeTVBox(t, 2)
 	c, err := Start(t.TempDir(), t.TempDir(), Config{ConfigDir: t.TempDir()})
 	if err != nil {
@@ -264,6 +266,7 @@ func TestTVBoxSubscriptionToPlayback(t *testing.T) {
 // with no Android source engine the TV asks for the desktop; with a paired
 // desktop the failure is the desktop's.
 func TestTVBoxLoopbackStreamSaysWhereItShouldComeFrom(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	closed := func() string {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -324,6 +327,7 @@ func TestTVBoxLoopbackStreamSaysWhereItShouldComeFrom(t *testing.T) {
 // QR scan sends the user to the desktop, where the engine's dialog shows
 // (#312): the TV cannot show it.
 func TestTVBoxSpiderWaitingForAScanSendsTheUserToTheDesktop(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/engine/health" {
@@ -370,6 +374,7 @@ func TestTVBoxSpiderWaitingForAScanSendsTheUserToTheDesktop(t *testing.T) {
 // desktop states, search normally once an external engine is connected, and
 // leave genuinely unsearchable non-T3 subscriptions unchanged (#369).
 func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	t3Sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"sites":[{"key":"fm","name":"肥猫","type":3,"api":"csp_FeiMao","searchable":1}]}`)
 	}))
@@ -496,6 +501,7 @@ func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
 }
 
 func TestTVBoxLiveCustomUserAgent(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	configDir := t.TempDir()
 	var mu sync.Mutex
 	wantUA := "AptvPlayer/1.4.10"

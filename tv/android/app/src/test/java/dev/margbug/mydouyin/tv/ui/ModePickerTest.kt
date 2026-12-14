@@ -71,11 +71,10 @@ class ModePickerTest {
         for (viewportWidth in listOf(640.dp, 853.dp, 960.dp)) {
             val available = viewportWidth - 16.dp
             val rows = modePickerRows(modes, available)
-            assertEquals("viewport=$viewportWidth", 3, rows.size)
+            assertEquals("viewport=$viewportWidth", 2, rows.size)
             assertEquals("viewport=$viewportWidth row0", 4, rows[0].size)
-            assertEquals("viewport=$viewportWidth first row order", listOf(Mode.HONGGUO, Mode.BILI, Mode.RENREN, Mode.DONGPIAN), rows[0])
+            assertEquals("viewport=$viewportWidth first row order", listOf(Mode.HONGGUO, Mode.BILI, Mode.RENREN, Mode.TVBOX), rows[0])
             assertEquals("viewport=$viewportWidth row1", 4, rows[1].size)
-            assertEquals("viewport=$viewportWidth row2", 1, rows[2].size)
             assertEquals("viewport=$viewportWidth flatten", modes, rows.flatten())
             assertEquals("viewport=$viewportWidth last mode present", modes.last(), rows.last().last())
             val maxRowWidth = rows.maxOf { row ->

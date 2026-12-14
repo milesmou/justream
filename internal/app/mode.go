@@ -113,6 +113,9 @@ func parseSupportedAppModeWith(s string, reg *plugin.Registry) (appMode, bool) {
 	}
 	if reg != nil {
 		if pm, ok := reg.FindByAlias(s); ok {
+			if strings.EqualFold(strings.TrimSpace(pm.ID), tvbox.BuiltinDongpianKey) {
+				return availableModes[0], false
+			}
 			internPluginManifest(pm)
 			return pluginMode(pm.ID), true
 		}
@@ -120,6 +123,9 @@ func parseSupportedAppModeWith(s string, reg *plugin.Registry) (appMode, bool) {
 	}
 	if defaultPluginReg != nil {
 		if pm, ok := defaultPluginReg.FindByAlias(s); ok {
+			if strings.EqualFold(strings.TrimSpace(pm.ID), tvbox.BuiltinDongpianKey) {
+				return availableModes[0], false
+			}
 			internPluginManifest(pm)
 			return pluginMode(pm.ID), true
 		}
@@ -129,6 +135,9 @@ func parseSupportedAppModeWith(s string, reg *plugin.Registry) (appMode, bool) {
 		if pm.MatchesAlias(s) {
 			id := pm.ID
 			pluginModesMu.RUnlock()
+			if strings.EqualFold(strings.TrimSpace(id), tvbox.BuiltinDongpianKey) {
+				return availableModes[0], false
+			}
 			return pluginMode(id), true
 		}
 	}
@@ -623,10 +632,17 @@ func (a *app) ensureTV() *tvApp {
 	}
 	cfg := a.tvConfig()
 	newSvc := a.newTVService
+	store := tvbox.NewStore(cfg.ProfileDir)
+	var svc tvbox.Service
 	if newSvc == nil {
-		newSvc = func(c tvbox.Config) tvbox.Service { return tvbox.New(c) }
+		cli := tvbox.New(cfg)
+		cli.SetPluginBackend(plugin.NewDongpianTVBoxBridge(a.ensurePluginRegistry()))
+		svc = cli
+		store.EnsureDefaultBuiltinSubscription()
+	} else {
+		svc = newSvc(cfg)
 	}
-	t := newTVApp(cfg, newSvc(cfg), tvbox.NewStore(cfg.ProfileDir))
+	t := newTVApp(cfg, svc, store)
 	t.initImages(a)
 	a.tv = t
 	return t
@@ -1055,16 +1071,12 @@ func (l modeLayout) availableModes() []appMode {
 	out = append(out, builtinModes...)
 	for _, pm := range pms {
 		id := strings.TrimSpace(pm.ID)
-		if id == "" {
+		if id == "" || strings.EqualFold(id, tvbox.BuiltinDongpianKey) {
 			continue
 		}
 		m := pluginMode(id)
 		if !slices.Contains(out, m) {
-			if m == modePlugin {
-				out = slices.Insert(out, slices.Index(out, modeRenren)+1, m)
-			} else {
-				out = append(out, m)
-			}
+			out = append(out, m)
 		}
 	}
 	return out
@@ -1074,7 +1086,7 @@ func (l modeLayout) groupModes(gid modeGroupID) []appMode {
 	out := slices.Clone(modeGroupDefs[gid].modes)
 	for _, pm := range l.manifests() {
 		id := strings.TrimSpace(pm.ID)
-		if id != "" && pluginModeGroupID(pm.EffectiveGroup()) == gid {
+		if id != "" && !strings.EqualFold(id, tvbox.BuiltinDongpianKey) && pluginModeGroupID(pm.EffectiveGroup()) == gid {
 			m := pluginMode(id)
 			if !slices.Contains(out, m) {
 				out = append(out, m)

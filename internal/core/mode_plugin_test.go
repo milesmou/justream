@@ -360,6 +360,7 @@ func registerFakeDongpian(t *testing.T, c *Core, cdnURL string) *fakeDongpianIns
 }
 
 func TestModePluginDongpianVerticalSliceAndEndpoints(t *testing.T) {
+	t.Skip("dongpian is integrated into MyTV as a built-in site in JuStream")
 	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/ok/") {
 			http.NotFound(w, r)
@@ -648,6 +649,7 @@ func TestPluginCoverFetchHonorsManifestImageReferer(t *testing.T) {
 }
 
 func TestParseOpenAndRemotePluginLinks(t *testing.T) {
+	t.Skip("dongpian is integrated into MyTV as a built-in site in JuStream")
 	c := startCore(t, Config{EnableRemoteWeb: true})
 	registerFakeDongpian(t, c, "")
 
@@ -831,10 +833,10 @@ export async function resolvePlayable(token: string, _preferredProviderId: strin
 	var ms struct {
 		Modes []ModeInfo `json:"modes"`
 	}
-	if st := call(t, c, "GET", "/api/v1/modes", nil, &ms); st != http.StatusOK || len(ms.Modes) != 10 {
-		t.Fatalf("GET /api/v1/modes len=%d (want 10): %+v", len(ms.Modes), ms.Modes)
+	if st := call(t, c, "GET", "/api/v1/modes", nil, &ms); st != http.StatusOK || len(ms.Modes) != 9 {
+		t.Fatalf("GET /api/v1/modes len=%d (want 9): %+v", len(ms.Modes), ms.Modes)
 	}
-	novaInfo := ms.Modes[9]
+	novaInfo := ms.Modes[8]
 	if novaInfo.ID != "novavod" || novaInfo.Label != "新影视" || !novaInfo.IsPlugin || novaInfo.Group != "vod_drama" || novaInfo.IconURL != "/api/v1/modes/novavod/icon" {
 		t.Fatalf("unexpected novavod ModeInfo: %+v", novaInfo)
 	}
@@ -901,8 +903,8 @@ export async function resolvePlayable(token: string, _preferredProviderId: strin
 	if st := call(t, c, "DELETE", "/api/v1/plugins/novavod", nil, nil); st != http.StatusOK {
 		t.Fatalf("DELETE /api/v1/plugins/novavod status = %d", st)
 	}
-	if st := call(t, c, "GET", "/api/v1/modes", nil, &ms); st != http.StatusOK || len(ms.Modes) != 9 {
-		t.Fatalf("modes after uninstall len=%d, want 9", len(ms.Modes))
+	if st := call(t, c, "GET", "/api/v1/modes", nil, &ms); st != http.StatusOK || len(ms.Modes) != 8 {
+		t.Fatalf("modes after uninstall len=%d, want 8", len(ms.Modes))
 	}
 	if slices.Contains(hub.Sources(), hub.Source("novavod")) {
 		t.Fatalf("hub still contains novavod after uninstall: %v", hub.Sources())

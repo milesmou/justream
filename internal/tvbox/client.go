@@ -61,6 +61,7 @@ type Client struct {
 	parses        []ParseRule          // from the most recent LoadConfig, used by Play
 	httpPreferred map[string]time.Time // https hosts that only answered over http, until expiry
 	remoteTokens  map[string]remoteToken
+	plugin        PluginSiteBackend // optional built-in plugin site bridge (e.g. Dongpian)
 
 	compOnce sync.Once
 	comp     *companion // type-3 engine, created on first use
@@ -484,6 +485,12 @@ func (c *Client) Home(ctx context.Context, site Site) (*HomeResult, error) {
 	var r *result
 	var err error
 	switch site.Type {
+	case SitePlugin:
+		b := c.pluginBackend()
+		if b == nil {
+			return nil, unsupported(site)
+		}
+		return b.Home(ctx, site)
 	case SiteT4:
 		r, err = c.t4Result(ctx, site, url.Values{"filter": {"true"}})
 	case SiteSpider:
@@ -536,6 +543,12 @@ func (c *Client) Category(ctx context.Context, site Site, tid string, page int, 
 	var r *result
 	var err error
 	switch site.Type {
+	case SitePlugin:
+		b := c.pluginBackend()
+		if b == nil {
+			return nil, unsupported(site)
+		}
+		return b.Category(ctx, site, tid, page, filters)
 	case SiteT4:
 		params.Set("ac", "detail")
 		if len(filters) > 0 {
@@ -573,6 +586,12 @@ func (c *Client) Detail(ctx context.Context, site Site, vodID string) (*VodDetai
 	var r *result
 	var err error
 	switch site.Type {
+	case SitePlugin:
+		b := c.pluginBackend()
+		if b == nil {
+			return nil, unsupported(site)
+		}
+		return b.Detail(ctx, site, vodID)
 	case SiteT4:
 		r, err = c.t4Result(ctx, site, url.Values{"ac": {"detail"}, "ids": {vodID}})
 	case SiteSpider:
@@ -602,6 +621,12 @@ func (c *Client) Search(ctx context.Context, site Site, keyword string, page int
 		page = 1
 	}
 	switch site.Type {
+	case SitePlugin:
+		b := c.pluginBackend()
+		if b == nil {
+			return nil, unsupported(site)
+		}
+		return b.Search(ctx, site, keyword, page)
 	case SiteT4:
 		params := url.Values{"wd": {keyword}, "quick": {"false"}}
 		if page > 1 {
@@ -761,6 +786,12 @@ func PickDefaultRoute(routes []PlayRoute, wantFlag string) int {
 func (c *Client) Play(ctx context.Context, site Site, flag, epURL string) (*PlayResult, error) {
 	var res *PlayResult
 	switch site.Type {
+	case SitePlugin:
+		b := c.pluginBackend()
+		if b == nil {
+			return nil, unsupported(site)
+		}
+		return b.Play(ctx, site, flag, epURL)
 	case SiteT4, SiteSpider:
 		var data []byte
 		var err error

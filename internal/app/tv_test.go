@@ -1360,16 +1360,12 @@ func TestTVMergedSearchAndSwitchAltSource(t *testing.T) {
 	if _, ok := tt.Find("2 个片源"); !ok {
 		t.Fatal("merged card has no 2 个片源 badge")
 	}
-	if err := tt.Click("按站查看"); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.Find("按站查看"); ok {
+		t.Fatal("按站查看 toggle should be removed")
 	}
-	if tt.Frame(); s.mergedMode || len(s.items()) != 3 {
-		t.Fatalf("按站查看 mode=%v items=%d", s.mergedMode, len(s.items()))
+	if _, ok := tt.Find("同片归并"); ok {
+		t.Fatal("同片归并 toggle should be removed")
 	}
-	if err := tt.Click("同片归并"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 
 	if err := tt.Click("漫长的季节"); err != nil {
 		t.Fatal(err)
@@ -1679,14 +1675,7 @@ func TestTVRealCineFlowEndToEnd(t *testing.T) {
 	a, tt, _ := newTVTestApp(t, tvbox.New(tvbox.Config{}))
 	a.switchMode(modeTVBox)
 
-	// 1) Pasted #EXTM3U playlist preserves groups and auto-switches to 直播.
-	a.tvAddSubscriptionOrText("", "#EXTM3U\n#EXTINF:-1 group-title=\"央视\",CCTV-1\n"+srvURL+"/hls/ad-vod.m3u8\n#EXTINF:-1 group-title=\"卫视\",湖南卫视\n"+srvURL+"/hls/ad-vod.m3u8\n")
-	waitTV(t, a, tt, "pasted m3u loaded", func() bool { return a.tv.loaded != nil && a.tv.liveLoaded && len(a.tv.liveGroups) == 2 })
-	if a.tv.root != tvRootLive || a.tv.liveGroups[0].Name != "央视" || a.tv.liveGroups[1].Name != "卫视" {
-		t.Fatalf("root=%v groups=%+v", a.tv.root, a.tv.liveGroups)
-	}
-
-	// 2) Fullwidth pipe single-line import is recognized as inline text and loads CMS home.
+	// 1) Fullwidth pipe single-line import is recognized as inline text and loads CMS home.
 	a.tvAddSubscriptionOrText("", "全角测源｜"+srvURL+"/cms")
 	waitTV(t, a, tt, "fullwidth site loaded", func() bool {
 		return a.tv.loaded != nil && len(a.tv.sites()) == 1 && a.tv.sites()[0].Name == "全角测源"
@@ -2175,9 +2164,8 @@ func TestTVNetdiskLoginRunsConfigCenterCard(t *testing.T) {
 	waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
 	a.tvOpenSubDialog()
 	tvFrames(a, tt, 1)
-	if err := tt.Click("扫码登录"); err != nil {
-		t.Fatal(err)
-	}
+	a.tvOpenNetdiskLogin("", nil)
+	tvFrames(a, tt, 1)
 	waitTV(t, a, tt, "login card run", func() bool { _, act := svc.log(); return act == "MDrive:LoginShow" })
 	if a.tv.subDialogOpen {
 		t.Fatal("片源管理 stayed open over the login dialog")
@@ -2589,9 +2577,6 @@ func TestTVGridsScrollWithWheel(t *testing.T) {
 	a.tvSearch("搜索结果")
 	s := tv.top().search
 	waitTV(t, a, tt, "search done", func() bool { return !s.running })
-	if err := tt.Click("按站查看"); err != nil {
-		t.Fatal(err)
-	}
 	tvFrames(a, tt, 2)
 	wheel("搜索结果00", func() int { f, _ := s.list.Visible(); return f })
 
@@ -2955,7 +2940,7 @@ func TestTVCompanionT3SitesVisible(t *testing.T) {
 
 	tv.subDialogOpen = true
 	tvFrames(a, tt, 1)
-	if want := "支持 3 个站源 · 1 个直播源 · 已启用 1 个 T3 源"; !tt.HasText(want) {
+	if want := "支持 3 个站源 · 已启用 1 个 T3 源"; !tt.HasText(want) {
 		t.Fatalf("订阅管理 lacks %q", want)
 	}
 }

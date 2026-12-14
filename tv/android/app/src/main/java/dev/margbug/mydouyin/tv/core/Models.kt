@@ -101,9 +101,9 @@ class Mode private constructor(
             TVBOX, BILI, HONGGUO, RENREN, YOUTUBE, DOUYIN, TIKTOK, LIVE, FANQIE, XIMALAYA, DONGPIAN,
         )
 
-        /** Built-in modes available in JuStream (excluding YouTube and TikTok). */
+        /** Built-in modes available in JuStream (excluding YouTube, TikTok, and Dongpian which is integrated into MyTV). */
         val available: List<Mode> = listOf(
-            TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE, FANQIE, XIMALAYA, DONGPIAN,
+            TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE, FANQIE, XIMALAYA,
         )
 
         /** Interns and returns a [Mode] for any built-in or runtime plugin [id]. */

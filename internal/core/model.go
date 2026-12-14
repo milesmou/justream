@@ -32,7 +32,7 @@ const (
 var builtinModes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeDouyin, ModeLive, ModeFanqie, ModeXimalaya}
 
 // AllModes is the default mode order (built-ins plus built-in dongpian plugin).
-var AllModes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeDouyin, ModeLive, ModeFanqie, ModeXimalaya, ModeDongpian}
+var AllModes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeDouyin, ModeLive, ModeFanqie, ModeXimalaya}
 
 // modes is the default mode list; each Core instance maintains its own dynamic list.
 var modes = AllModes

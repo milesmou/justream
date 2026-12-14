@@ -545,7 +545,7 @@ func TestCycleModeKey(t *testing.T) {
 		tt.Frame()
 		got = append(got, a.mode)
 	}
-	if want := []appMode{modeFanqie, modeLive, modeXimalaya, modeHongguo, modeBili, modeRenren, pluginMode("dongpian"), modeTVBox, modeDouyin}; !slices.Equal(got, want) {
+	if want := []appMode{modeFanqie, modeLive, modeXimalaya, modeHongguo, modeBili, modeRenren, modeTVBox, modeDouyin}; !slices.Equal(got, want) {
 		t.Fatalf("M went %v, want %v", got, want)
 	}
 
@@ -568,15 +568,15 @@ func TestModeLayoutSettings(t *testing.T) {
 	}
 	a := settingsApp(t, `{"modeOrder":["youtube","bilibili","bogus","youtube"],
 		"hiddenModes":["douyin","hongguo","tiktok","bilibili","youtube","renren","tvbox","fanqie","live","ximalaya","dongpian"]}`)
-	if got, want := a.modes.ordered(), []appMode{modeBili, modeHongguo, modeRenren, pluginMode("dongpian"), modeTVBox, modeDouyin, modeFanqie, modeLive, modeXimalaya}; !slices.Equal(got, want) {
+	if got, want := a.modes.ordered(), []appMode{modeBili, modeHongguo, modeRenren, modeTVBox, modeDouyin, modeFanqie, modeLive, modeXimalaya}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	if got := a.modes.shown(); !slices.Equal(got, []appMode{modeBili}) {
 		t.Fatalf("with every mode hidden the lists show %v, want the first", got)
 	}
 	s := a.current()
-	if !slices.Equal(s.ModeOrder, []string{"bilibili", "hongguo", "renren", "dongpian", "tvbox", "douyin", "fanqie", "live", "ximalaya"}) ||
-		!slices.Equal(s.HiddenModes, []string{"hongguo", "renren", "dongpian", "tvbox", "douyin", "fanqie", "live", "ximalaya"}) {
+	if !slices.Equal(s.ModeOrder, []string{"bilibili", "hongguo", "renren", "tvbox", "douyin", "fanqie", "live", "ximalaya"}) ||
+		!slices.Equal(s.HiddenModes, []string{"hongguo", "renren", "tvbox", "douyin", "fanqie", "live", "ximalaya"}) {
 		t.Fatalf("saved order %q hidden %q", s.ModeOrder, s.HiddenModes)
 	}
 
@@ -802,8 +802,8 @@ func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 	}
 	wantSuffix := map[appMode]string{
 		modeHongguo: "1",
-		modeBili:    "2",
-		modeRenren:  "3", modeTVBox: "3", pluginMode("dongpian"): "3",
+		modeBili:   "2",
+		modeRenren: "3", modeTVBox: "3",
 		modeDouyin: "4",
 		modeFanqie: "5", modeXimalaya: "5",
 		modeLive: "6",
@@ -814,15 +814,18 @@ func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 		}
 	}
 
-	// Open brandMenu and verify all 9 channels render as independent cards in a 3x3 grid.
+	// Open brandMenu and verify all 8 channels render as independent cards in a 3-column grid.
 	if err := tt.Click("切换模式"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"红果", "B站", "人人", "TV", "抖音", "番茄", "聚合直播", "喜马拉雅", "懂片帝"} {
+	for _, want := range []string{"红果", "B站", "人人", "TV", "抖音", "番茄", "聚合直播", "喜马拉雅"} {
 		if !tt.HasText(want) {
 			t.Fatalf("brandMenu missing channel card %q: %q", want, tt.Texts())
 		}
+	}
+	if tt.HasText("懂片帝") {
+		t.Fatalf("brandMenu should not show retired 懂片帝 channel: %q", tt.Texts())
 	}
 	for _, unwanted := range []string{"影视剧集", "阅读听书"} {
 		if tt.HasText(unwanted) {
@@ -832,16 +835,15 @@ func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 	hgBox, ok := tt.Find("切换到 红果")
 	biliBox, okB := tt.Find("切换到 B站")
 	rrBox, okR := tt.Find("切换到 人人")
-	dpBox, okD := tt.Find("切换到 MyDongpian")
 	tvBox, okT := tt.Find("切换到 TV")
-	if !ok || !okB || !okR || !okD || !okT {
-		t.Fatalf("expected first five mode cards: hg=%v bili=%v rr=%v dp=%v tv=%v", ok, okB, okR, okD, okT)
+	if !ok || !okB || !okR || !okT {
+		t.Fatalf("expected first four mode cards: hg=%v bili=%v rr=%v tv=%v", ok, okB, okR, okT)
 	}
 	if hgBox.Y != biliBox.Y || biliBox.Y != rrBox.Y || biliBox.X <= hgBox.X || rrBox.X <= biliBox.X {
 		t.Fatalf("expected 3 cards on row 1: hg=%+v bili=%+v rr=%+v", hgBox, biliBox, rrBox)
 	}
-	if dpBox.Y <= rrBox.Y || dpBox.X != hgBox.X || tvBox.Y != dpBox.Y || tvBox.X <= dpBox.X {
-		t.Fatalf("expected 懂片帝 to wrap after 人人 and precede TV: rr=%+v dp=%+v tv=%+v", rrBox, dpBox, tvBox)
+	if tvBox.Y <= rrBox.Y || tvBox.X != hgBox.X {
+		t.Fatalf("expected TV to wrap after 人人: rr=%+v tv=%+v", rrBox, tvBox)
 	}
 	if err := tt.Click("切换到 喜马拉雅"); err != nil {
 		t.Fatal(err)
@@ -882,21 +884,6 @@ func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 	if a.mode != modeRenren {
 		t.Fatalf("clicking 人人 card: mode=%v", a.mode)
 	}
-
-	if err := tt.Click("切换模式"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("切换到 MyDongpian"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.mode != pluginMode("dongpian") || a.brandMenuOpen || a.windowTitle() != "懂片帝" {
-		t.Fatalf("after clicking 懂片帝: mode=%v menuOpen=%v title=%q", a.mode, a.brandMenuOpen, a.windowTitle())
-	}
-	if !tt.HasText("懂片帝") || tt.HasText("MyDongpian") {
-		t.Fatalf("expected 懂片帝 in the selected channel header: %q", tt.Texts())
-	}
 }
 
 func TestModeGroupShortcutRepeatTogglesSiblings(t *testing.T) {
@@ -906,19 +893,18 @@ func TestModeGroupShortcutRepeatTogglesSiblings(t *testing.T) {
 		key  ui.Key
 		want appMode
 	}{
-		{ui.Key1, modeHongguo},            // enter Hongguo (single-mode)
-		{ui.Key1, modeHongguo},            // repeat stays on Hongguo
-		{ui.Key2, modeBili},               // enter Video group (single-mode Bili)
-		{ui.Key2, modeBili},               // repeat stays on Bili
-		{ui.Key3, modeRenren},             // enter VOD primary (Renren)
-		{ui.Key3, pluginMode("dongpian")}, // flip to MyDongpian
-		{ui.Key3, modeTVBox},              // flip to TV
-		{ui.Key3, modeRenren},             // cycle back to Renren
-		{ui.Key4, modeDouyin},             // enter Short Video (single-mode Douyin)
-		{ui.Key5, modeFanqie},             // enter Read primary (Fanqie)
-		{ui.Key5, modeXimalaya},           // flip to Ximalaya
-		{ui.Key6, modeLive},               // enter Live (single-mode)
-		{ui.Key6, modeLive},               // repeat stays on Live
+		{ui.Key1, modeHongguo},  // enter Hongguo (single-mode)
+		{ui.Key1, modeHongguo},  // repeat stays on Hongguo
+		{ui.Key2, modeBili},     // enter Video group (single-mode Bili)
+		{ui.Key2, modeBili},     // repeat stays on Bili
+		{ui.Key3, modeRenren},   // enter VOD primary (Renren)
+		{ui.Key3, modeTVBox},    // flip to TV
+		{ui.Key3, modeRenren},   // cycle back to Renren
+		{ui.Key4, modeDouyin},   // enter Short Video (single-mode Douyin)
+		{ui.Key5, modeFanqie},   // enter Read primary (Fanqie)
+		{ui.Key5, modeXimalaya}, // flip to Ximalaya
+		{ui.Key6, modeLive},     // enter Live (single-mode)
+		{ui.Key6, modeLive},     // repeat stays on Live
 	}
 	for i, step := range steps {
 		tt.Key(ui.Cmd, step.key)
@@ -1027,32 +1013,30 @@ func TestSideModeSwitcherGroupsSideableModes(t *testing.T) {
 	biliBox, okBili := tt.Find("副栏看 B站")
 	rrBox, okRR := tt.Find("副栏看 人人")
 	tvBox, okTV := tt.Find("副栏看 TV")
-	dpBox, okDP := tt.Find("副栏看 MyDongpian")
-	if !okBili || !okRR || !okTV || !okDP {
-		t.Fatalf("side mode menu missing grouped modes: bili=%v rr=%v tv=%v dp=%v texts=%q", okBili, okRR, okTV, okDP, tt.Texts())
+	if !okBili || !okRR || !okTV {
+		t.Fatalf("side mode menu missing grouped modes: bili=%v rr=%v tv=%v texts=%q", okBili, okRR, okTV, tt.Texts())
 	}
 	if biliBox.W <= 0 {
 		t.Fatalf("expected valid B站 row: %+v", biliBox)
 	}
-	if rrBox.Y != dpBox.Y || dpBox.Y != tvBox.Y || dpBox.X <= rrBox.X || tvBox.X <= dpBox.X {
-		t.Fatalf("expected [人人 | 懂片帝 | TV] side-by-side on one row: rr=%+v dp=%+v tv=%+v", rrBox, dpBox, tvBox)
+	if rrBox.Y != tvBox.Y || tvBox.X <= rrBox.X {
+		t.Fatalf("expected [人人 | TV] side-by-side on one row: rr=%+v tv=%+v", rrBox, tvBox)
 	}
 }
 
 func TestMultiPluginVODGroupCyclingBrandMenuAndHideByStringID(t *testing.T) {
 	a, tt := allModesApp(t)
 	registerFakeNovaPlugin(a)
-	dpMode := pluginMode("dongpian")
 	novaMode := pluginMode("novavod")
 
-	// Both dongpian and novavod appear in visibleModeGroups() under VOD.
+	// External plugin novavod appears in visibleModeGroups() under VOD; built-in dongpian is integrated into MyTV.
 	vodGroup, ok := a.visibleModeGroupOf(novaMode)
-	if !ok || !slices.Equal(vodGroup.modes, []appMode{modeRenren, dpMode, modeTVBox, novaMode}) {
-		t.Fatalf("VOD group modes = %+v, want [renren dongpian tvbox novavod]", vodGroup.modes)
+	if !ok || !slices.Equal(vodGroup.modes, []appMode{modeRenren, modeTVBox, novaMode}) {
+		t.Fatalf("VOD group modes = %+v, want [renren tvbox novavod]", vodGroup.modes)
 	}
 
-	// Cmd+3 cycles Renren -> MyDongpian -> TV -> MyNova -> Renren.
-	for i, want := range []appMode{modeRenren, dpMode, modeTVBox, novaMode, modeRenren} {
+	// Cmd+3 cycles Renren -> TV -> MyNova -> Renren.
+	for i, want := range []appMode{modeRenren, modeTVBox, novaMode, modeRenren} {
 		tt.Key(ui.Cmd, ui.Key3)
 		tt.Frame()
 		if a.mode != want {
@@ -1066,8 +1050,8 @@ func TestMultiPluginVODGroupCyclingBrandMenuAndHideByStringID(t *testing.T) {
 	if !slices.Contains(hiddenNames, "novavod") {
 		t.Fatalf("hiddenNames = %v, want novavod", hiddenNames)
 	}
-	vodAfter, ok := a.visibleModeGroupOf(dpMode)
-	if !ok || !slices.Equal(vodAfter.modes, []appMode{modeRenren, dpMode, modeTVBox}) {
+	vodAfter, ok := a.visibleModeGroupOf(modeTVBox)
+	if !ok || !slices.Equal(vodAfter.modes, []appMode{modeRenren, modeTVBox}) {
 		t.Fatalf("VOD group after hiding novavod = %+v", vodAfter.modes)
 	}
 }

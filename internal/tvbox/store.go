@@ -60,6 +60,32 @@ func (s *Store) SaveState(st State) error {
 	return s.write(stateFile, s.state)
 }
 
+// EnsureDefaultBuiltinSubscription seeds BuiltinCineFlowURL once when a store
+// starts with no subscriptions, so MyTV has working built-in sources out of the box.
+func (s *Store) EnsureDefaultBuiltinSubscription() State {
+	s.mu.Lock()
+	if len(s.state.Subscriptions) > 0 || s.state.BuiltinInitialized {
+		st := cloneState(s.state)
+		s.mu.Unlock()
+		return st
+	}
+	now := time.Now()
+	sub := Subscription{
+		ID:        newID(),
+		Name:      BuiltinCineFlowName,
+		URL:       BuiltinCineFlowURL,
+		AddedAt:   now,
+		UpdatedAt: now,
+	}
+	s.state.Subscriptions = []Subscription{sub}
+	s.state.ActiveSubID = sub.ID
+	s.state.BuiltinInitialized = true
+	st := cloneState(s.state)
+	_ = s.write(stateFile, s.state)
+	s.mu.Unlock()
+	return st
+}
+
 // AddSubscription adds rawURL (or renames/refreshes it when already present)
 // and makes it active when nothing is active yet. Existing UserAgent is kept
 // when updating an existing subscription by URL.
@@ -145,6 +171,7 @@ func (s *Store) RemoveSubscription(id string) (State, error) {
 		}
 	}
 	s.state.Subscriptions = subs
+	s.state.BuiltinInitialized = true
 	if s.state.ActiveSubID == id {
 		s.state.ActiveSubID, s.state.ActiveDepotURL, s.state.ActiveSiteKey = "", "", ""
 		if len(subs) > 0 {

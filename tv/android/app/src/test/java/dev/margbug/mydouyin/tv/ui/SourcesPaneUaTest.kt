@@ -68,7 +68,7 @@ class SourcesPaneUaTest {
                         MockResponse().setResponseCode(200).setBody("""{"id":"live-new","kind":"${req.kind}","name":"${req.name}"}""")
                     }
                     path == "/api/v1/tvbox/sources" -> MockResponse().setResponseCode(200).setBody(
-                        """{"subscriptions":[],"disks":[],"lives":[{"id":"live-1","name":"客厅直播","url":"https://iptv.example/existing.m3u","userAgent":"ExistingUA/1.0"}],"activeSubId":"","tmdbKey":"","localType3":${if (savedSettings.lastOrNull()?.tvboxLocalT3 == true) "[\"DEX\"]" else "[]"},"skippedType3":["JVM"]}""",
+                        """{"subscriptions":[{"id":"sub-1","name":"家用订阅","url":"https://tv.example/existing.json","userAgent":"ExistingUA/1.0"}],"disks":[],"lives":[],"activeSubId":"sub-1","tmdbKey":"","localType3":${if (savedSettings.lastOrNull()?.tvboxLocalT3 == true) "[\"DEX\"]" else "[]"},"skippedType3":["JVM"]}""",
                     )
                     path == "/api/v1/tvbox/live/groups" -> MockResponse().setResponseCode(200).setBody("""{"groups":[]}""")
                     else -> MockResponse().setResponseCode(200).setBody("{}")
@@ -145,12 +145,12 @@ class SourcesPaneUaTest {
         // Existing source with custom UA displays the tag.
         composeRule.onNodeWithText("自定义 UA").assertIsDisplayed()
 
-        // Open inline add form and submit a live source with custom User-Agent.
-        composeRule.onNodeWithText("添加直播 / 订阅").performClick()
+        // Open inline add form and submit a subscription with custom User-Agent.
+        composeRule.onNodeWithText("添加订阅").performClick()
         composeRule.onNodeWithText("User-Agent（选填）").assertIsDisplayed()
-        composeRule.onNodeWithText("https://...").performTextInput("https://iptv.example/new.m3u")
+        composeRule.onNodeWithText("https://...").performTextInput("https://tv.example/new.json")
         composeRule.onNodeWithText("例如：AptvPlayer/1.4.10（留空使用默认）").performTextInput("AptvPlayer/1.4.10")
-        composeRule.onNodeWithText("添加直播源").performClick()
+        composeRule.onNodeWithText("添加订阅").performClick()
 
         val deadline = System.currentTimeMillis() + 5_000
         while (postedSources.isEmpty() && System.currentTimeMillis() < deadline) {
@@ -158,8 +158,8 @@ class SourcesPaneUaTest {
             Thread.sleep(20)
         }
         assertEquals(1, postedSources.size)
-        assertEquals("live", postedSources[0].kind)
-        assertEquals("https://iptv.example/new.m3u", postedSources[0].url)
+        assertEquals("sub", postedSources[0].kind)
+        assertEquals("https://tv.example/new.json", postedSources[0].url)
         assertEquals("AptvPlayer/1.4.10", postedSources[0].userAgent)
     }
 }

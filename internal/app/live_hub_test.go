@@ -381,7 +381,7 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 	}`
 	a := settingsApp(t, legacyJSON)
 	ordered := a.modes.ordered()
-	if want := []appMode{modeBili, modeDouyin, modeHongguo, modeRenren, modeTVBox, modeFanqie, pluginMode("dongpian"), modeLive, modeXimalaya}; !slices.Equal(ordered, want) {
+	if want := []appMode{modeBili, modeDouyin, modeHongguo, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya}; !slices.Equal(ordered, want) {
 		t.Fatalf("legacy mode order = %v, want %v", ordered, want)
 	}
 	shown := a.modes.shown()

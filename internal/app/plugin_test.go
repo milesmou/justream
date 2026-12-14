@@ -829,8 +829,8 @@ func TestPluginDongpianIdentityLazyInitAndSchemeBVODGroup(t *testing.T) {
 	t.Parallel()
 	dpMode := pluginMode("dongpian")
 	for _, alias := range []string{"dongpian", "dp", "mydongpian", "MyDongpian", "懂片帝"} {
-		if got := parseAppMode(alias); got != dpMode {
-			t.Fatalf("parseAppMode(%q) = %v, want %v", alias, got, dpMode)
+		if got := parseAppMode(alias); got != modeHongguo {
+			t.Fatalf("parseAppMode(%q) = %v, want fallback %v (dongpian integrated into MyTV)", alias, got, modeHongguo)
 		}
 	}
 	if dpMode.String() != "dongpian" || modeTitle(dpMode) != "MyDongpian" || modeLogo(dpMode) == nil {
@@ -840,8 +840,8 @@ func TestPluginDongpianIdentityLazyInitAndSchemeBVODGroup(t *testing.T) {
 	if paletteFor(true, dpMode).accent != wantAccent || paletteFor(false, dpMode).accent != wantAccent {
 		t.Fatal("paletteFor(dongpian) did not apply indigo-violet accent (#6366F1)")
 	}
-	if modeGroupOf(dpMode) != modeGroupVOD || !strings.HasSuffix(modeKeyName(dpMode), "3") {
-		t.Fatalf("dongpian group=%v key=%q, want modeGroupVOD and suffix 3", modeGroupOf(dpMode), modeKeyName(dpMode))
+	if modeGroupOf(dpMode) != modeGroupVOD {
+		t.Fatalf("dongpian group=%v, want modeGroupVOD", modeGroupOf(dpMode))
 	}
 
 	env := newPluginTestEnv(t)
@@ -1254,11 +1254,11 @@ func TestMultiPluginCapabilityDrivenDockIsolationHubAndBackup(t *testing.T) {
 	dpMode := pluginMode("dongpian")
 	novaMode := pluginMode("novavod")
 
-	// 1. Both "dongpian" and "novavod" appear in visibleModeGroups() under VOD,
-	// brand switcher menu, Hub providers, and CLI --mode novavod.
+	// 1. External plugin "novavod" appears in visibleModeGroups() under VOD while
+	// built-in "dongpian" is integrated into MyTV rather than shown as a separate channel.
 	vodGroup, ok := env.a.visibleModeGroupOf(novaMode)
-	if !ok || vodGroup.id != modeGroupVOD || !slices.Contains(vodGroup.modes, dpMode) || !slices.Contains(vodGroup.modes, novaMode) {
-		t.Fatalf("VOD group modes = %+v, want both dongpian (%v) and novavod (%v)", vodGroup.modes, dpMode, novaMode)
+	if !ok || vodGroup.id != modeGroupVOD || slices.Contains(vodGroup.modes, dpMode) || !slices.Contains(vodGroup.modes, novaMode) {
+		t.Fatalf("VOD group modes = %+v, want novavod (%v) without standalone dongpian (%v)", vodGroup.modes, novaMode, dpMode)
 	}
 	var providerSources []hub.Source
 	for _, hp := range env.a.hubProviders() {
@@ -1285,8 +1285,8 @@ func TestMultiPluginCapabilityDrivenDockIsolationHubAndBackup(t *testing.T) {
 	}
 	env.tt.Move(rrRow.X+rrRow.W/2, rrRow.Y+rrRow.H/2)
 	env.tt.Frame()
-	if _, okDP := env.tt.Find("切换到 MyDongpian"); !okDP {
-		t.Fatalf("brand menu missing MyDongpian tab: %q", env.tt.Texts())
+	if _, okDP := env.tt.Find("切换到 MyDongpian"); okDP {
+		t.Fatalf("brand menu should not show retired MyDongpian tab: %q", env.tt.Texts())
 	}
 	if _, okNV := env.tt.Find("切换到 MyNova"); !okNV {
 		t.Fatalf("brand menu missing MyNova tab: %q", env.tt.Texts())

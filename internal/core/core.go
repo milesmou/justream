@@ -362,7 +362,7 @@ func (c *Core) syncPluginModes() {
 	seen := make(map[Mode]bool, len(manifests))
 	for _, m := range manifests {
 		id := strings.TrimSpace(m.ID)
-		if id == "" {
+		if id == "" || strings.EqualFold(id, "dongpian") {
 			continue
 		}
 		mode := Mode(id)

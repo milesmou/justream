@@ -44,11 +44,12 @@ const (
 	SiteCMSJSON SiteType = 1
 	SiteSpider  SiteType = 3
 	SiteT4      SiteType = 4
+	SitePlugin  SiteType = 100
 )
 
 // Supported reports whether MyDouyin's pure-Go HTTP client can query this site.
 func (t SiteType) Supported() bool {
-	return t == SiteCMSXML || t == SiteCMSJSON || t == SiteT4
+	return t == SiteCMSXML || t == SiteCMSJSON || t == SiteT4 || t == SitePlugin
 }
 
 // Label returns a short human-readable protocol badge label.
@@ -62,6 +63,8 @@ func (t SiteType) Label() string {
 		return "T4"
 	case SiteSpider:
 		return "T3 JAR"
+	case SitePlugin:
+		return "内置"
 	default:
 		return "其他"
 	}
@@ -351,6 +354,9 @@ type State struct {
 	// DefaultExternalPlayer hands every VOD episode straight to the external
 	// player instead of the built-in one. Live channels stay built in.
 	DefaultExternalPlayer bool `json:"defaultExternalPlayer,omitempty"`
+	// BuiltinInitialized marks that the default built-in CineFlow subscription
+	// has been seeded once, so manually removing all subscriptions stays empty.
+	BuiltinInitialized bool `json:"builtinInitialized,omitempty"`
 }
 
 // AdsFiltered reports whether VOD HLS ad-segment filtering is enabled (default true).

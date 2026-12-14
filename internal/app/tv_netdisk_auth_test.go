@@ -114,12 +114,9 @@ func TestTVFishConfigClickableGroupAndCookieInput(t *testing.T) {
 	waitTV(t, a, tt, "config loaded", func() bool { return a.tv.loaded != nil })
 	tv := a.tv
 
-	// 1. 片源管理 shows 网盘扫码登录 for csp_FishConfig and runs scan_config.
-	a.tvOpenSubDialog()
+	// 1. Trigger netdisk login directly (片源管理 no longer shows the netdisk card in JuStream).
+	a.tvOpenNetdiskLogin("", nil)
 	tvFrames(a, tt, 1)
-	if err := tt.Click("扫码登录"); err != nil {
-		t.Fatalf("FishConfig not recognized in 片源管理: %v", err)
-	}
 	waitTV(t, a, tt, "scan_config invoked", func() bool { return svc.actionLog() == "FishConfig:scan_config" })
 
 	// 2. FishConfig pushes a dialog whose login options are clickable group nodes.

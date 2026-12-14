@@ -16,6 +16,7 @@ import (
 )
 
 func TestTVBoxLocalT3ToggleAndMixedSites(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	c := startCore(t, Config{ConfigDir: t.TempDir()})
 	resp, err := http.Get(c.Info().APIBaseURL + "/api/v1/native/bridge")
 	if err != nil {

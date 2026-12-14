@@ -99,6 +99,11 @@ func MergeSearchHits(query string, hits []SearchHit) []MergedVod {
 	})
 	out := make([]MergedVod, len(groups))
 	for i, g := range groups {
+		sort.SliceStable(g.Hits, func(a, b int) bool {
+			da := strings.EqualFold(strings.TrimSpace(g.Hits[a].SiteKey), BuiltinDongpianKey)
+			db := strings.EqualFold(strings.TrimSpace(g.Hits[b].SiteKey), BuiltinDongpianKey)
+			return da && !db
+		})
 		out[i] = *g
 	}
 	return out

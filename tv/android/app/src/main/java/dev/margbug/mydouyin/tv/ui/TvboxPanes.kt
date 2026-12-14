@@ -85,7 +85,7 @@ internal fun T3Diagnostics(local: List<String>, skipped: List<String>) {
 fun SourcesPane(vm: AppViewModel) {
     val isTv = LocalIsTv.current
     var addFormOpen by rememberSaveable { mutableStateOf(false) }
-    var addKind by rememberSaveable { mutableStateOf("live") }
+    var addKind by rememberSaveable { mutableStateOf("sub") }
     var addName by rememberSaveable { mutableStateOf("") }
     var addUrl by rememberSaveable { mutableStateOf("") }
     var addUserAgent by rememberSaveable { mutableStateOf("") }
@@ -112,12 +112,12 @@ fun SourcesPane(vm: AppViewModel) {
                         modifier = if (isTv) Modifier else Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        PillButton("用手机添加订阅 / 网盘 / 直播", vm::openPhoneRemote, selected = true, leading = "📱")
+                        PillButton("用手机添加订阅", vm::openPhoneRemote, selected = true, leading = "📱")
                         if (!hasBuiltin) {
                             PillButton("添加 CineFlow 内置源", vm::addBuiltinCineFlowSource)
                         }
                         PillButton(
-                            if (addFormOpen) "收起添加表单" else "添加直播 / 订阅",
+                            if (addFormOpen) "收起添加表单" else "添加订阅",
                             {
                                 addFormOpen = !addFormOpen
                                 addError = ""
@@ -188,8 +188,6 @@ fun SourcesPane(vm: AppViewModel) {
                     }
                 }
                 item { SourceRow("订阅", "sub", s.value.subscriptions, s.value.activeSubId, vm) { vm.activateSource(it.id) } }
-                item { SourceRow("网盘", "disk", s.value.disks, "", vm) { vm.openDisk(it.id, it.name) } }
-                item { SourceRow("直播源", "live", s.value.lives, "", vm) { vm.channels.valueOrNull?.firstOrNull { it.kind == ChannelKind.LIVE }?.let(vm::selectChannel) } }
                 item(key = "tvbox-local-t3") {
                     LocalT3Setting(vm)
                     if (vm.settings.tvboxLocalT3) T3Diagnostics(s.value.localType3, s.value.skippedType3)
@@ -238,18 +236,14 @@ private fun AddSourceForm(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            if (kind == "live") "添加直播源（M3U / TXT）" else "添加 TVBox 订阅",
+            "添加 TVBox 订阅",
             style = MaterialTheme.typography.titleMedium,
             color = TvColors.text,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("直播源（M3U / TXT）", { onKindChange("live") }, selected = kind == "live")
-            PillButton("TVBox 订阅", { onKindChange("sub") }, selected = kind == "sub")
-        }
         SourceInputField(
             label = "名称（选填）",
             value = name,
-            placeholder = if (kind == "live") "例如：家用直播" else "例如：家用订阅",
+            placeholder = "例如：家用订阅",
             onValueChange = onNameChange,
         )
         SourceInputField(
@@ -272,7 +266,7 @@ private fun AddSourceForm(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PillButton(
-                text = if (submitting) "添加中…" else if (kind == "live") "添加直播源" else "添加订阅",
+                text = if (submitting) "添加中…" else "添加订阅",
                 onClick = onSubmit,
                 selected = true,
             )

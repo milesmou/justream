@@ -20,7 +20,7 @@ func TestJuStreamPolicy(t *testing.T) {
 		tv + "res/values/strings.xml":     {`name="app_name">聚合视频</string>`},
 		"tv/android/app/build.gradle.kts": {`applicationId = "com.tv.justream"`, `"arm64-v8a"`},
 		kt + "core/Models.kt":             {"val defaultMode: Mode = Mode.HONGGUO"},
-		kt + "ui/AppRoot.kt":              {"it != Mode.YOUTUBE && it != Mode.TIKTOK"},
+		kt + "ui/AppRoot.kt":              {"it != Mode.YOUTUBE && it != Mode.TIKTOK && it != Mode.DONGPIAN"},
 		kt + "player/PlayerScreens.kt":    {"val docked = state.phase == ShortPhase.ACTION_DOCK", "if (docked && !cleanScreen)"},
 	}
 	for path, wants := range checks {
@@ -40,7 +40,7 @@ func TestJuStreamPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	compact := strings.Join(strings.Fields(string(root)), "")
-	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.DONGPIAN,Mode.TVBOX,Mode.DOUYIN,Mode.FANQIE,Mode.LIVE,Mode.XIMALAYA,)") {
+	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.DOUYIN,Mode.FANQIE,Mode.LIVE,Mode.XIMALAYA,)") {
 		t.Error("check Android TV channel order after upstream merge")
 	}
 	readme, err := os.ReadFile("README.md")
