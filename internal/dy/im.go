@@ -201,6 +201,7 @@ type Message struct {
 	Text      string
 	Share     Share // what it shares, its ID "" for none
 	Sticker   *Sticker
+	Picture   *DMPicture
 	Time      time.Time
 }
 
@@ -661,16 +662,20 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 		var body struct {
 			imTip
 			Text      string
-			ItemID    string `json:"itemId"` // a shared work's
-			Title     string `json:"content_title"`
-			Cover     addr   `json:"cover_url"`
-			Comment   string // a shared comment's, on the work
-			Commenter string `json:"comment_user_name"`
-			FileName  string `json:"name"`
-			AweType   int    `json:"aweType"`
-			Name      string `json:"display_name"`
-			Width     int    `json:"width"`
-			Height    int    `json:"height"`
+			ItemID    string     `json:"itemId"` // a shared work's
+			Title     string     `json:"content_title"`
+			Cover     addr       `json:"cover_url"`
+			Comment   string     // a shared comment's, on the work
+			Commenter string     `json:"comment_user_name"`
+			FileName  string     `json:"name"`
+			Resource  imResource `json:"resource_url"`
+			Poster    imResource `json:"poster"`
+			Image     addr       `json:"image_url"`
+			Inline    string     `json:"inline_pic"`
+			AweType   int        `json:"aweType"`
+			Name      string     `json:"display_name"`
+			Width     int        `json:"width"`
+			Height    int        `json:"height"`
 			URL       struct {
 				addr
 				URI string `json:"uri"`
@@ -684,10 +689,12 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 		switch {
 		case kind == 1 || body.Tips != "":
 			m.Tip, m.Text = true, body.Tips
-		case kind == 27:
+		case kind == 27 || body.AweType == 2702 || body.AweType == 2703:
 			m.Text = "[图片]"
+			m.Picture = body.Resource.picture(content, body.Inline, false, body.Image.URLs, body.Cover.URLs, body.URL.URLs)
 		case kind == 30:
 			m.Text = "[视频]"
+			m.Picture = body.Poster.picture(content, body.Inline, true, body.Cover.URLs)
 		case kind == 150:
 			m.Text = strings.TrimSpace("[文件] " + body.FileName)
 		case kind == 5 || kind == 51 || body.AweType >= 500 && body.AweType <= 508 || body.AweType == 510:

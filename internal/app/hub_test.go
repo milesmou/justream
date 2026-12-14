@@ -306,11 +306,11 @@ func TestHubDouyinHistoryAutoNext(t *testing.T) {
 		fmt.Fprintf(w, `{"status_code":0,"aweme_detail":{"aweme_id":%q,"desc":%q,"video":{"play_addr":{"url_list":["https://127.0.0.1:1/aweme/v1/play/?id=%s"]}}}}`, id, "视频"+id, id)
 	})
 	a.hubUI = hubUIState{open: true, items: []hub.Item{
-		{Source: hub.Douyin, ID: "1", Title: "上一条"},
-		{Source: hub.Douyin, ID: "2", Title: "从这里开始"},
+		{Source: hub.Douyin, ID: "3", Title: "第三集"},
 		{Source: hub.Bili, ID: "bv"},
 		{Source: hub.Douyin, ID: "live:3", Live: true},
-		{Source: hub.Douyin, ID: "4", Title: "下一条"},
+		{Source: hub.Douyin, ID: "2", Title: "从这里开始"},
+		{Source: hub.Douyin, ID: "1", Title: "第一集"},
 	}}
 	tt := newTester(a)
 	tt.Frame()
@@ -331,9 +331,13 @@ func TestHubDouyinHistoryAutoNext(t *testing.T) {
 	defer a.back()
 	s.lastAt = 30 * time.Second
 	tt.Frame()
-	drain(t, a, func() bool { return p.list[p.idx].v.Desc == "视频4" })
-	if got := p.list[p.idx].v.ID; got != "4" {
-		t.Fatalf("after first loop playing %q, want next Douyin video 4", got)
+	drain(t, a, func() bool { return p.list[p.idx] != s && p.list[p.idx].resolve == nil })
+	if got := p.list[p.idx].v.ID; got != "3" || a.hasAutoNext(p) {
+		t.Fatalf("after first loop playing %q, want newest Douyin video 3 and no further autoplay", got)
+	}
+	a.stepVideo(p, 1, time.Now())
+	if got := p.list[p.idx].v.ID; got != "2" {
+		t.Fatalf("manual down moved to %q, want 2", got)
 	}
 }
 

@@ -1,8 +1,9 @@
-//go:build windows || darwin || (linux && !android)
+//go:build windows || (darwin && !ios) || (linux && !android)
 
 package media
 
 import (
+	"image"
 	"io"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ type SourcePlayer struct {
 	*ui.VideoPlayer
 	dec                  *sourceFrames
 	bitmap               *ui.Bitmap
+	stream               func(<-chan struct{}, chan<- sourceFrame)
 	frames               chan sourceFrame
 	stop, done           chan struct{}
 	last                 time.Time
@@ -90,6 +92,10 @@ func (p *SourcePlayer) start() {
 	dec := p.dec.VideoSeeker
 	go func() {
 		defer close(done)
+		if p.stream != nil {
+			p.stream(stop, frames)
+			return
+		}
 		for {
 			select {
 			case <-stop:
@@ -186,6 +192,12 @@ func (p *SourcePlayer) Close() {
 	p.VideoPlayer.Close()
 }
 
+// CurrentImage borrows the presented Source Reader frame on the UI thread.
+func (p *SourcePlayer) CurrentImage() *image.RGBA {
+	img, _ := p.dec.current.Image.(*image.RGBA)
+	return img
+}
+
 // Draw advances at most to the last decoded sample. A stalled reader must
 // leave Position still so the audio synchronizer and watchdog see the stall.
 func (p *SourcePlayer) Draw(c *ui.Context) ui.Element {
@@ -228,6 +240,7 @@ func (p *SourcePlayer) Draw(c *ui.Context) ui.Element {
 			break
 		}
 		if due.Image != nil {
+			p.dec.current = due
 			p.bitmap.Update(due.Image)
 			p.pictures++
 		}
@@ -239,7 +252,7 @@ func (p *SourcePlayer) Draw(c *ui.Context) ui.Element {
 }
 
 func sourceReaderCandidate(vod bool, proxyURL string, opts StreamOptions) bool {
-	if !vod || opts.SourceReader || opts.SABR != nil {
+	if !vod || opts.SourceReader || opts.ManualReaderFallback || opts.SABR != nil {
 		return false
 	}
 	if opts.DASH == nil {

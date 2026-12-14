@@ -178,6 +178,7 @@ type rrPlayer struct {
 	dragAt         float32
 
 	hud            hgStageHUD
+	skip           dramaSkip
 	qualityOpen    bool
 	speedOpen      bool
 	volumeOpen     bool
@@ -495,12 +496,13 @@ func (a *app) rrPlayerEscape() bool {
 		return false
 	}
 	rp := a.rr.player
-	if rp.qualityOpen || rp.speedOpen || rp.volumeOpen || rp.subtitleOpen || rp.dmSettingsOpen {
+	if rp.skip.open || rp.qualityOpen || rp.speedOpen || rp.volumeOpen || rp.subtitleOpen || rp.dmSettingsOpen {
 		rp.qualityOpen = false
 		rp.speedOpen = false
 		rp.volumeOpen = false
 		rp.subtitleOpen = false
 		rp.dmSettingsOpen = false
+		rp.skip.open = false
 		return true
 	}
 	return false
@@ -619,6 +621,7 @@ func (a *app) rrSeek(rp *rrPlayer, target time.Duration) {
 	} else {
 		target = max(0, target)
 	}
+	rp.skip.pendingIntro = 0
 	rp.jump(target)
 	rp.dm.seek(target)
 }
@@ -690,6 +693,7 @@ func (a *app) rrOpenDramaAt(d rr.Drama, epSID string, epNo int, resume time.Dura
 	}
 
 	rp := &rrPlayer{
+		skip:      a.loadDramaSkip("renren", d.ID),
 		drama:     d,
 		detail:    rr.DramaDetail{Drama: d},
 		epIdx:     -1,
@@ -1213,14 +1217,17 @@ func (a *app) rrFinishStreamLoad(
 	rp.finished = false
 
 	startPos := max(0, resume)
+	dur := rp.duration()
+	if dur > 2*time.Second && startPos >= dur-time.Second {
+		startPos = 0
+	}
+	fresh := !rp.playingTrailer && startPos == 0
 	// Official VIP skip-ad behavior: skip baked-in pre-roll when starting fresh.
-	if !rp.playingTrailer && pb.StartingLength > 0 && r.account.IsVIP && !rp.skippedAd && startPos == 0 {
+	if fresh && pb.StartingLength > 0 && r.account.IsVIP && !rp.skippedAd && (dur <= 2*time.Second || pb.StartingLength < dur-time.Second) {
 		startPos = pb.StartingLength
 		rp.skippedAd = true
 	}
-	if dur := rp.duration(); dur > 2*time.Second && startPos >= dur-time.Second {
-		startPos = 0
-	}
+	startPos = a.dramaStart(&rp.skip, fresh, startPos, dur)
 	speed := a.speedOf(modeRenren)
 	rp.applySpeed(speed)
 	if startPos > 0 {
@@ -1503,13 +1510,22 @@ func (a *app) rrTick(rp *rrPlayer, at, dur time.Duration) {
 		rp.lastAt = at
 		return
 	}
+	if intro := a.takeDramaIntro(&rp.skip, at, dur); intro > 0 {
+		rp.seekMedia(intro)
+		return
+	}
 	if rp.paused || rp.finished {
 		return
 	}
-	if rp.ended(at, dur) {
+	hasNext := !rp.playingTrailer && rp.epIdx >= 0 && rp.epIdx+1 < len(rp.detail.Episodes)
+	skipOutro := hasNext && rp.skip.inOutro(at, dur)
+	if skipOutro || rp.ended(at, dur) {
+		if skipOutro {
+			a.toast = "已跳过片尾，播放下一集"
+		}
 		rp.finished = true
 		a.rrCheckpoint(true)
-		if !rp.playingTrailer && rp.epIdx >= 0 && rp.epIdx+1 < len(rp.detail.Episodes) {
+		if hasNext {
 			nextIdx := rp.epIdx + 1
 			a.post(func() {
 				if a.rr == r && r.player == rp && rp.epIdx+1 == nextIdx {
@@ -1816,10 +1832,10 @@ func (a *app) rrStage(c *ui.Context, r *rrApp, rp *rrPlayer, attachFooter bool) 
 		bounds := box.Bounds()
 		now := c.Now()
 		px, py, over := box.PointerPosition()
-		overBar := over && bounds.H > 0 && py >= bounds.H-72
+		overBar := over && bounds.H > 0 && py >= bounds.H-96
 		overOverlay := over && !a.clear && rp.hud.overlayHovered
 		pinned := rp.paused || rp.dragging || rp.errMsg != "" ||
-			rp.qualityOpen || rp.speedOpen || rp.volumeOpen || rp.subtitleOpen || rp.dmSettingsOpen || overBar || overOverlay
+			rp.skip.open || rp.qualityOpen || rp.speedOpen || rp.volumeOpen || rp.subtitleOpen || rp.dmSettingsOpen || overBar || overOverlay
 		wantControls, hideIn := rp.hud.want(now, px, py, over, pinned)
 		a.clearStage = true
 		if hideIn > 0 {
@@ -1987,6 +2003,7 @@ const (
 	rrPlayerBarExt   // 外部播放 (#201)
 	rrPlayerBarDanmaku
 	rrPlayerBarQuality
+	rrPlayerBarSkip
 	rrPlayerBarSpeed
 	rrPlayerBarSubtitle
 	rrPlayerBarDanmakuSet
@@ -2000,14 +2017,16 @@ func (a *app) rrControls(c *ui.Context, r *rrApp, rp *rrPlayer, at, dur time.Dur
 	if alpha <= 0.01 && !active {
 		return
 	}
+	canSkip := !rp.playingTrailer
 	hasMulti := len(rp.detail.Episodes) > 1 && !rp.playingTrailer
 	hasQuality := len(rp.pb.Qualities) > 0 || rp.pb.Quality != ""
 	winW, _ := a.roomSize(c)
 	fit := a.fitFor(c, rp.pl.vp, w, rrPlayerBarBase, a.drawerPanel(&rp.drawerOpen, sideW(winW)))
 	show := fitBar(w-fit.width(), rrPlayerBarBase, []float32{
-		rrPlayerBarDrawer:     61,
+		rrPlayerBarDrawer:     onOff(uiEnglish.Load(), float32(112), 61),
+		rrPlayerBarSkip:       onOff(canSkip, dramaSkipWidth(), 0),
 		rrPlayerBarNav:        onOff(hasMulti, float32(70), 0),
-		rrPlayerBarDanmaku:    onOff(!rp.playingTrailer, float32(36), 0),
+		rrPlayerBarDanmaku:    onOff(!rp.playingTrailer, onOff(uiEnglish.Load(), float32(84), 36), 0),
 		rrPlayerBarQuality:    onOff(hasQuality && !rp.playingTrailer, float32(82), 0),
 		rrPlayerBarSplit:      36,
 		rrPlayerBarExt:        36,
@@ -2063,6 +2082,7 @@ func (a *app) rrControls(c *ui.Context, r *rrApp, rp *rrPlayer, at, dur time.Dur
 			if !rp.playingTrailer && show[rrPlayerBarDanmakuSet] {
 				a.danmakuSettingsButton(c, "rr-dm-set", &rp.dmSettingsOpen, func() {
 					rp.qualityOpen, rp.speedOpen, rp.volumeOpen, rp.subtitleOpen = false, false, false, false
+					rp.skip.open = false
 				})
 			}
 
@@ -2079,6 +2099,9 @@ func (a *app) rrControls(c *ui.Context, r *rrApp, rp *rrPlayer, at, dur time.Dur
 			}
 			if show[rrPlayerBarSpeed] {
 				a.rrSpeedMenu(c, rp)
+			}
+			if canSkip {
+				a.dramaSkipMenu(c, show[rrPlayerBarSkip], "rr-skip", &rp.skip, at, dur, rp.pb.OpeningLength, func() { a.rrPlayerEscape() })
 			}
 			a.rrVolumeButton(c, rp)
 			a.fitButton(c, "rr-fit", fit)
@@ -2207,6 +2230,7 @@ func (a *app) rrSubtitleMenu(c *ui.Context, rp *rrPlayer) {
 		rp.subtitleOpen = !rp.subtitleOpen
 		if rp.subtitleOpen {
 			rp.qualityOpen, rp.speedOpen, rp.volumeOpen, rp.dmSettingsOpen = false, false, false, false
+			rp.skip.open = false
 		}
 	}
 	barMenu(c, "rr-subtitle-menu", btn, &rp.subtitleOpen, 184, func() {
@@ -2281,6 +2305,7 @@ func (a *app) rrQualityMenu(c *ui.Context, r *rrApp, rp *rrPlayer) {
 		rp.qualityOpen = !rp.qualityOpen
 		if rp.qualityOpen {
 			rp.speedOpen, rp.volumeOpen, rp.subtitleOpen, rp.dmSettingsOpen = false, false, false, false
+			rp.skip.open = false
 		}
 	}
 	barMenu(c, "rr-quality-menu", btn, &rp.qualityOpen, 172, func() {
@@ -2306,6 +2331,7 @@ func (a *app) rrSpeedMenu(c *ui.Context, rp *rrPlayer) {
 		rp.speedOpen = !rp.speedOpen
 		if rp.speedOpen {
 			rp.qualityOpen, rp.volumeOpen, rp.subtitleOpen, rp.dmSettingsOpen = false, false, false, false
+			rp.skip.open = false
 		}
 	}
 	barMenu(c, "rr-speed-menu", btn, &rp.speedOpen, 84, func() {
@@ -2329,6 +2355,7 @@ func (a *app) rrVolumeButton(c *ui.Context, rp *rrPlayer) {
 		rp.volumeOpen = !rp.volumeOpen
 		if rp.volumeOpen {
 			rp.qualityOpen, rp.speedOpen, rp.subtitleOpen, rp.dmSettingsOpen = false, false, false, false
+			rp.skip.open = false
 		}
 	}
 	barMenu(c, "rr-volume-menu", btn, &rp.volumeOpen, 48, func() {

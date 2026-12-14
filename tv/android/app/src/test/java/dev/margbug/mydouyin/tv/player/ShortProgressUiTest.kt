@@ -11,6 +11,9 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasClickAction
@@ -35,6 +38,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.Size
 import androidx.media3.exoplayer.ExoPlayer
+import dev.margbug.mydouyin.tv.core.Chapter
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.Episode
@@ -269,6 +273,36 @@ class ShortProgressUiTest {
 
     @Test
     fun longStagePreviewsUntilReleaseAndCancelsWithoutSeeking() = exerciseStageSeek(short = false)
+
+    @Test
+    @Config(qualifiers = "sw412dp-w412dp-h915dp-port-xhdpi")
+    fun chapterSwitchOnPhone() = exerciseChapterSwitch(tv = false)
+
+    @Test
+    fun chapterSwitchOnTv() = exerciseChapterSwitch(tv = true)
+
+    private fun exerciseChapterSwitch(tv: Boolean) {
+        val vm = createReadyVm()
+        val player = FakePlayerState(45_000L, 180_000L)
+        val session = PlaySession(
+            "chapters", Mode.BILI, "BV123", streamUrl = "", durationSec = 180,
+            chapters = listOf(Chapter("开场", 0, 45), Chapter("正文", 45, 120), Chapter("尾声", 120)),
+        )
+        composeRule.setContent { CompositionLocalProvider(LocalIsTv provides tv) { AppRoot(vm) } }
+        composeRule.runOnIdle {
+            attachPlayer(vm.playback, player.asExoPlayer())
+            vm.intent(UiIntent.PlayLong(live = false))
+            vm.playback.applyOpenedState(session, PlayRequest(session.source, session.id))
+            if (tv) vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
+        }
+        if (!tv) composeRule.onNodeWithText("00:45 / 03:00 · 正文").assertIsDisplayed()
+        composeRule.onNodeWithText("章节").performClick()
+        val current = composeRule.onNodeWithText("00:45  正文").assertIsDisplayed().assertIsSelected()
+        if (tv) current.assertIsFocused()
+        composeRule.onNodeWithText("02:00  尾声").performClick()
+        assertEquals(listOf(120_000L), player.seeks)
+        composeRule.onNodeWithText("00:45  正文").assertDoesNotExist()
+    }
 
     private fun exerciseStageSeek(short: Boolean) {
         val vm = createReadyVm()

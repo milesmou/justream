@@ -1,8 +1,11 @@
 package dev.margbug.mydouyin.tv.core
 
+import android.content.MutableContextWrapper
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebView
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -13,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Verifies Android 9+ WebView cookie and storage setup in NativeReverseBridge (#477). */
@@ -156,6 +160,48 @@ class NativeReverseBridgeTest {
         // Default CookieManager path must also succeed without throwing on Robolectric SDK 28 and 35.
         configureReverseWebView(webView)
         assertTrue(CookieManager.getInstance().acceptCookie())
+    }
+
+    @Test
+    fun verifiedLoginReplacesTheCachedPageEvenWhenCookiesAlreadyMatch() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val bridge = NativeReverseBridge(context, CoreClient(CoreEndpoint("http://localhost/", "")), this)
+        val site = WebLoginSite.DOUYIN
+        val manager = RecordingCookieManager(mapOf(site.cookieUrl to "sessionid=phone"))
+        val session = CoreJson.decodeFromString<SeedCookie>("""{"name":"sessionid","value":"phone","localWeb":true}""")
+        assertFalse(seedWebCookies(manager, site.loginUrl, listOf(session)))
+        suspend fun current() = withTimeout(2000) { bridge.page(site.loginUrl, blank = false, localLogin = session.localWeb) }
+        fun login(path: String): WebView {
+            val view = WebView(MutableContextWrapper(context))
+            val retain = bridge.prepareDouyinLogin(view)
+            assertTrue(shadowOf(view).getJavascriptInterface("__mydouyinBridge") != null)
+            view.loadUrl(site.cookieUrl + path)
+            assertTrue(retain())
+            return view
+        }
+        val old = login("user/old")
+        assertSame(old, current())
+        val verified = login("user/new")
+        repeat(3) { assertSame(verified, current()) }
+        assertTrue(shadowOf(old).wasDestroyCalled())
+        assertEquals(site.cookieUrl + "user/new", shadowOf(verified).lastLoadedUrl)
+        val pending = login("user/pending")
+        bridge.discardDouyinLogin()
+        assertTrue(shadowOf(pending).wasDestroyCalled())
+        verified.destroy()
+    }
+
+    @Test
+    fun loginRedirectsCannotSupplyTheSigningPage() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val bridge = NativeReverseBridge(context, CoreClient(CoreEndpoint("http://localhost/", "")), this)
+        for (url in listOf("https://sso.douyin.com/", "https://m.douyin.com/", "https://www.douyin.com.example.org/")) {
+            val view = WebView(context)
+            val retain = bridge.prepareDouyinLogin(view)
+            view.loadUrl(url)
+            assertFalse(retain())
+            view.destroy()
+        }
     }
 
     @Test

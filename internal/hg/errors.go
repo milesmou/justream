@@ -283,7 +283,8 @@ type mfFailure struct {
 	hr   uint32
 }
 
-var mfFailurePattern = regexp.MustCompile(`could not play the video \(error (\d+), 0x([0-9a-fA-F]{1,8})\)`)
+// Source Reader reports the same HRESULT without a Media Engine error code.
+var mfFailurePattern = regexp.MustCompile(`(?:could not play the video \(error (\d+), |media: set RGB32 output failed \()0x([0-9a-fA-F]{1,8})\)`)
 
 func parseMFFailure(err error) (mfFailure, bool) {
 	m := mfFailurePattern.FindStringSubmatch(err.Error())

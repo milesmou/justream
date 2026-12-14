@@ -368,6 +368,114 @@ func TestWriteHeldForPassportVerification(t *testing.T) {
 	}
 }
 
+func TestShareGroupLookup(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed to execute the WebView script")
+	}
+	w := &fakeWeb{replies: []string{`{"dry":true}`}}
+	c := &Client{}
+	c.SetWeb(w)
+	to := Sharee{Group: true, ID: "55", Name: "想不出来群名", Avatar: "https://p1/group/abc123~tpl.jpg"}
+	if err := c.ShareTo(Video{ID: "1"}, to, true); err != nil {
+		t.Fatal(err)
+	}
+	// Run the actual script against a virtual list. A click only records
+	// the selected row and supplies a dry receipt.
+	script := `
+let now = 0;
+const performance = {now: () => now}, setTimeout = (fn, ms) => { now += ms; fn(); };
+class Element {
+  constructor(tag, text = '', ...kids) {
+    this.tagName = tag.toUpperCase(); this.text = text; this.replace(...kids);
+  }
+  replace(...kids) { this.children = kids; for (const k of kids) k.parentElement = this; }
+  get textContent() { return this.text + this.children.map(k => k.textContent).join(''); }
+  querySelectorAll(sel) { return this.children.flatMap(k => [k, ...k.querySelectorAll('*')]).filter(k => sel === '*' || k.tagName === sel.toUpperCase()); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0]; }
+  getBoundingClientRect() { return {width: 100, height: 30}; }
+  contains(e) { return e === this || this.querySelectorAll('*').includes(e); }
+  getAttribute(k) { return this[k] || null; }
+  closest(sel) { return this.getAttribute(sel.slice(1,-1)) ? this : this.parentElement?.closest(sel); }
+  dispatchEvent() {}
+}
+class HTMLInputElement extends Element {
+  set value(v) { this.val = v; }
+  get value() { return this.val || ''; }
+}
+const getComputedStyle = () => ({overflowY:'auto'}), MouseEvent = Event;
+async function check(label, initial, scrolled, filtered, want) {
+  const window = {}, XMLHttpRequest = class {}, icon = new Element('span');
+  const input = new HTMLInputElement('input'), list = new Element('div');
+  input.type = 'text';
+  const panel = new Element('div', '', new Element('span','分享给朋友'), input, list);
+  const document = new Element('div', '', panel);
+  document.querySelector = () => icon;
+  let clicks = [], top = 0;
+  function show(rows) {
+    list.replace(...rows.map(([text, src, id, nestedTitle]) => {
+      const img = new Element('img'), button = new Element('button', '分享');
+      img.src = src || ''; button.click = () => { clicks.push(text); window.__mdShare = {dry:true}; };
+      let content;
+      if (nestedTitle) {
+        const nameEl = new Element('span', text);
+        nameEl.title = nestedTitle;
+        content = new Element('div', '', img, new Element('div', '', nameEl, new Element('span', '在线')));
+      } else {
+        content = new Element('span','',new Element('b', text.slice(0,6)),new Element('span',text.slice(6)));
+      }
+      const row = nestedTitle
+        ? new Element('div','',new Element('div','',content,button))
+        : new Element('div','',new Element('div','',img,content,button));
+      row['data-conversation-short-id'] = id;
+      return row;
+    }));
+  }
+  show(initial);
+  list.scrollHeight = scrolled ? 200 : 100; list.clientHeight = 100;
+  Object.defineProperty(list, 'scrollTop', {get: () => top, set: v => {
+    top = Math.min(v, 100); if (top && scrolled) show(scrolled);
+  }});
+  input.dispatchEvent = e => { if (e.type === 'input' && input.value === '想不出来群名') { list.scrollHeight = 100; show(filtered || []); } };
+  const result = await (async () => {` + w.scripts[0] + `})();
+  if (JSON.stringify(clicks) !== JSON.stringify(want) || (!want.length && !result.reply)) throw Error(label + ': ' + JSON.stringify({clicks,result}));
+}
+(async () => {
+  const n = '想不出来群名';
+  await check('count', [[n+'2'],[n+' (6)']], null, null, [n+' (6)']);
+  await check('scroll', [['其他']], [[n+'（18人）']], null, [n+'（18人）']);
+  await check('filter', [['其他']], null, [[n]], [n]);
+  await check('avatar', [['想不出…','https://p2/group/abc123~small.webp']], null, null, ['想不出…']);
+  await check('nested title', [['想不出…','','',n]], null, null, ['想不出…']);
+  await check('wrong target', [[n+'2'],[n,'','56'],['想不出…','https://p/group2/abc123']], null, null, []);
+  await check('ambiguous', [[n],[n]], null, null, []);
+  await check('identity', [[n,'','56'],['群新名','','55']], null, null, ['群新名']);
+})().catch(e => {console.error(e); process.exitCode = 1;});`
+	if out, err := exec.CommandContext(t.Context(), node, "-e", script).CombinedOutput(); err != nil {
+		t.Fatalf("share lookup: %v: %s", err, out)
+	}
+	// Friend shares (empty groupID) must not skip rows that carry a conversation short ID.
+	wf := &fakeWeb{replies: []string{`{"dry":true}`}}
+	c.SetWeb(wf)
+	if err := c.ShareTo(Video{ID: "1"}, Sharee{ID: "sec-1", Name: "张三"}, true); err != nil {
+		t.Fatal(err)
+	}
+	friendScript := strings.Replace(script, w.scripts[0], wf.scripts[0], 1)
+	friendScript = strings.Replace(friendScript, `const n = '想不出来群名';
+  await check('count', [[n+'2'],[n+' (6)']], null, null, [n+' (6)']);
+  await check('scroll', [['其他']], [[n+'（18人）']], null, [n+'（18人）']);
+  await check('filter', [['其他']], null, [[n]], [n]);
+  await check('avatar', [['想不出…','https://p2/group/abc123~small.webp']], null, null, ['想不出…']);
+  await check('nested title', [['想不出…','','',n]], null, null, ['想不出…']);
+  await check('wrong target', [[n+'2'],[n,'','56'],['想不出…','https://p/group2/abc123']], null, null, []);
+  await check('ambiguous', [[n],[n]], null, null, []);
+  await check('identity', [[n,'','56'],['群新名','','55']], null, null, ['群新名']);`, `await check('friend with conv id', [['张三','','777']], null, null, ['张三']);
+  await check('friend nested title', [['张…','','778','张三']], null, null, ['张…']);`, 1)
+	if out, err := exec.CommandContext(t.Context(), node, "-e", friendScript).CombinedOutput(); err != nil {
+		t.Fatalf("friend share lookup: %v: %s", err, out)
+	}
+}
+
 func TestLiveRoomShareThroughWeb(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	room := Video{
@@ -424,15 +532,15 @@ func TestLiveRoomShareThroughWeb(t *testing.T) {
 		t.Fatalf("ShareTo loads = %+v", w.loads)
 	}
 	line, _, _ := strings.Cut(w.scripts[0], ";\n")
-	if !strings.HasPrefix(line, "const [name, avatar, dry, live] = ") {
+	if !strings.HasPrefix(line, "const [name, avatar, dry, live, groupID] = ") {
 		t.Fatalf("unexpected shareJS header: %q", line)
 	}
 	var args []any
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "const [name, avatar, dry, live] = ")), &args); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "const [name, avatar, dry, live, groupID] = ")), &args); err != nil {
 		t.Fatal(err)
 	}
-	if len(args) != 4 || args[0] != "甲" || args[2] != true || args[3] != true {
-		t.Fatalf("shareJS args = %#v, want [甲, avatar, true, true]", args)
+	if len(args) != 5 || args[0] != "甲" || args[2] != true || args[3] != true || args[4] != "" {
+		t.Fatalf("shareJS args = %#v, want [甲, avatar, true, true, empty group ID]", args)
 	}
 	if !strings.Contains(w.scripts[0], `.__leftContainer`) || !strings.Contains(w.scripts[0], `rooom-info-bar-anchor`) {
 		t.Fatalf("shareJS missing live room share trigger lookup")

@@ -330,6 +330,17 @@ type hgPlaybackStart struct {
 	mediaEngineErr error // retry this candidate with Source Reader
 }
 
+// A stalled Media Engine can leave a fully received HEVC stream at zero
+// pictures without ever reporting a codec HRESULT (#701).
+func hgStalledBeforePicture(vp videoPlayer, err error) bool {
+	p, ok := vp.(*streamPlayer)
+	if !ok || !errors.Is(err, errNoPicture) || p.lastPictures != 0 {
+		return false
+	}
+	bytes, _ := p.bytesProgress()
+	return bytes > 0
+}
+
 func hgSourceReaderError(code uint32) bool {
 	return runtime.GOOS == "windows" && (code == 0xc00d5212 || code == 0xc00d36b4)
 }
@@ -392,7 +403,7 @@ func hgStartPrewarm(pb hg.Playback, quality string, client *http.Client) (string
 	if strings.TrimSpace(pb.AudioURL) != "" {
 		return "", nil
 	}
-	opts := media.StreamOptions{Client: client, LoudnessNorm: loudnessNormNow.Load(), SplitMP4Audio: true}
+	opts := media.StreamOptions{Client: client, LoudnessNorm: loudnessNormNow.Load(), SplitMP4Audio: true, ManualReaderFallback: true}
 	if pb.Protected {
 		key, err := hg.DecodeKeyHex(pb.KeyHex)
 		if err != nil {
@@ -1443,7 +1454,7 @@ func (a *app) hgOpenFromPlayback(
 		// keeps its pitch at any speed (#223), encrypted single MP4s
 		// too, which most episodes are; a stream it cannot split plays
 		// with its sound as before.
-		opts := media.StreamOptions{Client: svc.MediaClient(), DASH: cand.dash, SplitAudio: cand.dash != nil}
+		opts := media.StreamOptions{Client: svc.MediaClient(), DASH: cand.dash, SplitAudio: cand.dash != nil, ManualReaderFallback: true}
 		if cand.dash == nil {
 			opts.DecryptKey = key
 			opts.SplitMP4Audio = true
@@ -1456,7 +1467,7 @@ func (a *app) hgOpenFromPlayback(
 			err                    error
 			readerTried, viaReader bool
 		)
-		openReader := func() {
+		openReader := func() error {
 			readerTried = true
 			ro := opts
 			ro.SourceReader = true
@@ -1465,9 +1476,11 @@ func (a *app) hgOpenFromPlayback(
 			if viaReader = readerErr == nil; !viaReader {
 				log.Printf("hongguo: Source Reader could not open stream %d: %v", i, readerErr)
 			}
+			return readerErr
 		}
-		if i == start.candidate {
-			err = start.mediaEngineErr // Media Engine already rejected this encode
+		retry := i == start.candidate && start.mediaEngineErr != nil
+		if retry {
+			err = start.mediaEngineErr
 		}
 		if readerFirst && err == nil {
 			openReader() // on failure, Media Engine may play it after all
@@ -1492,17 +1505,16 @@ func (a *app) hgOpenFromPlayback(
 			if attemptCancel != nil {
 				attemptCancel()
 			}
-			if err == nil && pl.live != nil && pl.live.UsedSourceReader() {
-				viaReader, res.readerNeeded = true, true
-			} else {
-				res.engineBack = res.engineBack || err == nil && readerTried
-			}
+			res.engineBack = res.engineBack || err == nil && readerTried
 		}
-		rejected := !viaReader && hgSourceReaderError(hg.ClassifyError(err).Code)
-		if rejected && !readerTried && !onlyUnsupported {
+		if !readerTried && !onlyUnsupported && (retry || hgSourceReaderError(hg.ClassifyError(err).Code)) {
 			log.Printf("hongguo: Media Engine rejected stream %d (%v), opening it with Source Reader", i, err)
-			openReader()
+			readerErr := openReader()
 			res.readerNeeded = res.readerNeeded || viaReader
+			// A stall has no HRESULT. The reader can now tell us why.
+			if errors.Is(err, errNoPicture) {
+				err = readerErr
+			}
 		}
 		if viaReader || err == nil {
 			res.pl = pl
@@ -1514,7 +1526,7 @@ func (a *app) hgOpenFromPlayback(
 			}
 			return res, nil
 		}
-		if rejected || onlyUnsupported {
+		if onlyUnsupported || hgSourceReaderError(hg.ClassifyError(err).Code) {
 			i = cand.nextRendition - 1 // neither decoder plays this encode; its mirrors share it
 		}
 		lastErr = err
@@ -2060,10 +2072,6 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 	if h == nil || hp == nil || hp.pl.vp == nil || hp.finished {
 		return
 	}
-	if hp.readerRetry != nil && hp.pl.live != nil && hp.pl.live.UsedSourceReader() {
-		hp.readerRetry = nil
-		a.hgSourceReader = true
-	}
 	perr := hp.pl.vp.Err()
 	frozen := perr == nil && hp.pictureFrozen(now, at, dur)
 	if frozen && !hp.pictureWatch.recovered {
@@ -2084,7 +2092,7 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 			hp.autoRetried = true
 		case info.UnsupportedCodec != "":
 			return
-		case hgSourceReaderError(info.Code) && hp.readerRetry != nil:
+		case hp.readerRetry != nil && (hgSourceReaderError(info.Code) || hgStalledBeforePicture(hp.pl.vp, perr)):
 			pb := hp.pb
 			cached = &pb
 			start = hgPlaybackStart{candidate: *hp.readerRetry, mediaEngineErr: perr}
@@ -2387,6 +2395,7 @@ func (a *app) hgPlayerView(c *ui.Context, h *hgApp, p *hgPage) {
 func (a *app) hgStage(c *ui.Context, h *hgApp, hp *hgPlayer) {
 	radius := onOff(a.theater, float32(0), 12)
 	box := ui.Box(c.Key("hg-stage")).Grow(1).Radius(radius).Clip().Background(ui.RGB(0, 0, 0))
+	a.coverMenu(box, h.img, hp.coverOf(hp.epIdx), platformHongguo, hp.series.Title, hp.series.ID)
 	if nativePlayer(hp.displayVP()) && !a.pipOn {
 		box.Background(ui.Color{})
 	}
@@ -2561,6 +2570,13 @@ func (a *app) hgStageTopOverlay(c *ui.Context, h *hgApp, hp *hgPlayer, alpha flo
 			ui.Row(c).Height(24).PaddingX(9).Radius(12).Shrink(0).AlignItems(ui.Center).Background(ui.RGBA(255, 255, 255, 0.16)).Children(func() {
 				ui.Text(c, tl(episode)).FontSize(12).FontWeight(600).TextColor(white).SingleLine()
 			})
+		}
+		if cover := hp.coverOf(hp.epIdx); cover != "" {
+			btn := iconButton(c.Key("hg-cover"), iconImage, 16, white, "下载封面")
+			hovered = hovered || btn.Hovered()
+			if btn.Clicked() {
+				a.downloadCover(cover, platformHongguo, hp.series.Title, hp.series.ID, h.img.fetch)
+			}
 		}
 		if hp.feed && a.hgFeedBar(c, compact) {
 			hovered = true

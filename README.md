@@ -4,16 +4,16 @@
 
 # 聚合视频 · JuStream
 
-![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.13-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
+![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.14-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
 
 </div>
 
 ## 上游基线
 
 - **上游仓库**：[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin)
-- **对齐基线版本**：`v0.3.13`（commit [`b73fc58`](https://github.com/margbug01/MyDouyin/commit/b73fc5839cafaa9c491056f29e253d216ab0523c)，2026-12-14，选择性合入）
-- **最近同步**：选择性合入 [MyDouyin v0.3.13](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.13)。桌面新增抖音私信通知与托盘未读计数、评论分页去重、低带宽播放优化、音量快捷键步进和番茄字体与翻页动画。红果接入账号首页、云端历史、分季预览与已看标记。B 站新增关注直播，修复 DASH 音画同步并支持直播 fMP4 备线。Android 改进海报布局、评论复制与换集方向保持，MyTV 可选本机 T3 解析。同步双端诊断导出、更新检查修复、翻译及测试。
-- **同步范围**：JuStream 已下线 TikTok 和 YouTube 且仅使用直连，跳过海外网页代理（`overseas_web*`）、YouTube 登录验证提示与签名恢复（`yt_*`）、YouTube 混音播放列表、YouTube BotGuard/SABR 签名与响度接入，以及 TV 设置中的代理入口和依赖代理的 MyTV 分流。TV 沿用固定窄栏，仅合入触屏滚动。保留本地品牌、版本、发布与更新配置、频道顺序、固定窄栏、播放布局、懂片帝源分级过滤、TV 遥控器按键映射与测试监听限制。预取复用与解码恢复沿用本地队列和每集两次的恢复上限。
+- **对齐基线版本**：`v0.3.14`（commit [`4a49a01`](https://github.com/margbug01/MyDouyin/commit/4a49a0193b35ca271840ecb4a5681820fbf96376)，2026-12-14，选择性合入）
+- **最近同步**：选择性合入 [MyDouyin v0.3.14](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.14)。抖音新增画面 100%～400% 缩放拖动与智能黑边/白边裁切、按日期分组的直播回放双轨播放、楼中楼分批展开、私信自动滚底与图片预览、网页群聊分享识别及预加载 MP4 拆轨修复；历史连播改为向更新记录推进。B 站新增搜索排序栏、历史关键词搜索、纯音频播放、动态完整长图文正文与新版分区榜 ID。红果支持 Windows HEVC 软解回退与解码流水线化；MyTV/人人/插件统一接入按剧集记忆的跳过片头片尾，修复网盘分块长度探测与番茄云进度解析；双端新增独立封面下载。Android 支持评论附图全屏浏览、B 站章节跳转与合集切集保持、抖音已验证 WebView 留存及 MyTV 本机 DEX 独立 `:tvbox_dex` 进程隔离。同步共享核心评论发表/创作者页/离线下载、搜索框 `Ctrl/Cmd+1..9` 切换及登录态持久化修复。
+- **同步范围**：JuStream 仅发布 Windows x64、macOS arm64 与 Android TV arm64-v8a，跳过上游新增的 iOS / Mac Catalyst 客户端（`ios/`、`cmd/ioscore/`、`scripts/build-ios-core.sh`）；同时因已下线 TikTok 和 YouTube 且仅使用直连，继续跳过海外网页代理（`overseas_web*`）、YouTube 界面与测试（`yt_player.go`、`yt_ui.go`、`mode_youtube.go`、`mode_tiktok.go`）及 TV 端代理转发。保留本地品牌、版本、发布与更新配置、频道顺序、固定窄栏、播放布局、懂片帝源分级过滤、TV 遥控器按键映射、MyTV 并发测速选站与测试监听限制。
 - **合并对照**：[本仓库改动记录](docs/local-changes.md) 按模块列出相对基线仍生效的差异、关键文件和核对方法。
 
 ## Android TV 本地构建

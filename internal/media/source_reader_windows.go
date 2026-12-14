@@ -294,6 +294,29 @@ func openSourceReaderFile(path string, opts StreamOptions) (*Live, error) {
 		sound = &mp4Sound{AudioDecoder: a, first: first[:n]}
 	}
 	vp, err := NewSourcePlayer(dec)
+	if sourceReaderRejection(err) {
+		// Keep the native HRESULT for codec repair if the file isn't a
+		// supported HEVC track or software decoding also rejects it.
+		soft, fallbackErr := openHEVCMP4(path)
+		if fallbackErr == nil {
+			dec.soft = soft
+			vp, fallbackErr = NewSourcePlayer(dec)
+			if fallbackErr == nil {
+				vp.stream = func(stop <-chan struct{}, frames chan<- sourceFrame) {
+					dec.mu.Lock()
+					defer dec.mu.Unlock()
+					if !dec.closed {
+						soft.stream(stop, frames)
+					}
+				}
+				log.Print("Source Reader: using built-in HEVC decoder")
+				err = nil
+			}
+		}
+		if fallbackErr != nil {
+			VideoDiagf("software HEVC fallback: %v", fallbackErr)
+		}
+	}
 	if err != nil {
 		dec.Close()
 		if sound != nil {

@@ -584,8 +584,10 @@ func (a *app) biliOpenVideoInWindow(bw *biliWindow, v bili.Video, resume time.Du
 	if !initialPlaylist && pl != nil && bw.player != nil && bw.player.playlist == pl {
 		keepDrawerFrom = bw.player
 	}
+	audioOnly := bw.player.continuesAudio(v, pl)
 	bw.teardownPlayer()
 	bp := a.biliNewVideoPlayer(b, bw, v, resume, pl, keepDrawerFrom)
+	bp.audioOnly = audioOnly
 	bw.player = bp
 	a.biliResetSpeedToDefault(bp)
 	bw.syncTitle()
@@ -784,7 +786,7 @@ func (bw *biliWindow) applyRate() {
 	}
 	r := bw.rate()
 	bp.applySpeed(r)
-	if hlsRateCap && r > 2 && !bp.fastRates && bp.pb.DASH != nil && bp.pl.vp != nil && !bp.loading {
+	if hlsRateCap && r > 2 && !bp.audioOnly && !bp.fastRates && bp.pb.DASH != nil && bp.pl.vp != nil && !bp.loading {
 		pos := bp.currentPos()
 		bp.releasePlayer()
 		bw.app.biliLoadStream(bp, bp.currentCID(), pos)

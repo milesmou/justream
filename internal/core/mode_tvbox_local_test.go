@@ -28,6 +28,24 @@ func TestTVBoxLocalT3ToggleAndMixedSites(t *testing.T) {
 	conn := dialWS(t, c, "/api/v1/native/bridge")
 	var bad, good, resets atomic.Int32
 	sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/python" || r.URL.Path == "/scripts-first" {
+			fmt.Fprint(w, `{"spider":"","sites":[`)
+			for i := range 99 {
+				if i > 0 {
+					fmt.Fprint(w, ",")
+				}
+				if i == 0 && r.URL.Path == "/scripts-first" {
+					fmt.Fprint(w, `{"key":"js","api":"index.js","jar":"./lib.jar","type":3}`)
+					continue
+				}
+				fmt.Fprintf(w, `{"key":"py%d","api":"./py/%d.py","type":3}`, i, i)
+			}
+			if r.URL.Path == "/scripts-first" {
+				fmt.Fprint(w, `,{"key":"dex","api":"csp_Good","jar":"lib.jar;md5;abcdef","type":3}`)
+			}
+			fmt.Fprint(w, `]}`)
+			return
+		}
 		fmt.Fprint(w, `{"spider":"./lib.jar;md5;abcdef","sites":[{"key":"bad","name":"坏站","api":"csp_Bad","type":3}`)
 		if r.URL.Path == "/slow" {
 			fmt.Fprint(w, `,{"key":"slow","name":"慢站","api":"csp_Slow","type":3}`)
@@ -138,9 +156,27 @@ func TestTVBoxLocalT3ToggleAndMixedSites(t *testing.T) {
 		t.Fatal("off did not reset and disable native engine")
 	}
 	toggle(true)
+	add("/python")
+	_, libraryErr := a.Feed(ctx, FeedQuery{Channel: "library"})
+	_, searchErr := a.Search(ctx, "电影", "")
+	_, titleErr := a.(*tvboxMode).find(ctx, "电影")
+	for _, err := range []error{libraryErr, searchErr, titleErr} {
+		if err == nil || asError(err).Code != "unsupported" || !strings.Contains(err.Error(), "Python") {
+			t.Fatalf("script-only subscription: %v", err)
+		}
+	}
+	add("/scripts-first")
+	section, err = a.Search(ctx, "电影", "")
+	if err != nil || len(section.Items) != 1 || section.Items[0].ID != "dex::1" || len(section.SkippedType3) != 99 || good.Load() != 3 {
+		t.Fatalf("scripts crowded out relative JAR: %+v %v", section, err)
+	}
 	add("/only")
-	requireDesktop()
-	requireDesktop()
+	for range 2 {
+		_, err := a.Search(ctx, "电影", "")
+		if err == nil || asError(err).Action != ActionRetry || !strings.Contains(err.Error(), "本机") {
+			t.Fatalf("local failure: %v", err)
+		}
+	}
 	if bad.Load() != 2 {
 		t.Fatalf("failed site calls: %d", bad.Load())
 	}

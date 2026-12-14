@@ -194,10 +194,11 @@ func TestReboundSeekBili(t *testing.T) {
 // ] and [ change the speed by 调速步进 within 0.25x to 4x and \ goes back to
 // 1x, each saying so; a live room keeps to 1x; ⌘⇧[ stays 透明度's.
 func TestSpeedKeys(t *testing.T) {
-	t.Parallel()
+	// Keep the presses within speedSettle even with the race detector:
+	// avoid waiting on other views and rasterizing a full window per key.
 	a := withRoots(&app{pages: []*page{stub("推荐", 2)}})
 	a.speedStep = 0.1
-	tt := newTester(a)
+	tt := newTesterSized(a, 400, 300)
 	a.now = tt.Now
 	tt.Frame()
 	// The stage's indicator: its label alone, the speed button's being "倍速：…".
@@ -247,7 +248,6 @@ func TestSpeedKeys(t *testing.T) {
 // MyTV's player takes the speed keys too, down to 0.5x, which its menu
 // offers; its live channels keep to 1x.
 func TestSpeedKeysMyTV(t *testing.T) {
-	t.Parallel()
 	svc := newFakeTVService()
 	svc.play.Subs = nil
 	a, tt, opened := newTVTestApp(t, svc)
@@ -258,6 +258,7 @@ func TestSpeedKeysMyTV(t *testing.T) {
 	a.tvOpenVod(tvbox.Vod{SiteKey: "alist", ID: "v1"})
 	waitTV(t, a, tt, "playing", func() bool { return a.tv.player != nil && a.tv.player.pl.vp != nil })
 	_, _, _, fp := opened.last()
+	tt.SetSize(400, 300) // Same timing constraint as TestSpeedKeys.
 	for range 2 {
 		tt.Key(0, ui.KeyBracketLeft)
 		tt.Frame()
@@ -621,7 +622,11 @@ func TestBoostBadgeAcrossLongVideoStages(t *testing.T) {
 			vp := &fakeHGVideoPlayer{dur: time.Minute}
 			a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
 			render := tc.stage(a, vp)
-			tt := ui.NewTester(render, 800, 450)
+			tt := ui.NewTester(func(c *ui.Context) {
+				testViewMu.Lock()
+				defer testViewMu.Unlock()
+				render(c)
+			}, 800, 450)
 			tt.Frame()
 			if tt.HasText(badge) {
 				t.Fatalf("%s: boost capsule visible before boost", tc.name)

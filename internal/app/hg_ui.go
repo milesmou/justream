@@ -567,6 +567,9 @@ func (a *app) hgRankRow(c *ui.Context, h *hgApp, idx int, it hg.RankItem) {
 	ui.Box(c).Padding(4, 24+barGutter, 4, 24).Children(func() {
 		b := ui.ButtonBase(c.Key(fmt.Sprintf("rank-row:%d", idx))).Row().FillWidth().Padding(10, 14).Gap(14).Radius(12).
 			AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl(title))
+		if !isActor {
+			a.coverMenu(b, h.img, it.CoverURL, platformHongguo, title, it.SeriesID)
+		}
 		bg := pal.raised
 		if b.Hovered() {
 			bg = pal.hover
@@ -1082,6 +1085,7 @@ func (a *app) hgListCard(c *ui.Context, h *hgApp, key string, s hg.Series, title
 			title = hgFirstNonEmpty(title, "未命名剧集")
 			openBtn := ui.ButtonBase(c.Key(key + "-open:" + s.ID)).Row().Grow(1).Shrink(1).MinWidth(0).Gap(14).
 				AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl(title)).Disabled(!openable)
+			a.coverMenu(openBtn, h.img, s.CoverURL, platformHongguo, title, s.ID)
 			openBtn.Children(func() {
 				ui.Box(c).Size(56, 76).Radius(8).Clip().Background(pal.well).Children(func() {
 					if bmp := h.img.getSized(s.CoverURL, thumbEdge); bmp != nil {
@@ -1331,6 +1335,9 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 					}
 					hgFollowCount(c, p.series.FollowCount, 13.5, pal.muted)
 					a.hgShareButton(c, "hg-detail-share", s, 0)
+					if s.CoverURL != "" && watchQuiet(c, "hg-detail-cover", iconImage, "下载封面").Clicked() {
+						a.downloadCover(s.CoverURL, platformHongguo, s.Title, s.ID, h.img.fetch)
+					}
 
 					if !(s.IsUpcoming() && len(p.episodes) == 0) {
 						a.hgDetailDownloadButtons(c, p)
@@ -1606,6 +1613,7 @@ func (h *hgApp) showsGrid() bool {
 func (a *app) hgSeriesCard(c *ui.Context, h *hgApp, s hg.Series) ui.Element {
 	dense := a.hgDenseGrid
 	b := ui.ButtonBase(c).Column().AlignItems(ui.Stretch).Justify(ui.Start).Gap(onOff(dense, float32(5), 7)).FocusRing(false).Label(tl(s.Title))
+	a.coverMenu(b, h.img, s.CoverURL, platformHongguo, s.Title, s.ID)
 	played := false
 	b.Children(func() {
 		cover := ui.Box(c).AspectRatio(3.0/4.0).Radius(10).Clip().Background(pal.well).

@@ -40,7 +40,11 @@ func (a *app) rrView(c *ui.Context) {
 	a.rrEnsureActiveLoaded()
 
 	_, winH := a.roomSize(c)
-	ui.Box(c.Key("rr-root")).Fill().Children(func() {
+	root := ui.Box(c.Key("rr-root")).Fill()
+	if rp := r.player; rp != nil && a.rrPlaying() {
+		a.coverMenu(root, r.img, rp.drama.CoverURL, "人人视频", rp.drama.Title, rp.drama.ID)
+	}
+	root.Children(func() {
 		a.mainVideo.background(c, pal.bg)
 		if a.theater && a.rrPlaying() {
 			ui.Row(c.Key("rr-theater-row")).Fill().AlignItems(ui.Stretch).Children(func() {
@@ -548,6 +552,7 @@ func (a *app) rrBannerStrip(c *ui.Context, r *rrApp, feedKey string, banners []r
 		for i, bn := range banners {
 			card := ui.ButtonBase(c.Key(fmt.Sprintf("rr-bn:%d:%s:%s", i, bn.ID, bn.DramaID))).
 				Width(348).Height(192).Radius(12).Clip().FocusRing(false).Label(tl(rrFirstNonEmpty(bn.Title, "精选推荐")))
+			a.coverMenu(card, r.img, bn.CoverURL, "人人视频", bn.Title, bn.DramaID)
 			hovered := card.Hovered()
 			card.Background(pal.well).
 				Border(1, onOff(hovered, pal.cardHoverBd, pal.cardBorder)).
@@ -801,6 +806,7 @@ func (a *app) rrRankCard(c *ui.Context, r *rrApp, idx int, d rr.Drama) {
 	btn := ui.ButtonBase(c.Key(fmt.Sprintf("rr-rank-card:%d:%s", idx, d.ID))).Row().
 		Grow(1).Basis(0).MinWidth(0).Padding(12).Gap(14).Radius(14).
 		AlignItems(ui.Stretch).Justify(ui.Start).FocusRing(false).Label(tl(d.Title))
+	a.coverMenu(btn, r.img, d.CoverURL, "人人视频", d.Title, d.ID)
 	hovered := btn.Hovered()
 	btn.Background(onOff(hovered, pal.hover, pal.raised)).
 		Border(1, onOff(hovered, pal.cardHoverBd, pal.cardBorder))
@@ -1029,6 +1035,7 @@ func (a *app) rrHistoryCard(c *ui.Context, r *rrApp, idx int, it rr.HistoryItem)
 	btn := ui.ButtonBase(c.Key(fmt.Sprintf("rr-hist:%d:%s:%s", idx, it.DramaID, it.EpisodeSID))).Row().
 		Grow(1).Basis(0).MinWidth(0).Padding(12, 14).Gap(14).Radius(14).
 		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl(it.Title))
+	a.coverMenu(btn, r.img, it.CoverURL, "人人视频", it.Title, it.DramaID)
 	hovered := btn.Hovered()
 	btn.Background(onOff(hovered, pal.hover, pal.raised)).
 		Border(1, onOff(hovered, pal.cardHoverBd, pal.cardBorder))
@@ -1190,6 +1197,7 @@ func (a *app) rrDramaCard(c *ui.Context, r *rrApp, d rr.Drama, onRemove func(rr.
 	wrap.Children(func() {
 		btn := ui.ButtonBase(c.Key("open")).Column().AlignItems(ui.Stretch).Justify(ui.Start).
 			Gap(8).FocusRing(false).Label(tl(d.Title))
+		a.coverMenu(btn, r.img, d.CoverURL, "人人视频", d.Title, d.ID)
 		hovered := btn.Hovered()
 		btn.Children(func() {
 			// 2:3 vertical movie/drama poster with hover elevation & border highlight

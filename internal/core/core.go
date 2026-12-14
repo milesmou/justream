@@ -78,6 +78,7 @@ type Core struct {
 	comp      *companionState
 	hidden    *hiddenStore
 	update    tvUpdater
+	downloads *downloads
 
 	mu            sync.Mutex
 	sessions      []*PlayScope // newest last
@@ -91,9 +92,14 @@ type Core struct {
 // playing, the one before (a quick back), and one preloaded.
 const keepSessions = 3
 
+// maxMultiLiveSessions is how many live sessions a KeepLive play keeps
+// pulling at once: the iOS app's 1+2 and 2x2 live grids.
+const maxMultiLiveSessions = 4
+
 // Start starts a core over dataDir and cacheDir. It points the process's
 // config, cache and temp directories there, as the packages find their
-// files through os.UserConfigDir (Douyin's and TikTok's cookies).
+// files through os.UserConfigDir (Douyin's and TikTok's cookies). iOS is
+// the exception: see checkIOSDataDir.
 func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	if dataDir == "" || cacheDir == "" {
 		return nil, errors.New("core: dataDir and cacheDir are required")
@@ -105,8 +111,14 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	}
 	// An update APK has served its purpose once the core starts again (#304).
 	_ = os.RemoveAll(filepath.Join(cacheDir, "update"))
-	for k, v := range map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir} {
-		os.Setenv(k, v)
+	if runtime.GOOS == "ios" {
+		if err := checkIOSDataDir(dataDir); err != nil {
+			return nil, err
+		}
+	} else {
+		for k, v := range map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir} {
+			os.Setenv(k, v)
+		}
 	}
 	if runtime.GOOS == "android" { // its default, /data/local/tmp, is not the app's to write
 		os.Setenv("TMPDIR", cacheDir)
@@ -166,6 +178,7 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	c.syncPluginModes()
 	c.env.settings.updateAllModes(c.allModes())
 	registerEnvCore(c.env, c)
+	c.downloads = openDownloads(c)
 	if err := c.listen(); err != nil {
 		c.Stop()
 		return nil, err
@@ -311,6 +324,9 @@ func (c *Core) Stop() {
 		if s != nil {
 			_ = s.Shutdown(ctx)
 		}
+	}
+	if c.downloads != nil {
+		c.downloads.close()
 	}
 	c.mu.Lock()
 	sessions := c.sessions
@@ -573,15 +589,30 @@ func (e *env) loadedPeerMode(m Mode) adapter {
 
 // addSession keeps s and releases the sessions it pushes out. When s is a live
 // session, older live sessions are released immediately so background FLV/TS/SABR
-// live pullers never stack up across channel switches (#468).
-func (c *Core) addSession(s *PlayScope) {
+// live pullers never stack up across channel switches (#468). A keepLive live
+// session joins a live grid instead: the older live sessions stay, up to
+// maxMultiLiveSessions with s, and do not count against keepSessions.
+func (c *Core) addSession(s *PlayScope, keepLive bool) {
 	c.mu.Lock()
 	var drop []*PlayScope
-	if s.isLive() {
-		kept := make([]*PlayScope, 0, len(c.sessions))
+	live := s.isLive()
+	grid := live && keepLive
+	if live {
+		older := 0 // older live sessions s keeps beside it
+		if grid {
+			older = maxMultiLiveSessions - 1
+		}
+		lives := 0
 		for _, old := range c.sessions {
 			if old.isLive() {
+				lives++
+			}
+		}
+		kept := make([]*PlayScope, 0, len(c.sessions))
+		for _, old := range c.sessions { // oldest first
+			if lives > older && old.isLive() {
 				drop = append(drop, old)
+				lives--
 			} else {
 				kept = append(kept, old)
 			}
@@ -589,18 +620,43 @@ func (c *Core) addSession(s *PlayScope) {
 		c.sessions = kept
 	}
 	c.sessions = append(c.sessions, s)
-	if len(c.sessions) > keepSessions {
-		i := 0
-		if c.sessions[0].id == c.activeSession {
-			i++
+	if !grid {
+		for len(c.sessions) > keepSessions {
+			i := 0
+			if c.sessions[0].id == c.activeSession {
+				i++
+			}
+			drop = append(drop, c.sessions[i])
+			c.sessions = slices.Delete(c.sessions, i, i+1)
 		}
-		drop = append(drop, c.sessions[i])
-		c.sessions = slices.Delete(c.sessions, i, i+1)
 	}
 	c.mu.Unlock()
 	for _, old := range drop {
 		old.release()
 	}
+}
+
+// checkIOSDataDir holds the iOS path invariant: dataDir is the app's
+// Application Support directory. iOS keeps the process's HOME, the app
+// container that Foundation, WKWebView and UserDefaults read, so
+// os.UserConfigDir() is $HOME/Library/Application Support whatever the core
+// sets. dy and tiktok keep their cookies under it, and Start puts the profile
+// (Douyin/) and plugins beside them; with dataDir the same directory,
+// hub.json, tv-settings.json and crash.log join them, and the core's files
+// live in Application Support and cacheDir alone.
+func checkIOSDataDir(dataDir string) error {
+	profile, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	d, err := os.Stat(dataDir)
+	if err != nil {
+		return err
+	}
+	if p, err := os.Stat(profile); err != nil || !os.SameFile(d, p) {
+		return errors.New("core: on iOS dataDir must be Application Support (" + profile + "), not " + dataDir)
+	}
+	return nil
 }
 
 // closeSession removes and releases the play session with id (#468).

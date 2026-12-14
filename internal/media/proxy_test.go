@@ -23,6 +23,56 @@ import (
 	"douyin/internal/listener"
 )
 
+func TestStreamProxyNetdiskChunkedZeroRange(t *testing.T) {
+	payload := bytes.Repeat([]byte("abcdefghijklm"), 48<<10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		span := r.Header.Get("Range")
+		if span == "" || strings.HasPrefix(span, "bytes=0-") {
+			w.(http.Flusher).Flush() // 200 without Content-Length
+			w.Write(payload)
+			return
+		}
+		var start, end int
+		if _, err := fmt.Sscanf(span, "bytes=%d-%d", &start, &end); err != nil || start >= len(payload) {
+			w.WriteHeader(416)
+			return
+		}
+		end = min(end, start+(32<<10)-1, len(payload)-1)
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+		w.WriteHeader(206)
+		w.Write(payload[start : end+1])
+	}))
+	defer srv.Close()
+	url, release, err := localProxy.register(t.Context(), srv.URL+"/proxy/play", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	head, err := http.Head(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head.Body.Close()
+	if head.ContentLength != int64(len(payload)) || head.Header.Get("Accept-Ranges") != "bytes" {
+		t.Errorf("HEAD length=%d ranges=%q", head.ContentLength, head.Header.Get("Accept-Ranges"))
+	}
+	for _, start := range []int{0, 303333} {
+		end := start + 120000
+		req, _ := http.NewRequest(http.MethodGet, url, nil)
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 206 || resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)) || !bytes.Equal(got, payload[start:end+1]) {
+			t.Errorf("offset %d: HTTP %d, bytes=%d, err=%v", start, resp.StatusCode, len(got), err)
+		}
+	}
+}
+
 func TestStreamProxyNetdiskIgnoresZeroRange(t *testing.T) {
 	payload := bytes.Repeat([]byte("0123456789abcdef"), 64<<10)
 	for _, mode := range []string{"seekable", "ignored", "changed", "changed-after-probe"} {

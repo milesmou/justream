@@ -75,6 +75,9 @@ type StreamOptions struct {
 	preloadHead   bool // a background MP4 probe must not download past its cached prefix
 	// SourceReader uses the Windows file decoder for a VOD that Media Engine rejects.
 	SourceReader bool
+	// ManualReaderFallback leaves the retry to a caller that also manages
+	// alternative renditions, so the same MP4 isn't downloaded twice.
+	ManualReaderFallback bool
 	// FastRates plays a split DASH VOD on macOS above 2×, every picture,
 	// from its two tracks joined in a composition (#284). AVFoundation reads
 	// each track whole before that plays, seconds or minutes for a long video
@@ -159,13 +162,13 @@ type proxyRoute struct {
 
 	// Optional cached head bytes from VOD preflight so HEAD and initial Range
 	// reads respond immediately from RAM instead of paying another network RTT.
-	headData   []byte
-	headTotal  int64
-	headType   string
-	headETag   string
-	headMod    string
-	headRanges bool
-	tailProbed bool // relay returned 200 at offset zero, 206 at the end
+	headData    []byte
+	headTotal   int64
+	headType    string
+	headETag    string
+	headMod     string
+	headRanges  bool
+	rangeProbed bool // relay returned 200 at offset zero, 206 at a nonzero offset
 	// headRest is the preflight's body past headData, which the first read
 	// past the head continues instead of waiting on the upstream again (#28).
 	// It waits as long as the route lives: a preloaded video's turn may come
@@ -414,23 +417,25 @@ func (r *proxyRoute) fetchRoot(ctx context.Context, method string, extra http.He
 	return resp, err
 }
 
-// Some netdisk relays ignore ranges starting at zero. Check a nonzero
-// offset and the file length before serving the player's probe from cache.
-func (r *proxyRoute) canReadTail(ctx context.Context, size int64) bool {
-	last := size - 1
-	resp, err := r.fetchRoot(ctx, http.MethodGet, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", last, last)}})
+// Some netdisk relays ignore ranges starting at zero. Verify the last byte,
+// or probe byte 1 to learn the length when the initial 200 was chunked.
+func (r *proxyRoute) probeRangeSize(ctx context.Context, size int64) int64 {
+	offset := max(1, size-1)
+	resp, err := r.fetchRoot(ctx, http.MethodGet, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", offset, offset)}})
 	if err != nil {
-		return false
+		return 0
 	}
 	defer resp.Body.Close()
 	start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
-	VideoDiagf("proxy tail probe HTTP %d start=%d end=%d total=%d expected=%d", resp.StatusCode, start, end, total, size)
-	if resp.StatusCode != http.StatusPartialContent || !ok || start != last || end != last || total != size || resp.Header.Get("Content-Encoding") != "" {
-		return false
+	VideoDiagf("proxy range probe HTTP %d start=%d end=%d total=%d expected=%d", resp.StatusCode, start, end, total, size)
+	if resp.StatusCode != http.StatusPartialContent || !ok || start != offset || end != offset || total <= end || (size > 0 && total != size) || resp.Header.Get("Content-Encoding") != "" {
+		return 0
 	}
 	var b [1]byte
-	_, err = io.ReadFull(resp.Body, b[:])
-	return err == nil
+	if _, err := io.ReadFull(resp.Body, b[:]); err != nil {
+		return 0
+	}
+	return total
 }
 
 func (r *proxyRoute) setPlayerURL(u string) {
@@ -2013,8 +2018,8 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 			canMP4Split := opts.SplitMP4Audio && splitAudioSupported && !route.passthrough && !noHeadCache &&
 				resp.StatusCode == http.StatusPartialContent && (wholeResponse(resp) || opts.preloadHead) && resp.Header.Get("Content-Encoding") == ""
 			tryMP4Split := canMP4Split && ext == ".mp4"
-			probeTail := resp.StatusCode == http.StatusOK && resp.ContentLength > vodHeadCacheSize && !noHeadCache &&
-				resp.Header.Get("Content-Encoding") == "" && net.ParseIP(resp.Request.URL.Hostname()).IsLoopback()
+			probeRange := !noHeadCache && resp.Header.Get("Content-Encoding") == "" &&
+				(resp.ContentLength <= 0 || resp.ContentLength > vodHeadCacheSize && net.ParseIP(resp.Request.URL.Hostname()).IsLoopback())
 			if resp.StatusCode == http.StatusPartialContent {
 				total, hasTotal := parseContentRangeTotal(resp.Header.Get("Content-Range"))
 				headReader := &progressReader{r: resp.Body, onBytes: func(n int) {
@@ -2057,29 +2062,33 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 				if route.headRest == nil {
 					resp.Body.Close()
 				}
-			} else if resp.StatusCode == http.StatusOK && resp.ContentLength > 0 && (resp.ContentLength <= vodHeadCacheSize || probeTail) {
+			} else if resp.StatusCode == http.StatusOK && (probeRange || resp.ContentLength > 0 && resp.ContentLength <= vodHeadCacheSize) {
 				headReader := &progressReader{r: resp.Body, onBytes: func(n int) {
 					probeDL.bump()
 					route.noteBytes(n)
 				}}
 				limit := int64(vodHeadCacheSize)
-				if probeTail {
+				if probeRange {
 					limit = int64(br.Buffered()) // use only what the initial sniff already read
 				}
 				head, rerr := io.ReadAll(io.LimitReader(headReader, limit))
 				resp.Body.Close()
-				if rerr == nil && len(head) > 0 && (int64(len(head)) == resp.ContentLength || probeTail && route.canReadTail(probeCtx, resp.ContentLength)) {
+				total := resp.ContentLength
+				if probeRange && rerr == nil && len(head) > 0 {
+					total = route.probeRangeSize(probeCtx, total)
+				}
+				if rerr == nil && len(head) > 0 && int64(len(head)) <= total && (probeRange || int64(len(head)) == total) {
 					if shouldNormalizeMP4MIME(source, ct, ext, head) {
 						ct = "video/mp4"
 						ext = ".mp4"
 					}
 					route.headData = head
-					route.headTotal = resp.ContentLength
+					route.headTotal = total
 					route.headType = ct
 					route.headETag = resp.Header.Get("ETag")
 					route.headMod = resp.Header.Get("Last-Modified")
-					route.tailProbed = probeTail
-					route.headRanges = probeTail || strings.EqualFold(resp.Header.Get("Accept-Ranges"), "bytes")
+					route.rangeProbed = probeRange
+					route.headRanges = probeRange || strings.EqualFold(resp.Header.Get("Accept-Ranges"), "bytes")
 				}
 			} else {
 				resp.Body.Close()
@@ -3107,7 +3116,7 @@ func (p *streamProxy) serveVODCached(
 			return true
 		}
 		*tailFirst = time.Since(t0)
-		if route.tailProbed || resume {
+		if route.rangeProbed || resume {
 			start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
 			VideoDiagf("proxy relay HTTP %d requested=%d-%d returned=%d-%d total=%d", resp.StatusCode, pos, holeEnd, start, end, total)
 			if resp.StatusCode != http.StatusPartialContent || !ok || start != pos || total != route.headTotal || end >= total || resp.Header.Get("Content-Encoding") != "" {

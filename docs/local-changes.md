@@ -108,7 +108,7 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 ### MyTV 发现页与片源选择
 
-本机 T3 默认关闭。开启后仍使用本地并发测速选站，解析失败时尝试备用站点。核对 `internal/core/mode_tvbox_select.go`、`core/LocalSpider.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
+本机 T3 默认关闭。开启后沿用上游的 `:tvbox_dex` 独立进程隔离与脚本源区分，同时保留本地并发测速选站，解析失败时尝试备用站点。核对 `internal/core/mode_tvbox_select.go`、`core/LocalSpider.kt`、`core/SpiderService.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
 
 Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独立请求屏幕附近的栏目并预取下一行。片源推荐和各分类互不等待，横向浏览到行尾时加载下一页，失败可在该行重试。未指定按需加载的客户端仍取得完整发现页。
 
@@ -152,6 +152,7 @@ Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID
 
 以下是基线中存在而本地未完整跟进的内容。合并时逐项判断是否适用。
 
+- 未引入上游新增的 iOS / Mac Catalyst 客户端（`ios/`、`cmd/ioscore/`、`scripts/build-ios-core.sh`）及 `internal/netproxy/proxy_*.go` 中的 `!ios` 平台拆分；发布范围以 Windows x64、macOS arm64 与 Android TV arm64-v8a 为准。
 - 伴侣服务的 `docker-compose.yml` 从本地源码构建镜像，配套修改 `deploy/README.md` 和部署测试。未引入上游伴侣镜像发布工作流、`scripts/publish-companion-linux.sh`、`scripts/prune-r2.go` 及 TVBox 引擎发布脚本中的 R2 同步流程。
 - `cmd/drama-preview/main.go` 明确嵌入 `clips/1.mp4` 和 `clips/2.mp4`，根目录 `.gitignore` 对这两个样片放行。
 - README 和 `AGENTS.md` 维护本地构建、基线与合并规则。未保留上游 `README.en.md`、`guides/` 和部分频道图标。`docs/index.html`、`CHANGELOG.md`、`PROGRESS.md`、`ROADMAP.md` 与上游有版本差异，旧页面仍有 MyDouyin 文案，发布范围以本仓库工作流为准。
@@ -172,6 +173,9 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 
 - `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
 - `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。
+- `internal/app/mode_search_test.go` 按本地频道分组快捷键映射测试 `Cmd+2`（B 站）与 `Cmd+4`（抖音）。
+- `internal/app/dy_693_crop_test.go` 在缩放按钮点击后推进测试时钟清除底部居中 Toast，避免固定窄栏布局下遮挡「左」平移按钮。
+- `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试，跳过已下线的 YouTube/TikTok 用例。
 - `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗英文界面下「Pop Out Window」与订阅栏开关按钮重叠。
 - `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
 

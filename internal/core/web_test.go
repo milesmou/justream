@@ -94,6 +94,76 @@ func TestPairedDouyinUsesTheWebViewThatLoggedIn(t *testing.T) {
 	}
 }
 
+func TestDouyinInteractionsKeepVerifiedAndroidPage(t *testing.T) {
+	c := startCore(t, Config{})
+	conn := dialWS(t, c, "/api/v1/native/bridge")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for !c.env.bridge.Connected() && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	client, err := dy.NewAt(c.env.profileDir, &http.Transport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetWeb(c.env.Web("douyin"))
+	if err := client.SaveCookies([]dy.Cookie{{Name: "sessionid", Value: "phone", LocalWeb: true}}); err != nil {
+		t.Fatal(err)
+	}
+	m := &dyMode{e: c.env, c: client, videos: newVideoCache(), users: newUserCache()}
+	m.videos.put("123", dy.Video{ID: "123", AuthorID: "author", AuthorUID: "456"})
+	for _, tc := range []struct{ action, endpoint string }{
+		{"follow", "www.douyin.com/aweme/v1/web/commit/follow/user/"},
+		{"like", "www-hj.douyin.com/aweme/v1/web/commit/item/digg/"},
+		{"collect", "www-hj.douyin.com/aweme/v1/web/aweme/collect/"},
+	} {
+		done := make(chan error, 1)
+		go func() {
+			_, err := m.Interact(ctx, Interaction{ID: "123", Action: tc.action, On: true})
+			done <- err
+		}()
+		// Only the verified page has the signing state. A rejected write is
+		// retried three times, a successful one is followed by a cookie read.
+		for attempt := 1; attempt <= 3; attempt++ {
+			var req struct {
+				ID     string
+				Params struct {
+					URL, JS     string
+					SeedCookies []dy.Cookie
+				}
+			}
+			if err := wsjson.Read(ctx, conn, &req); err != nil {
+				t.Fatal(err)
+			}
+			p := req.Params
+			read := strings.Contains(p.JS, "return null")
+			if len(p.SeedCookies) != 1 || !p.SeedCookies[0].LocalWeb || (!read && !strings.Contains(p.JS, tc.endpoint)) {
+				t.Fatalf("%s: unexpected session or endpoint", tc.action)
+			}
+			value := `{"http":403,"code":null,"text":""}`
+			if p.URL == dy.LoginURL {
+				value = `{"http":200,"code":0,"text":"{\"status_code\":0,\"follow_status\":1}"}`
+			}
+			if read {
+				if p.URL != dy.LoginURL || attempt != 2 {
+					t.Errorf("%s: cookie sync left verified page or retried", tc.action)
+				}
+				value = "null"
+			}
+			result := map[string]any{"value": value, "cookies": []string{"sessionid=phone"}}
+			if err := wsjson.Write(ctx, conn, map[string]any{"id": req.ID, "result": result}); err != nil {
+				t.Fatal(err)
+			}
+			if read {
+				break
+			}
+		}
+		if err := <-done; err != nil {
+			t.Errorf("%s: %v", tc.action, err)
+		}
+	}
+}
+
 func TestWebBridgeSeedsCurrentLoginOnlyOnLocalPlatformPage(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	c := startCore(t, Config{})

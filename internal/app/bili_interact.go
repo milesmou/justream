@@ -567,6 +567,9 @@ func (a *app) biliWatchActionBar(c *ui.Context, bp *biliPlayer, compact bool) {
 		}
 		a.biliShareButton(c, bp, compact)
 		a.biliWatchDownloadButton(c, bp, compact)
+		if cover := bp.downloadCoverURL(); cover != "" && watchQuiet(c, "bili-act-cover", iconImage, "下载封面").Clicked() {
+			a.downloadCover(cover, platformBili, biliPipTitle(bp), bp.video.BVID, a.bili.img.fetch)
+		}
 	})
 }
 

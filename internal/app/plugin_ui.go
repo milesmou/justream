@@ -186,7 +186,12 @@ func (a *app) pluginView(c *ui.Context) {
 
 	_, winH := a.roomSize(c)
 	prefix := "pl-" + p.id
-	ui.Box(c.Key(prefix + "-root")).Fill().Children(func() {
+	root := ui.Box(c.Key(prefix + "-root")).Fill()
+	if pl := p.player; pl != nil && a.pluginPlayingFor(p) {
+		card := pl.detail.Card
+		a.coverMenu(root, p.img, pluginFirstNonEmpty(card.PosterURL, pl.card.PosterURL), p.id, pluginFirstNonEmpty(card.Title, pl.card.Title), pl.card.ID)
+	}
+	root.Children(func() {
 		a.mainVideo.background(c, pal.bg)
 		if a.theater && a.pluginPlaying() {
 			ui.Row(c.Key(prefix + "-theater-row")).Fill().AlignItems(ui.Stretch).Children(func() {
@@ -661,6 +666,9 @@ func (a *app) pluginPosterCard(
 	}
 	btn := ui.ButtonBase(c.Key(key)).Column().Width(cardW).Gap(7).AlignItems(ui.Stretch).
 		FocusRing(false).Label(rawStr(title))
+	if p != nil {
+		a.coverMenu(btn, p.img, card.PosterURL, p.id, title, card.ID)
+	}
 	hovered := btn.Hovered()
 	btn.Children(func() {
 		poster := ui.Box(c.Key(key+":poster")).Width(cardW).Height(posterH).Radius(11).Clip().

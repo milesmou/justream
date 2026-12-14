@@ -195,6 +195,7 @@ type biliPage struct {
 	title       string
 	query       string
 	searchTab   int
+	searchOrder bili.SearchOrder
 	results     *biliVideoList
 	pgcResults  *biliPGCList
 	liveResults *biliLiveList
@@ -203,6 +204,34 @@ type biliPage struct {
 	space       *biliSpaceState
 	post        *biliPostState
 	live        bili.LiveRoom
+}
+
+// Keep the cursor and unfiltered cards in Mine. The search grid only needs
+// to scan newly appended pages until the query or history generation changes.
+type biliHistorySearch struct {
+	query, applied string
+	gen, scanned   int
+	view           biliHistoryState
+	nextPage       time.Time
+}
+
+func (s *biliHistorySearch) filter(h *biliHistoryState, now time.Time) {
+	reset := s.applied != s.query || s.gen != h.gen
+	if reset {
+		s.applied, s.gen, s.scanned = s.query, h.gen, 0
+		s.view = biliHistoryState{}
+	}
+	if reset || s.scanned < len(h.items) || s.view.cursor != h.cursor {
+		words := strings.Fields(strings.ToLower(s.query))
+		for _, it := range h.items[s.scanned:] {
+			if matchesHistory(words, it.Video.Title, it.Video.Owner.Name) {
+				s.view.items = append(s.view.items, it)
+			}
+		}
+		s.scanned, s.view.cursor = len(h.items), h.cursor
+		s.nextPage = now.Add(400 * time.Millisecond)
+	}
+	s.view.loaded, s.view.loading, s.view.hasMore, s.view.err = h.loaded, h.loading, h.hasMore, h.err
 }
 
 // biliApp holds lazily initialized MyBili state, caches, and services.
@@ -258,7 +287,8 @@ type biliApp struct {
 	live          *biliLivePlayer
 
 	// Personal library (history / favorites / watch later)
-	mine *biliMineState
+	mine          *biliMineState
+	historySearch biliHistorySearch
 
 	// Search & suggest & hot words
 	searchBox     ui.Handle
@@ -971,6 +1001,9 @@ func (a *app) biliSearch(raw string) {
 		b.stack = b.stack[:len(b.stack)-1]
 	}
 	if top := b.top(); top != nil && top.kind == biliPageSearch {
+		if top.query != q {
+			top.searchOrder = bili.SearchDefault
+		}
 		top.query = q
 		top.title = "搜索 · " + q
 		top.results.reset()
@@ -1013,6 +1046,7 @@ func (a *app) biliSearchWord(q string) {
 func (a *app) biliPushSearch(b *biliApp, q string) {
 	p := &biliPage{
 		kind:        biliPageSearch,
+		searchOrder: bili.SearchDefault,
 		title:       "搜索 · " + q,
 		query:       q,
 		results:     newBiliVideoList(),
@@ -1164,12 +1198,12 @@ func (a *app) biliLoadSearch(p *biliPage, reset bool) {
 	l.err = ""
 	gen := l.gen
 	reqPage := max(1, l.page)
-	q := p.query
+	q, order := p.query, p.searchOrder
 	svc := b.svc
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
-		items, hasMore, err := svc.Search(ctx, q, reqPage)
+		items, hasMore, err := svc.SearchWithOrder(ctx, q, reqPage, order)
 		cancel()
 		a.post(func() {
 			if a.bili != b || l.gen != gen {

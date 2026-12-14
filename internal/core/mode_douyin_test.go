@@ -218,6 +218,20 @@ func TestPreferredQualityPlaysDouyinVideosOnly(t *testing.T) {
 	}
 }
 
+func TestShortCommentImages(t *testing.T) {
+	e := &env{apiBase: "http://127.0.0.1:43210"}
+	pics := []dy.CommentPic{
+		{Thumb: "https://cdn/thumb", Origin: "https://cdn/full"}, {}, {Thumb: "https://cdn/sticker", Sticker: true},
+	}
+	for _, mode := range []Mode{ModeDouyin, ModeTikTok} {
+		page := shortComments(e, mode, []dy.Comment{{ID: "1", Pics: pics}}, "")
+		want := []string{e.ImageURL(mode, "https://cdn/full"), e.ImageURL(mode, "https://cdn/sticker")}
+		if len(page.Items) != 1 || !slices.Equal(page.Items[0].Images, want) {
+			t.Errorf("%s: expected full-size photo followed by sticker fallback", mode)
+		}
+	}
+}
+
 type fakeDYAPI struct {
 	recommend       []dy.Video
 	picksPages      map[int][][]dy.Video
@@ -254,6 +268,8 @@ type fakeDYAPI struct {
 	profileErr      error
 	postPages       map[string][][]dy.Video
 	postErr         error
+
+	published []dy.PublishCommentReq
 
 	profileCalls  int
 	liveRoomCalls int
@@ -394,6 +410,11 @@ func (f *fakeDYAPI) SetFollowed(uid, secUID string, on bool) (int, error) {
 		return 1, nil
 	}
 	return 0, nil
+}
+
+func (f *fakeDYAPI) PublishComment(req dy.PublishCommentReq) (dy.Comment, error) {
+	f.published = append(f.published, req)
+	return dy.Comment{ID: "c-new", Author: "我", Text: req.Text}, nil
 }
 
 func signInTestDY(t *testing.T, dir string) {
@@ -813,6 +834,9 @@ func (f *tracingDYAPI) Profile(string) (dy.User, error) { return dy.User{}, erro
 func (f *tracingDYAPI) Posts(string) dy.Pager[dy.Video] { return slicePager(nil, nil) }
 func (f *tracingDYAPI) SetFollowed(string, string, bool) (int, error) {
 	return 0, errors.New("unused")
+}
+func (f *tracingDYAPI) PublishComment(dy.PublishCommentReq) (dy.Comment, error) {
+	return dy.Comment{}, errors.New("unused")
 }
 
 // #459: SearchMulti serializes video -> users -> live instead of fanning out

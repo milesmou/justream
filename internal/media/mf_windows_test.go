@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +38,42 @@ func TestWindowsLiveFrameEnded(t *testing.T) {
 		if _, err := l.Frame(); err != tc.want {
 			t.Errorf("vod=%v loop=%v: Frame error = %v, want %v", tc.vod, tc.loop, err, tc.want)
 		}
+	}
+}
+
+// A large fast-start index must not turn a preloaded Douyin clip into a
+// muxed MF player, which stops delivering pictures on boost and release.
+func TestWindowsBoostAfterPreload(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg required to generate a fast-start MP4")
+	}
+	dir := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30",
+		"-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-f", "ffmetadata", "-i", "pipe:0", "-map_metadata", "2",
+		"-t", "3", "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", filepath.Join(dir, "clip.mp4"))
+	cmd.Stdin = strings.NewReader(";FFMETADATA1\ncomment=" + strings.Repeat("x", vodHeadCacheSize) + "\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v: %s", err, out)
+	}
+	cdn := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer cdn.Close()
+	warm := PreloadStream(t.Context(), cdn.URL+"/clip.mp4", StreamOptions{SplitMP4Audio: true})
+	defer warm.Close()
+	<-warm.done
+	if warm.err != nil {
+		t.Fatal(warm.err)
+	}
+	if n, _ := localProxy.routeOf(warm.proxyURL).progress(); n != vodHeadCacheSize {
+		t.Fatalf("background preload read %d bytes, want %d", n, vodHeadCacheSize)
+	}
+	l, err := warm.OpenContext(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if l.split == nil || l.split.mp4 == nil {
+		t.Fatal("preloaded MP4 handed both tracks to Media Foundation")
 	}
 }
 

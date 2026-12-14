@@ -127,6 +127,7 @@ type pluginPlayer struct {
 	dragAt           float32
 
 	hud            hgStageHUD
+	skip           dramaSkip
 	lineOpen       bool
 	lineReveal     bool
 	speedOpen      bool
@@ -895,12 +896,13 @@ func (a *app) pluginPlayerEscape(p *pluginApp) bool {
 		return false
 	}
 	pl := p.player
-	if pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.subtitleOpen || pl.dmSettingsOpen {
+	if pl.skip.open || pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.subtitleOpen || pl.dmSettingsOpen {
 		pl.lineOpen = false
 		pl.speedOpen = false
 		pl.volumeOpen = false
 		pl.subtitleOpen = false
 		pl.dmSettingsOpen = false
+		pl.skip.open = false
 		return true
 	}
 	return false
@@ -1019,6 +1021,7 @@ func (a *app) pluginSeek(pl *pluginPlayer, target time.Duration) {
 	} else {
 		target = max(0, target)
 	}
+	pl.skip.pendingIntro = 0
 	pl.jump(target)
 	pl.dm.seek(target)
 }
@@ -1204,6 +1207,7 @@ func (a *app) pluginOpenWorkWithEpisodeID(p *pluginApp, card plugin.CatalogCard,
 	}
 
 	pl := &pluginPlayer{
+		skip:           a.loadDramaSkip("plugin:"+p.id, card.ID),
 		pluginID:       p.id,
 		card:           card,
 		detail:         plugin.WorkDetail{Card: card},
@@ -1632,9 +1636,11 @@ func (a *app) pluginResolveAndPlay(p *pluginApp, pl *pluginPlayer, episodeToken,
 				pl.resume = 0
 			} else {
 				startPos := max(0, resume)
-				if dur := pl.duration(); dur > 2*time.Second && startPos >= dur-time.Second {
+				dur := pl.duration()
+				if dur > 2*time.Second && startPos >= dur-time.Second {
 					startPos = 0
 				}
+				startPos = a.dramaStart(&pl.skip, startPos == 0 && !pl.isAudioStage(), startPos, dur)
 				pl.applySpeed(a.speedOf(p.mode()))
 				if startPos > 0 {
 					pl.seekMedia(startPos)
@@ -2130,10 +2136,18 @@ func (a *app) pluginTick(p *pluginApp, pl *pluginPlayer, at, dur time.Duration) 
 		pl.lastAt = at
 		return
 	}
+	if intro := a.takeDramaIntro(&pl.skip, at, dur); intro > 0 {
+		pl.seekMedia(intro)
+		return
+	}
 	if pl.paused || pl.finished {
 		return
 	}
-	if pl.ended(at, dur) {
+	skipOutro := pl.skip.inOutro(at, dur) && pl.canNext() && !pl.isLive() && !pl.isAudioStage()
+	if skipOutro || pl.ended(at, dur) {
+		if skipOutro {
+			a.toast = "已跳过片尾，播放下一集"
+		}
 		pl.finished = true
 		a.pluginCheckpointFor(p, true)
 		if len(pl.episodes) > 1 && pl.epIdx >= 0 && pl.epIdx+1 < len(pl.episodes) {
@@ -2661,10 +2675,10 @@ func (a *app) pluginStage(c *ui.Context, p *pluginApp, pl *pluginPlayer, attachF
 		bounds := box.Bounds()
 		now := c.Now()
 		px, py, over := box.PointerPosition()
-		overBar := over && bounds.H > 0 && py >= bounds.H-72
+		overBar := over && bounds.H > 0 && py >= bounds.H-96
 		overOverlay := over && !a.clear && pl.hud.overlayHovered
 		pinned := pl.paused || pl.dragging || pl.errMsg != "" || isAudioStage ||
-			pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.subtitleOpen || pl.dmSettingsOpen || overBar || overOverlay
+			pl.skip.open || pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.subtitleOpen || pl.dmSettingsOpen || overBar || overOverlay
 		wantControls, hideIn := pl.hud.want(now, px, py, over, pinned)
 		a.clearStage = true
 		if hideIn > 0 {
@@ -2992,6 +3006,7 @@ const (
 	pluginPlayerBarExt
 	pluginPlayerBarDanmaku
 	pluginPlayerBarLine
+	pluginPlayerBarSkip
 	pluginPlayerBarSpeed
 	pluginPlayerBarSubtitle
 	pluginPlayerBarDanmakuSet
@@ -3007,20 +3022,23 @@ func (a *app) pluginControls(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 	}
 	prefix := "pl-" + p.id
 	isLive := pl.isLive()
+	canSkip := !isLive && !pl.isAudioStage()
 	hasNav := pl.canPrev() || pl.canNext()
 	hasLines := len(pl.lines) > 0
 	hasDM := p.hasCap(plugin.CapDanmaku)
 	dongpian := p.id == "dongpian"
+	drawerWidth := onOff(uiEnglish.Load(), float32(112), 61)
 	lineWidth := onOff(hasLines, float32(96), 0)
-	danmakuWidth := onOff(hasDM, float32(36), 0)
+	danmakuWidth := onOff(hasDM, onOff(uiEnglish.Load(), float32(84), 36), 0)
 	base := float32(pluginPlayerBarBase)
 	if dongpian {
-		base += 61 + lineWidth + danmakuWidth
+		base += drawerWidth + lineWidth + danmakuWidth
 	}
 	winW, _ := a.roomSize(c)
 	fit := a.fitFor(c, pl.pl.vp, w, base, a.drawerPanel(&pl.drawerOpen, sideW(winW)))
 	show := fitBar(w-fit.width(), base, []float32{
-		pluginPlayerBarDrawer:     onOff(dongpian, 0, float32(61)),
+		pluginPlayerBarDrawer:     onOff(dongpian, 0, drawerWidth),
+		pluginPlayerBarSkip:       onOff(canSkip, dramaSkipWidth(), 0),
 		pluginPlayerBarNav:        onOff(hasNav, float32(70), 0),
 		pluginPlayerBarDanmaku:    onOff(dongpian, 0, danmakuWidth),
 		pluginPlayerBarLine:       onOff(dongpian, 0, lineWidth),
@@ -3092,6 +3110,7 @@ func (a *app) pluginControls(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 			if hasDM && show[pluginPlayerBarDanmakuSet] {
 				a.danmakuSettingsButton(c, prefix+"-dm-set", &pl.dmSettingsOpen, func() {
 					pl.lineOpen, pl.speedOpen, pl.volumeOpen, pl.subtitleOpen = false, false, false, false
+					pl.skip.open = false
 				})
 			}
 
@@ -3108,6 +3127,9 @@ func (a *app) pluginControls(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 			}
 			if !isLive && show[pluginPlayerBarSpeed] {
 				a.pluginSpeedMenu(c, p, pl)
+			}
+			if canSkip {
+				a.dramaSkipMenu(c, show[pluginPlayerBarSkip], prefix+"-skip", &pl.skip, at, dur, 0, func() { a.pluginPlayerEscape(p) })
 			}
 			a.pluginVolumeButton(c, p, pl)
 			a.fitButton(c, prefix+"-fit", fit)
@@ -3225,6 +3247,7 @@ func (a *app) pluginLineMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) {
 		if pl.lineOpen {
 			pl.lineReveal = true
 			pl.speedOpen, pl.volumeOpen, pl.subtitleOpen, pl.dmSettingsOpen = false, false, false, false
+			pl.skip.open = false
 		}
 	}
 	barMenu(c, prefix+"-line-menu", btn, &pl.lineOpen, 196, func() {
@@ -3273,6 +3296,7 @@ func (a *app) pluginSubtitleMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) 
 		pl.subtitleOpen = !pl.subtitleOpen
 		if pl.subtitleOpen {
 			pl.lineOpen, pl.speedOpen, pl.volumeOpen, pl.dmSettingsOpen = false, false, false, false
+			pl.skip.open = false
 		}
 	}
 	barMenu(c, prefix+"-subtitle-menu", btn, &pl.subtitleOpen, 184, func() {
@@ -3298,6 +3322,7 @@ func (a *app) pluginSpeedMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) {
 		pl.speedOpen = !pl.speedOpen
 		if pl.speedOpen {
 			pl.lineOpen, pl.volumeOpen, pl.subtitleOpen, pl.dmSettingsOpen = false, false, false, false
+			pl.skip.open = false
 		}
 	}
 	barMenu(c, prefix+"-speed-menu", btn, &pl.speedOpen, 84, func() {
@@ -3322,6 +3347,7 @@ func (a *app) pluginVolumeButton(c *ui.Context, p *pluginApp, pl *pluginPlayer) 
 		pl.volumeOpen = !pl.volumeOpen
 		if pl.volumeOpen {
 			pl.lineOpen, pl.speedOpen, pl.subtitleOpen, pl.dmSettingsOpen = false, false, false, false
+			pl.skip.open = false
 		}
 	}
 	barMenu(c, prefix+"-volume-menu", btn, &pl.volumeOpen, 48, func() {

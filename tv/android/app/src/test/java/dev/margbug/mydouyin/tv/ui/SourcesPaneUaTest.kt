@@ -129,8 +129,8 @@ class SourcesPaneUaTest {
         assertTrue(savedSettings.single().tvboxLocalT3)
         composeRule.onNodeWithText("本机可解析 · DEX").performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(label)))
-            .performScrollToNode(hasText("必须伴侣 · JVM"))
-        composeRule.onNodeWithText("必须伴侣 · JVM").assertIsDisplayed()
+            .performScrollToNode(hasText("本机已跳过 · JVM"))
+        composeRule.onNodeWithText("本机已跳过 · JVM").assertIsDisplayed()
         composeRule.onNodeWithText(label).performScrollTo().performClick()
         composeRule.waitUntil(5_000) {
             ShadowLooper.idleMainLooper()

@@ -166,6 +166,10 @@ func (s *stubBiliService) Search(ctx context.Context, keyword string, page int) 
 	return nil, false, nil
 }
 
+func (s *stubBiliService) SearchWithOrder(ctx context.Context, keyword string, page int, order bili.SearchOrder) ([]bili.Video, bool, error) {
+	return s.Search(ctx, keyword, page)
+}
+
 func (s *stubBiliService) Suggest(ctx context.Context, term string) ([]string, error) {
 	s.mu.Lock()
 	fn := s.suggestFn
@@ -906,6 +910,42 @@ func TestBiliModeSwitchLazyInitAndPersistence(t *testing.T) {
 	}
 }
 
+type orderedBiliSearch struct{ *stubBiliService }
+
+func (s orderedBiliSearch) SearchWithOrder(_ context.Context, keyword string, page int, order bili.SearchOrder) ([]bili.Video, bool, error) {
+	title := fmt.Sprintf("%s-%s-%d", keyword, order, page)
+	return []bili.Video{{BVID: title, Title: title}}, page == 1, nil
+}
+
+func TestBiliVideoSearchSort(t *testing.T) {
+	a, tt, _ := newBiliTestApp(t, orderedBiliSearch{&stubBiliService{}})
+	a.switchMode(modeBili)
+	a.biliSearch("猫")
+	waitUntil(t, a, tt, "default order", func() bool { return tt.HasText("猫-totalrank-1") })
+	for _, tab := range []string{"番剧/影视", "直播", "UP 主", "视频"} {
+		if err := tt.Click(tab); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if tt.HasText("综合排序") != (tab == "视频") {
+			t.Fatalf("unexpected sort bar on %s: %q", tab, tt.Texts())
+		}
+	}
+	for _, opt := range []struct{ label, order string }{
+		{"最多播放", "click"}, {"最新发布", "pubdate"}, {"最多弹幕", "dm"}, {"最多收藏", "stow"},
+	} {
+		if err := tt.Click(opt.label); err != nil {
+			t.Fatal(err)
+		}
+		waitUntil(t, a, tt, opt.label, func() bool { return tt.HasText("猫-" + opt.order + "-2") })
+		if !tt.HasText("猫-"+opt.order+"-1") || tt.HasText("猫-totalrank-1") {
+			t.Fatalf("stale or missing results for %s: %q", opt.label, tt.Texts())
+		}
+	}
+	a.biliSearch("狗")
+	waitUntil(t, a, tt, "new keyword resets order", func() bool { return tt.HasText("狗-totalrank-1") })
+}
+
 func TestBiliOriginalHomepagePartitionsRefreshPopularRankSearch(t *testing.T) {
 	t.Parallel()
 	svc := &stubBiliService{
@@ -940,7 +980,7 @@ func TestBiliOriginalHomepagePartitionsRefreshPopularRankSearch(t *testing.T) {
 			}, false, nil
 		},
 		rankingFn: func(_ context.Context, rid int) ([]bili.Video, error) {
-			if rid == 36 {
+			if rid == 1010 {
 				return []bili.Video{{AID: 41, BVID: "BV1rk0000002", CID: 402, Title: "知识区榜首", Owner: bili.Author{Name: "教授"}}}, nil
 			}
 			return []bili.Video{{AID: 40, BVID: "BV1rk0000001", CID: 401, Title: "全站排行榜冠军", Owner: bili.Author{Name: "冠军UP"}}}, nil
@@ -1003,7 +1043,7 @@ func TestBiliOriginalHomepagePartitionsRefreshPopularRankSearch(t *testing.T) {
 	if err := tt.Click("知识"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, a, tt, "knowledge rank loaded", func() bool { return a.bili.rankRID == 36 && a.bili.rankList(36).loaded })
+	waitUntil(t, a, tt, "knowledge rank loaded", func() bool { return a.bili.rankRID == 1010 && a.bili.rankList(1010).loaded })
 	if !tt.HasText("知识区榜首") {
 		t.Fatalf("knowledge rank missing: %q", tt.Texts())
 	}

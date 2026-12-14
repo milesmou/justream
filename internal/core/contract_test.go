@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"douyin/internal/bili"
 )
 
 var updateContract = flag.Bool("update-contract", false, "rewrite testdata/contract_fixtures.json from Go wire types")
@@ -130,6 +132,14 @@ func contractFixtures() map[string]any {
 			NextCursor: "",
 			HasMore:    false,
 		},
+		"dynamicDetail": Detail{
+			Card: MediaCard{ID: "dyn:202", Source: ModeBili, Title: "图文标题"},
+			PostBody: &bili.PostBody{Title: "图文标题", Images: []string{"https://example.com/post.jpg"}, Blocks: []bili.PostBlock{
+				{Kind: "heading", Runs: []bili.PostRun{{Text: "第一节"}}},
+				{Kind: "image", Ratio: 1.5},
+				{Kind: "quote", Runs: []bili.PostRun{{Text: "来源", URL: "https://example.com/"}}},
+			}},
+		},
 		"detail": Detail{
 			Card:        card,
 			Description: "剧情简介",
@@ -191,6 +201,7 @@ func contractFixtures() map[string]any {
 			AudioQualities:    []Quality{{ID: "30251", Label: "Hi-Res 无损"}, {ID: "30280", Label: "高音质 192K", Active: true}},
 			Routes:            []RouteRef{{ID: "route-0", Name: "主线路", Active: true}},
 			Episodes:          []Episode{},
+			Chapters:          []Chapter{{Title: "正文", StartSec: 15, EndSec: 90, Cover: "https://example.com/chapter.jpg"}},
 			Subtitles: []Subtitle{
 				{ID: "zh-en", Label: "中英双语", Lang: "zh-Hans", URL: "http://127.0.0.1:43210/api/v1/subtitle?id=1", Format: "vtt", Bilingual: true},
 			},
@@ -232,7 +243,11 @@ func contractFixtures() map[string]any {
 		},
 		"commentPage": CommentPage{
 			Items: []Comment{
-				{ID: "c1", Author: "观众", Avatar: "", Text: "不错", TimeText: "刚刚", LikeCount: 3, ReplyCount: 1},
+				{
+					ID: "c1", Author: "观众", Text: "不错", TimeText: "刚刚", LikeCount: 3, ReplyCount: 1,
+					Images:  []string{"https://example.com/comment.jpg"},
+					Replies: []CommentReply{{Author: "作者", Images: []string{"https://example.com/reply.jpg"}}},
+				},
 			},
 			NextCursor: "p2",
 			HasMore:    true,

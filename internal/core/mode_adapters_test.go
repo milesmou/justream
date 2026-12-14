@@ -104,7 +104,9 @@ func (f *fakeBili) VideoDetail(_ context.Context, bvid string) (bili.VideoDetail
 }
 func (f *fakeBili) Related(context.Context, string) ([]bili.Video, error) { return nil, nil }
 func (f *fakeBili) PlayerInfo(_ context.Context, _ string, cid int64) (bili.PlayerInfo, error) {
-	return bili.PlayerInfo{LastPlayTime: 30 * time.Second, Subtitles: []bili.SubtitleTrack{
+	return bili.PlayerInfo{LastPlayTime: 30 * time.Second, Chapters: []bili.Chapter{
+		{Title: "正文", From: 15 * time.Second, To: 90 * time.Second, Image: "//i0.hdslb.com/ch.jpg"},
+	}, Subtitles: []bili.SubtitleTrack{
 		{ID: 1, Lang: "ai-zh", Label: "中文（自动生成）", URL: "https://sub/zh"},
 		{ID: 2, Lang: "ai-en", Label: "English", URL: "https://sub/en"},
 	}}, nil
@@ -154,7 +156,10 @@ func (f *fakeBili) Comments(_ context.Context, aid int64, offset string, sortMod
 			Items: []bili.Comment{
 				{
 					RPID: aid*10 + 1, Author: "热评用户", Content: fmt.Sprintf("热评-%d", aid), Likes: 42, ReplyCount: 3,
-					PreviewReplies: []bili.Comment{{Author: "观众", Content: "同意"}},
+					Pictures: []bili.CommentPicture{{URL: "//i0.hdslb.com/photo.jpg"}},
+					PreviewReplies: []bili.Comment{{
+						Author: "观众", Content: "同意", Pictures: []bili.CommentPicture{{URL: "https://i1.hdslb.com/reply.jpg"}},
+					}},
 				},
 			},
 			NextOffset: fmt.Sprintf("cursor-%d-2", aid),
@@ -198,6 +203,9 @@ func TestBiliFeedDetailPlayDanmakuSearch(t *testing.T) {
 	if s.StreamType != "progressive" || s.ResumePositionSec != 30 || s.CurrentEpisodeIndex != 1 || len(s.Qualities) != 2 || !s.Qualities[0].Active {
 		t.Fatalf("session = %+v", s)
 	}
+	if len(s.Chapters) != 1 || s.Chapters[0].Title != "正文" || s.Chapters[0].StartSec != 15 || s.Chapters[0].EndSec != 90 || !strings.Contains(s.Chapters[0].Cover, "source=bili") {
+		t.Fatal("missing chapter timing or proxied cover")
+	}
 	if !s.Danmaku.Supported || s.Danmaku.Mode != "vod" || len(s.Subtitles) != 3 || !s.Subtitles[0].Bilingual {
 		t.Fatalf("danmaku/subtitles = %+v %+v", s.Danmaku, s.Subtitles)
 	}
@@ -233,6 +241,11 @@ func TestBiliCommentsResolutionAndPagination(t *testing.T) {
 	}
 	if replies := page1.Items[0].Replies; len(replies) != 1 || replies[0].Author != "观众" || replies[0].Text != "同意" {
 		t.Fatalf("bvid preview replies = %+v", replies)
+	}
+	comment := page1.Items[0]
+	if !slices.Equal(comment.Images, []string{c.env.ImageURL(ModeBili, "https://i0.hdslb.com/photo.jpg")}) ||
+		!slices.Equal(comment.Replies[0].Images, []string{c.env.ImageURL(ModeBili, "https://i1.hdslb.com/reply.jpg")}) {
+		t.Fatal("missing proxied comment or reply image")
 	}
 	var page2 CommentPage
 	if code := call(t, c, "GET", "/api/v1/modes/bili/comments?id="+fakeBV+"&cursor="+url.QueryEscape(page1.NextCursor), nil, &page2); code != http.StatusOK {

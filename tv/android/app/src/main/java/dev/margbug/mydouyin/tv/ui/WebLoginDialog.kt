@@ -3,6 +3,7 @@ package dev.margbug.mydouyin.tv.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -71,6 +72,8 @@ fun WebLoginDialog(vm: AppViewModel) {
     val site = login.site
     key(site, login.startUrl) {
         var pageError by remember { mutableStateOf("") }
+        var imported by remember { mutableStateOf(false) }
+        var retainLogin by remember { mutableStateOf<(() -> Boolean)?>(null) }
         var currentUrl by remember { mutableStateOf(login.startUrl) }
         Dialog(onDismissRequest = vm::closeWebLogin, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
@@ -97,7 +100,9 @@ fun WebLoginDialog(vm: AppViewModel) {
                 AndroidView<View>(
                     factory = { context ->
                         val view = try {
-                            WebView(context)
+                            if (site == WebLoginSite.DOUYIN) {
+                                WebView(MutableContextWrapper(context)).also { retainLogin = vm.prepareDouyinLogin(it) }
+                            } else WebView(context)
                         } catch (_: RuntimeException) {
                             pageError = "此设备没有可用的 WebView。"
                             null
@@ -156,7 +161,7 @@ fun WebLoginDialog(vm: AppViewModel) {
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     onRelease = { view ->
-                        if (view is WebView) {
+                        if (view is WebView && !(imported && retainLogin?.invoke() == true)) {
                             view.stopLoading()
                             view.webViewClient = WebViewClient()
                             view.destroy()
@@ -180,7 +185,7 @@ fun WebLoginDialog(vm: AppViewModel) {
                                 addAll(collectCookiesForUrl(site.cookieUrl))
                                 if (site.allowsNavigation(currentUrl)) addAll(collectCookiesForUrl(currentUrl))
                             }
-                            vm.finishWebLogin(merged.joinToString("; "))
+                            vm.finishWebLogin(merged.joinToString("; ")) { imported = true }
                         }, selected = true)
                     }
                 }

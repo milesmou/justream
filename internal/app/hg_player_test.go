@@ -2088,6 +2088,49 @@ func TestHGPlayerRemembersSourceReaderOnWindows(t *testing.T) {
 	}
 }
 
+func TestHGPlayerNoFirstPicture(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		bytes      int64
+		pictures   uint64
+		wantReader bool
+		resolves   int
+	}{
+		{"received video without a picture", 15507066, 0, true, 1},
+		{"no data", 0, 0, false, 2},
+		{"interrupted playback", 15507066, 30, false, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &playerStubHGService{resolveFn: func(_ context.Context, id string) (hg.Playback, error) {
+				return hg.Playback{EpisodeID: id, Duration: time.Minute, Streams: []hg.Stream{{
+					Definition: "1080p", Codec: "bytevc1", URL: "https://cdn.example/hevc.mp4",
+				}}}, nil
+			}}
+			a, tt, _, _ := newHGPlayerTestEnv(t, svc, time.Minute)
+			a.switchMode(modeHongguo)
+			a.hgOpenPlayer(hg.Series{ID: "s", Title: "测试剧"}, []hg.Episode{{ID: "ep", Index: 1}}, 0)
+			hp := a.hg.player
+			waitUntil(t, a, tt, "first open", func() bool { return hp.pl.vp != nil })
+			first := hp.pl.vp
+			// Arm the Windows retry even when running the presenter test on macOS.
+			hp.readerRetry = new(int)
+			stalled := &streamPlayer{err: errNoPicture, lastPictures: tc.pictures,
+				progressFn: func() (int64, time.Time) { return tc.bytes, time.Time{} }}
+			hp.pl.vp = stalled
+			a.hgTick(hp, 0, time.Minute)
+			hp.pl.vp = first // restore the drawable player before the next UI frame
+			waitUntil(t, a, tt, "recovered playback", func() bool {
+				p, ok := hp.pl.vp.(*fakeHGVideoPlayer)
+				return ok && p != first && p.Playing()
+			})
+			opts := hp.pl.vp.(*fakeHGVideoPlayer).opts
+			if opts.SourceReader != tc.wantReader || svc.resolveCount("ep") != tc.resolves {
+				t.Fatalf("reader=%v resolves=%d", opts.SourceReader, svc.resolveCount("ep"))
+			}
+		})
+	}
+}
+
 func TestHGPlayerAutoRecoversOnceOnPlaybackNetworkErrorAndStopsOnCodecError(t *testing.T) {
 	t.Parallel()
 	var resolves atomic.Int32

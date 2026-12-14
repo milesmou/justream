@@ -67,7 +67,19 @@
         "text": "不错",
         "timeText": "刚刚",
         "likeCount": 3,
-        "replyCount": 1
+        "replyCount": 1,
+        "images": [
+          "https://example.com/comment.jpg"
+        ],
+        "replies": [
+          {
+            "author": "作者",
+            "text": "",
+            "images": [
+              "https://example.com/reply.jpg"
+            ]
+          }
+        ]
       }
     ],
     "nextCursor": "p2",
@@ -222,6 +234,73 @@
         "url": ""
       }
     ]
+  },
+  "dynamicDetail": {
+    "postBody": {
+      "title": "图文标题",
+      "blocks": [
+        {
+          "kind": "heading",
+          "runs": [
+            {
+              "text": "第一节"
+            }
+          ]
+        },
+        {
+          "kind": "image",
+          "ratio": 1.5
+        },
+        {
+          "kind": "quote",
+          "runs": [
+            {
+              "text": "来源",
+              "url": "https://example.com/"
+            }
+          ]
+        }
+      ],
+      "images": [
+        "https://example.com/post.jpg"
+      ]
+    },
+    "card": {
+      "source": "bili",
+      "id": "dyn:202",
+      "title": "图文标题",
+      "subtitle": "",
+      "author": "",
+      "authorId": "",
+      "cover": "",
+      "coverFormat": "",
+      "aspect": "",
+      "badge": "",
+      "score": "",
+      "durationSec": 0,
+      "progressSec": 0,
+      "episode": 0,
+      "totalEpisodes": 0,
+      "ref": 0,
+      "isLive": false,
+      "isVertical": false,
+      "watchedAt": null,
+      "extra": null
+    },
+    "description": "",
+    "tags": null,
+    "year": "",
+    "area": "",
+    "actors": null,
+    "routes": null,
+    "resumeRouteId": "",
+    "resumeEpisodeIndex": 0,
+    "resumePositionSec": 0,
+    "related": null,
+    "canCollect": false,
+    "collected": false,
+    "canFollow": false,
+    "followed": false
   },
   "errorBody": {
     "error": {
@@ -448,6 +527,14 @@
     ],
     "episodes": [],
     "currentEpisodeIndex": 0,
+    "chapters": [
+      {
+        "title": "正文",
+        "startSec": 15,
+        "endSec": 90,
+        "cover": "https://example.com/chapter.jpg"
+      }
+    ],
     "subtitles": [
       {
         "id": "zh-en",

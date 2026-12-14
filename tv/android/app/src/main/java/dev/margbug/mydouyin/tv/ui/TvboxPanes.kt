@@ -64,7 +64,7 @@ internal fun LocalT3Setting(vm: AppViewModel) {
         valueColor = if (enabled) LocalAccent.current else TvColors.textDim,
     ) { vm.updateSettings { it.copy(tvboxLocalT3 = !it.tvboxLocalT3) } }
     Text(
-        "桌面引擎不可用时，会在应用内下载并运行订阅提供的代码。请仅使用可信订阅。",
+        "仅支持含 classes.dex 的 JAR，不支持 Python 或 JS 脚本。桌面引擎不可用时会下载并运行订阅代码，请仅使用可信订阅。",
         style = MaterialTheme.typography.bodySmall,
         color = TvColors.textDim,
     )
@@ -76,7 +76,7 @@ internal fun T3Diagnostics(local: List<String>, skipped: List<String>) {
         Text("本机可解析 · " + local.joinToString("、", limit = 6, truncated = "等"), style = MaterialTheme.typography.bodySmall, color = LocalAccent.current)
     }
     if (skipped.isNotEmpty()) {
-        Text("必须伴侣 · " + skipped.joinToString("、", limit = 6, truncated = "等"), style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
+        Text("本机已跳过 · " + skipped.joinToString("、", limit = 6, truncated = "等"), style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
     }
 }
 

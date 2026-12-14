@@ -22,6 +22,8 @@ type adapter interface {
 	Feed(ctx context.Context, q FeedQuery) (FeedPage, error)
 	Detail(ctx context.Context, q DetailQuery) (Detail, error)
 	Comments(ctx context.Context, id, cursor string) (CommentPage, error)
+	// PostComment publishes a comment or reply and answers it as posted.
+	PostComment(ctx context.Context, req CommentPostRequest) (Comment, error)
 	// Search answers one page: its items, and in NextCursor the next.
 	Search(ctx context.Context, q, cursor string) (SearchSection, error)
 	Suggest(ctx context.Context, q string) ([]string, error)
@@ -80,6 +82,25 @@ type DetailQuery struct {
 	Extra   map[string]any
 }
 
+// authorHero is the creator heading an author:<id> feed, in every mode but
+// Douyin, whose dyUserCard (id user:<secUid>, 3:4) predates it.
+func authorHero(e *env, m Mode, id, name, avatar, subtitle string, extra map[string]any) *MediaCard {
+	return &MediaCard{
+		Source: m, ID: "author:" + id, Title: name, Author: name, AuthorID: id, Subtitle: subtitle,
+		Cover: e.ImageURL(m, avatar), CoverFormat: "auto", Aspect: Aspect1x1, Extra: extra,
+	}
+}
+
+// creatorExtra is a creator card's stats. liked and works are what Android's
+// CreatorScreen reads, likes and worksCount the iOS app's names for them.
+// followers is a count, or YouTube's own text ("1.2M subscribers").
+func creatorExtra(followed, canFollow bool, signature string, followers any, likes, works int64) map[string]any {
+	return map[string]any{
+		"kind": "user", "followed": followed, "canFollow": canFollow, "signature": signature,
+		"followers": followers, "liked": likes, "likes": likes, "works": works, "worksCount": works,
+	}
+}
+
 // base answers ErrUnsupported to everything; modes embed it.
 type base struct{}
 
@@ -95,6 +116,9 @@ func (base) Detail(context.Context, DetailQuery) (Detail, error) {
 }
 func (base) Comments(context.Context, string, string) (CommentPage, error) {
 	return CommentPage{}, ErrUnsupported("该模式没有评论")
+}
+func (base) PostComment(context.Context, CommentPostRequest) (Comment, error) {
+	return Comment{}, ErrUnsupported("该平台暂不支持发表评论")
 }
 func (base) Search(context.Context, string, string) (SearchSection, error) {
 	return SearchSection{}, ErrUnsupported("该模式不支持搜索")

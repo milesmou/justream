@@ -353,7 +353,7 @@ func (t *tvboxMode) Sources(ctx context.Context) (any, error) {
 		}
 		site, _ := t.activeSite(cfg)
 		for _, s := range tvboxSites(cfg) {
-			if local, failed := t.svc.AndroidSite(s); failed {
+			if local, failed := t.androidSite(s); failed {
 				out.SkippedType3 = append(out.SkippedType3, s.Name)
 				continue
 			} else if local {

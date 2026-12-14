@@ -2,12 +2,16 @@ package dev.margbug.mydouyin.tv.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -16,6 +20,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -35,6 +40,7 @@ import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.QualityOption
+import dev.margbug.mydouyin.tv.image.CoverImages
 import dev.margbug.mydouyin.tv.player.DrawerTab
 import dev.margbug.mydouyin.tv.player.drawerTabs
 import dev.margbug.mydouyin.tv.remote.KeyInput
@@ -49,6 +55,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,6 +68,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
@@ -80,7 +88,21 @@ class BiliLongPlayerCommentsTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl ?: return MockResponse().setResponseCode(404)
+                if (url.encodedPath.endsWith("/comments") && url.queryParameter("id") == "BVphotos") {
+                    val photos = listOf("one", "two").map { server.url("/api/v1/image?url=$it").toString() }
+                    val reply = CommentReply("作者", images = photos.take(1))
+                    val comment = Comment("1", author = "观众", images = photos, replies = listOf(reply))
+                    return MockResponse().setBody(CoreJson.encodeToString(CommentPage(listOf(comment))))
+                }
                 return when (url.encodedPath) {
+                    "/api/v1/image" -> {
+                        val png = Buffer()
+                        Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+                            eraseColor(if (url.queryParameter("url") == "one") android.graphics.Color.RED else android.graphics.Color.GREEN)
+                            compress(Bitmap.CompressFormat.PNG, 100, png.outputStream())
+                        }
+                        MockResponse().setHeader("Content-Type", "image/png").setBody(png)
+                    }
                     "/api/v1/modes/douyin/comments" -> {
                         val page = if (url.queryParameter("id") == "empty") CommentPage() else
                             CommentPage(listOf(Comment("short", text = "短视频评论")))
@@ -116,6 +138,14 @@ class BiliLongPlayerCommentsTest {
                     }
                     "/api/v1/play" -> {
                         val req = CoreJson.decodeFromString(PlayRequest.serializer(), request.body.readUtf8())
+                        if (req.routeId == "season") {
+                            val season = PlaySession(
+                                "season", Mode.BILI, req.id, streamUrl = server.url("/video.mp4").toString(),
+                                episodes = listOf(Episode(0, "BVfirst"), Episode(1, req.id, ref = 11)),
+                                currentEpisodeIndex = if (req.episodeId == "11") 1 else 0,
+                            )
+                            return MockResponse().setBody(CoreJson.encodeToString(season))
+                        }
                         val nextSession = PlaySession(
                             sessionId = "s-bili-${req.id}-${req.episodeIndex}",
                             source = Mode.BILI,
@@ -179,6 +209,21 @@ class BiliLongPlayerCommentsTest {
             ShadowLooper.idleMainLooper()
             composeRule.waitForIdle()
         }
+    }
+
+    @Test
+    fun switchingFromPartsToSeasonKeepsVideoAndPosition() {
+        val vm = createReadyVm()
+        val session = PlaySession(
+            "parts", Mode.BILI, "BVsecond", streamUrl = server.url("/video.mp4").toString(),
+            episodes = listOf(Episode(0, "11", ref = 11)),
+        )
+        vm.intent(UiIntent.PlayLong(live = false))
+        vm.playback.applyOpenedState(session, PlayRequest(Mode.BILI, session.id), startAtSec = 48)
+        vm.switchRoute("season")
+        waitForCondition { vm.playback.session?.sessionId == "season" }
+        assertEquals(1, vm.playback.session?.currentEpisodeIndex)
+        assertEquals(48_000L, vm.playback.positionMs())
     }
 
     @Test
@@ -360,6 +405,72 @@ class BiliLongPlayerCommentsTest {
         open("empty")
         composeRule.onNodeWithText("还没有评论").assertIsDisplayed()
         composeRule.onNodeWithText("复制全部评论").assertDoesNotExist()
+    }
+
+    private fun openPhotoComments(tv: Boolean): AppViewModel {
+        val vm = createReadyVm()
+        val source = if (tv) Mode.BILI else Mode.DOUYIN
+        val session = PlaySession("photos", source, "BVphotos", streamUrl = server.url("/video.mp4").toString())
+        composeRule.setContent { CompositionLocalProvider(LocalIsTv provides tv) { AppRoot(vm) } }
+        composeRule.runOnIdle {
+            vm.intent(if (tv) UiIntent.PlayLong(live = false) else UiIntent.PlayShort)
+            vm.playback.applyOpenedState(session, PlayRequest(source, session.id))
+            if (tv) vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) else vm.openShortDrawer(ShortDrawerTab.COMMENTS)
+        }
+        if (tv) composeRule.onNodeWithText("评论").performClick()
+        waitForCondition { vm.comments?.load is Load.Ready }
+        return vm
+    }
+
+    @Test
+    @Config(sdk = [28], qualifiers = "w412dp-h844dp-port-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun commentImagesRenderAndPageOnPhone() {
+        val vm = openPhotoComments(tv = false)
+        val loader = CoverImages.loader(RuntimeEnvironment.getApplication(), checkNotNull(vm.client))
+        try {
+            composeRule.runOnIdle {
+                AppViewModel::class.java.declaredMethods.first { it.name == "setImageLoader" }.apply {
+                    isAccessible = true
+                    invoke(vm, loader)
+                }
+            }
+            val second = composeRule.onNodeWithContentDescription("评论图片 2 / 2")
+            composeRule.waitUntil(5_000) {
+                ShadowLooper.idleMainLooper()
+                val pixel = second.captureToImage().toPixelMap()[30, 30]
+                pixel.green > 0.95f && pixel.red < 0.05f
+            }
+            second.performTouchInput { click() }
+            composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
+            composeRule.onNodeWithText("上一张").performClick()
+            composeRule.onNodeWithText("1 / 2").assertIsDisplayed()
+            composeRule.onNodeWithText("返回评论").performClick()
+            composeRule.onNodeWithText("展开 1 条回复").performClick()
+            composeRule.onNodeWithContentDescription("评论图片 1 / 1").performClick()
+            composeRule.onNodeWithText("返回评论").assertIsDisplayed().performClick()
+            assertTrue(vm.remote is RemoteState.ShortFeed)
+        } finally {
+            loader.shutdown()
+        }
+    }
+
+    @Test
+    fun commentImagesPageAndBackReturnsToDrawerOnTv() {
+        val vm = openPhotoComments(tv = true)
+        val first = composeRule.onNodeWithContentDescription("评论图片 1 / 2")
+        composeRule.onNodeWithText("观众", substring = true).assertIsFocused().performKeyInput {
+            pressKey(Key.DirectionDown)
+            pressKey(Key.DirectionLeft)
+        }
+        first.assertIsDisplayed().assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        val close = composeRule.onNodeWithText("返回评论").assertIsFocused()
+        close.performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
+        close.performKeyInput { pressKey(Key.Back) }
+        close.assertDoesNotExist()
+        first.assertIsDisplayed().assertIsFocused()
+        assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
     }
 
     @Test

@@ -659,6 +659,52 @@ func TestTVRightClickInSearchResultsSearchesAgain(t *testing.T) {
 	}
 }
 
+func TestTVNetdiskCannotOpen(t *testing.T) {
+	for _, tc := range []struct {
+		original, transcode string
+		postOpen            bool
+	}{
+		{"原画 / 直链", "夸克智能转码", false},
+		{"夸克直链", "夸克智能转码", true},
+		{"夸克R原畫#0102", "夸克智#0102", true},
+	} {
+		t.Run(tc.original, func(t *testing.T) {
+			svc := newFakeTVService()
+			svc.detail.Routes = []tvbox.PlayRoute{
+				{Flag: tc.original, Episodes: []tvbox.Episode{{Name: "第1集", URL: "q1"}, {Name: "第2集", URL: "q2"}}},
+				{Flag: tc.transcode, Episodes: []tvbox.Episode{{Name: "EP02.mkv", URL: "t2"}, {Name: "EP01.mkv", URL: "t1"}}},
+			}
+			a, tt, opened := newTVTestApp(t, svc)
+			a.switchMode(modeTVBox)
+			a.tvAddSubscription("", "http://nas/t4/tok")
+			waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+			failure := errors.New("FailedToBecomeReadyForPlayback: Cannot Open (OSStatus -12847)")
+			if !tc.postOpen {
+				open := a.openTVStream
+				a.openTVStream = func(ctx context.Context, url string, opts media.StreamOptions, muted, vod bool) (players, error) {
+					_, _, plays, _ := svc.snapshot()
+					if len(plays) == 1 {
+						return players{}, failure
+					}
+					return open(ctx, url, opts, muted, vod)
+				}
+			}
+			a.tvOpenVodAt("alist", svc.detail.Vod, 1, tc.original, 4*time.Minute)
+			if tc.postOpen {
+				waitTV(t, a, tt, "original", func() bool { return a.tv.player.pl.vp != nil })
+				_, _, _, fp := opened.last()
+				fp.setErr(failure)
+			}
+			waitTV(t, a, tt, "transcode", func() bool { return a.tv.player.pl.vp != nil || a.tv.player.errMsg != "" })
+			_, _, plays, _ := svc.snapshot()
+			_, _, _, next := opened.last()
+			if strings.Join(plays, ",") != tc.original+"|q2,"+tc.transcode+"|t2" || next == nil || next.Position() != 4*time.Minute {
+				t.Fatalf("expected same episode at 4m on transcode, got %v", plays)
+			}
+		})
+	}
+}
+
 func TestTVNetdiskTranscodeAfterPlayerError(t *testing.T) {
 	svc := newFakeTVService()
 	svc.detail.Routes = append(svc.detail.Routes,
@@ -2315,7 +2361,7 @@ func TestTVSkipIntroOutro(t *testing.T) {
 	a.tvOpenVod(tvbox.Vod{SiteKey: "alist", ID: "v1", Title: "漫长的季节"})
 	waitTV(t, a, tt, "playing", func() bool { return a.tv.player != nil && a.tv.player.pl.vp != nil })
 	_, _, _, fp := opened.last()
-	for _, label := range []string{"切换侧栏", "片头片尾", "片头 90s", "片尾 120s"} {
+	for _, label := range []string{"片头片尾", "片头 90s", "片尾 120s"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("click %q: %v", label, err)
 		}

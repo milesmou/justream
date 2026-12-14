@@ -273,6 +273,20 @@ data class Season(
 )
 
 @Serializable
+data class PostRun(val text: String, val url: String = "")
+
+@Serializable
+data class PostBlock(
+    val kind: String,
+    val runs: List<PostRun> = emptyList(),
+    val imageIndex: Int = 0,
+    val ratio: Float = 0f,
+)
+
+@Serializable
+data class PostBody(val title: String = "", val blocks: List<PostBlock>, val images: List<String> = emptyList())
+
+@Serializable
 data class Detail(
     @Serializable(with = OptionalCardSerializer::class)
     val card: MediaCard? = null,
@@ -292,6 +306,7 @@ data class Detail(
     val collected: Boolean = false,
     val canFollow: Boolean = false,
     val followed: Boolean = false,
+    val postBody: PostBody? = null,
 )
 
 @Serializable
@@ -351,6 +366,9 @@ data class PlayActions(
 )
 
 @Serializable
+data class Chapter(val title: String, val startSec: Int, val endSec: Int = 0, val cover: String = "")
+
+@Serializable
 data class PlaySession(
     val sessionId: String,
     val source: Mode,
@@ -379,6 +397,7 @@ data class PlaySession(
     val routes: List<RouteOption> = emptyList(),
     val episodes: List<Episode> = emptyList(),
     val currentEpisodeIndex: Int = 0,
+    val chapters: List<Chapter> = emptyList(),
     val subtitles: List<SubtitleTrack> = emptyList(),
     val danmaku: DanmakuInfo = DanmakuInfo(),
     val actions: PlayActions = PlayActions(),
@@ -450,10 +469,11 @@ data class Comment(
     val likeCount: Long = 0,
     val replyCount: Long = 0,
     val replies: List<CommentReply> = emptyList(),
+    val images: List<String> = emptyList(),
 )
 
 @Serializable
-data class CommentReply(val author: String = "", val text: String = "")
+data class CommentReply(val author: String = "", val text: String = "", val images: List<String> = emptyList())
 
 @Serializable
 data class CommentPage(val items: List<Comment> = emptyList(), val nextCursor: String = "", val hasMore: Boolean = false)

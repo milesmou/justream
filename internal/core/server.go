@@ -65,6 +65,7 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/modes/{mode}/feed", c.feed)
 	mode("GET /api/v1/modes/{mode}/detail", c.detail)
 	mode("GET /api/v1/modes/{mode}/comments", c.comments)
+	mode("POST /api/v1/modes/{mode}/comments", c.postComment)
 	h("GET /api/v1/search", c.search)
 	mode("GET /api/v1/search/suggest", c.suggest)
 	h("DELETE /api/v1/search/recent", c.forgetSearch)
@@ -75,6 +76,13 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/danmaku", c.danmaku)
 	mux.HandleFunc("GET /api/v1/subtitle", c.subtitle)
 	mux.HandleFunc("GET /api/v1/danmaku/ws", c.liveDanmaku)
+	h("GET /api/v1/downloads", c.listDownloads)
+	h("POST /api/v1/downloads", c.addDownload)
+	h("POST /api/v1/downloads/{jobId}/cancel", c.cancelDownloadJob)
+	h("POST /api/v1/downloads/{jobId}/retry", c.retryDownload)
+	h("DELETE /api/v1/downloads/{jobId}", c.deleteDownload)
+	mux.HandleFunc("GET /api/v1/downloads/{jobId}/file", c.downloadFile)
+	mux.HandleFunc("GET /api/v1/downloads/{jobId}/hls/{path...}", c.downloadHLS)
 	mode("GET /api/v1/hub/history", c.history)
 	mode("DELETE /api/v1/hub/history", c.deleteHistory)
 	mode("GET /api/v1/tvbox/sources", c.tvSources)
@@ -269,6 +277,25 @@ func (c *Core) comments(r *http.Request) (any, error) {
 		return nil, errBadRequest("缺少 id")
 	}
 	return a.Comments(r.Context(), q.Get("id"), q.Get("cursor"))
+}
+
+func (c *Core) postComment(r *http.Request) (any, error) {
+	_, a, err := c.pathMode(r)
+	if err != nil {
+		return nil, err
+	}
+	var req CommentPostRequest
+	if err := decodeBody(r, &req); err != nil {
+		return nil, err
+	}
+	req.ID, req.Text = strings.TrimSpace(req.ID), strings.TrimSpace(req.Text)
+	if req.ID == "" {
+		return nil, errBadRequest("缺少 id")
+	}
+	if req.Text == "" {
+		return nil, errBadRequest("评论内容不能为空")
+	}
+	return a.PostComment(r.Context(), req)
 }
 
 const searchTimeout = 12 * time.Second
@@ -471,7 +498,7 @@ func (c *Core) play(r *http.Request) (any, error) {
 	if s.Headers == nil {
 		s.Headers = map[string]string{}
 	}
-	c.addSession(scope)
+	c.addSession(scope, req.KeepLive)
 	return s, nil
 }
 

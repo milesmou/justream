@@ -41,6 +41,7 @@ import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.isUserCard
+import dev.margbug.mydouyin.tv.image.downloadCover
 import dev.margbug.mydouyin.tv.remote.OpenAction
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
@@ -111,6 +112,12 @@ private fun dislikeAction(vm: AppViewModel, card: MediaCard? = null) =
         vm.dislikeDouyinVideo(card)
     }
 
+private fun coverAction(vm: AppViewModel, url: String) =
+    ContextMenuAction("download_cover", "下载封面", "↓") {
+        vm.closeModal()
+        vm.downloadCover(url)
+    }
+
 internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextMenuUi {
     if (returnTo is RemoteState.ShortFeed && vm.playback.session?.isDouyinShortVideo == true) {
         return ContextMenuUi(
@@ -120,6 +127,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextM
                     vm.closeModal()
                     vm.refreshDouyinRecommend()
                 })
+                vm.sessionCoverUrl(vm.playback.session).takeIf { it.isNotBlank() }?.let { add(coverAction(vm, it)) }
                 if (vm.canShowDouyinDislike(vm.playbackQueue?.feedKey)) add(dislikeAction(vm))
             },
         )
@@ -202,6 +210,16 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextM
     if (returnTo == RemoteState.DetailSheet) {
         val detailUi = vm.detail
         val det = detailUi?.load?.valueOrNull
+        val related = (vm.focusedTarget as? FocusedTarget.Card)?.takeIf { it.list === det?.related }?.card
+        if (related != null) {
+            return ContextMenuUi(related.title, actions = buildList {
+                add(ContextMenuAction("detail", "查看详情", primary = true) {
+                    vm.dismissContextMenuForAction()
+                    vm.openDetail(related)
+                })
+                if (related.cover.isNotBlank()) add(coverAction(vm, vm.coverUrl(related)))
+            })
+        }
         val card = det?.card ?: detailUi?.card
         val detailModeInfo = card?.let { vm.modeInfo(it.source) } ?: modeInfo
         val title = card?.title?.ifBlank { detailModeInfo.label } ?: "${detailModeInfo.label} · 详情菜单"
@@ -250,6 +268,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextM
                     )
                 }
             }
+            if (card != null && card.cover.isNotBlank()) add(coverAction(vm, vm.coverUrl(card)))
             add(
                 ContextMenuAction(id = "refresh", label = "刷新详情", leading = "↻") {
                     vm.closeModal()
@@ -317,6 +336,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextM
                     },
                 )
             }
+            if (card.cover.isNotBlank()) add(coverAction(vm, vm.coverUrl(card)))
             if (cardSupportsCreatorMenu(card) && returnTo != RemoteState.CreatorSheet) {
                 add(
                     ContextMenuAction(

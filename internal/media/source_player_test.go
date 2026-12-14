@@ -1,4 +1,4 @@
-//go:build windows || darwin || (linux && !android)
+//go:build windows || (darwin && !ios) || (linux && !android)
 
 package media
 
@@ -32,6 +32,7 @@ func TestSourceReaderFallback(t *testing.T) {
 		{"FLV", "stream.flv", StreamOptions{}, false},
 		{"SABR", "stream.mp4", StreamOptions{SABR: &SABRSource{}}, false},
 		{"explicit", "stream.mp4", StreamOptions{SourceReader: true}, false},
+		{"caller retries", "stream.mp4", StreamOptions{ManualReaderFallback: true}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if sourceReaderCandidate(true, tc.route, tc.opts) != tc.want || sourceReaderCandidate(false, tc.route, tc.opts) {

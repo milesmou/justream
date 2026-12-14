@@ -749,8 +749,12 @@ func (c *Client) ShareTo(v Video, to Sharee, dry bool) error {
 		return err
 	}
 	defer c.web.Load(context.Background(), "", false) // hidden again, where it is
-	args, _ := json.Marshal([]any{to.Name, to.Avatar, dry, v.Live != nil})
-	b, err := c.web.Eval(ctx, "const [name, avatar, dry, live] = "+string(args)+";\n"+shareJS)
+	var groupID string
+	if to.Group {
+		groupID = to.ID
+	}
+	args, _ := json.Marshal([]any{to.Name, to.Avatar, dry, v.Live != nil, groupID})
+	b, err := c.web.Eval(ctx, "const [name, avatar, dry, live, groupID] = "+string(args)+";\n"+shareJS)
 	if err != nil {
 		return err
 	}
@@ -784,7 +788,7 @@ func (c *Client) ShareTo(v Video, to Sharee, dry bool) error {
 // ones: the page shows "斑斓Lab｜AIGC" for the API's "斑斓Lab | AIGC". A row
 // whose name the page keeps from before a rename ("李守洲（11.27广州线下" for
 // "李守洲（1.15杭州线下") is found by its avatar's file instead. The panel's
-// search is no way to a row: it finds no one, not even the first listed (#53).
+// search has missed even the first listed (#53), so try it only after scrolling.
 const shareJS = `
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const receipt = (http, buffer) => {
@@ -795,18 +799,53 @@ const receipt = (http, buffer) => {
 const norm = (s) => s.replace(/\s+/g, "").replace(/｜/g, "|");
 const leaves = (root, text) => [...root.querySelectorAll("*")].filter(e => e.children.length === 0 && norm(e.textContent) === norm(text) && e.getBoundingClientRect().width > 0);
 const panelOf = () => { let p = leaves(document, "分享给朋友")[0]; while (p && !p.querySelector("input")) p = p.parentElement; return p; };
-const avatarFile = (src) => (String(src).match(/aweme-avatar\/([^~.\/?]+)/) || [])[1];
+const avatarFile = (src) => {
+  if (!groupID) return (String(src).match(/aweme-avatar\/([^~.\/?]+)/) || [])[1];
+  // Group icons use other CDN paths. Keep the bucket and object key.
+  const path = String(src).replace(/^(https?:)?\/\/[^/]+\//, '').split(/[~?#]/)[0];
+  return path.includes('/') && !/default|placeholder/i.test(path) ? path : '';
+};
+const file = avatarFile(avatar), target = norm(name);
 const rowButton = () => {
   const panel = panelOf();
   if (!panel) return "no panel";
-  const file = avatarFile(avatar);
-  const pics = file ? [...panel.querySelectorAll("img")].filter(img => avatarFile(img.src) === file) : [];
-  for (const n of [...leaves(panel, name), ...pics]) {
-    let row = n;
-    while (row && row !== panel && leaves(row, "分享").length === 0) row = row.parentElement;
-    if (row && row !== panel && leaves(row, "分享").length === 1) return leaves(row, "分享")[0];
+  const matches = new Map();
+  const buttons = [...leaves(panel, "分享"), ...leaves(panel, "发送")];
+  for (const btn of buttons) {
+    // The ID may be on the outer list item, above the name and button.
+    const item = groupID && btn.closest('[data-conversation-short-id]');
+    const id = item && panel.contains(item) && item.getAttribute('data-conversation-short-id');
+    if (id && id !== groupID) continue;
+    for (let row = btn.parentElement; row && row !== panel; row = row.parentElement) {
+      if (buttons.some(other => other !== btn && row.contains(other))) break;
+      // Search highlights split a name into spans. Compare the complete label,
+      // plus any visible descendant title attribute inside nested wrappers.
+      const labels = [...row.children].filter(e => !e.contains(btn) && e.getBoundingClientRect().width > 0);
+      const titled = [...row.querySelectorAll("*")].filter(e => !e.contains(btn) && !btn.contains(e) && e.getAttribute('title') && e.getBoundingClientRect().width > 0);
+      const texts = [...labels.map(e => norm(e.getAttribute('title') || e.textContent)), ...titled.map(e => norm(e.getAttribute('title')))];
+      const exact = texts.some(s => s === target || groupID && s.replace(/[（(]\d+人?[）)]$/, '') === target);
+      const pic = file && [...row.querySelectorAll("img")].some(img => avatarFile(img.currentSrc || img.src) === file);
+      const truncated = texts.some(s => {
+        const prefix = s.replace(/(?:…|\.\.\.)+$/, '');
+        return prefix && prefix !== s && target.startsWith(prefix);
+      });
+      if (id || exact || pic && (!groupID || truncated)) {
+        matches.set(btn, id ? 4 : exact && pic ? 3 : exact ? 2 : 1);
+        break;
+      }
+    }
   }
-  return "not listed";
+  if (!matches.size) return "not listed";
+  const best = Math.max(...matches.values());
+  const winners = [...matches.keys()].filter(btn => matches.get(btn) === best);
+  return winners.length === 1 ? winners[0] : "ambiguous";
+};
+const filterPanel = (value) => {
+  const input = panelOf()?.querySelector("input");
+  if (!input || !['text','search'].includes(input.type) || input.disabled || input.readOnly) return false;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', {bubbles:true}));
+  return true;
 };
 const scrollOn = () => {
   const panel = panelOf();
@@ -872,11 +911,12 @@ trigger(icon);
 // 200 ms, scrolling every 150 ms and looking every 50 ms found the 1st and
 // the 13th of 13 in 334–445 ms, where every 500 ms took 420–537 ms (#282,
 // 2026-12-07, logged in, a tab one sees).
-let btn = "", seen = false, clicked = false, hovered = 0, scrolled = 0, stuckAt = 0;
+let btn = "", seen = false, clicked = false, searched = false, hovered = 0, scrolled = 0, stuckAt = 0;
 const t0 = performance.now();
 for (let i = 0; i < 400 && !(btn instanceof Element); i++) {
   if (i > 0) await sleep(50);
   btn = rowButton();
+  if (btn === "ambiguous") break;
   seen = seen || btn !== "no panel";
   const now = performance.now() - t0;
   if (btn === "no panel" && now - hovered >= 200) { // open it, or again where it closed; clicked once at 2 s, as a press would
@@ -891,12 +931,22 @@ for (let i = 0; i < 400 && !(btn instanceof Element); i++) {
     scrolled = now;
     if (scrollOn()) stuckAt = 0;
     else if (!stuckAt) stuckAt = now;
-    else if (now - stuckAt > 2000) break; // the list's end, once no more rows come
+    else if (now - stuckAt > 2000) {
+      if (searched || !filterPanel(name)) break;
+      searched = true;
+      stuckAt = 0;
+    }
   }
 }
-if (!(btn instanceof Element)) return { reply: !seen ? "分享面板没打开" : "抖音的分享面板里没有「" + name + "」" };
+if (!(btn instanceof Element)) {
+  if (searched) filterPanel('');
+  if (!seen) return {reply: "分享面板没打开"};
+  if (btn === "ambiguous") return {reply: "抖音分享面板中有多个同名对象，无法确认收件人"};
+  return {reply: "抖音网页分享面板未找到可分享的" + (groupID ? "群聊" : "好友") + "「" + name + "」"};
+}
 btn.click();
 for (let i = 0; i < 200 && window.__mdShare === undefined; i++) await sleep(100);
+if (searched) filterPanel('');
 return window.__mdShare || { reply: "等了 20 秒没见到发送" };
 `
 

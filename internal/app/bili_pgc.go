@@ -945,6 +945,7 @@ func (a *app) biliPGCGrid(c *ui.Context, b *biliApp, key string, l *biliPGCList,
 
 func (a *app) biliPGCCard(c *ui.Context, b *biliApp, s bili.PGCSeason) ui.Element {
 	card := ui.ButtonBase(c).Column().AlignItems(ui.Stretch).Justify(ui.Start).Gap(7).FocusRing(false).Label(tl(s.Title))
+	a.coverMenu(card, b.img, s.Cover, platformBili, s.Title, fmt.Sprint(s.SeasonID))
 	card.Children(func() {
 		poster := ui.Box(c).AspectRatio(3.0/4.0).Radius(6).Clip().Background(pal.well).
 			Border(1, onOff(card.Hovered(), pal.cardHoverBd, pal.cardBorder))

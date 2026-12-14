@@ -26,6 +26,9 @@ func (t *tvboxMode) selectHome(ctx context.Context, cfg *tvbox.LoadedConfig, wan
 	if want != "" {
 		for _, s := range sites {
 			if s.Key == want {
+				if _, failed := t.androidSite(s); failed {
+					return s, nil, t.engineError([]tvbox.Site{s}, false)
+				}
 				site = s
 				break
 			}

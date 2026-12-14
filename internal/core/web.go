@@ -85,6 +85,10 @@ func (w *brokerWeb) run(ctx context.Context, op, js string) (WebResult, error) {
 	}
 	if w.platform != "douyin" {
 		seeds = w.e.seedCookies(w.platform, page)
+	} else if session.LocalWeb && w.pageURL == "" {
+		// Android retains the page that completed verification under this URL.
+		// Navigating to the feed here discards its in-memory signing state.
+		page = dy.LoginURL
 	}
 	r, err := bridgeEval(ctx, w.e.bridge, page, js, false, seeds...)
 	if session.LocalWeb {
@@ -179,6 +183,9 @@ func parseBridgeCookies(raw json.RawMessage, pageURL string) []webCookie {
 	if json.Unmarshal(raw, &cs) == nil {
 		return cs
 	}
+	// Decoding Android's []string as []webCookie leaves a zero-value
+	// element for every string, even though Unmarshal returned an error.
+	cs = nil
 	var header string
 	if json.Unmarshal(raw, &header) != nil {
 		var list []string

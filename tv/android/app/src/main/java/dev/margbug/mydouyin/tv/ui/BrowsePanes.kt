@@ -263,6 +263,7 @@ private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean
                         card = card,
                         aspect = aspect,
                         onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
+                        onLongClick = { vm.openCardMenu(card, focusKey, shelf.items, if (shelf.id == "all") key else null) },
                         onFocused = { vm.onCardFocused(card, focusKey, shelf.items, if (shelf.id == "all") key else null) },
                         restoreFocus = vm.restoreFocusKey == focusKey || (first && i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                         onRestored = { vm.restoreFocusKey = null },
@@ -450,7 +451,7 @@ private fun GridFeed(
                     itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                         val focusKey = "$key/grid/${card.id}/$i"
                         val cardLongClick: (() -> Unit)? = when {
-                            card.isHongguoReservation -> ({ vm.openCardMenu(card, focusKey, items, key) })
+                            card.cover.isNotBlank() || card.isHongguoReservation -> ({ vm.openCardMenu(card, focusKey, items, key) })
                             mode == Mode.HONGGUO && tab.id == "track" && state.filter["track"] == "recent" -> ({
                                 vm.openCardMenu(card, focusKey, items, key)
                             })

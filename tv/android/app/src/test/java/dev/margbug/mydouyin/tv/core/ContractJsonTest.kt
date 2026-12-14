@@ -77,6 +77,12 @@ class ContractJsonTest {
         assertEquals("BV1xx411c7mD", detail.card!!.id)
         assertEquals(2700, detail.routes.single().episodes.single().durationSec)
         assertTrue(detail.canCollect)
+        assertNull(detail.postBody)
+        val article = fixture("dynamicDetail", Detail.serializer()).postBody!!
+        assertEquals(listOf("heading", "image", "quote"), article.blocks.map { it.kind })
+        assertEquals("https://example.com/post.jpg", article.images[article.blocks[1].imageIndex])
+        assertEquals(1.5f, article.blocks[1].ratio)
+        assertEquals("https://example.com/", article.blocks.last().runs.single().url)
 
         val placeholderDetail = CoreJson.decodeFromString(Detail.serializer(), """{"card":{},"routes":[]}""")
         assertNull("placeholder card {} is read as absent", placeholderDetail.card)
@@ -93,6 +99,7 @@ class ContractJsonTest {
         assertTrue(session.authorAvatar.contains("source=bili"))
         assertEquals(StreamType.HLS, session.streamKind)
         assertEquals(DanmakuMode.VOD, session.danmaku.mode)
+        assertEquals(Chapter("正文", 15, 90, "https://example.com/chapter.jpg"), session.chapters.single())
         assertTrue(session.subtitles.single().bilingual)
         assertEquals(SubtitleFormat.VTT, session.subtitles.single().format)
         val actions: PlayActions = session.actions
@@ -110,6 +117,8 @@ class ContractJsonTest {
 
         val comments = fixture("commentPage", CommentPage.serializer())
         assertEquals("c1", comments.items.single().id)
+        assertEquals("https://example.com/comment.jpg", comments.items.single().images.single())
+        assertEquals("https://example.com/reply.jpg", comments.items.single().replies.single().images.single())
         assertTrue(comments.hasMore)
 
         val search = fixture("searchResponse", SearchResponse.serializer())

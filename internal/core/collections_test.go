@@ -104,6 +104,38 @@ func (a *collectionBili) PlayURL(_ context.Context, bv string, cid int64, _ int)
 	return bili.Playback{URL: a.cdn + "/ok/" + bv[2:] + ".mp4", CID: cid}, nil
 }
 
+type ugcSeasonBili struct{ fakeBili }
+
+func (f *ugcSeasonBili) VideoDetail(ctx context.Context, bv string) (bili.VideoDetail, error) {
+	d, err := f.fakeBili.VideoDetail(ctx, bv)
+	d.Season = &bili.Season{Episodes: []bili.SeasonEpisode{
+		{BVID: "BV1xx411c7mA", CID: 21}, {BVID: "BV1xx411c7mB", CID: 31}, {BVID: fakeBV, CID: 11},
+	}}
+	if bv != fakeBV {
+		d.Pages = []bili.Page{{CID: 21}}
+	}
+	return d, err
+}
+
+func TestBiliSwitchToSeasonKeepsCurrentVideo(t *testing.T) {
+	f := &ugcSeasonBili{fakeBili{cdn: fakeCDN(t).URL}}
+	swap(t, &newBiliService, func(bili.Config) tvBiliService { return f })
+	c := startCore(t, Config{})
+	req := PlayRequest{Source: ModeBili, ID: fakeBV, RouteID: biliRouteSeason}
+	for _, cid := range []string{"11", "12"} {
+		req.EpisodeID = cid
+		s, body := playAndFetch(t, c, req)
+		if body != "FAKE-VIDEO:/ok/bili-"+cid+".mp4" || s.CurrentEpisodeIndex != 2 || !s.Routes[1].Active || s.Episodes[2].ID != fakeBV || fmt.Sprint(s.Episodes[2].Ref) != cid {
+			t.Fatalf("switch from CID %s: %s, index %d", cid, body, s.CurrentEpisodeIndex)
+		}
+	}
+	req.EpisodeID = "BV1xx411c7mA"
+	s, body := playAndFetch(t, c, req)
+	if s.CurrentEpisodeIndex != 0 || body != "FAKE-VIDEO:/ok/bili-21.mp4" {
+		t.Fatalf("explicit episode one: %s, index %d", body, s.CurrentEpisodeIndex)
+	}
+}
+
 func TestBiliMineCollectionPlayback(t *testing.T) {
 	a := &collectionBili{fakeBili{cdn: fakeCDN(t).URL}}
 	swap(t, &newBiliService, func(bili.Config) tvBiliService { return a })

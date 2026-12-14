@@ -152,24 +152,24 @@ var HomePartitions = []Partition{
 	{ID: 1031, Name: "生活经验"},
 }
 
-// RankCategories lists Bilibili /x/web-interface/ranking/v2 partition boards.
+// RankCategories follows the web ranking page's channel_list.popular_page_sort
+// (UGC boards only). Legacy region IDs still return frozen April 2025 lists.
 var RankCategories = []Partition{
 	{ID: 0, Name: "全站"},
-	{ID: 1, Name: "动画"},
-	{ID: 4, Name: "游戏"},
-	{ID: 36, Name: "知识"},
-	{ID: 188, Name: "科技"},
-	{ID: 211, Name: "美食"},
-	{ID: 3, Name: "音乐"},
-	{ID: 129, Name: "舞蹈"},
-	{ID: 160, Name: "生活"},
-	{ID: 119, Name: "鬼畜"},
-	{ID: 181, Name: "影视"},
-	{ID: 5, Name: "娱乐"},
-	{ID: 234, Name: "运动"},
-	{ID: 223, Name: "汽车"},
-	{ID: 217, Name: "动物圈"},
-	{ID: 155, Name: "时尚"},
+	{ID: 1005, Name: "动画"},
+	{ID: 1008, Name: "游戏"},
+	{ID: 1007, Name: "鬼畜"},
+	{ID: 1003, Name: "音乐"},
+	{ID: 1004, Name: "舞蹈"},
+	{ID: 1001, Name: "影视"},
+	{ID: 1002, Name: "娱乐"},
+	{ID: 1010, Name: "知识"},
+	{ID: 1012, Name: "科技数码"},
+	{ID: 1020, Name: "美食"},
+	{ID: 1013, Name: "汽车"},
+	{ID: 1014, Name: "时尚美妆"},
+	{ID: 1018, Name: "体育运动"},
+	{ID: 1024, Name: "动物"},
 }
 
 // Account holds the signed-in Bilibili user profile.
@@ -518,9 +518,10 @@ type HotWord struct {
 
 // --- Phase 3 Types: Dynamic, Library, Space, Live, and PGC ---
 
-// DynamicPost holds the full body, pictures, and forwarded content of one
-// Bilibili dynamic feed post.
+// DynamicPost holds the feed preview. BodyRef addresses the original work
+// even when ID and the comment thread belong to a forward.
 type DynamicPost struct {
+	BodyRef      PostRef
 	ID           string
 	Kind         string // "draw", "word", "article", "forward"
 	CommentOID   int64
@@ -824,6 +825,17 @@ type DynamicCommentInteractions interface {
 	LikeCommentByType(ctx context.Context, commentType int, oid, rpid int64, like bool) error
 }
 
+// SearchOrder is the order parameter for video searches.
+type SearchOrder string
+
+const (
+	SearchDefault   SearchOrder = "totalrank"
+	SearchViews     SearchOrder = "click"
+	SearchNewest    SearchOrder = "pubdate"
+	SearchDanmaku   SearchOrder = "dm"
+	SearchFavorites SearchOrder = "stow"
+)
+
 // Service defines the Bilibili operations consumed by the UI layer.
 type Service interface {
 	// Read feeds & metadata
@@ -833,6 +845,7 @@ type Service interface {
 	Popular(ctx context.Context, page int) ([]Video, bool, error)
 	Ranking(ctx context.Context, rid int) ([]Video, error)
 	Search(ctx context.Context, keyword string, page int) ([]Video, bool, error)
+	SearchWithOrder(ctx context.Context, keyword string, page int, order SearchOrder) ([]Video, bool, error)
 	Suggest(ctx context.Context, term string) ([]string, error)
 	HotSearch(ctx context.Context) ([]HotWord, error)
 	VideoDetail(ctx context.Context, bvid string) (VideoDetail, error)

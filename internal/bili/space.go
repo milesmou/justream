@@ -185,7 +185,9 @@ func (it *rawDynamicItem) card(includeText bool) (Video, bool) {
 		origTitle := orig.Title
 		origText := orig.Desc
 		var origPics []string
+		var ref PostRef
 		if orig.Dynamic != nil {
+			ref = orig.Dynamic.BodyRef
 			origTitle = orig.Dynamic.Title
 			if orig.Dynamic.Text != "" {
 				origText = orig.Dynamic.Text
@@ -202,6 +204,7 @@ func (it *rawDynamicItem) card(includeText bool) (Video, bool) {
 		orig.Dynamic = &DynamicPost{
 			ID:           cmp.Or(idStr, strings.TrimPrefix(origLink, "https://t.bilibili.com/")),
 			Kind:         "forward",
+			BodyRef:      ref,
 			Topic:        topic,
 			ForwardText:  descText,
 			OrigAuthor:   origAuthor,
@@ -323,6 +326,14 @@ func (it *rawDynamicItem) card(includeText bool) (Video, bool) {
 		Pictures: pics,
 	}
 	it.setCommentTarget(v.Dynamic)
+	if kind == "article" || (major != nil && major.Opus != nil) {
+		v.Dynamic.BodyRef.OpusID = idStr
+		if major != nil && major.Article != nil {
+			if id := cmp.Or(major.Article.CVID, major.Article.ID, it.Basic.RID); id > 0 {
+				v.Dynamic.BodyRef.CVID = strconv.FormatInt(int64(id), 10)
+			}
+		}
+	}
 	return v, true
 }
 

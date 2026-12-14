@@ -30,12 +30,12 @@ func TestWindowsLiveQualityBeforeFormat(t *testing.T) {
 	]}}}`), &payload); err != nil {
 		t.Fatal(err)
 	}
-	p, err := parseBiliLivePlay(1, "windows", payload, 0)
+	p, err := parseBiliLivePlay(1, "windows", payload, 0, false)
 	if err != nil || p.curQN != 10000 || strings.Join(p.urls, " ") != "https://c/high.flv" || fmt.Sprint(p.acceptQN) != "[10000 400 250]" {
 		t.Fatalf("auto selected qn=%d, lines=%v, menu=%v, err=%v", p.curQN, p.urls, p.acceptQN, err)
 	}
 	for _, requested := range []int{250, 400} {
-		p, err = parseBiliLivePlay(1, "windows", payload, requested)
+		p, err = parseBiliLivePlay(1, "windows", payload, requested, false)
 		if err != nil || p.curQN != 400 || strings.Join(p.urls, " ") != "https://a/low.m3u8" {
 			t.Fatalf("manual %d selected %v, %v", requested, p.urls, err)
 		}
@@ -52,7 +52,7 @@ func TestAndroidLivePrefersFMP4AtEqualQuality(t *testing.T) {
 	]}}}`), &payload); err != nil {
 		t.Fatal(err)
 	}
-	p, err := parseBiliLivePlay(1, "android", payload, 0)
+	p, err := parseBiliLivePlay(1, "android", payload, 0, false)
 	if err != nil || strings.Join(p.urls, " ") != "https://b/fmp4.m3u8 https://a/ts.m3u8 https://c/live.flv" {
 		t.Fatalf("Android live alternatives = %v, %v", p.urls, err)
 	}
@@ -66,7 +66,7 @@ func TestWindowsLiveKeepsAlternativeFormats(t *testing.T) {
 	]}}}`), &payload); err != nil {
 		t.Fatal(err)
 	}
-	p, err := parseBiliLivePlay(1, "windows", payload, 0)
+	p, err := parseBiliLivePlay(1, "windows", payload, 0, false)
 	if err != nil || strings.Join(p.urls, " ") != "https://c/a.flv https://a/a.m3u8 https://b/a.m3u8" {
 		t.Fatalf("Windows live alternatives = %v, %v", p.urls, err)
 	}

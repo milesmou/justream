@@ -316,6 +316,7 @@ private fun LazyListScope.searchResultItems(
                             compactRow = list,
                             modifier = Modifier.weight(1f),
                             onClick = { vm.openCard(card, section.items, qKey) },
+                            onLongClick = { vm.openCardMenu(card, focusKey, section.items, qKey) },
                             onFocused = {
                                 vm.onCardFocused(card, focusKey, section.items, qKey)
                                 if (isTv && section.nextCursor.isNotEmpty() && nearGridEnd(flatIndex, section.items.size, columns)) {
@@ -419,6 +420,7 @@ private fun SearchHorizontalRow(
                     card = card,
                     aspect = aspect,
                     onClick = { vm.openCard(card, section.items, qKey) },
+                    onLongClick = { vm.openCardMenu(card, focusKey, section.items, qKey) },
                     width = if (aspect == Aspect.LANDSCAPE) 160.dp else 104.dp,
                     onFocused = {
                         vm.onCardFocused(card, focusKey, section.items, qKey)
@@ -643,7 +645,7 @@ fun HistoryPane(vm: AppViewModel) {
                                     Aspect.LANDSCAPE,
                                     width = null,
                                     onClick = { vm.openCard(card) },
-                                    onLongClick = { vm.deleteHistory(card) },
+                                    onLongClick = { vm.openCardMenu(card, focusKey, h.value, null) },
                                     onFocused = { vm.onCardFocused(card, focusKey, h.value, null) },
                                     restoreFocus = vm.restoreFocusKey == focusKey || (i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                                     onRestored = { vm.restoreFocusKey = null },

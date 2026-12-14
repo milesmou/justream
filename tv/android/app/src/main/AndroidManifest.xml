@@ -58,6 +58,11 @@
             android:exported="false" />
 
         <service
+            android:name=".core.SpiderService"
+            android:exported="false"
+            android:process=":tvbox_dex" />
+
+        <service
             android:name=".player.AudioPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />

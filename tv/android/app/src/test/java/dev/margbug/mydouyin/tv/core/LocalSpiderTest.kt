@@ -1,5 +1,8 @@
 package dev.margbug.mydouyin.tv.core
 
+import android.app.Application
+import android.content.Context
+import com.github.catvod.spider.Init
 import com.github.catvod.spider.LocalFixture
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -19,6 +22,7 @@ import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,12 +42,17 @@ class LocalSpiderTest {
     private val loaders = mutableListOf<URLClassLoader>()
     private val fixture = LocalFixture::class.java
     private val jarUrl = server.url("/fixture.jar").toString()
+    private var pluginInit: Class<*>? = null
     private val runtime = LocalSpider(context) { file ->
         check(!file.canWrite() && file.name.matches(Regex("[0-9a-f]{64}\\.jar")))
         // Robolectric runs on a JVM. Load the fixture bytecode from the downloaded archive.
         object : URLClassLoader(arrayOf(file.toURI().toURL()), fixture.classLoader) {
             override fun loadClass(name: String, resolve: Boolean): Class<*> =
-                if (name == fixture.name) findLoadedClass(name) ?: findClass(name) else super.loadClass(name, resolve)
+                when (name) {
+                    Init::class.java.name -> pluginInit ?: super.loadClass(name, resolve)
+                    fixture.name -> findLoadedClass(name) ?: findClass(name)
+                    else -> super.loadClass(name, resolve)
+                }
         }.also { loaders.add(it) }
     }
 
@@ -89,6 +98,37 @@ class LocalSpiderTest {
         assertTrue(request("/spider/call").contains("disabled"))
         assertEquals(0, server.requestCount)
         assertTrue(File("proguard-rules.pro").readLines().contains("-keep class com.github.catvod.** { *; }"))
+    }
+
+    object ApplicationInit {
+        var app: Application? = null
+        @JvmStatic fun init(application: Application) { app = application }
+        @JvmStatic fun get(): Application? = app
+    }
+
+    object BrokenInit {
+        @JvmStatic fun init(context: Context) { check(context is Application) }
+        @JvmStatic fun context(): Context? = null
+    }
+
+    @Test fun pluginContextMustBeReadyBeforeConstruction() = runBlocking {
+        serve(jar())
+        pluginInit = BrokenInit::class.java
+        assertEquals("init", call(params()).field("stage"))
+        pluginInit = ApplicationInit::class.java
+        assertEquals("0", call(params()).field("code"))
+        assertTrue(ApplicationInit.get() === context)
+    }
+
+    @Test fun interruptedPluginIsSkippedAcrossRestartButUpdatedJarCanRun() = runBlocking {
+        val dir = context.codeCacheDir.resolve("tvbox-dex").apply { mkdirs() }
+        val marker = dir.resolve("$jarUrl\nLocalFixture".encodeUtf8().sha256().hex() + ".running")
+        marker.createNewFile()
+        assertEquals("quarantine", call(params()).field("stage"))
+        assertEquals(0, server.requestCount)
+        serve(jar())
+        assertEquals("0", call(params(jar = "$jarUrl?v=2")).field("code"))
+        assertEquals(listOf(marker), dir.listFiles()!!.filter { it.extension == "running" })
     }
 
     @Test fun invokesDownloadedFixtureAndResetsInstancesButKeepsReadOnlyCache() = runBlocking {

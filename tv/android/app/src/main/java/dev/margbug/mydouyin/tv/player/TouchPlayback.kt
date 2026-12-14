@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -71,6 +72,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.margbug.mydouyin.tv.core.Chapter
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.ui.PillButton
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
@@ -322,8 +324,22 @@ internal fun Modifier.seekBarInput(durationMs: Long, inset: Dp, onPreview: (Long
     }
 }
 
+internal fun List<Chapter>.activeChapterIndex(positionMs: Long): Int = indexOfLast {
+    positionMs >= it.startSec * 1000L && (it.endSec == 0 || positionMs < it.endSec * 1000L)
+}
+
+internal fun DrawScope.drawChapterMarks(chapters: List<Chapter>, durationMs: Long, inset: Float = 0f) {
+    for (chapter in chapters) {
+        val start = chapter.startSec * 1000L
+        if (start <= 0 || start >= durationMs) continue
+        val x = inset + (size.width - 2 * inset) * start / durationMs
+        val half = 4.dp.toPx()
+        drawLine(Color.White, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx())
+    }
+}
+
 @Composable
-internal fun TouchSeekBar(positionMs: Long, durationMs: Long, preview: MutableState<Long?>, onSeek: (Long) -> Unit) {
+internal fun TouchSeekBar(positionMs: Long, durationMs: Long, preview: MutableState<Long?>, chapters: List<Chapter>, onSeek: (Long) -> Unit) {
     var previewMs by preview
     val displayMs = previewMs ?: positionMs
     val fraction = (displayMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -346,9 +362,14 @@ internal fun TouchSeekBar(positionMs: Long, durationMs: Long, preview: MutableSt
         val thumb = Offset(inset + (end.x - inset) * fraction, center.y)
         drawLine(Color(0x66FFFFFF), start, end, 4.dp.toPx(), StrokeCap.Round)
         drawLine(accent, start, thumb, 4.dp.toPx(), StrokeCap.Round)
+        drawChapterMarks(chapters, durationMs, inset)
         drawCircle(accent, 7.dp.toPx(), thumb)
     }
-    Text("${formatTime(displayMs / 1000)} / ${formatTime(durationMs / 1000)}", style = MaterialTheme.typography.labelLarge, color = Color.White)
+    val chapter = chapters.getOrNull(chapters.activeChapterIndex(displayMs))
+    Text(
+        "${formatTime(displayMs / 1000)} / ${formatTime(durationMs / 1000)}" + (chapter?.let { " · ${it.title}" } ?: ""),
+        style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** Compact single-row seek bar + inline timestamp for the mobile short-feed controls. */

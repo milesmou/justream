@@ -525,6 +525,13 @@ func TestClassifyError(t *testing.T) {
 			wantInstall: true,
 		},
 		{
+			name:        "source reader missing hevc codec",
+			err:         errors.New("media: set RGB32 output failed (0xc00d5212)"),
+			wantKind:    ErrKindCodecUnsupported,
+			wantRetry:   true,
+			wantInstall: true,
+		},
+		{
 			// The paid extension sideloaded without a purchase (#84).
 			name:        "mf hevc extension unlicensed",
 			err:         errors.New("video: Media Foundation could not play the video (error 4, 0xc00db3b3)"),

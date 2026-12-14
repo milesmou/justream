@@ -124,8 +124,9 @@ type Video struct {
 	AuthorHandle     string // uniqueId / @handle (TikTok profile fallback)
 	AuthorFollow     int    // 0: not following, 1: following, 2: mutual
 	Size             int64
-	PlayURL          string   // carries audio; the bit_rate gears named adapt_* are video-only
+	PlayURL          string   // carries audio unless ReplayAudioURLs supplies a separate track
 	PlayBackupURLs   []string // backup HTTP(S) CDN addresses for PlayURL, tried on preflight failure
+	ReplayAudioURLs  []string // audio track and backups for a fragmented live replay
 	W, H             int
 	Duration         time.Duration
 	Likes, Comments  int
@@ -190,8 +191,11 @@ func (v Video) HasLivePhoto() bool {
 }
 
 // PageURL is v's page on Douyin: live.douyin.com for a live room,
-// www.douyin.com/note/ for a 图文 post, /video/ else.
+// /vsdetail/ for a replay, /note/ for a 图文 post, /video/ otherwise.
 func (v Video) PageURL() string {
+	if id, ok := strings.CutPrefix(v.ID, replayPrefix); ok {
+		return "https://www.douyin.com/vsdetail/" + id
+	}
 	if v.Live != nil {
 		if v.Live.WebRID == "" {
 			return ""
@@ -277,10 +281,13 @@ type Quality struct {
 }
 
 // login holds the formatted cookie header and tokens extracted from cookies.json.
-type login struct{ cookie, uifid, msToken, verifyFp string }
+type login struct {
+	cookie, uifid, msToken, verifyFp string
+	signedIn                         bool
+}
 
 func loginFromCookies(cs []Cookie) login {
-	var l login
+	l := login{signedIn: LoggedIn(cs)}
 	parts := make([]string, len(cs))
 	for i, ck := range cs {
 		parts[i] = ck.Name + "=" + ck.Value
@@ -767,8 +774,10 @@ func NewAt(configDir string, tr *http.Transport) (*Client, error) {
 	if err == nil {
 		return c, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		log.Printf("dy: ignore unreadable cookies.json: %v", err)
+	if errors.Is(err, os.ErrNotExist) {
+		log.Print("dy: startup cookies.json missing")
+	} else {
+		log.Printf("dy: ignore unreadable cookies.json (%T)", err)
 	}
 	if !c.loadCachedDevice() {
 		c.needAnon.Store(true)
@@ -805,27 +814,46 @@ func (c *Client) SignedIn() bool {
 	if c == nil {
 		return false
 	}
-	l := c.login.Load()
-	return l != nil && l.cookie != ""
+	return c.cookies().signedIn
+}
+
+// SavedCookies returns the unexpired cookies of the active profile. Keep the
+// domain, path and security flags for restoring the same WebView session.
+func (c *Client) SavedCookies() ([]Cookie, error) {
+	path, err := c.cookieFilePath()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cookies []Cookie
+	if err := json.Unmarshal(raw, &cookies); err != nil {
+		return nil, err
+	}
+	count, hadSession := len(cookies), LoggedIn(cookies)
+	now := time.Now().Unix()
+	cookies = slices.DeleteFunc(cookies, func(ck Cookie) bool { return ck.Expires > 0 && ck.Expires <= now })
+	state := "missing"
+	if LoggedIn(cookies) {
+		state = "present"
+	} else if hadSession {
+		state = "expired"
+	}
+	log.Printf("dy: cookies.json count=%d expired=%d session=%s", count, count-len(cookies), state)
+	return cookies, nil
 }
 
 // ReloadCookies reads the login's cookies again, as SaveCookies leaves them.
 func (c *Client) ReloadCookies() error {
-	path, err := c.cookieFilePath()
+	cookies, err := c.SavedCookies()
 	if err != nil {
-		return err
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var cookies []Cookie
-	if err := json.Unmarshal(raw, &cookies); err != nil {
 		return err
 	}
 	l := loginFromCookies(cookies)
 	c.login.Store(&l)
-	c.needAnon.Store(false)
+	c.needAnon.Store(l.cookie == "")
 	return nil
 }
 
@@ -1020,6 +1048,9 @@ func (c *Client) callWithLogin(l login, method, path, extra, body string, more .
 	case resp.StatusCode == http.StatusForbidden && path == videoDetailPath:
 		err = &VideoForbiddenError{SignedIn: hasLoggedInOrTicketGuardCookie(l.cookie)}
 	case resp.StatusCode != 200:
+		if path == "/aweme/v1/web/user/profile/self/" {
+			log.Printf("dy: login profile HTTP %d", resp.StatusCode)
+		}
 		err = fmt.Errorf("dy: %s %s", path, resp.Status)
 	case resp.Header.Get("X-Vc-Bdturing-Parameters") != "":
 		err = ErrVerify
@@ -1035,6 +1066,7 @@ func (c *Client) CheckLogin(cs []Cookie) (bool, error) {
 		return false, err
 	}
 	if len(b) == 0 {
+		log.Print("dy: empty login check reply")
 		return false, errors.New("dy: empty login check reply")
 	}
 	var r struct {
@@ -1055,6 +1087,7 @@ func (c *Client) CheckLogin(cs []Cookie) (bool, error) {
 	case *r.Code == 8 || (*r.Code == 0 && (r.User == nil || r.User.SecUID == "")):
 		return false, nil
 	default:
+		log.Printf("dy: login check status %d", *r.Code)
 		return false, fmt.Errorf("dy: login check status %d", *r.Code)
 	}
 }
@@ -2993,6 +3026,17 @@ func (*VideoForbiddenError) Error() string { return "抖音拒绝了视频详情
 
 // Video reads one video as it is now, the user's like and save of it included.
 func (c *Client) Video(id string) (Video, error) {
+	if episodeID, ok := strings.CutPrefix(id, replayPrefix); ok {
+		e, err := c.replayEpisode(episodeID)
+		if err != nil {
+			return Video{}, err
+		}
+		v, playable := e.video(User{})
+		if !playable {
+			return Video{}, errors.New("dy: no playable replay")
+		}
+		return v, nil
+	}
 	var r struct {
 		status
 		Aweme *aweme `json:"aweme_detail"`

@@ -164,7 +164,53 @@ func (w *WarmVideo) OpenContext(ctx context.Context, _ bool) (*Live, error) {
 	w.release = nil
 	w.mu.Unlock()
 
+	if w.opts.preloadHead && urlExt(pu, "") == ".mp4" {
+		localProxy.routeOf(pu).finishPreloadedMP4(ctx)
+	}
 	return trackLive(openWithReaderFallback(ctx, w.source, pu, rel, true, w.opts))
+}
+
+// A preload stops at 256 KiB even halfway through moov. Finish the index
+// only when opening the video, before either player sees the route. Otherwise
+// MF plays both tracks and stalls the picture on every rate change (#716).
+func (r *proxyRoute) finishPreloadedMP4(ctx context.Context) {
+	if r == nil || r.mp4 != nil || r.slowMP4 || r.passthrough || r.plan != nil ||
+		!r.headRanges || len(r.headData) != vodHeadCacheSize || r.headTotal <= vodHeadCacheSize {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, vodPreflightIdle)
+	defer cancel()
+	tail := &mp4IndexTail{ctx: ctx, route: r}
+	moov, head := mp4ProgressiveMoov(r.headData, uint64(r.headTotal), tail, mp4SplitMaxHead)
+	if tail.body == nil {
+		return
+	}
+	tail.body.Close()
+	if moov.size != 0 {
+		r.mp4 = newMP4Split(r, head, r.headTotal, r.openMP4Range)
+	}
+}
+
+// Open one range lazily. A complete but unsupported index or a trailing
+// moov needs no extra request.
+type mp4IndexTail struct {
+	ctx   context.Context
+	route *proxyRoute
+	body  io.ReadCloser
+}
+
+func (t *mp4IndexTail) Read(p []byte) (int, error) {
+	if t.body == nil {
+		r := t.route
+		body, err := r.openMP4Range(t.ctx, int64(len(r.headData)), min(r.headTotal, mp4SplitMaxHead)-1)
+		if err != nil {
+			return 0, err
+		}
+		t.body = body
+	}
+	n, err := t.body.Read(p)
+	t.route.noteBytes(n)
+	return n, err
 }
 
 // Both presenters share Live's seek, rate, audio and shutdown protocol.
@@ -1360,6 +1406,7 @@ type VideoDecoder struct {
 	mu      sync.Mutex
 	f       *File
 	reader  uintptr
+	soft    *hevcMP4
 	w, h    int // the size of the pictures the reader puts out now
 	rows    int // the rows of each in its buffer, the decoder's padding with them
 	stride  int32
@@ -1457,6 +1504,10 @@ func (v *VideoDecoder) RewindTo(at time.Duration) error {
 	if v.closed {
 		return io.ErrClosedPipe
 	}
+	if v.soft != nil {
+		_, err := v.soft.Seek(at)
+		return err
+	}
 	v.queued = ui.VideoFrame{}
 	v.at = max(0, at)
 	if v.reader != 0 {
@@ -1478,6 +1529,9 @@ func (v *VideoDecoder) Seek(at time.Duration) (time.Duration, error) {
 	defer v.mu.Unlock()
 	if v.closed {
 		return 0, io.ErrClosedPipe
+	}
+	if v.soft != nil {
+		return v.soft.Seek(at)
 	}
 	leave, err := enterReaderCOM()
 	if err != nil {
@@ -1501,6 +1555,9 @@ func (v *VideoDecoder) Next() (ui.VideoFrame, error) {
 	defer v.mu.Unlock()
 	if v.closed {
 		return ui.VideoFrame{}, io.EOF
+	}
+	if v.soft != nil {
+		return v.soft.Next()
 	}
 	if v.queued.Image != nil {
 		f := v.queued
@@ -1633,6 +1690,10 @@ func (v *VideoDecoder) closeLocked() {
 		return
 	}
 	v.closed = true
+	if v.soft != nil {
+		v.soft.file.Close()
+		v.soft = nil
+	}
 	if leave, err := enterReaderCOM(); err == nil {
 		defer leave()
 	}

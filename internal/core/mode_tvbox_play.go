@@ -134,7 +134,7 @@ func (t *tvboxMode) find(ctx context.Context, title string) (tvbox.Vod, error) {
 	})
 	if best.ID == "" {
 		if _, skipped := t.searchDiagnostics(cfg); len(skipped) > 0 && len(t.searchSites(cfg)) == 0 {
-			return tvbox.Vod{}, t.needSearchEngineErr()
+			return tvbox.Vod{}, t.engineError(cfg.Sites, true)
 		}
 		return tvbox.Vod{}, errNotFound("片源里没有找到「" + title + "」")
 	}

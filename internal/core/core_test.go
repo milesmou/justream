@@ -11,7 +11,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -608,5 +611,71 @@ func TestCompanionPairSyncAndHandoff(t *testing.T) {
 	call(t, c, "GET", "/api/v1/companion/status", nil, &st)
 	if st["paired"] != true || st["online"] != true {
 		t.Fatalf("status = %v", st)
+	}
+}
+
+// A live play releases every older live session; a KeepLive play keeps a
+// live grid of up to maxMultiLiveSessions and releases the oldest beyond it.
+func TestLivePlayKeepsAGridOnlyWithKeepLive(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		keepLive bool
+		rooms    int
+		released []string
+	}{
+		{"default", false, 3, []string{"room-1", "room-2"}},
+		{"keepLive grid of 4", true, 4, nil},
+		{"keepLive 5th", true, 5, []string{"room-1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := startCore(t, Config{})
+			var mu sync.Mutex
+			var released []string
+			c.modes[ModeLive] = &lazyMode{a: &stubLiveAdapter{
+				playFn: func(ctx context.Context, scope *PlayScope, req PlayRequest) (PlaySession, error) {
+					scope.OnRelease(func() {
+						mu.Lock()
+						released = append(released, req.ID)
+						mu.Unlock()
+					})
+					return PlaySession{ID: req.ID, IsLive: true, StreamURL: "http://127.0.0.1/" + req.ID}, nil
+				},
+			}}
+			for i := 1; i <= tc.rooms; i++ {
+				req := PlayRequest{Source: ModeLive, ID: fmt.Sprintf("room-%d", i), KeepLive: tc.keepLive}
+				if code := call(t, c, "POST", "/api/v1/play", req, nil); code != http.StatusOK {
+					t.Fatalf("play %s: HTTP %d", req.ID, code)
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(released, tc.released) {
+				t.Fatalf("released %v, want %v", released, tc.released)
+			}
+		})
+	}
+}
+
+// On iOS Start takes the process's HOME as it is, so dataDir must be the
+// os.UserConfigDir() the packages write under: Application Support. darwin
+// resolves os.UserConfigDir() as ios does.
+func TestIOSDataDirMustBeApplicationSupport(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" {
+		t.Skip("os.UserConfigDir() follows HOME only on darwin and ios")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	support := filepath.Join(home, "Library", "Application Support")
+	other := filepath.Join(home, "Documents")
+	for _, d := range []string{support, other} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkIOSDataDir(support); err != nil {
+		t.Fatalf("Application Support rejected: %v", err)
+	}
+	if err := checkIOSDataDir(other); err == nil {
+		t.Fatal("dataDir outside Application Support accepted")
 	}
 }

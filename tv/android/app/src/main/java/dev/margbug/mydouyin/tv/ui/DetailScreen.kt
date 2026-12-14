@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,7 @@ import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.Season
+import dev.margbug.mydouyin.tv.image.downloadCover
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.RemoteKey
@@ -223,6 +225,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                 }
                 PillButton(label, { vm.toggleDetailAction(InteractAction.COLLECT) }, selected = det.collected, leading = if (det.collected) "★" else "☆")
             }
+            if (card.cover.isNotBlank()) {
+                PillButton("下载封面", { vm.downloadCover(vm.coverUrl(card)) }, leading = "↓")
+            }
             if (det.canFollow) {
                 val followText = if (source == Mode.LIVE) {
                     if (det.followed) "已关注" else "关注主播"
@@ -366,9 +371,23 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
         item("related") {
             Column {
                 SectionTitle(if (source == Mode.HONGGUO) "相关作品" else "相关推荐")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 10.dp, horizontal = 6.dp), modifier = Modifier.focusRestorer()) {
-                    itemsIndexed(det.related, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, c ->
-                        MediaCardView(c, if (c.aspect == Aspect.LANDSCAPE) Aspect.LANDSCAPE else Aspect.POSTER, onClick = { vm.openDetail(c) })
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(vertical = 10.dp, horizontal = 6.dp),
+                    modifier = Modifier.onFocusChanged {
+                        if (!it.hasFocus && (vm.focusedTarget as? FocusedTarget.Card)?.list === det.related) {
+                            vm.onNonCardContentFocused()
+                        }
+                    }.focusRestorer(),
+                ) {
+                    itemsIndexed(det.related, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, c ->
+                        val key = "related/${c.id}/$i"
+                        MediaCardView(
+                            c, if (c.aspect == Aspect.LANDSCAPE) Aspect.LANDSCAPE else Aspect.POSTER,
+                            onClick = { vm.openDetail(c) },
+                            onLongClick = { vm.openCardMenu(c, key, det.related, null) },
+                            onFocused = { vm.onCardFocused(c, key, det.related) },
+                        )
                     }
                 }
             }

@@ -53,6 +53,7 @@ type dyAPI interface {
 	Profile(secUID string) (dy.User, error)
 	Posts(secUID string) dy.Pager[dy.Video]
 	SetFollowed(uid, secUID string, on bool) (int, error)
+	PublishComment(req dy.PublishCommentReq) (dy.Comment, error)
 }
 
 type dyQRStage int
@@ -1081,7 +1082,20 @@ func (m *dyMode) Comments(ctx context.Context, id, cursor string) (CommentPage, 
 	if err != nil {
 		return CommentPage{}, dyErr(err)
 	}
-	return shortComments(m.e, ModeDouyin, cs, next), nil
+	out := shortComments(m.e, ModeDouyin, cs, next)
+	out.CanPost = true
+	return out, nil
+}
+
+func (m *dyMode) PostComment(_ context.Context, req CommentPostRequest) (Comment, error) {
+	if !m.signedIn() {
+		return Comment{}, ErrNeedLogin("登录抖音后才能发表评论")
+	}
+	c, err := m.api().PublishComment(dy.PublishCommentReq{VideoID: req.ID, Text: req.Text, ReplyID: req.ReplyID, ReplyToReplyID: req.ReplyToReplyID})
+	if err != nil {
+		return Comment{}, dyErr(err)
+	}
+	return shortComment(m.e, ModeDouyin, c), nil
 }
 
 func (m *dyMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest) (PlaySession, error) {
@@ -1971,19 +1985,8 @@ func dyUserCards(e *env, videos *videoCache, users *userCache, us []dy.User, sig
 
 func dyUserCard(e *env, videos *videoCache, users *userCache, u dy.User, signedIn bool) MediaCard {
 	users.put(u)
-	extra := map[string]any{
-		"kind":      "user",
-		"uid":       u.UID,
-		"handle":    u.Handle,
-		"place":     u.Place,
-		"signature": u.Signature,
-		"followers": u.Followers,
-		"following": u.Following,
-		"liked":     u.Liked,
-		"works":     u.Works,
-		"followed":  u.FollowStatus > 0,
-		"canFollow": signedIn && (u.UID != "" || u.ID != ""),
-	}
+	extra := creatorExtra(u.FollowStatus > 0, signedIn && (u.UID != "" || u.ID != ""), u.Signature, u.Followers, int64(u.Liked), int64(u.Works))
+	extra["uid"], extra["handle"], extra["place"], extra["following"] = u.UID, u.Handle, u.Place, u.Following
 	badge := ""
 	if u.Live != nil {
 		if rid := cardID(*u.Live); rid != "" && rid != "live:" {
@@ -2117,16 +2120,26 @@ func shortDetail(e *env, mode Mode, v dy.Video, signed bool) Detail {
 func shortComments(e *env, mode Mode, cs []dy.Comment, next string) CommentPage {
 	out := CommentPage{Items: make([]Comment, 0, len(cs)), NextCursor: next, HasMore: next != ""}
 	for _, c := range cs {
-		when := ""
-		if !c.Time.IsZero() {
-			when = c.Time.Format("01-02")
-		}
-		out.Items = append(out.Items, Comment{
-			ID: c.ID, Author: c.Author, Avatar: e.ImageURL(mode, c.Avatar), Text: c.Text,
-			TimeText: joinNonEmpty(" · ", when, c.Place), LikeCount: int64(c.Likes), ReplyCount: int64(c.Replies),
-		})
+		out.Items = append(out.Items, shortComment(e, mode, c))
 	}
 	return out
+}
+
+func shortComment(e *env, mode Mode, c dy.Comment) Comment {
+	when := ""
+	if !c.Time.IsZero() {
+		when = c.Time.Format("01-02")
+	}
+	var images []string
+	for _, pic := range c.Pics {
+		if raw := pic.Full(); raw != "" {
+			images = append(images, e.ImageURL(mode, raw))
+		}
+	}
+	return Comment{
+		ID: c.ID, Author: c.Author, Avatar: e.ImageURL(mode, c.Avatar), Text: c.Text, Images: images,
+		TimeText: joinNonEmpty(" · ", when, c.Place), LikeCount: int64(c.Likes), ReplyCount: int64(c.Replies),
+	}
 }
 
 func shortSession(e *env, mode Mode, v dy.Video, signed bool) PlaySession {

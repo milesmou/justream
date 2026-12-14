@@ -10,6 +10,7 @@ import (
 	"log"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -218,6 +219,7 @@ type page struct {
 	grid         bool
 	playing      bool   // a grid page playing its idx
 	liveOnly     bool   // dedicated 直播 page: never filtered by skipLive
+	watchHistory bool   // newest first, with any local live history at the front
 	allowLive    bool   // keep live rooms even when skipLive is on (e.g. 观看历史)
 	sheetAway    *sheet // the panel the live room at idx put away: the next video opens it again (#29)
 	gridList     ui.ListState
@@ -230,6 +232,7 @@ type page struct {
 	order        worksSort
 	paused       bool       // playback state while another page is open
 	authorID     string     // an author's works, where is_top is meaningful
+	replays      bool       // this creator's 直播回放 grid
 	worksFeed    *sheetFeed // TA的作品 feed backing this page, for bidirectional newer-works paging (#567)
 	covers       coverShape // the shape of the covers Douyin serves this list, which its cards take
 
@@ -516,6 +519,7 @@ type app struct {
 	chaptersReveal bool
 	scaleOpen      bool
 	dyScale        dyScaleMode
+	zoomState      dyZoomState
 	volumeRect     ui.Rect      // the volume slider's box as laid out last, so the speaker and it hover as one
 	volumeHeld     bool         // the volume slider pressed: it stays open while the drag strays
 	pip            *mygo.Window // 小窗, which shows the current video over other windows
@@ -775,7 +779,7 @@ type app struct {
 	newHGService         func(hg.Config) (hg.Service, error) // test hook for lazy Hongguo service creation
 	newHGAccount         func(hg.Service) hgAccountAPI       // test hook for the Hongguo account service
 	openHGStream         func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
-	newBiliService       func(bili.Config) bili.Service // test hook for lazy Bilibili service creation
+	newBiliService       func(bili.Config) bili.Service // desktop client or injected test service
 	openBiliStream       func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
 
 	biliGridDensity        string // "" (large), "medium", or "compact"
@@ -856,6 +860,7 @@ type dms struct {
 	account   string
 	jump      string // notification target, resolved by ID when the inbox arrives
 	open      int
+	scroll    ui.ScrollState
 	loading   bool
 	msg       string
 	works     map[string]dy.Video
@@ -867,11 +872,34 @@ type dms struct {
 	tab       dy.StickerTab
 	stickers  [4]dmStickerPage
 	pending   map[string][]dmItem
+	pictures  map[string]*images // memory-only, one loader per photo in the open chat
+	picSlots  chan struct{}
+	picDecode chan struct{}
 	preparing bool
 	progress  int
 	sending   bool
 	sendChat  string
 	sendError string
+}
+
+// Share the download and decode limits across the chat without putting private
+// media in the public cover cache. A viewer retains only its own picture.
+func (a *app) dmPictureImages(d *dms, pic *dy.DMPicture) *images {
+	if im := d.pictures[pic.ID]; im != nil {
+		return im
+	}
+	client := a.c
+	im := newImages(func(size string) ([]byte, error) {
+		return pic.Load(client.Image, size == "full")
+	}, a.post)
+	if d.pictures == nil {
+		d.pictures = make(map[string]*images)
+		d.picSlots, d.picDecode = im.slots, im.decoding
+	} else {
+		im.slots, im.decoding = d.picSlots, d.picDecode
+	}
+	d.pictures[pic.ID] = im
+	return im
 }
 
 func (a *app) saveDMDraft(d *dms) {
@@ -892,6 +920,7 @@ func (a *app) saveDMDraft(d *dms) {
 func (a *app) closeChat(d *dms) {
 	a.readDMs("")
 	a.saveDMDraft(d)
+	clear(d.pictures)
 	d.open, d.draft, d.sendError = -1, "", ""
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 }
@@ -904,6 +933,7 @@ func (a *app) openChat(d *dms, i int) {
 	a.saveDMDraft(d)
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 	d.open = i
+	d.scroll = ui.ScrollState{}
 	d.draft, d.sendError = d.drafts[d.chats[i].ID], ""
 	if d.works == nil {
 		d.works = map[string]dy.Video{}
@@ -1008,6 +1038,13 @@ func (a *app) sendDirectMessage(d *dms) {
 				return
 			}
 			msg.Mine = true
+			if len(queue) > 0 && msg.Picture == nil {
+				msg.Picture = queue[0].file.LocalPicture()
+				if msg.Picture != nil && viewingSentChat && queue[0].thumb != nil {
+					im := a.dmPictureImages(d, msg.Picture)
+					im.m["thumb"] = &picture{bmp: queue[0].thumb}
+				}
+			}
 			if msg.Text == "" && len(queue) == 0 {
 				msg.Text = text
 			}
@@ -1179,7 +1216,7 @@ func (a *app) findInHistory(query string) {
 	if h == nil || h.restart == nil || len(words) == 0 {
 		return
 	}
-	q := &page{title: "观看历史里的「" + strings.Join(strings.Fields(query), " ") + "」", grid: true, allowLive: true, covers: h.covers}
+	q := &page{title: "观看历史里的「" + strings.Join(strings.Fields(query), " ") + "」", grid: true, watchHistory: true, allowLive: true, covers: h.covers}
 	q.next = historyMatches(h.restart(), words, func(n int) {
 		a.post(func() {
 			if q.fetching {
@@ -1436,7 +1473,7 @@ func (a *app) adjustProfileFollowers(secUID string, delta int) {
 // back what the screen shows goes next, so Douyin keeps the last press.
 // A write Douyin did not take puts the screen back as Douyin has it.
 func (a *app) write(s *slot, busy, on *bool, n *int, send func(string, bool) error, what string) {
-	if send == nil || s.v.Live != nil {
+	if send == nil || s.v.Live != nil || s.v.IsReplay() {
 		return
 	}
 	turn(on, n, !*on)
@@ -2493,6 +2530,9 @@ var sheetTabOrder = []sheetTab{sheetTabAuthor, sheetTabComments, sheetTabMix, sh
 
 // tabShows reports whether tab t has a place beside v.
 func (a *app) tabShows(t sheetTab, v dy.Video) bool {
+	if v.IsReplay() {
+		return false
+	}
 	switch t {
 	case sheetTabMix:
 		return !a.isTikTok() && v.Mix.ID != ""
@@ -2598,6 +2638,7 @@ func (f *sheetFeed) videos() (vs []dy.Video, busy, done bool, msg string) {
 type thread struct {
 	video, cid string // the comment's
 	items      []dy.Comment
+	limit      int // requested prefix after the first batch, including replies still loading
 	next       dy.Pager[dy.Comment]
 	open       bool
 	fetching   bool
@@ -2765,6 +2806,36 @@ func (a *app) prefetchComments(s *slot) {
 	a.moreComments(s.comments)
 }
 
+const (
+	replyBatch = 5
+	replyTail  = 10
+)
+
+func (th *thread) visibleReplies() int {
+	return min(len(th.items), max(replyBatch, th.limit))
+}
+
+// nextReplyBatch uses buffered rows first. Only the short final batch can
+// span the end of the buffer and the next page in one click.
+func (th *thread) nextReplyBatch(total int) (string, int) {
+	loaded := len(th.items)
+	if th.done || th.next == nil {
+		total = loaded
+	}
+	shown := th.visibleReplies()
+	remaining := max(total, loaded) - shown
+	switch {
+	case remaining == 0:
+		return "", 0
+	case remaining <= replyTail:
+		return "全部展开", shown + remaining
+	case shown < loaded:
+		return "继续展开", min(shown+replyBatch, loaded)
+	default:
+		return "继续展开", shown + replyBatch
+	}
+}
+
 // toggleReplies shows the replies to cm under it, or hides them.
 func (a *app) toggleReplies(cm dy.Comment) {
 	sh := a.sheet
@@ -2777,6 +2848,7 @@ func (a *app) toggleReplies(cm dy.Comment) {
 		sh.threads[cm.ID] = th
 	}
 	th.open = !th.open
+	th.limit, th.msg = 0, ""
 	if th.open && len(th.items) == 0 {
 		a.moreReplies(th)
 	}
@@ -2804,7 +2876,7 @@ func appendCommentPage(items, page []dy.Comment) []dy.Comment {
 
 // moreReplies loads the next page of th.
 func (a *app) moreReplies(th *thread) {
-	if th.fetching || th.verifying || th.done {
+	if th.fetching || th.verifying || th.done || th.next == nil {
 		return
 	}
 	sh := a.sheet
@@ -2850,7 +2922,7 @@ func (a *app) moreReplies(th *thread) {
 			th.msg, th.done, th.verified = "", len(cs) == 0, false
 			before := len(th.items)
 			th.items = appendCommentPage(th.items, cs)
-			if !th.done && len(th.items) == before && th.open && a.sheet == sh {
+			if !th.done && th.open && a.sheet == sh && (len(th.items) == before || len(th.items) < th.limit) {
 				a.moreReplies(th)
 			}
 		})
@@ -3441,9 +3513,17 @@ const mixTitle = "合集："
 // (#229); a feed has none to turn around.
 func (p *page) ordered() bool { return p.authorID != "" || strings.HasPrefix(p.title, mixTitle) }
 
-// autoStep is where 连播 goes from p's video: up the list with 倒序连播
-// in an ordered page, else down it.
-func (a *app) autoStep(p *page) int { return onOff(a.reverseNext && p.ordered(), -1, 1) }
+func (p *page) isWatchHistory() bool {
+	return p.watchHistory || p.from != nil && p.from.watchHistory
+}
+
+// History plays in watch order, while manual navigation follows the visible rows.
+func (a *app) autoStep(p *page) int {
+	if p.isWatchHistory() {
+		return -1
+	}
+	return onOff(a.reverseNext && p.ordered(), -1, 1)
+}
 
 // hasAutoNext reports whether p has a video for 连播 to go to next.
 func (a *app) hasAutoNext(p *page) bool {
@@ -3451,7 +3531,7 @@ func (a *app) hasAutoNext(p *page) bool {
 	if i < 0 && p.worksFeed != nil && p.worksFeed.page == p && p.worksFeed.canLoadNewer() {
 		return true
 	}
-	return i >= 0 && i < len(p.list)
+	return i >= 0 && i < len(p.list) && (!p.isWatchHistory() || p.list[i].v.Live == nil)
 }
 
 // isLiveOnly reports whether p (or its orbit source) is a dedicated live tab.
@@ -3758,6 +3838,11 @@ func (a *app) more(p *page) {
 				a.keepShownInFeed(shown)
 			}
 			if added > 0 {
+				if p.replays {
+					playing := p.list[p.idx]
+					slices.SortStableFunc(p.list, func(a, b *slot) int { return b.v.Created.Compare(a.v.Created) })
+					p.idx = slices.Index(p.list, playing)
+				}
 				p.emptyBatches = 0
 				if prevLen == 0 {
 					a.prewarmListHead(p, 0, prewarmListCount)
@@ -4088,6 +4173,9 @@ func (a *app) loadAccount() {
 	seenSnap := maps.Clone(a.ensureNoticeSeen())
 	go func() {
 		me, err := a.c.Self()
+		if err != nil {
+			log.Printf("dy: account profile unavailable (%s)", authFailure(err))
+		}
 		var us []dy.User
 		later, _ := a.c.WatchLater()() // the first page, enough to mark most
 		rawUnread, unreadErr := a.c.Unread()
@@ -4120,7 +4208,7 @@ func (a *app) loadAccount() {
 					posts := list("作品", func() dy.Pager[dy.Video] { return a.c.MyPosts(me.ID) })
 					posts.authorID = me.ID
 					hist := list("观看历史", a.douyinHistoryPager)
-					hist.allowLive = true
+					hist.watchHistory, hist.allowLive = true, true
 					a.dySnap.mine = map[string]*page{
 						"作品":   posts,
 						"喜欢":   list("喜欢", func() dy.Pager[dy.Video] { return a.c.Liked(me.ID) }),
@@ -4168,7 +4256,7 @@ func (a *app) loadAccount() {
 				posts := list("作品", func() dy.Pager[dy.Video] { return a.c.MyPosts(me.ID) })
 				posts.authorID = me.ID
 				hist := list("观看历史", a.douyinHistoryPager)
-				hist.allowLive = true
+				hist.watchHistory, hist.allowLive = true, true
 				a.mine = map[string]*page{
 					"作品":   posts,
 					"喜欢":   list("喜欢", func() dy.Pager[dy.Video] { return a.c.Liked(me.ID) }),
@@ -4631,6 +4719,16 @@ func (a *app) build(ctx context.Context, v dy.Video, quality string, resume time
 	vq := videoQuality(v, quality)
 	url, opts := vq.URL, a.vodOptions(v)
 	opts.FallbackSources = vq.BackupURLs
+	if len(v.ReplayAudioURLs) > 0 {
+		// A regular MP4 preload holds only the video track. Let the DASH
+		// bridge fetch both indexes and serve seekable HLS from the start.
+		preload = nil
+		opts.DASH = &media.DASHSource{
+			Video:    media.DASHTrack{URLs: append([]string{url}, vq.BackupURLs...)},
+			Audio:    &media.DASHTrack{URLs: v.ReplayAudioURLs},
+			Duration: v.Duration,
+		}
+	}
 	// A native player shows AVPlayerLayer, TikTok's too: a stream opened
 	// with pixels for it would keep a BGRA pool it never reads.
 	var stream *media.Live
@@ -5296,6 +5394,9 @@ func (a *app) advanceAfterFrame(p *page, s *slot) {
 		if !a.autoNext || a.paused || !a.isShortVideo() || a.cur() != p || !p.plays() || p.idx >= len(p.list) || p.list[p.idx] != s {
 			return
 		}
+		if p.isWatchHistory() && !a.hasAutoNext(p) {
+			return
+		}
 		d := a.autoStep(p)
 		if p.idx+d < 0 && (p.worksFeed == nil || p.worksFeed.page != p || !p.worksFeed.canLoadNewer()) { // 倒序连播 at the top: the video plays again
 			a.toast = "倒序连播已到第一个视频"
@@ -5368,10 +5469,11 @@ func (a *app) watch(s *slot, at time.Duration) bool {
 		return false
 	}
 	local := isLocalVideo(s.v) // counted here, nothing of it told Douyin
-	if at >= time.Second && !local {
+	aweme := !local && !s.v.IsReplay()
+	if at >= time.Second && aweme {
 		a.prefetchComments(s)
 	}
-	if !s.reported && at >= watchedAfter && !local {
+	if !s.reported && at >= watchedAfter && aweme {
 		s.reported = true
 		a.markWatched(s.v)
 	}
@@ -5611,6 +5713,113 @@ func (a *app) selfCheck(dir string) {
 	os.Exit(0)
 }
 
+// Never log a request URL, cookie value or a server-supplied error message.
+func authFailure(err error) string {
+	var netErr net.Error
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, errBiliNavIncomplete):
+		return "incomplete or temporary API response"
+	case errors.Is(err, dy.ErrNeedLogin):
+		return "login rejected"
+	case errors.Is(err, dy.ErrVerify):
+		return "verification required"
+	case errors.As(err, &netErr):
+		return "network"
+	default:
+		return fmt.Sprintf("request or response failure %T", err)
+	}
+}
+
+// Settings can show both accounts before either mode has started its network requests.
+func (a *app) restoreLocalAccounts() {
+	if a.newBiliService == nil {
+		a.newBiliService = newDesktopBili
+	}
+	a.signedIn = a.c.SignedIn()
+	a.restoreBiliProfile()
+}
+
+// A cold WebView2 profile may return only device cookies. Restore the active
+// profile's site cookies and require a read back before trusting the page.
+func restoreDouyinLogin(c *dy.Client, read func() ([]dy.Cookie, error), seed func([]mygo.Cookie) error, pageCheck func() loginCheck) bool {
+	cs, err := read()
+	if err != nil {
+		log.Printf("dy: startup WebView read failed (%T), keeping local session", err)
+		return true
+	}
+	if !dy.LoggedIn(cs) {
+		log.Printf("dy: startup WebView count=%d session=missing, restoring local cookies", len(cs))
+		saved, err := c.SavedCookies()
+		if err != nil {
+			log.Printf("dy: startup reread failed (%T), keeping in-memory session", err)
+			return true
+		}
+		var site []mygo.Cookie
+		for _, ck := range saved {
+			host := strings.TrimPrefix(strings.ToLower(ck.Domain), ".")
+			if host != "douyin.com" && !strings.HasSuffix(host, ".douyin.com") {
+				continue
+			}
+			var exp time.Time
+			if ck.Expires > 0 {
+				exp = time.Unix(ck.Expires, 0)
+			}
+			site = append(site, mygo.Cookie{Name: ck.Name, Value: ck.Value, Domain: ck.Domain, Path: ck.Path, Expires: exp, Secure: ck.Secure, HTTPOnly: ck.HTTPOnly})
+		}
+		if !dy.LoggedIn(dyCookies(site)) {
+			log.Print("dy: startup no restorable site session, keeping local session")
+			return true
+		}
+		if err := seed(site); err != nil {
+			log.Printf("dy: startup WebView restore failed (%T), keeping local session", err)
+			return true
+		}
+		cs, err = read()
+		if err != nil || sessionID(cs) != sessionID(saved) {
+			log.Printf("dy: startup WebView restore unconfirmed count=%d read_error=%t, keeping local session", len(cs), err != nil)
+			return true
+		}
+	}
+	ok, err := c.CheckLogin(cs)
+	if err != nil {
+		log.Printf("dy: startup verification inconclusive (%s), keeping local session", authFailure(err))
+		return true
+	}
+	if !ok {
+		switch pageCheck() {
+		case loginCheckInvalid:
+			log.Print("dy: startup login rejected by API and WebView, signed out")
+			if err := c.Logout(); err != nil {
+				log.Printf("dy: startup logout failed (%T)", err)
+			}
+			return false
+		case loginCheckUnknown:
+			log.Print("dy: startup login unconfirmed by WebView, keeping local session")
+			return true
+		}
+	}
+	if err := c.SaveCookies(cs); err != nil {
+		log.Printf("dy: startup save failed (%T)", err)
+	}
+	return true
+}
+var setOverseasCookie = mygo.CookiesModule.Set
+
+func writeWebCookies(s *mygo.Session, cs []mygo.Cookie) error {
+	if s == nil {
+		s = mygo.DefaultSession()
+	}
+	var first error
+	for _, ck := range cs {
+		if err := setOverseasCookie(s.Cookies, ck); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
 func (a *app) startDouyinServices() {
 	if a.douyinStarted || a.win == nil || a.c == nil {
 		return
@@ -5624,7 +5833,38 @@ func (a *app) startDouyinServices() {
 	default: // 推荐 as the launch page (#257) loads as the dock would show it
 		a.fill()
 	}
-	a.startLogin()
+	if !a.c.SignedIn() {
+		a.startLogin()
+	} else {
+		a.acctBusy = true
+		go func() {
+			signedIn := restoreDouyinLogin(a.c, a.web.Cookies, func(cs []mygo.Cookie) error {
+				return writeWebCookies(a.web.session.Load(), cs)
+			}, func() loginCheck {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				return a.web.checkSignedIn(ctx)
+			})
+			a.post(func() {
+				a.acctBusy = false
+				defer dmLoginChanged(a)
+				if a.isTikTok() {
+					if a.dySnap == nil {
+						a.dySnap = &platformSnapshot{}
+					}
+					a.dySnap.signedIn = signedIn
+				} else {
+					a.signedIn = signedIn
+					a.fill()
+				}
+				if signedIn {
+					a.loadAccount()
+				} else if a.mode == modeDouyin {
+					a.openLogin()
+				}
+			})
+		}()
+	}
 	go func() {
 		if hot, err := a.c.HotSearch(); err == nil {
 			a.post(func() { a.hot = hot })
@@ -5854,6 +6094,9 @@ func Run() error {
 				}
 			}),
 		})
+		// Restore local account state after a.win exists so Bilibili's image
+		// cache initializes with releasePixels enabled.
+		a.restoreLocalAccounts()
 		// loadSettings ran before the window, when applyThemeSource could not
 		// reach the native parts: without this, Windows' caption buttons are
 		// drawn for the system's appearance, black on a dark page (#57, #59).
