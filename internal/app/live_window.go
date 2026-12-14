@@ -413,8 +413,7 @@ func (lw *liveWindow) shortcuts(c *ui.Context, root ui.Element) {
 	c.OnShortcut(0, ui.KeyB, once(func() { a.liveToggleDanmakuForCell(cell) }))
 	c.OnShortcut(0, ui.KeyX, once(func() { lw.chatOpen = !lw.chatOpen }))
 	c.OnShortcut(0, ui.KeyM, once(func() { a.liveToggleMuteForCell(cell) }))
-	c.OnShortcut(0, ui.KeyUp, func() { lw.nudge(.1) })
-	c.OnShortcut(0, ui.KeyDown, func() { lw.nudge(-.1) })
+	a.volumeKeys(c, true, lw.nudge)
 }
 
 func (lw *liveWindow) topBar(c *ui.Context) {

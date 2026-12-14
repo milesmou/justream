@@ -384,6 +384,7 @@ fun MediaCardView(
     modifier: Modifier = Modifier,
     /** Null fills the parent (grid cells). */
     width: Dp? = cardWidth(aspect),
+    compactRow: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onFocused: (() -> Unit)? = null,
     restoreFocus: Boolean = false,
@@ -402,15 +403,41 @@ fun MediaCardView(
             onRestored()
         }
     }
+    val onFocus: (Boolean) -> Unit = {
+        focused = it
+        if (it) onFocused?.invoke()
+    }
+    if (compactRow) {
+        TvSurface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.fillMaxWidth().focusRequester(requester),
+            onFocus = onFocus,
+            focusScale = 1.02f,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Cover(coverUrl, Modifier.width(if (isTv) 78.dp else 66.dp).aspectRatio(aspect.ratio))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val color = if (focused) TvColors.focusText else TvColors.text
+                    Text(card.title, style = MaterialTheme.typography.titleSmall, color = color,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val details = listOf(card.badge, card.subtitle.ifEmpty { card.author }, card.score)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    if (details.isNotEmpty()) {
+                        Text(details, style = MaterialTheme.typography.bodySmall, color = if (focused) color else TvColors.textDim,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        return
+    }
     Column(if (width != null) modifier.width(width) else modifier.fillMaxWidth()) {
         TvSurface(
             onClick = onClick,
             onLongClick = onLongClick,
             modifier = Modifier.fillMaxWidth().aspectRatio(aspect.ratio).focusRequester(requester),
-            onFocus = {
-                focused = it
-                if (it) onFocused?.invoke()
-            },
+            onFocus = onFocus,
         ) {
             if (card.isDynamicPostCard && coverUrl.isBlank()) {
                 DynamicTextCardSurface(card, Modifier.fillMaxSize())

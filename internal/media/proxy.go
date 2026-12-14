@@ -49,6 +49,9 @@ var m3u8URIAttr = regexp.MustCompile(`URI="([^"]+)"`)
 // ErrNoCompatibleDisplayVideo means the native player rejected all video variants for the current display.
 var ErrNoCompatibleDisplayVideo = errors.New("media: no compatible video for the current display")
 
+// ErrSourceForbidden lets the feed refresh an expired CDN address after preflight.
+var ErrSourceForbidden = errors.New("media: HTTP 403")
+
 // StreamOptions configures custom HTTP headers and optional ISO-BMFF CENC
 // (AES-128-CTR) streaming decryption for a media stream. Client, when set,
 // fetches the stream instead of the loopback proxy's own (which follows the
@@ -69,6 +72,7 @@ type StreamOptions struct {
 	// SplitMP4Audio opts a Windows VOD into separate audio playback for
 	// recognized progressive AAC MP4s (#33), encrypted (CENC) ones too (#223).
 	SplitMP4Audio bool
+	preloadHead   bool // a background MP4 probe must not download past its cached prefix
 	// SourceReader uses the Windows file decoder for a VOD that Media Engine rejects.
 	SourceReader bool
 	// FastRates plays a split DASH VOD on macOS above 2×, every picture,
@@ -166,7 +170,9 @@ type proxyRoute struct {
 	// past the head continues instead of waiting on the upstream again (#28).
 	// It waits as long as the route lives: a preloaded video's turn may come
 	// minutes later. Guarded by mu; whoever takes it closes it.
-	headRest io.ReadCloser
+	headRest   io.ReadCloser
+	headRestAt int64 // next byte on a slow sequential response, guarded by mu
+	slowMP4    bool
 
 	// Bounded per-route LRU chunk cache of raw upstream bytes for instant
 	// backward seeks (#392). Released immediately when the route closes.
@@ -512,11 +518,42 @@ func (r *proxyRoute) logMFPlaybackFailure(message string) {
 var serverNotFoundLogged atomic.Bool
 
 func (r *proxyRoute) takeHeadRest() io.ReadCloser {
+	return r.resumeHead(-1)
+}
+
+type continuedBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *continuedBody) Close() error {
+	b.cancel()
+	return b.ReadCloser.Close()
+}
+
+// Keep a slow CDN response across adjacent Media Foundation range requests.
+// A seek, release or cancelled reader must not leave a second download running.
+func (r *proxyRoute) resumeHead(pos int64) io.ReadCloser {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	b := r.headRest
+	body, at := r.headRest, r.headRestAt
 	r.headRest = nil
-	return b
+	r.mu.Unlock()
+	if body != nil && pos >= 0 && at != pos {
+		body.Close()
+		return nil
+	}
+	return body
+}
+
+func (r *proxyRoute) keepHead(body io.ReadCloser, pos int64) {
+	r.mu.Lock()
+	if r.ctx.Err() == nil && pos < r.headTotal && r.headRest == nil {
+		r.headRest, r.headRestAt = body, pos
+		r.mu.Unlock()
+		return
+	}
+	r.mu.Unlock()
+	body.Close()
 }
 
 func (r *proxyRoute) dropHeadRest() {
@@ -1804,7 +1841,9 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 			// Native live playback sniffs this response and keeps reading it
 			// after detecting TS or FLV. A one-byte range prevents both.
 			if !candWantManifest {
-				if vod {
+				if vod && opts.preloadHead {
+					req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", vodHeadCacheSize-1))
+				} else if vod {
 					req.Header.Set("Range", "bytes=0-")
 				} else if route.passthrough {
 					req.Header.Set("Range", "bytes=0-0")
@@ -1828,7 +1867,11 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 				rDetach()
 				rCancel()
 				pStop()
-				lastErr = fmt.Errorf("media: HTTP %d", status)
+				if status == http.StatusForbidden {
+					lastErr = ErrSourceForbidden
+				} else {
+					lastErr = fmt.Errorf("media: HTTP %d", status)
+				}
 				if !isRetryablePreflightStatus(status) || ctx.Err() != nil {
 					break
 				}
@@ -1968,7 +2011,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 			}
 			noHeadCache := opts.SourceReader || os.Getenv("MYDOUYIN_NO_HEAD_CACHE") == "1"
 			canMP4Split := opts.SplitMP4Audio && splitAudioSupported && !route.passthrough && !noHeadCache &&
-				resp.StatusCode == http.StatusPartialContent && wholeResponse(resp) && resp.Header.Get("Content-Encoding") == ""
+				resp.StatusCode == http.StatusPartialContent && (wholeResponse(resp) || opts.preloadHead) && resp.Header.Get("Content-Encoding") == ""
 			tryMP4Split := canMP4Split && ext == ".mp4"
 			probeTail := resp.StatusCode == http.StatusOK && resp.ContentLength > vodHeadCacheSize && !noHeadCache &&
 				resp.Header.Get("Content-Encoding") == "" && net.ParseIP(resp.Request.URL.Hostname()).IsLoopback()
@@ -1987,7 +2030,14 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 						ext = ".mp4"
 						tryMP4Split = canMP4Split
 					}
-					if tryMP4Split {
+					// A seek near a block's end waits for its prefix. If that alone can
+					// exhaust splitMute, keep audio and video on the same reader (#522).
+					block := min(int64(mp4SplitBlock), total-int64(len(head)))
+					route.slowMP4 = tryMP4Split && block > 0 && headTook*time.Duration(block) > splitMute*time.Duration(len(head))
+					if route.slowMP4 {
+						tryMP4Split = false
+					}
+					if tryMP4Split && !opts.preloadHead {
 						_, head = mp4ProgressiveMoov(head, uint64(total), headReader, preflightReach(probeCtx, len(head), headTook))
 					}
 					route.headData = head
@@ -2000,8 +2050,8 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 					if finalURL := resp.Request.URL.String(); finalURL != "" {
 						route.setSource(finalURL)
 					}
-					if int64(len(head)) < total && wholeResponse(resp) && detach() {
-						route.headRest = resp.Body
+					if !opts.preloadHead && int64(len(head)) < total && wholeResponse(resp) && detach() {
+						route.headRest, route.headRestAt = resp.Body, int64(len(head))
 					}
 				}
 				if route.headRest == nil {
@@ -2106,7 +2156,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 				resp.Body.Close()
 			}
 		}
-		if route.headRest != nil {
+		if route.headRest != nil || route.slowMP4 {
 			context.AfterFunc(routeCtx, route.dropHeadRest)
 		}
 		if route.liveRest != nil {
@@ -3014,12 +3064,19 @@ func (p *streamProxy) serveVODCached(
 			continue
 		}
 
-		if pos == headLen {
-			if rest := route.takeHeadRest(); rest != nil {
+		if pos == headLen || route.slowMP4 {
+			if rest := route.resumeHead(pos); rest != nil {
 				*restState, *tailFirst = "used", time.Since(t0)
 				ensureHeaders()
-				streamAndCache(rest, &pos, end, fromRest)
-				_ = rest.Close()
+				stop := context.AfterFunc(r.Context(), func() { rest.Close() })
+				complete := streamAndCache(rest, &pos, end, fromRest)
+				if stop() {
+					if complete && route.slowMP4 {
+						route.keepHead(rest, pos)
+					} else {
+						rest.Close()
+					}
+				}
 				if pos > end || r.Context().Err() != nil {
 					return true
 				}
@@ -3029,10 +3086,17 @@ func (p *streamProxy) serveVODCached(
 		}
 
 		holeEnd := route.vodCache.nextHoleEnd(pos, end)
-		reqCtx, cancel := context.WithCancel(r.Context())
-		stop := context.AfterFunc(route.ctx, cancel)
+		// A bounded preload has no open response. Re-establish sequential
+		// reading when playback crosses its prefix, never for random seeks.
+		resume := route.slowMP4 && pos == headLen && holeEnd == end && end < route.headTotal-1
+		span := fmt.Sprintf("bytes=%d-%d", pos, holeEnd)
+		if resume {
+			span = fmt.Sprintf("bytes=%d-", pos)
+		}
+		reqCtx, cancel := context.WithCancel(route.ctx)
+		stop := context.AfterFunc(r.Context(), cancel)
 		resp, err := route.fetchRoot(reqCtx, http.MethodGet, http.Header{
-			"Range": {fmt.Sprintf("bytes=%d-%d", pos, holeEnd)},
+			"Range": {span},
 		})
 		if err != nil {
 			stop()
@@ -3043,7 +3107,7 @@ func (p *streamProxy) serveVODCached(
 			return true
 		}
 		*tailFirst = time.Since(t0)
-		if route.tailProbed {
+		if route.tailProbed || resume {
 			start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
 			VideoDiagf("proxy relay HTTP %d requested=%d-%d returned=%d-%d total=%d", resp.StatusCode, pos, holeEnd, start, end, total)
 			if resp.StatusCode != http.StatusPartialContent || !ok || start != pos || total != route.headTotal || end >= total || resp.Header.Get("Content-Encoding") != "" {
@@ -3055,14 +3119,18 @@ func (p *streamProxy) serveVODCached(
 				}
 				return true
 			}
+			resume = resume && end == total-1
 			holeEnd = min(holeEnd, end)
 		}
 		switch resp.StatusCode {
 		case http.StatusPartialContent:
 			ensureHeaders()
 			ok := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
+			if stop() && ok && resume {
+				route.keepHead(&continuedBody{resp.Body, cancel}, pos)
+				return true
+			}
 			_ = resp.Body.Close()
-			stop()
 			cancel()
 			if !ok {
 				return true

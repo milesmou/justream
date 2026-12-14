@@ -983,10 +983,22 @@ func (m *liveMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest) 
 		headers["Referer"] = plan.Referer
 	}
 
-	proxiedURL, err := scope.Stream(ctx, streamURL, media.StreamOptions{
-		Headers: headers,
-		Client:  newLiveStreamClient(m, p),
-	}, false)
+	opts := media.StreamOptions{Headers: headers, Client: newLiveStreamClient(m, p)}
+	var proxiedURL string
+	if p == live.PlatformBili && lineID == "" && len(plan.Lines) > 1 {
+		urls := make([]string, len(plan.Lines))
+		for i, line := range plan.Lines {
+			urls[i] = line.URL
+		}
+		var picked int
+		proxiedURL, picked, err = openBiliLiveStream(ctx, scope, urls, opts)
+		if err == nil && picked != 0 {
+			plan.Lines[0].Active = false
+			plan.Lines[picked].Active = true
+		}
+	} else {
+		proxiedURL, err = scope.Stream(ctx, streamURL, opts, false)
+	}
 	if err != nil {
 		return PlaySession{}, ErrUpstream(err)
 	}

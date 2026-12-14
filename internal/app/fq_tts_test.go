@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/fq"
 	"douyin/internal/fq/tts"
@@ -215,6 +216,15 @@ func TestFQTTSReaderPlaybackControlsHighlightAndAutoAdvance(t *testing.T) {
 	curP.mu.Lock()
 	if curP.speed != 1.25 || !curP.preservesPitch {
 		t.Errorf("player speed=%v preservesPitch=%v, want 1.25/true", curP.speed, curP.preservesPitch)
+	}
+	curP.mu.Unlock()
+
+	a.setVolume(.5, false)
+	a.volumeStepPct = 3
+	tt.Key(ui.Shift, ui.KeyMinus)
+	curP.mu.Lock()
+	if curP.volume != .47 {
+		t.Errorf("TTS volume after 3%% step = %g", curP.volume)
 	}
 	curP.mu.Unlock()
 

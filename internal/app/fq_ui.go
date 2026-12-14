@@ -1665,7 +1665,25 @@ func (a *app) fqSettingsSection(
 	seg func(string, string, string, []string, func(string)),
 	disclosure func(key, title, note, pill string, pillOK bool, open *bool, body func()),
 ) {
+	choose := func(key, label, current string, choices []fqChoice, pick func(string)) {
+		labels := make([]string, len(choices))
+		selected := choices[0].label
+		for i, option := range choices {
+			labels[i] = option.label
+			if option.value == current {
+				selected = option.label
+			}
+		}
+		seg(key, label, selected, labels, func(picked string) {
+			if i := slices.Index(labels, picked); i >= 0 {
+				pick(choices[i].value)
+			}
+		})
+	}
 	group("番茄小说", func() {
+		row("正文字体", "跟随界面或使用本机中文字体", func() {
+			choose("fqReaderFont", "正文字体", a.fqReaderFont, fqReaderFonts, func(v string) { a.fqReaderFont = v })
+		})
 		row("默认字号", "小说正文阅读字号（13～32 px）", func() {
 			v := float64(a.fqFontSizeValue())
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -1694,52 +1712,16 @@ func (a *app) fqSettingsSection(
 			})
 		})
 		row("阅读纸张主题", "阅读器背景与配色方案", func() {
-			labels := make([]string, len(fqPaperThemes))
-			cur := fqPaperThemes[0].label
-			curVal := a.fqPaperThemeValue()
-			for i, pt := range fqPaperThemes {
-				labels[i] = pt.label
-				if pt.value == curVal {
-					cur = pt.label
-				}
-			}
-			seg("fqPaperTheme", "阅读纸张主题选择", cur, labels, func(picked string) {
-				if idx := slices.Index(labels, picked); idx >= 0 {
-					a.fqPaperTheme = fqPaperThemes[idx].value
-				}
-			})
+			choose("fqPaperTheme", "阅读纸张主题选择", a.fqPaperThemeValue(), fqPaperThemes, func(v string) { a.fqPaperTheme = v })
 		})
 		row("翻页模式", "正文阅读时的浏览方式", func() {
-			labels := make([]string, len(fqPageModes))
-			cur := fqPageModes[0].label
-			curVal := a.fqPageModeValue()
-			for i, pm := range fqPageModes {
-				labels[i] = pm.label
-				if pm.value == curVal {
-					cur = pm.label
-				}
-			}
-			seg("fqPageMode", "翻页模式选择", cur, labels, func(picked string) {
-				if idx := slices.Index(labels, picked); idx >= 0 {
-					a.fqReaderSetPageMode(fqPageModes[idx].value)
-				}
-			})
+			choose("fqPageMode", "翻页模式选择", a.fqPageModeValue(), fqPageModes, a.fqReaderSetPageMode)
+		})
+		row("翻页动画", "单页翻页和双页阅读时生效", func() {
+			choose("fqPageAnimation", "翻页动画", a.fqPageAnimation, fqPageAnimations, func(v string) { a.fqPageAnimation = v })
 		})
 		row("点击翻页", "翻页或双页模式下点击正文与左右滑动翻页（开启时停用正文划词）", func() {
-			labels := make([]string, len(fqTapTurnModes))
-			cur := fqTapTurnModes[0].label
-			curVal := a.fqTapTurnValue()
-			for i, tm := range fqTapTurnModes {
-				labels[i] = tm.label
-				if tm.value == curVal {
-					cur = tm.label
-				}
-			}
-			seg("fqTapTurn", "点击翻页选择", cur, labels, func(picked string) {
-				if idx := slices.Index(labels, picked); idx >= 0 {
-					a.fqSetTapTurn(fqTapTurnModes[idx].value)
-				}
-			})
+			choose("fqTapTurn", "点击翻页选择", a.fqTapTurnValue(), fqTapTurnModes, a.fqSetTapTurn)
 		})
 		cacheNote := "目录与已解锁章节的本地 LRU 缓存上限，设为关闭则不写入磁盘"
 		if a.fq != nil && a.fq.svc != nil {

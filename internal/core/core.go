@@ -82,6 +82,9 @@ type Core struct {
 	mu            sync.Mutex
 	sessions      []*PlayScope // newest last
 	activeSession string       // TV currently rendering this scope
+
+	diagMu       sync.RWMutex
+	diagSnapshot DiagnosticsSnapshot
 }
 
 // keepSessions is how many play sessions keep their streams: the one

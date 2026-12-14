@@ -655,6 +655,7 @@ func (c *Client) SearchSites(ctx context.Context, sites []Site, keyword string, 
 	var wg sync.WaitGroup
 	var cbMu sync.Mutex
 	spiders := c.companionReady()
+	android := c.androidSpider()
 	for i, s := range sites {
 		if !s.CanSearch() || s.Type == SiteSpider && !spiders {
 			continue
@@ -664,13 +665,16 @@ func (c *Client) SearchSites(ctx context.Context, sites []Site, keyword string, 
 		go func(i int, s Site) {
 			defer wg.Done()
 			hit := SearchHit{SiteKey: s.Key, SiteName: s.Name}
-			if s.Type == SiteSpider {
+			if s.Type == SiteSpider && android == nil {
 				// Start the JVM outside the per-site budget; errors surface below.
 				_, _ = c.StartCompanion(ctx)
 			}
 			select {
 			case sem <- struct{}{}:
 				timeout := defaultSiteTimeout
+				if s.Type == SiteSpider && android != nil && !android.online() {
+					timeout = androidCallLimit
+				}
 				if s.Timeout > 0 {
 					timeout = time.Duration(s.Timeout) * time.Second
 				}
@@ -1480,7 +1484,7 @@ func parseJSONResult(site Site, data []byte) (*result, error) {
 			Action: action,
 			Folder: strings.EqualFold(tag, "folder"),
 		})
-		r.routes = append(r.routes, parseRoutes(string(v.PlayFrom), string(v.PlayURL)))
+		r.routes = append(r.routes, parseRoutes(string(v.PlayFrom), string(v.PlayURL), site.Type == SiteSpider))
 	}
 	return r, nil
 }
@@ -1572,16 +1576,24 @@ func parseXMLResult(site Site, data []byte) (*result, error) {
 
 // parseRoutes splits vod_play_from / vod_play_url ("$$$" routes, "#"
 // episodes, "name$url" pairs).
-func parseRoutes(from, urls string) []PlayRoute {
-	if strings.TrimSpace(urls) == "" {
+func parseRoutes(from, urls string, spider bool) []PlayRoute {
+	if urls == "" && (!spider || from == "") {
 		return nil
 	}
-	flags := strings.Split(from, "$$$")
+	flags, parts := strings.Split(from, "$$$"), strings.Split(urls, "$$$")
 	var routes []PlayRoute
-	for i, part := range strings.Split(urls, "$$$") {
+	for i := range max(len(flags), len(parts)) {
 		flag := ""
 		if i < len(flags) {
 			flag = strings.TrimSpace(flags[i])
+		}
+		var eps []Episode
+		if i < len(parts) {
+			eps = parseEpisodes(parts[i])
+		}
+		// A T3 spider can advertise a drive before login unlocks its files.
+		if len(eps) == 0 && (!spider || flag == "") {
+			continue
 		}
 		if flag == "" {
 			if strings.TrimSpace(from) == "" && i == 0 {
@@ -1590,9 +1602,7 @@ func parseRoutes(from, urls string) []PlayRoute {
 				flag = fmt.Sprintf("线路%d", i+1)
 			}
 		}
-		if eps := parseEpisodes(part); len(eps) > 0 {
-			routes = append(routes, PlayRoute{Flag: flag, Episodes: eps})
-		}
+		routes = append(routes, PlayRoute{Flag: flag, Episodes: eps})
 	}
 	return routes
 }

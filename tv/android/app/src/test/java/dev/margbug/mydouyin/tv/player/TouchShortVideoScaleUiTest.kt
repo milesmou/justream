@@ -218,10 +218,17 @@ class TouchShortVideoScaleUiTest {
         composeRule.runOnIdle {
             pb.prepareEpisodeSwitch()
             pb.onVideoSize(VideoSize(1920, 1080))
-            pb.applyOpenedState(first.copy(sessionId = "next", currentEpisodeIndex = 1), request)
+            pb.applyOpenedState(first.copy(sessionId = "next", currentEpisodeIndex = 1), request.copy(episodeIndex = 1))
         }
         expect(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
         composeRule.runOnIdle { pb.onVideoSize(VideoSize(1920, 1080)) }
+        expect(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+        val other = first.copy(sessionId = "other", id = "hg-scale-2")
+        composeRule.runOnIdle {
+            pb.prepareSwitch(MediaCard(other.source, other.id))
+            pb.applyOpenedState(other, request.copy(id = other.id))
+            pb.onVideoSize(VideoSize(1920, 1080))
+        }
         expect(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         composeRule.runOnIdle {
             pb.applyOpenedState(first.copy(sessionId = "vertical"), request)

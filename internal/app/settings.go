@@ -40,7 +40,7 @@ type settings struct {
 	SkipLive              bool          `json:"skipLive,omitempty"`
 	SkipAds               bool          `json:"skipAds,omitempty"`        // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
 	AllowAdSources        bool          `json:"allowAdSources,omitempty"` // 允许含水印广告的源（默认关闭）
-	LoudnessNorm          bool          `json:"loudnessNorm,omitempty"` // 音量均衡
+	LoudnessNorm          bool          `json:"loudnessNorm,omitempty"`   // 音量均衡
 	Danmaku               bool          `json:"danmaku"`
 	DanmakuSpeed          float64       `json:"danmakuSpeed,omitempty"`
 	DanmakuSize           float32       `json:"danmakuSize,omitempty"`
@@ -59,8 +59,9 @@ type settings struct {
 	DouyinDefaultSpeed    float64       `json:"douyinDefaultSpeed,omitempty"` // 抖音全局默认倍速 (#576); 0 = 记住上次
 	BiliAudioQuality      string        `json:"biliAudioQuality,omitempty"`
 	BiliDefaultSpeed      float64       `json:"biliDefaultSpeed,omitempty"` // B 站全局默认倍速 (#576); 0 = 记住上次
-	SpeedStep             float64       `json:"speedStep,omitempty"`        // 调速步进 of the speed keys
-	BoostRate             float64       `json:"boostRate,omitempty"`        // 长按前进倍速 while → is held (#518)
+	VolumeStepPercent     int           `json:"volumeStepPercent,omitempty"`
+	SpeedStep             float64       `json:"speedStep,omitempty"` // 调速步进 of the speed keys
+	BoostRate             float64       `json:"boostRate,omitempty"` // 长按前进倍速 while → is held (#518)
 	Muted                 bool          `json:"muted"`
 	AutoUpdate            bool          `json:"autoUpdate"`
 	Theme                 string        `json:"theme,omitempty"` // "", "light", or "dark"
@@ -139,6 +140,8 @@ type settings struct {
 	FQLineHeight         int    `json:"fqLineHeight,omitempty"` // line-height percent 130..240 (1.30..2.40); 0 for default 175
 	FQPageWidth          int    `json:"fqPageWidth,omitempty"`
 	FQPaperTheme         string `json:"fqPaperTheme,omitempty"` // "", "follow", "paper", "sepia", "green", "night"
+	FQReaderFont         string `json:"fqReaderFont,omitempty"`
+	FQPageAnimation      string `json:"fqPageAnimation,omitempty"`
 	FQPageMode           string `json:"fqPageMode,omitempty"`
 	FQSpineStyle         string `json:"fqSpineStyle,omitempty"`
 	FQTapTurn            string `json:"fqTapTurn,omitempty"`
@@ -154,8 +157,9 @@ type settings struct {
 
 	// KeyBindings are the shortcuts bound to other keys than their defaults,
 	// by keyAction id, as "speedUp": "Shift+Period"; "" for none.
-	KeyBindings map[string]string `json:"keyBindings,omitempty"`
-	HiddenDMs   hiddenDMs         `json:"hiddenDMs,omitempty"`
+	KeyBindings     map[string]string      `json:"keyBindings,omitempty"`
+	HiddenDMs       hiddenDMs              `json:"hiddenDMs,omitempty"`
+	DMNotifications dmNotificationSettings `json:"dmNotifications"`
 
 	// ModeSpeeds are each mode's speed by appMode.String, 1x left out (#217).
 	// nil, as written before, plays every mode at PlaybackSpeed.
@@ -226,6 +230,7 @@ func (s settings) equal(other settings) bool {
 		maps.Equal(s.ModeSpeeds, other.ModeSpeeds) &&
 		slices.Equal(s.PluginMarketURLs, other.PluginMarketURLs) &&
 		s.PluginAutoUpdate == other.PluginAutoUpdate &&
+		s.VolumeStepPercent == other.VolumeStepPercent &&
 		s.SpeedStep == other.SpeedStep &&
 		normalizeBoostRate(s.BoostRate) == normalizeBoostRate(other.BoostRate) &&
 		s.Muted == other.Muted &&
@@ -297,6 +302,7 @@ func (s settings) equal(other settings) bool {
 		clampFQLineHeightPct(s.FQLineHeight) == clampFQLineHeightPct(other.FQLineHeight) &&
 		clampFQPageWidth(s.FQPageWidth) == clampFQPageWidth(other.FQPageWidth) &&
 		normalizeFQPaperTheme(s.FQPaperTheme) == normalizeFQPaperTheme(other.FQPaperTheme) &&
+		s.FQReaderFont == other.FQReaderFont && s.FQPageAnimation == other.FQPageAnimation &&
 		normalizeFQPageMode(s.FQPageMode) == normalizeFQPageMode(other.FQPageMode) &&
 		normalizeFQSpineStyle(s.FQSpineStyle) == normalizeFQSpineStyle(other.FQSpineStyle) &&
 		normalizeFQTapTurn(s.FQTapTurn) == normalizeFQTapTurn(other.FQTapTurn) &&
@@ -309,6 +315,7 @@ func (s settings) equal(other settings) bool {
 		strings.TrimSpace(s.FQSidecarChapterPath) == strings.TrimSpace(other.FQSidecarChapterPath) &&
 		eqFQTTSSettings(s.FQTTS, other.FQTTS) &&
 		maps.Equal(s.KeyBindings, other.KeyBindings) &&
+		s.DMNotifications == other.DMNotifications &&
 		maps.EqualFunc(s.HiddenDMs, other.HiddenDMs, maps.Equal[map[string]int64, map[string]int64])
 }
 
@@ -660,9 +667,12 @@ func (a *app) loadSettings(file string) {
 	}
 	a.settingsSave.boostRate = normalizeBoostRate(s.BoostRate)
 	a.applyRate()
+	a.volumeStepPct = s.VolumeStepPercent
 	a.speedStep = s.SpeedStep
 	a.setKeyBindings(resolveKeys(s.KeyBindings))
 	a.hiddenDMs = s.HiddenDMs
+	a.dmPrefs = s.DMNotifications
+	a.dmPrefs.normalize()
 	a.subtitlesOff = s.Subtitles != nil && !*s.Subtitles
 	a.subTranslateOff = s.SubTranslate != nil && !*s.SubTranslate
 	a.subSize = s.SubtitleSize
@@ -711,6 +721,8 @@ func (a *app) loadSettings(file string) {
 	a.fqLineHeightPct = clampFQLineHeightPct(s.FQLineHeight)
 	a.fqPageWidth = clampFQPageWidth(s.FQPageWidth)
 	a.fqPaperTheme = normalizeFQPaperTheme(s.FQPaperTheme)
+	a.fqReaderFont = fqChoiceValue(fqReaderFonts, s.FQReaderFont)
+	a.fqPageAnimation = fqChoiceValue(fqPageAnimations, s.FQPageAnimation)
 	a.fqPageMode = normalizeFQPageMode(s.FQPageMode)
 	a.fqSpineStyle = normalizeFQSpineStyle(s.FQSpineStyle)
 	a.fqTapTurn = normalizeFQTapTurn(s.FQTapTurn)
@@ -738,6 +750,9 @@ func (a *app) loadSettings(file string) {
 	a.settingsSave.setUnknown(unknown)
 	a.settingsSave.setLoadBlocked(loadBlocked, file)
 	a.settingsFile, a.saved = file, a.current()
+	if a.win != nil {
+		a.syncDMWatch()
+	}
 	a.syncTray()
 }
 
@@ -828,6 +843,7 @@ func (a *app) current() settings {
 		BiliDefaultSpeed:      a.defaultSpeedOf(modeBili),
 		BiliAudioQuality:      bili.NormalizeAudioTier(a.biliAudioQuality),
 		ModeSpeeds:            a.modeSpeeds(),
+		VolumeStepPercent:     a.volumeStep(),
 		SpeedStep:             a.playSpeedStep(),
 		BoostRate:             onOff(boostRate == defaultBoostRate, 0, boostRate),
 		Muted:                 a.muted,
@@ -890,6 +906,7 @@ func (a *app) current() settings {
 		Lang:                  uiLang(),
 		KeyBindings:           a.keyOverrides,
 		HiddenDMs:             a.hiddenDMs,
+		DMNotifications:       a.dmPrefs.withDefaults(),
 
 		BiliGridDensity:        normalizeBiliGridDensity(a.biliGridDensity),
 		BiliDynamicGridDensity: onOff(dynamicDensity == "medium", "", dynamicDensity),
@@ -907,6 +924,8 @@ func (a *app) current() settings {
 		FQLineHeight:         onOff(fqLine == fqDefaultLineHeightPct, 0, fqLine),
 		FQPageWidth:          onOff(fqWidth == fqDefaultPageWidth, 0, fqWidth),
 		FQPaperTheme:         onOff(fqTheme == fqDefaultPaperTheme, "", fqTheme),
+		FQReaderFont:         a.fqReaderFont,
+		FQPageAnimation:      a.fqPageAnimation,
 		FQPageMode:           onOff(fqMode == fqDefaultPageMode, "", fqMode),
 		FQSpineStyle:         onOff(fqSpineStyle == fqDefaultSpineStyle, "", fqSpineStyle),
 		FQTapTurn:            onOff(fqTapTurn == fqDefaultTapTurn, "", fqTapTurn),
@@ -1884,6 +1903,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 	case modeDouyin:
 		a.settingsModeCard(s, modeDouyin, "抖音（MyDouyin）", isCurrent, collapsible, func() {
 			a.douyinAccountRow(c, s.row)
+			a.dmNotificationRows(s)
 			s.row("抖音启动页", "进入抖音时优先打开的页面，下次启动生效", func() {
 				labels, cur := make([]string, len(launchPages)), launchPages[0].label
 				for i, l := range launchPages {
@@ -2219,6 +2239,15 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 			if ui.Switch(c.Key("loudnessNorm"), &on).Label(tl("音量均衡开关")).Changed() {
 				a.setLoudnessNorm(on)
 			}
+		})
+		s.row("音量步进", "每次按音量快捷键增减的百分比，不影响滚轮", func() {
+			step := float64(a.volumeStep())
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				if ui.Slider(c.Key("volumeStep"), &step, 1, maxVolumeStep).Step(1).Width(150).Label(tl("音量快捷键步进")).Changed() {
+					a.volumeStepPct = int(step)
+				}
+				ui.Text(c, fmt.Sprintf("%d%%", a.volumeStep())).FontSize(13).TextColor(pal.muted).Width(36)
+			})
 		})
 		s.row("调速步进", "按 [ / ] 快捷键增减倍速的幅度", func() {
 			labels := make([]string, len(speedSteps))
@@ -2682,6 +2711,75 @@ func (a *app) settingsAboutBody(s *settingsUI) {
 	})
 }
 
+type dmNotificationSettings struct {
+	Enabled bool   `json:"enabled"`
+	Quiet   bool   `json:"quiet"`
+	Start   string `json:"start"`
+	End     string `json:"end"`
+}
+
+func (p dmNotificationSettings) withDefaults() dmNotificationSettings {
+	if p.Start == "" {
+		p.Start = "23:00"
+	}
+	if p.End == "" {
+		p.End = "08:00"
+	}
+	return p
+}
+
+func (p *dmNotificationSettings) normalize() {
+	if _, err := time.Parse("15:04", p.Start); err != nil || len(p.Start) != 5 {
+		p.Start = ""
+	}
+	if _, err := time.Parse("15:04", p.End); err != nil || len(p.End) != 5 {
+		p.End = ""
+	}
+	*p = p.withDefaults()
+}
+
+func (p dmNotificationSettings) quietAt(now time.Time) bool {
+	if !p.Quiet || p.Start == p.End {
+		return false
+	}
+	t := now.Format("15:04")
+	if p.Start < p.End {
+		return p.Start <= t && t < p.End
+	}
+	return t >= p.Start || t < p.End
+}
+
+func (a *app) dmNotificationRows(s *settingsUI) {
+	c, p := s.c, &a.dmPrefs
+	s.row("抖音私信桌面通知", "未在前台查看该会话时，显示新消息预览和托盘未读提示", func() {
+		if ui.Switch(c.Key("dmNotifications"), &p.Enabled).Label(tl("抖音私信桌面通知开关")).Changed() {
+			a.syncDMWatch()
+		}
+	})
+	if !p.Enabled {
+		return
+	}
+	s.row("私信免打扰时段", "仅保留托盘未读提示，不弹出桌面通知", func() {
+		ui.Switch(c.Key("dmQuiet"), &p.Quiet).Label(tl("私信免打扰开关"))
+	})
+	if !p.Quiet {
+		return
+	}
+	s.row("免打扰时间", "按本地时间，可跨午夜。起止时间相同时不静音", func() {
+		input := func(key, label string, value *string) {
+			t, _ := time.Parse("15:04", *value)
+			if ui.TimeInput(c.Key(key), &t).Label(tl(label)).Changed() {
+				*value = t.Format("15:04")
+			}
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+			input("dmQuietStart", "免打扰开始时间", &p.Start)
+			ui.Text(c, "–").TextColor(pal.muted)
+			input("dmQuietEnd", "免打扰结束时间", &p.End)
+		})
+	})
+}
+
 func (a *app) douyinAccountState() (signedIn bool, name string) {
 	if !a.isTikTok() {
 		return a.signedIn, a.me.Name
@@ -2956,6 +3054,9 @@ func (a *app) updateRows(c *ui.Context, row func(string, string, func())) {
 				if ui.Button(c.Key("diag-copy"), tl("复制")).Clicked() {
 					a.copyDiagnostics()
 				}
+				if ui.Button(c.Key("diag-issue"), tl("一键反馈")).Clicked() {
+					a.openFeedbackIssue()
+				}
 			})
 		})
 	}
@@ -2986,25 +3087,34 @@ func (a *app) updateRows(c *ui.Context, row func(string, string, func())) {
 		status = "已是最新版本"
 	}
 	row(version, status, func() {
-		if u.ready {
-			if ui.Button(c.Key("relaunch"), tl("立即重启")).Clicked() {
-				a.relaunchUpdated()
+		checkBtn := func() {
+			b := ui.Button(c.Key("check"), tl("检查更新"))
+			if u.checking || u.busy {
+				b.Disabled(true)
+			} else if b.Clicked() {
+				a.checkUpdate(true)
 			}
+		}
+		if u.ready {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				checkBtn()
+				if ui.Button(c.Key("relaunch"), tl("立即重启")).Clicked() {
+					a.relaunchUpdated()
+				}
+			})
 			return
 		}
 		if u.found != nil && !u.busy {
-			if ui.Button(c.Key("install"), tl("查看更新")).Clicked() {
-				a.settingsOpen = false
-				u.dialogOpen = true
-			}
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				checkBtn()
+				if ui.Button(c.Key("install"), tl("查看更新")).Clicked() {
+					a.settingsOpen = false
+					a.openUpdateDialog()
+				}
+			})
 			return
 		}
-		b := ui.Button(c.Key("check"), tl("检查更新"))
-		if u.checking || u.busy {
-			b.Disabled(true)
-		} else if b.Clicked() {
-			a.checkUpdate(true)
-		}
+		checkBtn()
 	})
 	row("自动检查更新", "启动时及每 6 小时", func() {
 		ui.Switch(c.Key("autoUpdate"), &u.auto).Label(tl("自动检查更新"))

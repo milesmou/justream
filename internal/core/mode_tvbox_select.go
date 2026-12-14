@@ -71,6 +71,24 @@ func (t *tvboxMode) selectHome(ctx context.Context, cfg *tvbox.LoadedConfig, wan
 			site, home, err = t.raceHomes(ctx, cfg, alternatives)
 		}
 	}
+	// A local T3 site can be discovered but still fail to initialise. Match the
+	// upstream fallback by trying the remaining visible sites before giving up.
+	if err != nil && !pinned && want == "" && site.Type == tvbox.SiteSpider {
+		ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
+		defer cancel()
+		for _, next := range t.availableSites(cfg) {
+			if next.Key == site.Key {
+				continue
+			}
+			if h, nextErr := t.home(ctx, cfg, next); nextErr == nil {
+				site, home, err = next, h, nil
+				break
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		return site, nil, ctx.Err()
 	}

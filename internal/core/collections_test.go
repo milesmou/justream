@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"testing"
@@ -116,8 +117,38 @@ func TestBiliMineCollectionPlayback(t *testing.T) {
 	if len(cards) != 2 || cards[0].ID != "ugc_season:42" || cards[1].ID != "fav_folder:42" || cards[0].Author != "UP" || cards[0].TotalEpisodes != 3 {
 		t.Fatalf("cards: %+v", cards)
 	}
-	checkCollectionPlayback(t, c, cards[0], []string{"BV1", "BV2", "BV3"})
-	checkCollectionPlayback(t, c, cards[1], []string{"BV1", "BV2"})
+	var tab FeedPage
+	call(t, c, "GET", biliMineCollectionsPath, nil, &tab)
+	if len(tab.Items) != 2 || tab.Items[0].ID != cards[0].ID || tab.Items[1].ID != cards[1].ID || len(tab.Shelves) != 0 {
+		t.Fatalf("collections tab: %+v", tab)
+	}
+	checkCollectionPlayback(t, c, tab.Items[0], []string{"BV1", "BV2", "BV3"})
+	checkCollectionPlayback(t, c, tab.Items[1], []string{"BV1", "BV2"})
+}
+
+const biliMineCollectionsPath = "/api/v1/modes/bili/feed?channel=mine&filter=tab%3Dcollections"
+
+type emptyCollectionBili struct {
+	collectionBili
+	err error
+}
+
+func (a *emptyCollectionBili) CollectedFolders(context.Context) ([]bili.Collection, error) {
+	return nil, a.err
+}
+
+func TestBiliMineCollectionsEmptyAndFailed(t *testing.T) {
+	a := &emptyCollectionBili{}
+	swap(t, &newBiliService, func(bili.Config) tvBiliService { return a })
+	c := startCore(t, Config{})
+	var page FeedPage
+	if status := call(t, c, "GET", biliMineCollectionsPath, nil, &page); status != http.StatusOK || len(page.Items) != 0 || len(page.Shelves) != 0 {
+		t.Fatalf("empty collections: %d %+v", status, page)
+	}
+	a.err = context.DeadlineExceeded
+	if status := call(t, c, "GET", biliMineCollectionsPath, nil, nil); status < http.StatusBadRequest {
+		t.Fatalf("collection failure returned %d", status)
+	}
 }
 
 func checkCollectionPlayback(t *testing.T, c *Core, card MediaCard, ids []string) {

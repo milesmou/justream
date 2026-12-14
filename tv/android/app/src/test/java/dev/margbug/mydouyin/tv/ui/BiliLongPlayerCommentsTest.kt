@@ -1,17 +1,31 @@
 package dev.margbug.mydouyin.tv.ui
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Comment
 import dev.margbug.mydouyin.tv.core.CommentPage
+import dev.margbug.mydouyin.tv.core.CommentReply
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
@@ -67,6 +81,11 @@ class BiliLongPlayerCommentsTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl ?: return MockResponse().setResponseCode(404)
                 return when (url.encodedPath) {
+                    "/api/v1/modes/douyin/comments" -> {
+                        val page = if (url.queryParameter("id") == "empty") CommentPage() else
+                            CommentPage(listOf(Comment("short", text = "短视频评论")))
+                        MockResponse().setBody(CoreJson.encodeToString(page))
+                    }
                     "/api/v1/modes/bili/comments" -> {
                         val id = url.queryParameter("id").orEmpty()
                         val cursor = url.queryParameter("cursor").orEmpty()
@@ -74,7 +93,10 @@ class BiliLongPlayerCommentsTest {
                         val page = if (cursor.isEmpty()) {
                             CommentPage(
                                 items = listOf(
-                                    Comment(id = "$id-1", author = "热评一号", text = "热评内容-$id-1", timeText = "2026-12-11 10:00", likeCount = 120, replyCount = 5),
+                                    Comment(
+                                        id = "$id-1", author = "热评一号", text = "热评内容-$id-1", timeText = "2026-12-11 10:00",
+                                        likeCount = 120, replyCount = 5, replies = listOf(CommentReply("观众", "说得对")),
+                                    ),
                                     Comment(id = "$id-2", author = "热评二号", text = "热评内容-$id-2", timeText = "2026-12-11 10:05", likeCount = 88, replyCount = 2),
                                 ),
                                 nextCursor = "next-$id-2",
@@ -250,6 +272,8 @@ class BiliLongPlayerCommentsTest {
         pumpFrames()
 
         assertEquals(listOf("ep101" to "", "ep101" to "next-ep101-2"), commentRequests.toList())
+        composeRule.onNodeWithText("复制全部评论").assertDoesNotExist()
+        composeRule.onNodeWithText("复制").assertDoesNotExist()
         composeRule.onNodeWithText("热评内容-ep101-1").assertExists()
         composeRule.onNodeWithText("第二页评论-ep101").assertExists()
 
@@ -272,6 +296,70 @@ class BiliLongPlayerCommentsTest {
         pumpFrames()
         composeRule.onNodeWithText("热评内容-ep102-1").assertExists()
         assertFalse(vm.comments?.load?.valueOrNull?.items.orEmpty().any { it.id.startsWith("ep101-") })
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h844dp-port-xhdpi")
+    fun touchCopiesSingleCommentAndLoadedPagesWithOnlyExpandedReplies() {
+        val vm = createReadyVm()
+        val session = PlaySession(
+            sessionId = "copy", source = Mode.BILI, id = "BV123", streamUrl = server.url("/video.mp4").toString(),
+            actions = PlayActions(commentCount = 12),
+        )
+        composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        composeRule.runOnIdle {
+            vm.intent(UiIntent.PlayLong(live = false))
+            vm.playback.applyOpenedState(session, PlayRequest(Mode.BILI, session.id), startAtSec = 0)
+        }
+        composeRule.onNode(hasText("评论 12") and hasClickAction()).performClick()
+        waitForCondition { vm.comments?.load?.valueOrNull?.items?.size == 3 }
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        fun copied() = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        composeRule.onAllNodesWithText("复制")[0].performTouchInput { click() }
+        assertEquals("热评内容-BV123-1", copied())
+        val all = composeRule.onNodeWithText("复制全部评论")
+        all.performTouchInput { click() }
+        val first = "热评一号：热评内容-BV123-1"
+        val rest = "\n\n热评二号：热评内容-BV123-2\n\n翻页评论：第二页评论-BV123"
+        assertEquals(first + rest, copied())
+        composeRule.onNodeWithText("展开 1 条回复").performTouchInput { click() }
+        composeRule.onNodeWithText("说得对").assertIsDisplayed()
+        all.performTouchInput { click() }
+        assertEquals("$first\n  ↳ 观众：说得对$rest", copied())
+        composeRule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("说得对"))).performTouchInput { swipeUp() }
+        val body = composeRule.onNodeWithText("第二页评论-BV123").assertIsDisplayed()
+        body.performTouchInput { longClick() }
+        body.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.C)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        val selection = copied().orEmpty()
+        assertTrue(selection.isNotBlank() && selection != "第二页评论-BV123" && selection in "第二页评论-BV123")
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h844dp-port-xhdpi")
+    fun shortVideoCopiesLoadedTextAndHidesCopyForEmptyList() {
+        val vm = createReadyVm()
+        composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        fun open(id: String) {
+            val session = PlaySession(sessionId = id, source = Mode.DOUYIN, id = id, streamUrl = server.url("/video.mp4").toString())
+            composeRule.runOnIdle {
+                vm.intent(UiIntent.PlayShort)
+                vm.playback.applyOpenedState(session, PlayRequest(Mode.DOUYIN, id), startAtSec = 0)
+                vm.openShortDrawer(ShortDrawerTab.COMMENTS)
+            }
+            waitForCondition { vm.comments?.sessionKey == commentSessionKey(session) && vm.comments?.load is Load.Ready }
+        }
+        open("short")
+        composeRule.onNodeWithText("复制全部评论").assertIsDisplayed().performTouchInput { click() }
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals("短视频评论", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        open("empty")
+        composeRule.onNodeWithText("还没有评论").assertIsDisplayed()
+        composeRule.onNodeWithText("复制全部评论").assertDoesNotExist()
     }
 
     @Test
@@ -308,6 +396,7 @@ class BiliLongPlayerCommentsTest {
 
         assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
         composeRule.onNodeWithText("热评内容-BV1xx411c7mD-1").assertExists()
-        composeRule.onNodeWithText("第二页评论-BV1xx411c7mD").assertExists()
+        composeRule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("热评内容-BV1xx411c7mD-1"))).performTouchInput { swipeUp() }
+        composeRule.onNodeWithText("第二页评论-BV1xx411c7mD").assertIsDisplayed()
     }
 }

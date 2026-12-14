@@ -650,7 +650,7 @@ func TestHongguoCloudSyncHydratesDetailPlayHubHistoryAndPersists(t *testing.T) {
 	}
 	found := false
 	for _, it := range hubHist.Items {
-		if it.Source == ModeHongguo && it.ID == "7300001" && it.Episode == 30 && it.ProgressSec == 47 {
+		if it.Source == ModeHongguo && it.ID == "7300001" && it.Episode == 30 && it.ProgressSec == 47 && it.DurationSec == 90 {
 			found = true
 			break
 		}

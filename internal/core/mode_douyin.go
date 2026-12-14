@@ -1639,7 +1639,8 @@ func (m *dyMode) confirmWebCookies(ctx context.Context, id string) (QRPoll, bool
 	}
 	cs := make([]dy.Cookie, 0, len(confirmed.Cookies))
 	for _, c := range confirmed.Cookies {
-		cs = append(cs, dy.Cookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path})
+		c.LocalWeb = c.Name == "sessionid"
+		cs = append(cs, c)
 	}
 	if !dy.LoggedIn(cs) {
 		return QRPoll{Status: QRWaiting, Message: "正在同步抖音主站登录态…"}, true

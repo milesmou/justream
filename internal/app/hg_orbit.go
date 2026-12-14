@@ -483,6 +483,7 @@ func (a *app) hgOrbitCenterHub(c *ui.Context, h *hgApp, w, hWin float32) {
 			if a.query != "" {
 				if iconButton(c.Key("hg-orbit-clear"), iconClose, 13, pal.muted, "清空搜索").Clicked() {
 					a.query = ""
+					a.cancelSuggestions()
 					h.sugs, h.sugFor = nil, ""
 				}
 				return

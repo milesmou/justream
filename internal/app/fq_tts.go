@@ -525,13 +525,6 @@ func (a *app) fqTTSEngineOptions(f *fqApp) tts.EngineOptions {
 		voice = fqFirstNonEmpty(a.fqTTS.openAIVoice, tts.DefaultOpenAIVoice)
 		format = a.fqTTSFormatValue()
 	}
-	vol := 1.0
-	if a.volume > 0 {
-		vol = tts.ClampVolume(a.volume)
-	}
-	if a.muted {
-		vol = 0
-	}
 	return tts.EngineOptions{
 		Primary:        primary,
 		Fallback:       fallback,
@@ -542,7 +535,6 @@ func (a *app) fqTTSEngineOptions(f *fqApp) tts.EngineOptions {
 		Cache:          a.fqTTSEnsureCache(f),
 		NewPlayer:      a.fqTTS.newPlayer,
 		Speed:          a.fqTTSSpeedValue(),
-		Volume:         vol,
 		OnState: func(st tts.State) {
 			a.post(func() {
 				a.fqTTSHandleState(f, st)
@@ -558,6 +550,9 @@ func (a *app) fqTTSEnsureEngine(f *fqApp) *tts.Engine {
 	} else {
 		f.tts.engine.Reconfigure(opts)
 	}
+	// NewEngine treats zero in its options as full volume.
+	vol, _ := a.sound(modeFanqie)
+	f.tts.engine.SetVolume(vol)
 	return f.tts.engine
 }
 

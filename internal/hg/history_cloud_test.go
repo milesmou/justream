@@ -6,6 +6,66 @@ import (
 	"time"
 )
 
+func TestHistoryStoreWatchedEpisodes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	s, err := NewHistoryStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	series := Series{ID: "series", EpisodeCount: 8}
+	if _, err := s.ToggleFavorite(series); err != nil {
+		t.Fatal(err)
+	}
+	for _, ep := range []Episode{{ID: "first", Index: 1}, {ID: "last", Index: 8}, {ID: "middle", Index: 4}} {
+		if err := s.RecordProgress(series, ep, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if ep.Index == 1 {
+			s.ClearEpisodePositionAsync(series.ID, ep.ID)
+		}
+		if ep.Index == 8 {
+			s.FinishSeriesAsync(series.ID, ep.ID)
+		}
+	}
+	s.MergeCloudHistory([]CloudProgress{{Series: series, EpisodeIndex: 6, UpdatedAt: time.Now().Add(time.Hour)}, {Series: Series{ID: "phone"}, EpisodeIndex: 5}})
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = NewHistoryStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := s.Get(series.ID)
+	for i := 1; i <= 8; i++ {
+		if e.HasWatched("", i) != (i == 1 || i == 4 || i == 6 || i == 8) {
+			t.Fatalf("episode %d: %+v", i, e)
+		}
+	}
+	if e.Positions["first"] != 0 || e.Positions["last"] != 0 {
+		t.Fatal("completed episodes still resume")
+	}
+	e.Watched[3] = true
+	if stored, _ := s.Get(series.ID); stored.HasWatched("", 3) {
+		t.Fatal("shared watch map")
+	}
+	if err := s.RemoveHistory(series.ID); err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := s.Get(series.ID); !ok || !e.Favorited || e.HasWatched("first", 1) {
+		t.Fatalf("removed history: %+v", e)
+	}
+	phone, _ := s.Get("phone")
+	for _, old := range []WatchEntry{phone, {EpisodeIndex: 5, Positions: map[string]time.Duration{"later": time.Second}}} {
+		if !old.HasWatched("", 4) || old.HasWatched("", 6) {
+			t.Fatalf("resume fallback: %+v", old)
+		}
+		old.MarkWatched(9, false)
+		if !old.HasWatched("", 5) || old.HasWatched("", 7) || !old.HasWatched("", 9) {
+			t.Fatalf("after jump: %+v", old)
+		}
+	}
+}
+
 func TestHistoryStoreMergeCloudHistoryProgressAwareAndPersisted(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "hongguo-history.json")

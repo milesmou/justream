@@ -4013,6 +4013,25 @@ func TestSaveVideoShowsProgress(t *testing.T) {
 	}
 }
 
+func TestVolumeWheelDoesNotStepFeed(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 3)}, volume: 0.5})
+	tt := newTester(a)
+	tt.Move(650, 300)
+	tt.Frame()
+	b, ok := tt.Find("静音")
+	if !ok {
+		t.Fatal("missing volume button")
+	}
+	tt.Wheel(b.X+b.W/2, b.Y+b.H/2, 0, 40)
+	if a.feed.idx != 0 || a.volume != 0.4 {
+		t.Fatalf("wheel over volume: index=%d volume=%v", a.feed.idx, a.volume)
+	}
+	tt.Wheel(650, 300, 0, 40)
+	if a.feed.idx != 1 || a.volume != 0.4 {
+		t.Fatalf("wheel over picture: index=%d volume=%v", a.feed.idx, a.volume)
+	}
+}
+
 // The speaker opens its slider on hover and mutes on a press (#160); a drag
 // of the slider that strays past its top keeps it open and reaches full
 // volume, and the slider closes once the pointer leaves.

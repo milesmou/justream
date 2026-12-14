@@ -138,6 +138,22 @@ func TestHGSeasonGroupingRules(t *testing.T) {
 		}
 	})
 
+	t.Run("a shared album or matching season label confirms a gap", func(t *testing.T) {
+		for _, tc := range []struct{ album, label string }{{"album", ""}, {"", "第6季"}, {"", ""}} {
+			groups := hgGroupReservations([]hgReservation{
+				{Series: hg.Series{ID: "s6", Title: "苍途问道6", AlbumID: tc.album}, SeasonLabel: tc.label},
+				{Series: hg.Series{ID: "s1", Title: "苍途问道", AlbumID: tc.album}},
+			})
+			if tc.album == "" && tc.label == "" {
+				if len(groups) != 2 {
+					t.Fatal("an isolated number was treated as a season")
+				}
+			} else if len(groups) != 1 || groups[0].Primary.SeasonNum != 6 || groups[0].Members[0].SeasonNum != 1 {
+				t.Fatalf("%+v: %+v", tc, groups)
+			}
+		}
+	})
+
 	t.Run("single entry with explicit season stays ungrouped", func(t *testing.T) {
 		rGroups := hgGroupReservations([]hgReservation{{
 			Series:      hg.Series{ID: "2002", Title: "逆袭千金"},
@@ -148,6 +164,48 @@ func TestHGSeasonGroupingRules(t *testing.T) {
 			t.Fatalf("single season reservation grouped: %+v", rGroups)
 		}
 	})
+}
+
+func TestHGTrackBareSeasonsAcrossTabsAndLayouts(t *testing.T) {
+	a, tt := newHGTestApp(t, &stubHGService{})
+	a.switchMode(modeHongguo)
+	for i, title := range []string{"《天道余途： 苍途问道》", "天道余途:苍途问道2", "天道余途：苍途问道3", "天道余途 : 苍途问道4", "天道余途： 苍途问道5", "《天道余途： 苍途问道6》", "天道余途： 苍途问道2026"} {
+		s := hg.Series{ID: fmt.Sprint(i + 1), Title: title}
+		if _, err := a.hg.hist.ToggleFavorite(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.hg.hist.RecordProgress(s, hg.Episode{ID: s.ID, Index: 1}, time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.hg.res.Reserve(hg.ReservationEntry{SeriesID: s.ID, Title: title}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.hgSelectRoot(hgRootTrack)
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%v: %q", err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	for _, tab := range []string{"我的追剧 (7)", "最近观看 (7)", "我的预约 (7)"} {
+		click(tab)
+		for _, layout := range []string{"列表", "瀑布流"} {
+			click(layout)
+			if !tt.HasText("共 6 季") || !tt.HasText("天道余途： 苍途问道2026") {
+				t.Fatalf("%s %s: %q", tab, layout, tt.Texts())
+			}
+			click("展开 6 季")
+			for i := 1; i <= 6; i++ {
+				if !tt.HasText(fmt.Sprintf("第%d季", i)) {
+					t.Fatalf("%s %s: missing season %d: %q", tab, layout, i, tt.Texts())
+				}
+			}
+			click("收起")
+		}
+	}
 }
 
 func TestHGDistributeMasonryBalancesHeights(t *testing.T) {

@@ -86,6 +86,7 @@ type stubBiliService struct {
 	searchPGCFn     func(ctx context.Context, keyword string, page int) ([]bili.PGCSeason, bool, error)
 	searchLiveFn    func(ctx context.Context, keyword string, page int) ([]bili.LiveRoom, bool, error)
 	liveRecFn       func(ctx context.Context, page int) ([]bili.LiveRoom, bool, error)
+	liveFollowingFn func(ctx context.Context, page int) ([]bili.LiveRoom, bool, error)
 	liveRoomInfoFn  func(ctx context.Context, roomID int64) (bili.LiveRoom, error)
 	livePlayURLFn   func(ctx context.Context, roomID int64, qn int) (bili.LivePlayback, error)
 	liveDanmuInfoFn func(ctx context.Context, roomID int64) (bili.LiveDanmuInfo, error)
@@ -661,6 +662,16 @@ func (s *stubBiliService) SearchLive(ctx context.Context, keyword string, page i
 func (s *stubBiliService) LiveRecommend(ctx context.Context, page int) ([]bili.LiveRoom, bool, error) {
 	s.mu.Lock()
 	fn := s.liveRecFn
+	s.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, page)
+	}
+	return nil, false, nil
+}
+
+func (s *stubBiliService) LiveFollowing(ctx context.Context, page int) ([]bili.LiveRoom, bool, error) {
+	s.mu.Lock()
+	fn := s.liveFollowingFn
 	s.mu.Unlock()
 	if fn != nil {
 		return fn(ctx, page)
@@ -1434,6 +1445,9 @@ func TestBiliPhase3DynamicMineSpacePGCAndLive(t *testing.T) {
 			},
 		}, nil
 	}
+	svc.liveFollowingFn = func(context.Context, int) ([]bili.LiveRoom, bool, error) {
+		return []bili.LiveRoom{{RoomID: 7777, UID: 77, Title: "关注的画师开播", LiveStatus: 1}}, false, nil
+	}
 	svc.liveRecFn = func(context.Context, int) ([]bili.LiveRoom, bool, error) {
 		return []bili.LiveRoom{{RoomID: 8888, UID: 99, Title: "直播写代码", UName: "技术主播", AreaName: "科技", Online: 12000, LiveStatus: 1}}, false, nil
 	}
@@ -1498,6 +1512,17 @@ func TestBiliPhase3DynamicMineSpacePGCAndLive(t *testing.T) {
 	// 5. Live lobby -> open live room -> receive WS danmaku + SC -> send chat -> Escape closes WS
 	a.biliSelectRoot(biliRootLive)
 	waitUntil(t, a, tt, "live lobby loaded", func() bool { return tt.HasText("直播写代码") })
+	click(t, tt, "关注直播")
+	waitUntil(t, a, tt, "followed room", func() bool { return tt.HasText("关注的画师开播") })
+	svc.mu.Lock()
+	svc.liveFollowingFn = nil
+	svc.mu.Unlock()
+	click(t, tt, "刷新")
+	waitUntil(t, a, tt, "followed stream ended", func() bool { return tt.HasText("关注的 UP 主暂未开播") })
+	if tt.HasText("直播写代码") || tt.HasText("关注的画师开播") {
+		t.Fatal("refresh included a recommendation or an offline room")
+	}
+	click(t, tt, "直播")
 	if err := tt.Click("直播写代码"); err != nil {
 		t.Fatal(err)
 	}
@@ -2634,8 +2659,8 @@ func TestBiliUGCSeasonAutoNextAndStep(t *testing.T) {
 		}
 		a, tt := newSeasonApp(t, sameDetails)
 		a.biliOpenVideo(sameDetails["BV1same00001"].Video)
-		waitUntil(t, a, tt, "same-BV loaded", func() bool {
-			return a.bili.player != nil && a.bili.player.detailLoaded
+		waitUntil(t, a, tt, "same-BV episodes visible after empty comments", func() bool {
+			return tt.HasText("同BV-1")
 		})
 		bp := a.bili.player
 

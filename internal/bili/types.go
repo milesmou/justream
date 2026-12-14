@@ -892,6 +892,7 @@ type Service interface {
 	SearchPGC(ctx context.Context, keyword string, page int) ([]PGCSeason, bool, error)
 	SearchLive(ctx context.Context, keyword string, page int) ([]LiveRoom, bool, error)
 	LiveRecommend(ctx context.Context, page int) ([]LiveRoom, bool, error)
+	LiveFollowing(ctx context.Context, page int) ([]LiveRoom, bool, error)
 	LiveRoomInfo(ctx context.Context, roomID int64) (LiveRoom, error)
 	LivePlayURL(ctx context.Context, roomID int64, qn int) (LivePlayback, error)
 	LiveDanmuInfo(ctx context.Context, roomID int64) (LiveDanmuInfo, error)

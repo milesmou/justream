@@ -451,7 +451,7 @@ func (t *tvApp) hasBuiltinCineFlow() bool {
 	return false
 }
 
-// tvUseBuiltinCineFlow adds (or re-activates) the built-in CineFlow 11-site pack.
+// tvUseBuiltinCineFlow adds (or re-activates) the built-in CineFlow pack.
 func (a *app) tvUseBuiltinCineFlow() {
 	a.tvAddSubscription(tvbox.BuiltinCineFlowName, tvbox.BuiltinCineFlowURL)
 }
@@ -2022,7 +2022,7 @@ func (a *app) tvCompanionDone(t *tvApp, st tvbox.CompanionStatus, ok bool, msg s
 			t.pendingSearch = ""
 			a.tvSearch(q)
 		}
-		if tp := t.player; tp != nil && tp.errMsg != "" {
+		if tp := t.player; tp.failed() {
 			a.tvRetry(tp)
 		}
 	}
@@ -2196,8 +2196,8 @@ func (a *app) tvDropDialog(t *tvApp, id int) {
 	t.compHint, t.netdiskWant = "", ""
 	if tp := t.netdiskFor; tp != nil {
 		t.netdiskFor = nil
-		if t.player == tp && tp.errMsg != "" {
-			a.tvRetry(tp)
+		if t.player == tp {
+			a.tvAfterPanLogin(tp)
 		}
 	}
 }
@@ -2359,7 +2359,7 @@ func (a *app) tvApplyCompanionUIEvent(t *tvApp, ev tvbox.CompanionUIEvent) {
 		}
 		tvDecodeDialogImages(ev.Dialog.Content, dlg.imgs)
 		tvSyncDialogInputs(dlg, ev.Dialog.Content)
-		if tp := t.player; dlg.qr() && tp != nil && tp.loading {
+		if tp := t.player; dlg.qr() && tp != nil && (tp.loading || tp.detailLoading) {
 			tp.qrApp = tvFirst(t.compHint, "网盘")
 		}
 		if t.netdiskWant != "" && !dlg.qr() {

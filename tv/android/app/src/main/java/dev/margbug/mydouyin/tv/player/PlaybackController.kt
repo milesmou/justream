@@ -337,7 +337,8 @@ class PlaybackController(
             speedOverride = null
             boosted = false
         }
-        if (!sameEpisode) manualLandscape = null
+        val sameHongguoDrama = sameItem && session.source == Mode.HONGGUO
+        if (!sameEpisode && !sameHongguoDrama) manualLandscape = null
         measuredAspect = null
         this.session = session
         this.request = request

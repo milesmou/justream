@@ -54,6 +54,9 @@ type streamPlayer struct {
 	room                 bool // live stream with picture and end monitoring
 	lastPictures         uint64
 	expectPicture        bool
+	lastPictureAt        time.Time
+	pictureMoving        bool
+	preloadReady         bool
 	// MYDOUYIN_VIDEO_DIAG: whether the picture was ready, and when the
 	// position last moved on.
 	diagReady bool
@@ -332,6 +335,12 @@ func (p *streamPlayer) watchState(now time.Time, ready, buffering, mustAdvance b
 	p.lastPos, p.hasPos = pos, true
 	newPicture := pictures != p.lastPictures
 	p.lastPictures = pictures
+	if newPicture {
+		p.lastPictureAt = now
+	}
+	// An advancing audio clock alone does not give a background download
+	// permission to compete with a frozen picture.
+	p.pictureMoving = ready && !buffering && !p.paused && pictures > 0 && now.Sub(p.lastPictureAt) < seekBufferDelay
 	playing := ready && (advancing || newPicture || !buffering && !mustAdvance)
 	if !p.room && !ready && advancing && pos > 0 {
 		// Audio-only streams never deliver a video frame so ready stays false (#437).

@@ -12,7 +12,10 @@ type fakeTray struct {
 	onClick      func()
 	onRightClick func()
 	menu         *mygo.Menu
+	icon         []byte
+	tip          string
 	popUps       int
+	hidden       bool
 	destroyed    bool
 }
 
@@ -26,9 +29,12 @@ func (f *fakeTray) OnRightClick(fn func()) func() {
 	return func() { f.onRightClick = nil }
 }
 
-func (f *fakeTray) SetMenu(m *mygo.Menu) { f.menu = m }
-func (f *fakeTray) PopUpMenu()           { f.popUps++ }
-func (f *fakeTray) Destroy()             { f.destroyed = true }
+func (f *fakeTray) SetIcon(icon []byte, _ bool) error { f.icon = icon; return nil }
+func (f *fakeTray) SetToolTip(tip string)             { f.tip = tip }
+func (f *fakeTray) SetMenu(m *mygo.Menu)              { f.menu = m }
+func (f *fakeTray) SetVisible(on bool)                { f.hidden = !on }
+func (f *fakeTray) PopUpMenu()                        { f.popUps++ }
+func (f *fakeTray) Destroy()                          { f.destroyed = true }
 
 func fakeTrayFactory() (func() (trayHandle, error), *[]*fakeTray) {
 	var created []*fakeTray
@@ -37,6 +43,71 @@ func fakeTrayFactory() (func() (trayHandle, error), *[]*fakeTray) {
 		created = append(created, tr)
 		return tr, nil
 	}, &created
+}
+
+func TestIndicatorTrayMenu(t *testing.T) {
+	factory, created := fakeTrayFactory()
+	p := stub("推荐", 1)
+	ready(t, p.list[0])
+	a := withRoots(&app{pages: []*page{p}, newTray: func() (trayHandle, error) {
+		tr, err := factory()
+		return &indicatorTray{trayHandle: tr}, err
+	}})
+	a.setAlwaysShowTray(true)
+	tr := (*created)[0]
+	item := func(label string) *mygo.MenuItem {
+		if tr.menu == nil {
+			t.Fatal("no menu mounted for the indicator host")
+		}
+		for _, it := range tr.menu.Items() {
+			if it.Label == tl(label) {
+				return it
+			}
+		}
+		return nil
+	}
+	if item("暂停") == nil || item("隐藏到托盘") == nil || item("退出") == nil {
+		t.Fatal("missing initial tray actions")
+	}
+	menu := tr.menu
+	a.syncTray()
+	a.redraw()
+	if tr.menu != menu {
+		t.Fatal("unchanged state replaced the native menu")
+	}
+	item("隐藏到托盘").Click(nil, nil)
+	if item("隐藏到托盘") != nil || item("播放") == nil || tr.hidden {
+		t.Fatal("hidden window did not retain its paused tray menu")
+	}
+	item("播放").Click(nil, nil)
+	item("静音").Click(nil, nil)
+	if item("暂停") == nil || item("取消静音") == nil {
+		t.Fatal("hidden tray actions left stale labels")
+	}
+	item("打开聚合视频").Click(nil, nil)
+	if item("隐藏到托盘") == nil {
+		t.Fatal("show did not restore the hide action")
+	}
+	defer setUILang(uiLang())
+	setUILang(langEnglish)
+	a.redraw()
+	if item("暂停") == nil || item("退出") == nil {
+		t.Fatal("menu language did not follow the window")
+	}
+	a.setAlwaysShowTray(false)
+	if !tr.hidden || tr.destroyed {
+		t.Fatal("disabling should make the indicator passive")
+	}
+	a.setVolume(0.5, false)
+	a.setAlwaysShowTray(true)
+	if len(*created) != 1 || tr.hidden || tr.destroyed || item("静音") == nil {
+		t.Fatal("re-enabling should reuse the indicator with current actions")
+	}
+	a.quitting = true
+	a.syncTray()
+	if !tr.destroyed || a.tray != nil {
+		t.Fatal("quit did not release the indicator")
+	}
 }
 
 func TestAlwaysShowTrayLifecycle(t *testing.T) {
@@ -71,6 +142,10 @@ func TestAlwaysShowTrayLifecycle(t *testing.T) {
 		t.Fatalf("setAlwaysShowTray(true) did not create tray: created=%d tray=%v", len(*created), a.tray)
 	}
 	resident := (*created)[1]
+	resident.onRightClick()
+	if resident.popUps != 1 || resident.menu != nil {
+		t.Fatal("popup tray should clear its menu after right click")
+	}
 
 	// Hide and restore keep the resident tray icon intact.
 	if !a.hideToTray() {

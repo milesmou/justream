@@ -312,6 +312,7 @@ func contractFixtures() map[string]any {
 		"historyResponse": map[string]any{
 			"items": []MediaCard{card},
 		},
+		"tvboxSearch": SearchSection{Source: ModeTVBox, Label: "影视", Items: []MediaCard{}, LocalType3: []string{"本机站"}, SkippedType3: []string{"伴侣站"}},
 		"tvboxSources": map[string]any{
 			"subscriptions": []tvboxSubView{{ID: "sub-1", Name: "主源", URL: "https://example.com/sub.json", Active: true}},
 			"disks":         []tvboxDiskView{},
@@ -320,6 +321,7 @@ func contractFixtures() map[string]any {
 			"tmdbKey":       "",
 			"sites":         []tvboxSiteView{},
 			"skippedType3":  []string{},
+			"localType3":    []string{"本机站"},
 			"engineUrl":     "",
 			"filterAds":     true,
 		},
@@ -408,6 +410,14 @@ func contractFixtures() map[string]any {
 			Online:          false,
 			AppliedSnapshot: true,
 			LastSyncAt:      "2026-12-02T10:00:00Z",
+		},
+		"diagnosticsSnapshot": DiagnosticsSnapshot{
+			Report:    "MyDouyin 0.3.12-tv (312)\n设备  Dangbei B3\nAndroid 9  SDK=28",
+			Version:   "0.3.12",
+			Platform:  "Android TV",
+			OSDetail:  "Dangbei B3，Android 9",
+			Mode:      "红果短剧（MyHongguo）",
+			UpdatedAt: 1797177600000,
 		},
 	}
 }

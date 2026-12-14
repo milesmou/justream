@@ -92,18 +92,7 @@ func PreloadStream(ctx context.Context, source string, opts StreamOptions) *Warm
 		cancel: cancel,
 		source: norm,
 	}
-	var hdrCopy map[string]string
-	if len(opts.Headers) > 0 {
-		hdrCopy = make(map[string]string, len(opts.Headers))
-		for k, v := range opts.Headers {
-			hdrCopy[k] = v
-		}
-	}
-	var keyCopy []byte
-	if len(opts.DecryptKey) > 0 {
-		keyCopy = append([]byte(nil), opts.DecryptKey...)
-	}
-	w.opts = StreamOptions{Headers: hdrCopy, DecryptKey: keyCopy, Client: opts.Client, SplitMP4Audio: opts.SplitMP4Audio, Loudness: opts.Loudness, LoudnessNorm: opts.LoudnessNorm}
+	w.opts = opts.forPreload()
 	go func() {
 		defer close(w.done)
 		pu, rel, rerr := localProxy.registerOptions(wctx, norm, w.opts, true)

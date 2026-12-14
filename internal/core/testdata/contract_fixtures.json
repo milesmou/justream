@@ -201,6 +201,14 @@
     "canFollow": false,
     "followed": false
   },
+  "diagnosticsSnapshot": {
+    "report": "MyDouyin 0.3.12-tv (312)\n设备  Dangbei B3\nAndroid 9  SDK=28",
+    "version": "0.3.12",
+    "platform": "Android TV",
+    "osDetail": "Dangbei B3，Android 9",
+    "mode": "红果短剧（MyHongguo）",
+    "updatedAt": 1797177600000
+  },
   "diskListing": {
     "entries": [
       {
@@ -575,6 +583,7 @@
   },
   "settings": {
     "theme": "dark",
+    "tvboxLocalT3": false,
     "skipLive": false,
     "allowAdSources": true,
     "hideDouyinPicks": true,
@@ -656,12 +665,27 @@
     "notes": "- 修复九宫格输入",
     "asset": "justream-tv-0.2.91-arm64-v8a.apk"
   },
+  "tvboxSearch": {
+    "source": "tvbox",
+    "label": "影视",
+    "items": [],
+    "error": "",
+    "localType3": [
+      "本机站"
+    ],
+    "skippedType3": [
+      "伴侣站"
+    ]
+  },
   "tvboxSources": {
     "activeSubId": "sub-1",
     "disks": [],
     "engineUrl": "",
     "filterAds": true,
     "lives": [],
+    "localType3": [
+      "本机站"
+    ],
     "sites": [],
     "skippedType3": [],
     "subscriptions": [

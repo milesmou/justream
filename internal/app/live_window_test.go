@@ -131,6 +131,15 @@ func TestLiveWindowIndependentPlaybackAndChat(t *testing.T) {
 		t.Fatal("volume was not local to the window")
 	}
 	key(ui.KeyUp)
+	a.volumeStepPct = 1
+	key(ui.KeyDown)
+	if cell.volume != .99 || second.cell.volume != 1 {
+		t.Fatalf("1%% step: first=%g second=%g", cell.volume, second.cell.volume)
+	}
+	tt.Key(ui.Shift, ui.KeyEqual)
+	if cell.volume != 1 {
+		t.Fatalf("volume up in detached live room = %g", cell.volume)
+	}
 	key(ui.KeySpace)
 	if cell.pl.vp.Playing() || !third.cell.pl.vp.Playing() {
 		t.Fatal("pause affected wrong window")

@@ -1,8 +1,12 @@
 package dev.margbug.mydouyin.tv.player
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -64,6 +68,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +113,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -2218,7 +2224,7 @@ private fun CommentsListContent(
             }
         }
     }
-    Box(modifier) {
+    Column(modifier) {
         when (val load = state?.load) {
             null, Load.Loading -> Text("加载评论…", color = TvColors.textDim)
             is Load.Failed -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2235,6 +2241,18 @@ private fun CommentsListContent(
                     Text("还没有评论", color = TvColors.textDim)
                 } else {
                     val listState = rememberLazyListState()
+                    var expanded by remember(sessionKey) { mutableStateOf(emptySet<Int>()) }
+                    if (!isTv) {
+                        val context = LocalContext.current
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("长按正文选取文字", style = MaterialTheme.typography.labelMedium, color = TvColors.textDim, modifier = Modifier.weight(1f))
+                            PillButton("复制全部评论", {
+                                val text = formatLoadedComments(page.items, expanded)
+                                val replies = if (expanded.isEmpty()) "" else "及展开的回复"
+                                copyComment(context, text, "已复制已加载的 ${page.items.size} 条评论$replies")
+                            })
+                        }
+                    }
                     LaunchedEffect(listState, sessionKey, page.items.size, page.hasMore, page.nextCursor, state.loadingMore) {
                         if (!page.hasMore || state.loadingMore) return@LaunchedEffect
                         snapshotFlow {
@@ -2256,11 +2274,17 @@ private fun CommentsListContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         itemsIndexed(page.items, key = { i, it -> "${it.id}:$i" }) { i, comment ->
+                            if (!isTv) {
+                                TouchCommentRow(comment, i in expanded) {
+                                    expanded = if (i in expanded) expanded - i else expanded + i
+                                }
+                                return@itemsIndexed
+                            }
                             CommentRow(
                                 c = comment,
-                                modifier = if (isTv && i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
+                                modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
                                 onFocus = { focused ->
-                                    if (isTv && focused && shouldLoadMoreComments(i, page.items.size, page.hasMore, state.loadingMore)) {
+                                    if (focused && shouldLoadMoreComments(i, page.items.size, page.hasMore, state.loadingMore)) {
                                         vm.loadMoreComments()
                                     }
                                 },
@@ -2298,6 +2322,74 @@ private fun CommentsListContent(
                 }
             }
         }
+    }
+}
+
+private fun formatLoadedComments(items: List<Comment>, expanded: Set<Int>) = buildString {
+    fun line(author: String, text: String) {
+        if (author.isNotBlank()) append("$author：")
+        append(text)
+    }
+    items.forEachIndexed { index, comment ->
+        if (index > 0) append("\n\n")
+        line(comment.author, comment.text)
+        if (index in expanded) {
+            for (reply in comment.replies) {
+                append("\n  ↳ ")
+                line(reply.author, reply.text)
+            }
+        }
+    }
+}
+
+private fun copyComment(context: Context, text: String, success: String) {
+    val copied = runCatching {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("评论", text))
+    }.isSuccess
+    Toast.makeText(context, if (copied) success else "无法访问剪贴板", Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun TouchCommentRow(comment: Comment, expanded: Boolean, toggleReplies: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(TvColors.surface, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        val label = listOf(comment.author, comment.timeText).filter { it.isNotBlank() }.joinToString("  ·  ")
+        SelectableComment(label, comment.text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (comment.likeCount > 0 || comment.replyCount > 0) {
+                Text("♥ ${comment.likeCount}   回复 ${comment.replyCount}", style = MaterialTheme.typography.labelSmall, color = TvColors.textFaint)
+            }
+            if (comment.replies.isNotEmpty()) {
+                Text(
+                    if (expanded) "收起回复" else "展开 ${comment.replies.size} 条回复",
+                    style = MaterialTheme.typography.labelMedium, color = LocalAccent.current,
+                    modifier = Modifier.clickable(onClick = toggleReplies).padding(10.dp),
+                )
+            }
+        }
+        if (expanded) Column(Modifier.padding(start = 16.dp)) {
+            comment.replies.forEach { SelectableComment(it.author, it.text) }
+        }
+    }
+}
+
+@Composable
+private fun SelectableComment(label: String, text: String) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, color = TvColors.textDim,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        if (text.isNotBlank()) {
+            Text(
+                "复制", style = MaterialTheme.typography.labelMedium, color = LocalAccent.current,
+                modifier = Modifier.clickable { copyComment(context, text, "已复制评论") }.padding(10.dp),
+            )
+        }
+    }
+    SelectionContainer {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
     }
 }
 

@@ -78,6 +78,7 @@ func (s *HistoryStore) MergeCloudHistory(items []CloudProgress) int {
 			if p.Duration > 0 {
 				entry.Duration = p.Duration
 			}
+			entry.MarkWatched(p.EpisodeIndex, true)
 			entry.EpisodeID = p.EpisodeID
 			entry.EpisodeIndex = p.EpisodeIndex
 			entry.Position = p.Position
@@ -129,8 +130,34 @@ type WatchEntry struct {
 	Favorited    bool          `json:"favorited,omitempty"`
 	// Finished is set when EpisodeID, the series' last episode, played to
 	// its end; recording another episode clears it.
-	Finished  bool                     `json:"finished,omitempty"`
-	Positions map[string]time.Duration `json:"positions,omitempty"`
+	Finished       bool                     `json:"finished,omitempty"`
+	Positions      map[string]time.Duration `json:"positions,omitempty"`
+	WatchedThrough int                      `json:"watched_through,omitempty"`
+	Watched        map[int]bool             `json:"watched,omitempty"`
+}
+
+// MarkWatched keeps episode visits independent of resume positions, which are
+// removed at EOF. Only legacy and cloud-only histories lack individual visits.
+func (e *WatchEntry) MarkWatched(index int, cloud bool) {
+	if index <= 0 {
+		return
+	}
+	if e.Watched == nil {
+		e.WatchedThrough = max(e.WatchedThrough, e.EpisodeIndex)
+		if cloud {
+			e.WatchedThrough = max(e.WatchedThrough, index)
+			return
+		}
+		e.Watched = make(map[int]bool)
+	}
+	e.Watched[index] = true
+}
+
+func (e WatchEntry) HasWatched(id string, index int) bool {
+	if id != "" && (e.Positions[id] > 0 || e.EpisodeID == id) {
+		return true
+	}
+	return index > 0 && (e.Watched[index] || index <= e.WatchedThrough || (e.Watched == nil && index <= e.EpisodeIndex))
 }
 
 type historyFile struct {
@@ -236,6 +263,7 @@ func (s *HistoryStore) recordProgressMemory(series Series, ep Episode, pos time.
 	if entry.EpisodeID != ep.ID {
 		entry.Finished = false
 	}
+	entry.MarkWatched(ep.Index, false)
 	entry.EpisodeID = ep.ID
 	entry.EpisodeIndex = ep.Index
 	entry.Position = pos
@@ -418,6 +446,7 @@ func (s *HistoryStore) RemoveHistory(seriesID string) error {
 		entry.Duration = 0
 		entry.Position = 0
 		entry.Finished = false
+		entry.Watched, entry.WatchedThrough = nil, 0
 		entry.Positions = map[string]time.Duration{}
 		s.entries[seriesID] = entry
 	} else {
@@ -580,6 +609,7 @@ func hasWatchHistory(entry WatchEntry) bool {
 
 func cloneWatchEntry(entry WatchEntry) WatchEntry {
 	cp := entry
+	cp.Watched = maps.Clone(entry.Watched)
 	if len(entry.Positions) > 0 {
 		cp.Positions = make(map[string]time.Duration, len(entry.Positions))
 		for k, v := range entry.Positions {

@@ -180,12 +180,23 @@ const (
 	hubRecentExpandedLimit  = 30
 )
 
-func hubRecentChipStyle(src ui.Color, hovered bool) (bg, border ui.Color) {
+func hubRecentChipStyle(source hub.Source, src ui.Color, hovered bool) (bg, border ui.Color) {
+	// Keep the brand dot, but separate sources with similar reds on the larger chip surface.
+	switch source {
+	case hub.Bili:
+		src = ui.Hex("#00aeec")
+	case hub.Douyin:
+		src = ui.Hex("#b471ff")
+	case hub.Hongguo:
+		src = ui.Hex("#ed609e")
+	case hub.Ximalaya:
+		src = ui.Hex("#f59e0b")
+	}
 	base := onOff(pal.dark, ui.Hex("#242630"), ui.Hex("#f3f4f8"))
-	tint := onOff(pal.dark, float32(0.14), 0.08)
+	tint := onOff(pal.dark, float32(0.21), 0.14)
 	bdAlpha := onOff(pal.dark, float32(0.30), 0.28)
 	if hovered {
-		tint = onOff(pal.dark, float32(0.24), 0.16)
+		tint = onOff(pal.dark, float32(0.32), 0.24)
 		bdAlpha = onOff(pal.dark, float32(0.58), 0.54)
 	}
 	return base.Mix(src, tint), src.Alpha(bdAlpha)
@@ -227,7 +238,7 @@ func (a *app) hubRecentRows(c *ui.Context, pick func(string)) {
 			chip := ui.Row(c.Key("hub-recent:"+text)).Height(28).Padding(0, 5, 0, 9).Gap(5).Radius(8).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(tl(text)).Tooltip(tl(srcLabel))
 			hovered := chip.Hovered()
-			bg, bd := hubRecentChipStyle(srcColor, hovered)
+			bg, bd := hubRecentChipStyle(s.Source, srcColor, hovered)
 			chip.Background(bg).Border(1, bd)
 			chip.HandleInput(func(ev ui.InputEvent) bool {
 				if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
@@ -407,19 +418,36 @@ func (a *app) forgetHubItem(it hub.Item) {
 	}
 }
 
+// Discard both cached rows and late results from the previous account.
+func (a *app) hubHongguoAccountChanged() {
+	a.hubRev++
+	u := &a.hubUI
+	u.gen++
+	u.loading = false
+	u.items = slices.DeleteFunc(u.items, func(it hub.Item) bool { return it.Source == hub.Hongguo })
+	u.itemsRev++
+	delete(a.split.picker.hist, hub.Hongguo)
+	if u.open && u.mode == hubPanelHistory {
+		a.refreshHubHistory()
+	}
+}
+
 // refreshHubHistory merges the local log with every server history ready.
 func (a *app) refreshHubHistory() {
 	if a.hub == nil {
 		return
 	}
 	a.hubEnsureWatched()
+	a.hgRestoreAuth()
+	a.hgRefreshHistory()
+	providers := a.hubProviders()
 	a.hubUI.gen++
 	gen, rev := a.hubUI.gen, a.hubRev
 	a.hubUI.loading = true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		items := a.hubHistoryNow(ctx)
+		items := a.hubHistoryNow(ctx, providers)
 		a.post(func() {
 			if gen != a.hubUI.gen {
 				return
@@ -432,16 +460,19 @@ func (a *app) refreshHubHistory() {
 }
 
 // hubEnsureWatched sets up every mode the timeline has entries from, so its
-// own history joins in and its covers load: 红果 too when its history file
-// predates the hub.
+// own history joins in and its covers load. A phone-only 红果 account can
+// have a saved session or cache without a single local watch.
 func (a *app) hubEnsureWatched() {
 	seen := map[hub.Source]bool{}
 	for _, it := range a.hub.Recent(0) {
 		seen[it.Source] = true
 	}
 	if dir := a.hgDir(); dir != "" {
-		if _, err := os.Stat(filepath.Join(dir, "hongguo-history.json")); err == nil {
-			seen[hub.Hongguo] = true
+		for _, name := range []string{"hongguo-history.json", "hongguo-session.json", hgCloudHistoryCacheFile} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				seen[hub.Hongguo] = true
+				break
+			}
 		}
 		if hp := a.xmHistoryPath(); hp != "" {
 			if _, err := os.Stat(hp); err == nil {

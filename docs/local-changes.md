@@ -23,7 +23,7 @@ git diff --name-only --no-renames $base $target | Where-Object { $_ -cin $local 
 
 ### 品牌与应用图标
 
-产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容模式仍可保留各自图标。
+产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容模式仍可保留各自图标。私信未读和清零后的托盘提示使用「聚合视频」，英文覆盖表在 `internal/app/i18n_en_justream.go`。核对 `TestDMNotificationTray`，并检查 `internal/app/applog.go`、`internal/core/diagnostics.html` 与 `ui/DiagnosticsDialog.kt` 的反馈链接都指向 `milesmou/JuStream`。
 
 主要文件有 `main.go`、`mygo.json`、`resources/icon.svg`、`resources/icon.png`、`internal/app/logo.go`、`internal/app/tray.png`、`internal/companion/firewall_script.go`、`docs/app-icon.png`、`tv/android/app/src/main/res/`。
 
@@ -43,7 +43,7 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 ### 内容模式和代理取舍
 
-Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。保留 GitHub Releases 更新镜像与本地媒体流转发。
+Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 不接入 `proxyUrl`、`tvboxUseProxy` 和 `NativeReverseBridge.kt` 的代理转发。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
@@ -58,7 +58,7 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 ### 桌面播放布局与选季
 
-红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。
+红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。用 `TestHGPlayerSeasonPreview` 核对切季预览和已看标记在固定网格内的显示。
 
 主要文件有 `internal/app/ui.go`、`internal/app/bili_ui.go`、`internal/app/hg_player.go`、`internal/app/hg_ui.go`、`internal/app/plugin_player.go`、`internal/app/tv_ui.go`、`internal/app/bili_watch_layout_test.go`、`internal/app/hg_player_test.go`。
 
@@ -88,7 +88,7 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 ### 红果预缓冲、会话与进度
 
-桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。观看历史按顺序落盘，云端异步上传同剧集最新进度。
+桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。观看历史按顺序落盘，云端异步上传同剧集最新进度。在账号首页合并云端历史时，`internal/app/hub_providers.go` 仍过滤本地已删除的记录。删除历史后刷新并检查该剧不会重新出现。
 
 主要文件有 `internal/app/hg_player.go`、`internal/app/hg_state.go`、`internal/core/mode_hongguo.go`、`internal/core/mode_hongguo_progress.go`、`internal/core/progress_queue.go`、`internal/core/core.go`、`player/PlaybackController.kt`、`ui/PlaybackQueue.kt`。
 
@@ -103,6 +103,8 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 主要文件有 `internal/core/model.go`、`internal/core/mode_hongguo.go`、`core/Models.kt`、`ui/AppViewModel.kt`、`ui/DetailScreen.kt`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt` 和 `player/ShortProgressUiTest.kt`。
 
 ### MyTV 发现页与片源选择
+
+本机 T3 默认关闭。开启后仍使用本地并发测速选站，解析失败时尝试备用站点。核对 `internal/core/mode_tvbox_select.go`、`core/LocalSpider.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
 
 Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独立请求屏幕附近的栏目并预取下一行。片源推荐和各分类互不等待，横向浏览到行尾时加载下一页，失败可在该行重试。未指定按需加载的客户端仍取得完整发现页。
 
@@ -127,6 +129,8 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 主要文件有 `remote/RemoteMachine.kt`、`ui/AppViewModel.kt`、`player/PlayerScreens.kt`。用 `RemoteMachineTest` 核对各播放模式短按、长按、重复事件和返回路径，用 `ShortProgressUiTest`、`SleepTimerUiTest`、`TouchImmersiveSystemBarsRobolectricTest`、`PlayerWheelTest` 核对进度预览、选集、评论、定时、滚轮和触屏切换。
 
 ### 导航、焦点与模式选择
+
+触屏短屏允许整栏滚动，电视仍只滚动频道列表。为给固定侧栏留出空间，`ui/BrowsePanes.kt` 在触屏内容区宽度达到 600dp 时把红果海报最小宽度调为 88dp。用 `CompactTouchLayoutAndGridTest` 核对 800dp 横屏七列、短屏滚动到设置和遥控器切换列表。
 
 侧栏固定窄栏。通用菜单用图标加文字，各频道栏目直接显示大字。修复触屏设备通过遥控器或方向键操作时的焦点显示。模式切换面板按本地频道顺序用独立卡片展示，不合并分组，移除顶部标题并居中排列。TVBox 可一键添加内置 CineFlow 源。
 

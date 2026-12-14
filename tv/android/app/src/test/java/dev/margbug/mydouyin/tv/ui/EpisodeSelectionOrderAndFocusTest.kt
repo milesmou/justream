@@ -17,12 +17,14 @@ import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
 import dev.margbug.mydouyin.tv.core.Detail
 import dev.margbug.mydouyin.tv.core.Episode
+import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.Route
 import dev.margbug.mydouyin.tv.core.RouteOption
+import dev.margbug.mydouyin.tv.core.Shelf
 import dev.margbug.mydouyin.tv.player.currentEpisodeListIndex
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
@@ -30,6 +32,7 @@ import dev.margbug.mydouyin.tv.remote.LongPhase
 import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.encodeToString
 import okhttp3.mockwebserver.Dispatcher
@@ -56,6 +59,7 @@ class EpisodeSelectionOrderAndFocusTest {
 
     private lateinit var server: MockWebServer
     private val recordedPlayRequests = CopyOnWriteArrayList<PlayRequest>()
+    private val collectionResponses = ConcurrentLinkedQueue<MockResponse>()
     private val createdVms = mutableListOf<AppViewModel>()
     private lateinit var detailPayload: Detail
 
@@ -77,6 +81,16 @@ class EpisodeSelectionOrderAndFocusTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 return when (request.requestUrl?.encodedPath) {
+                    "/api/v1/modes/bili/channels" -> MockResponse()
+                        .setBody("""{"channels":[{"id":"mine","title":"我的","kind":"mine"}]}""")
+                    "/api/v1/modes/bili/feed" -> {
+                        val url = request.requestUrl!!
+                        if (url.queryParameter("channel") == "mine" && url.queryParameter("filter") == "tab=collections") {
+                            collectionResponses.remove()
+                        } else {
+                            MockResponse().setBody(CoreJson.encodeToString(FeedPage(shelves = listOf(Shelf("history", "历史记录")))))
+                        }
+                    }
                     "/api/v1/modes/${detailPayload.card!!.source.id}/detail" -> MockResponse()
                         .setResponseCode(200)
                         .setBody(CoreJson.encodeToString(detailPayload))
@@ -222,8 +236,36 @@ class EpisodeSelectionOrderAndFocusTest {
     }
 
     @Test
+    fun biliMineOpensCollectionAndPlaysAllOnTv() {
+        checkCollection(Mode.BILI, "ugc_season:12", resume = false, tv = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-port-xhdpi")
     fun biliCollectionOffersResumeAndRestartOnPhone() {
         checkCollection(Mode.BILI, "ugc_season:12", resume = true, tv = false)
+    }
+
+    private fun openBiliCollections(vm: AppViewModel, tv: Boolean) {
+        composeRule.runOnIdle { vm.selectMode(Mode.BILI) }
+        waitForCondition { vm.feeds[vm.feedKey(Mode.BILI, "mine")]?.load is Load.Ready }
+        if (tv) composeRule.onNodeWithText("我的").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("合集与订阅").assertIsDisplayed().performClick()
+    }
+
+    @Test
+    fun biliMineRetriesCollectionsAndShowsEmptyState() {
+        val vm = createReadyVm()
+        collectionResponses.add(MockResponse().setResponseCode(502))
+        collectionResponses.add(MockResponse().setBody("""{"items":[]}"""))
+        composeRule.setContent { CompositionLocalProvider(LocalIsTv provides true) { AppRoot(vm) } }
+        openBiliCollections(vm, tv = true)
+        val key = vm.feedKey(Mode.BILI, "mine")
+        waitForCondition { vm.feeds[key]?.load is Load.Failed }
+        composeRule.onNodeWithText("合集与订阅").assertIsDisplayed()
+        composeRule.onNodeWithText("重试").assertIsDisplayed().performClick()
+        waitForCondition { vm.feeds[key]?.load is Load.Ready }
+        composeRule.onNodeWithText("还没有收藏的合集或订阅夹").assertIsDisplayed()
     }
 
     private fun checkCollection(source: Mode, id: String, resume: Boolean, tv: Boolean) {
@@ -239,7 +281,15 @@ class EpisodeSelectionOrderAndFocusTest {
             resumePositionSec = if (resume) 125 else 0,
         )
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides tv) { AppRoot(vm) } }
-        composeRule.runOnIdle { vm.openCard(card) }
+        if (source == Mode.BILI) {
+            val page = FeedPage(items = listOf(card.copy(badge = "合集 · 共2集")))
+            collectionResponses.add(MockResponse().setBody(CoreJson.encodeToString(page)))
+            openBiliCollections(vm, tv)
+            waitForCondition { vm.feeds[vm.feedKey(Mode.BILI, "mine")]?.load is Load.Ready }
+            composeRule.onNode(hasText("合集 · 共2集") and hasClickAction()).assertIsDisplayed().performClick()
+        } else {
+            composeRule.runOnIdle { vm.openCard(card) }
+        }
         waitForCondition { vm.detail?.load is Load.Ready }
         pumpFrames()
         composeRule.onNodeWithText("选集 · 共 2 集").assertIsDisplayed()

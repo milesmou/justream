@@ -100,6 +100,15 @@ type CloudReservation struct {
 
 var numericID = regexp.MustCompile(`^[0-9]{1,24}$`)
 
+func (sess *accountSession) apply(req *http.Request) {
+	if sess.Cookie != "" {
+		req.Header.Set("Cookie", sess.Cookie)
+	}
+	if sess.Token != "" {
+		req.Header.Set("x-tt-token", sess.Token)
+	}
+}
+
 // call signs and sends one account request under the current session. A
 // payload is sent as gzipped JSON. Writes are never retried.
 func (s *AccountService) call(ctx context.Context, method, path string, params [][2]string, payload any) (map[string]any, error) {
@@ -150,12 +159,7 @@ func (s *AccountService) callWith(ctx context.Context, sess *accountSession, met
 	req.Header.Set("x-ss-dp", appAID)
 	req.Header.Set("lc", "101")
 	req.Header.Set("x-reading-request", strconv.FormatInt(now, 10)+"-"+strconv.FormatInt(int64(mrand.Int32()), 10))
-	if sess.Cookie != "" {
-		req.Header.Set("Cookie", sess.Cookie)
-	}
-	if sess.Token != "" {
-		req.Header.Set("x-tt-token", sess.Token)
-	}
+	sess.apply(req)
 	for k, v := range extra {
 		req.Header.Set(k, v)
 	}

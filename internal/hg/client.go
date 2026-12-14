@@ -47,6 +47,7 @@ type Client struct {
 	mu  sync.RWMutex
 	cfg Config
 	clientRuntime
+	account         *AccountService
 	commentOrigin   string
 	commentDeviceID string
 	commentIID      string
@@ -702,53 +703,6 @@ func maybeGunzip(encoding string, body []byte) []byte {
 		return body
 	}
 	return raw
-}
-
-const discoverShortFilterCursorPrefix = "sf:"
-
-func discoverFilterGenre(channel string) string {
-	switch strings.TrimSpace(channel) {
-	case "真人剧":
-		return "short_play"
-	case "漫剧":
-		return "comic_series"
-	default:
-		return ""
-	}
-}
-
-func (c *Client) Discover(ctx context.Context, channel, cursor string) (Page[Series], error) {
-	if genre := discoverFilterGenre(channel); genre != "" {
-		if cursor == "" {
-			page, err := c.ShortFilter(ctx, genre, nil, "")
-			if err == nil && len(page.Items) > 0 {
-				if page.Cursor != "" {
-					page.Cursor = discoverShortFilterCursorPrefix + page.Cursor
-				}
-				return page, nil
-			}
-			if ctx.Err() != nil {
-				return Page[Series]{}, ctx.Err()
-			}
-		} else if rawCur, ok := strings.CutPrefix(cursor, discoverShortFilterCursorPrefix); ok {
-			page, err := c.ShortFilter(ctx, genre, nil, rawCur)
-			if err != nil {
-				return Page[Series]{}, err
-			}
-			if page.Cursor != "" {
-				page.Cursor = discoverShortFilterCursorPrefix + page.Cursor
-			}
-			return page, nil
-		}
-	}
-	page, err := c.sdkClient().Discover(ctx, sdk.DiscoverOptions{
-		Channel: channel,
-		Cursor:  cursor,
-	})
-	if err != nil {
-		return Page[Series]{}, err
-	}
-	return mapSummaryPage(page), nil
 }
 
 type SearchFilter string

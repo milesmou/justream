@@ -58,6 +58,9 @@ func saveBiliAccelPrefs(dir string, p biliAccelPrefs) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(dir, biliAccelFile), b, 0o644)
 }
 

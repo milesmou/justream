@@ -198,6 +198,7 @@ type hgAuth struct {
 	histBy         map[string]hg.CloudProgress
 	histLoaded     bool
 	histLoading    bool
+	histRead       *hgHistoryRead
 	histErr        string
 	favs           []hg.CloudFavorite
 	favLoaded      bool
@@ -255,6 +256,14 @@ func (a *app) hgAccount() hgAccountAPI {
 // hgCheckAuth restores a saved session once per app run and refreshes the
 // account's cloud data behind it.
 func (a *app) hgCheckAuth() {
+	a.hgRestoreAuth()
+	if h := a.hg; h != nil && h.auth.signedIn && h.auth.lastRefreshAt.IsZero() {
+		a.hgRefreshCloud()
+	}
+}
+
+// The global history panel only needs the session and history, not the shelf.
+func (a *app) hgRestoreAuth() {
 	h := a.hg
 	if h == nil || h.auth.checked {
 		return
@@ -268,7 +277,6 @@ func (a *app) hgCheckAuth() {
 	h.auth.account = api.CurrentAccount()
 	if h.auth.signedIn {
 		a.hgLoadCloudHistoryCache(&h.auth)
-		a.hgRefreshCloud()
 	}
 }
 
@@ -305,25 +313,7 @@ func (a *app) hgRefreshCloudAt(now time.Time) {
 			})
 		}()
 	}
-	if !au.histLoading {
-		au.histLoading = true
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*hgRequestTimeout)
-			items, err := hg.ReadCloudHistory(ctx, api)
-			cancel()
-			a.post(func() {
-				if stale() {
-					return
-				}
-				au.histLoading = false
-				au.histErr = errText(err)
-				if err == nil {
-					au.setCloudHistory(items)
-					a.hgSaveCloudHistoryCache(au.account.BizUserID, items)
-				}
-			})
-		}()
-	}
+	a.hgRefreshHistory()
 	if !au.favLoading {
 		au.favLoading = true
 		go func() {
@@ -368,6 +358,41 @@ func (a *app) hgRefreshCloudAt(now time.Time) {
 			})
 		}()
 	}
+}
+
+// The Hub and 最近观看 share an in-flight read. Publish a private copy only
+// after the UI has installed the same progress for the player to resume.
+type hgHistoryRead struct {
+	done  chan struct{}
+	items []hg.CloudProgress
+}
+
+func (a *app) hgRefreshHistory() {
+	h := a.hg
+	if h == nil || !h.auth.signedIn || h.auth.api == nil || h.auth.histLoading {
+		return
+	}
+	au, api, gen := &h.auth, h.auth.api, h.auth.gen
+	read := &hgHistoryRead{done: make(chan struct{})}
+	au.histLoading, au.histRead = true, read
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*hgRequestTimeout)
+		items, err := hg.ReadCloudHistory(ctx, api)
+		cancel()
+		a.post(func() {
+			defer close(read.done)
+			if a.hg != h || h.auth.gen != gen {
+				return
+			}
+			au.histLoading, au.histRead = false, nil
+			au.histErr = errText(err)
+			if err == nil {
+				au.setCloudHistory(items)
+				a.hgSaveCloudHistoryCache(au.account.BizUserID, items)
+			}
+			read.items = slices.Clone(au.hist)
+		})
+	}()
 }
 
 func (au *hgAuth) setCloudHistory(items []hg.CloudProgress) {
@@ -416,6 +441,8 @@ func (a *app) hgLogout() {
 	a.hgRemoveCloudHistoryCache()
 	previous := h.auth.webDone
 	h.auth = hgAuth{api: h.auth.api, checked: true, gen: h.auth.gen + 1}
+	a.hubHongguoAccountChanged()
+	a.hgResetDiscover()
 	if a.win != nil || previous != nil {
 		done := make(chan struct{})
 		h.auth.webDone = done
@@ -502,6 +529,10 @@ func hgMergedProgress(h *hgApp, seriesID string) (hg.WatchEntry, bool) {
 	if !hasCloud || !hg.ShouldPreferCloudProgress(local, hasLocal, cloud) {
 		return local, hasLocal
 	}
+	return hgApplyCloudProgress(local, cloud), true
+}
+
+func hgApplyCloudProgress(local hg.WatchEntry, cloud hg.CloudProgress) hg.WatchEntry {
 	e := local
 	if cloud.EpisodeID != local.EpisodeID || cloud.EpisodeIndex != local.EpisodeIndex {
 		e.Finished, e.Duration = false, 0
@@ -509,12 +540,13 @@ func hgMergedProgress(h *hgApp, seriesID string) (hg.WatchEntry, bool) {
 	if cloud.Duration > 0 {
 		e.Duration = cloud.Duration
 	}
-	e.SeriesID = seriesID
+	e.SeriesID = cloud.Series.ID
 	e.Title = hgFirstNonEmpty(local.Title, cloud.Series.Title)
 	e.CoverURL = hgFirstNonEmpty(local.CoverURL, cloud.Series.CoverURL)
 	if e.EpisodeCount == 0 {
 		e.EpisodeCount = cloud.EpisodeCount
 	}
+	e.MarkWatched(cloud.EpisodeIndex, true)
 	e.EpisodeID, e.EpisodeIndex, e.Position = cloud.EpisodeID, cloud.EpisodeIndex, cloud.Position
 	if !cloud.UpdatedAt.IsZero() {
 		e.UpdatedAt = cloud.UpdatedAt
@@ -526,7 +558,7 @@ func hgMergedProgress(h *hgApp, seriesID string) (hg.WatchEntry, bool) {
 		}
 		e.Positions[cloud.EpisodeID] = cloud.Position
 	}
-	return e, true
+	return e
 }
 
 // hgTrackEntry is one card of 追剧's 我的追剧 or 最近观看: what this device,
@@ -757,45 +789,54 @@ func (a *app) hgFanqieVideoFavorites() []fq.CloudVideoFavorite {
 // account's, one card a series at its newer record. An account record no
 // newer than the series' removal here stays out (#348).
 func hgMergedHistory(h *hgApp) []hgTrackEntry {
+	return hgMergeHistory(h.hist, h.auth.cloudHistory())
+}
+
+func (au *hgAuth) cloudHistory() []hg.CloudProgress {
+	if !au.signedIn {
+		return nil
+	}
+	return au.hist
+}
+
+func hgMergeHistory(hist *hg.HistoryStore, cloud []hg.CloudProgress) []hgTrackEntry {
 	var out []hgTrackEntry
 	at := map[string]int{}
-	if h.hist != nil {
-		for _, e := range h.hist.Recent() {
+	if hist != nil {
+		for _, e := range hist.Recent() {
 			at[e.SeriesID] = len(out)
 			out = append(out, hgTrackEntry{WatchEntry: e, InLocal: true})
 		}
 	}
-	if h.auth.signedIn {
-		for _, p := range h.auth.hist {
-			if h.hist != nil {
-				if gone, hidden := h.hist.HiddenAt(p.Series.ID); hidden && !p.UpdatedAt.After(gone) {
-					continue
-				}
+	for _, p := range cloud {
+		if hist != nil {
+			if gone, hidden := hist.HiddenAt(p.Series.ID); hidden && !p.UpdatedAt.After(gone) {
+				continue
 			}
-			i, ok := at[p.Series.ID]
-			if ok {
-				e, _ := hgMergedProgress(h, p.Series.ID)
-				out[i].EpisodeID, out[i].EpisodeIndex, out[i].Position, out[i].UpdatedAt = e.EpisodeID, e.EpisodeIndex, e.Position, e.UpdatedAt
-				out[i].Duration, out[i].Finished = e.Duration, e.Finished
-				if out[i].EpisodeCount == 0 {
-					out[i].EpisodeCount = cmp.Or(e.EpisodeCount, p.EpisodeCount)
-				}
-			} else {
-				i = len(out)
-				at[p.Series.ID] = i
-				out = append(out, hgTrackEntry{WatchEntry: hg.WatchEntry{
-					SeriesID:     p.Series.ID,
-					EpisodeID:    p.EpisodeID,
-					EpisodeIndex: p.EpisodeIndex,
-					Position:     p.Position,
-					Duration:     p.Duration,
-					UpdatedAt:    p.UpdatedAt,
-					EpisodeCount: p.EpisodeCount,
-				}})
-			}
-			out[i].InCloud = true
-			out[i].fill(p.Series)
 		}
+		i, ok := at[p.Series.ID]
+		if ok {
+			if hg.ShouldPreferCloudProgress(out[i].WatchEntry, true, p) {
+				out[i].WatchEntry = hgApplyCloudProgress(out[i].WatchEntry, p)
+			}
+			if out[i].EpisodeCount == 0 {
+				out[i].EpisodeCount = p.EpisodeCount
+			}
+		} else {
+			i = len(out)
+			at[p.Series.ID] = i
+			out = append(out, hgTrackEntry{WatchEntry: hg.WatchEntry{
+				SeriesID:     p.Series.ID,
+				EpisodeID:    p.EpisodeID,
+				EpisodeIndex: p.EpisodeIndex,
+				Position:     p.Position,
+				Duration:     p.Duration,
+				UpdatedAt:    p.UpdatedAt,
+				EpisodeCount: p.EpisodeCount,
+			}})
+		}
+		out[i].InCloud = true
+		out[i].fill(p.Series)
 	}
 	hgSortTrack(out)
 	return out
@@ -1567,8 +1608,10 @@ func (a *app) hgOnLoginSuccess(acc hg.Account) {
 	api := h.auth.api
 	a.hgCloseLogin()
 	h.auth = hgAuth{api: api, checked: true, gen: h.auth.gen + 1, signedIn: true, account: acc, webDone: h.auth.webDone}
+	a.hgResetDiscover()
 	a.toast = "已登录红果账号：" + hgFirstNonEmpty(acc.Name, "红果用户")
 	a.hgRefreshCloud()
+	a.hubHongguoAccountChanged()
 }
 
 func (a *app) hgOpenLogin() {

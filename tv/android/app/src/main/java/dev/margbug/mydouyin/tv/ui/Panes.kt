@@ -248,11 +248,18 @@ private fun LazyListScope.searchResultItems(
     result: SearchResponse,
     availableWidth: Dp,
     isTv: Boolean,
+    gridInset: Dp = 4.dp,
 ) {
     val scope = submission.mode?.let { vm.modeInfo(it).label } ?: "所有来源"
     val singleMode = submission.mode != null
+    val hongguo = submission.mode == Mode.HONGGUO
+    val list = hongguo && vm.hongguoList
     item(key = "search-header") {
-        Text("「${submission.query}」的结果 · $scope", style = MaterialTheme.typography.titleLarge, color = TvColors.text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("「${submission.query}」的结果 · $scope", style = MaterialTheme.typography.titleLarge,
+                color = TvColors.text, modifier = Modifier.weight(1f))
+            if (hongguo) HongguoLayoutButton(vm)
+        }
     }
     result.sections.forEach { section ->
         val secKey = section.sectionKey
@@ -260,6 +267,9 @@ private fun LazyListScope.searchResultItems(
         val countSuffix = if (section.nextCursor.isNotEmpty()) "+" else ""
         item(key = "sec-title:$secKey") {
             SectionTitle("${section.label} · ${section.items.size}$countSuffix", Modifier.padding(top = 4.dp, bottom = 2.dp))
+            if (section.source == Mode.TVBOX && vm.settings.tvboxLocalT3) {
+                T3Diagnostics(section.localType3, section.skippedType3)
+            }
         }
         if (section.items.isEmpty()) {
             if (singleMode && section.error.isEmpty()) {
@@ -285,13 +295,15 @@ private fun LazyListScope.searchResultItems(
                 }
             }
         } else if (section.renderAsGrid(singleMode)) {
-            val sectionAspect = sectionGridAspect(section)
-            val columns = searchGridColumns(availableWidth, isTv, sectionAspect)
+            val sectionAspect = if (hongguo) Aspect.PORTRAIT else sectionGridAspect(section)
+            val columns = if (hongguo) {
+                hongguoColumns(availableWidth - gridInset * 2, isTv, list)
+            } else searchGridColumns(availableWidth, isTv, sectionAspect)
             val rows = section.items.chunked(columns)
             val qKey = searchQueueFeedKey(submission.query, secKey)
             itemsIndexed(rows, key = { rowIndex, row -> "sec-grid:$secKey:$rowIndex:${row.first().id}" }) { rowIndex, row ->
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = if (LocalCompactTouch.current) 0.dp else 4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = gridInset),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEachIndexed { colIndex, card ->
@@ -301,6 +313,7 @@ private fun LazyListScope.searchResultItems(
                             card = card,
                             aspect = sectionAspect,
                             width = null,
+                            compactRow = list,
                             modifier = Modifier.weight(1f),
                             onClick = { vm.openCard(card, section.items, qKey) },
                             onFocused = {
@@ -539,6 +552,7 @@ private fun TouchSearchPane(vm: AppViewModel) {
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val listWidth = maxWidth
+            val gridInset = if (LocalCompactTouch.current) 0.dp else 4.dp
             val listState = rememberLazyListState()
             val submission = state.submission
             val ready = submission?.load?.valueOrNull
@@ -578,7 +592,7 @@ private fun TouchSearchPane(vm: AppViewModel) {
                 if (submission != null) when (val result = submission.load) {
                     Load.Loading -> item { StatusMessage("正在搜索「${submission.query}」…") }
                     is Load.Failed -> item { ErrorPane(vm, result.error, retry = vm::retrySearch) }
-                    is Load.Ready -> searchResultItems(vm, submission, result.value, listWidth, isTv = false)
+                    is Load.Ready -> searchResultItems(vm, submission, result.value, listWidth, isTv = false, gridInset = gridInset)
                 }
             }
         }
@@ -852,7 +866,7 @@ private fun LazyListScope.generalSettingsItems(
     }
     item { SettingsHeader("版本与更新") }
     item { SettingRow("当前版本", appVersionLine()) { vm.checkUpdate() } }
-    item { SettingRow("检查更新", updateLabel(vm.update)) { if (vm.update.release == null) vm.checkUpdate() } }
+    item { SettingRow("检查更新", updateLabel(vm.update)) { vm.checkUpdate() } }
     item { SettingRow("诊断信息", "查看与复制") { vm.openDiagnostics() } }
     vm.update.release?.let { release -> item(key = "update-card") { UpdateCard(vm, vm.update, release) } }
     item { SettingsHeader("播放恢复与诊断") }
@@ -962,6 +976,7 @@ private fun LazyListScope.platformAccountSettingsItems(
             }
         }
     }
+    if (Mode.TVBOX !in hidden) item { LocalT3Setting(vm) }
     if (vis.accountModes.isNotEmpty()) {
         item { SettingsHeader("平台账号") }
         items(vis.accountModes, key = { "acct-${it.id}" }) { m -> // MyTV has no account
@@ -1035,7 +1050,7 @@ private fun UpdateCard(vm: AppViewModel, u: UpdateUi, release: TvUpdate) {
                 )
                 u.needsPermission -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "系统还没允许 MyDouyin 安装应用：可点「去允许安装」在系统设置中开启；部分电视（如小米电视）无独立开关，可直接点「直接尝试安装」。",
+                        "系统还没允许聚合视频安装应用：可点「去允许安装」在系统设置中开启；部分电视（如小米电视）无独立开关，可直接点「直接尝试安装」。",
                         style = MaterialTheme.typography.bodySmall,
                         color = TvColors.textDim,
                     )
@@ -1199,7 +1214,7 @@ fun CompanionPane(vm: AppViewModel) {
     ) {
         Text("桌面 / NAS 伴侣", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
         Text(
-            "电脑上的 MyDouyin 打开「客厅伴侣服务」后，电视可以一键同步订阅、登录与观看记录，并把 YouTube 签名、抖音/TikTok 签名和 MyTV 引擎交给电脑来跑。配对过的伴侣会自动保存离线配置，方便在多台电脑 / NAS 之间随时切换。",
+            "电脑上的聚合视频打开「客厅伴侣服务」后，电视可以一键同步订阅、登录与观看记录，并把 抖音签名和 MyTV 引擎交给电脑来跑。配对过的伴侣会自动保存离线配置，方便在多台电脑 / NAS 之间随时切换。",
             style = MaterialTheme.typography.bodyMedium,
             color = TvColors.textDim,
         )

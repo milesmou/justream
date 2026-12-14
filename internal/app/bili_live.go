@@ -170,15 +170,26 @@ func (a *app) biliStopLive() {
 	}
 }
 
+func (b *biliApp) activeLiveList() *biliLiveList {
+	if b.root == biliRootLiveFollowing {
+		return b.liveFollowing
+	}
+	return b.liveLobby
+}
+
 func (a *app) biliLoadLiveLobby(reset bool) {
 	b := a.bili
 	if b == nil || b.svc == nil {
 		return
 	}
-	if b.liveLobby == nil {
-		b.liveLobby = newBiliLiveList()
+	load := b.svc.LiveRecommend
+	if b.root == biliRootLiveFollowing {
+		if !b.signedIn {
+			return
+		}
+		load = b.svc.LiveFollowing
 	}
-	l := b.liveLobby
+	l := b.activeLiveList()
 	if reset {
 		l.reset()
 	}
@@ -187,11 +198,11 @@ func (a *app) biliLoadLiveLobby(reset bool) {
 	}
 	l.loading = true
 	l.err = ""
-	gen, reqPage, svc := l.gen, max(1, l.page), b.svc
+	gen, reqPage := l.gen, max(1, l.page)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
-		items, hasMore, err := svc.LiveRecommend(ctx, reqPage)
+		items, hasMore, err := load(ctx, reqPage)
 		cancel()
 		a.post(func() {
 			if a.bili != b || l.gen != gen {
@@ -656,27 +667,34 @@ func (a *app) biliLiveFly(lp *biliLivePlayer, w, h float32, late time.Duration, 
 // --- Live Lobby View ---
 
 func (a *app) biliLiveLobbyView(c *ui.Context, b *biliApp) {
-	if b.liveLobby == nil {
-		b.liveLobby = newBiliLiveList()
+	title, subtitle, action := "bilibili 直播", "原生 HLS 直播流与实时弹幕互动", "换一换"
+	key, empty := "live-lobby", "暂无正在直播的房间"
+	if b.root == biliRootLiveFollowing {
+		title, subtitle, action = "关注直播", "只显示你关注且正在直播的 UP 主", "刷新"
+		key, empty = "live-following", "关注的 UP 主暂未开播"
+		if !b.signedIn {
+			a.biliLoginRequiredCard(c, key, "登录查看关注直播", subtitle)
+			return
+		}
 	}
-	l := b.liveLobby
+	l := b.activeLiveList()
 	winW, _ := a.roomSize(c)
 	inset := biliFeedMargin(winW - a.pageLeft())
 	ui.Row(c.Key("bili-live-bar")).Height(48).Padding(4, inset+barGutter, 4, inset).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, tl("bilibili 直播")).FontSize(17).FontWeight(700).TextColor(pal.strong)
-		ui.Text(c, tl("原生 HLS 直播流与实时弹幕互动")).FontSize(12.5).TextColor(pal.faint).Grow(1).SingleLine()
+		ui.Text(c, tl(title)).FontSize(17).FontWeight(700).TextColor(pal.strong)
+		ui.Text(c, tl(subtitle)).FontSize(12.5).TextColor(pal.faint).Grow(1).SingleLine()
 		rb := ui.ButtonBase(c.Key("bili-live-refresh")).Height(30).PaddingX(12).Gap(5).Radius(6).
-			AlignItems(ui.Center).FocusRing(false).Label(tl("换一换"))
+			AlignItems(ui.Center).FocusRing(false).Label(tl(action))
 		rb.Background(onOff(rb.Hovered(), pal.pillHoverBg, pal.pillBg)).Border(1, pal.pillBorder)
 		rb.Children(func() {
 			spinningRefresh(c, rb, iconRefresh, 13).TextColor(onOff(rb.Hovered(), pal.accent, pal.text))
-			ui.Text(c, tl("换一换")).FontSize(12.5).FontWeight(500).TextColor(onOff(rb.Hovered(), pal.accent, pal.text)).SingleLine()
+			ui.Text(c, tl(action)).FontSize(12.5).FontWeight(500).TextColor(onOff(rb.Hovered(), pal.accent, pal.text)).SingleLine()
 		})
 		if rb.Clicked() {
 			a.biliLoadLiveLobby(true)
 		}
 	})
-	a.biliLiveRoomGrid(c, b, "live-lobby", l, "暂无正在直播的房间", func() {
+	a.biliLiveRoomGrid(c, b, key, l, empty, func() {
 		a.biliLoadLiveLobby(false)
 	}, func() {
 		a.biliLoadLiveLobby(len(l.items) == 0)
@@ -1232,7 +1250,7 @@ func (a *app) biliLiveVolumeButton(c *ui.Context, lp *biliLivePlayer) {
 	if a.muted || a.volume == 0 {
 		icon = iconMuted
 	}
-	btn := iconButton(c.Key("blive-volume"), icon, 17, white, "音量")
+	btn := iconButton(c.Key("blive-volume"), icon, 17, white, "音量").HandleInput(volumeWheel(a.nudgeVolume))
 	if btn.Clicked() {
 		lp.volumeOpen = !lp.volumeOpen
 		if lp.volumeOpen {

@@ -270,6 +270,49 @@ func TestBiliSingleWindowModePreservesInWindowNavigation(t *testing.T) {
 	}
 }
 
+func TestBiliCollectionWaitsForComments(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		page bili.CommentPage
+		want int
+	}{
+		{"comments", bili.CommentPage{Total: 1, Items: []bili.Comment{{RPID: 1, Content: "首条评论"}}}, biliDrawerTabComments},
+		{"empty", bili.CommentPage{}, biliDrawerTabParts},
+		{"limited", bili.CommentPage{GuestLimited: true}, biliDrawerTabComments},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ready := make(chan struct{})
+			svc := &stubBiliService{
+				detailFn: func(_ context.Context, id string) (bili.VideoDetail, error) {
+					return bili.VideoDetail{Video: bili.Video{BVID: id, AID: 11, CID: 21}, Pages: []bili.Page{{CID: 21}, {CID: 22}}}, nil
+				},
+				commentsFn: func(ctx context.Context, _ int64, _ string, _ int) (bili.CommentPage, error) {
+					select {
+					case <-ready:
+						return tc.page, nil
+					case <-ctx.Done():
+						return bili.CommentPage{}, ctx.Err()
+					}
+				},
+			}
+			a, tt, _ := newBiliTestApp(t, svc)
+			a.switchMode(modeBili)
+			a.biliOpenVideo(bili.Video{BVID: "BV1partWin01"})
+			bp := a.bili.player
+			waitUntil(t, a, tt, "collection detail", func() bool { return bp.detailLoaded && bp.comments.loading })
+			if bp.drawerTab != biliDrawerTabComments {
+				t.Error("switched to episodes before comments arrived")
+			}
+			close(ready)
+			waitUntil(t, a, tt, "comments", func() bool { return bp.comments.loaded })
+			tt.Frame()
+			if bp.drawerTab != tc.want {
+				t.Fatalf("selected tab %d, want %d", bp.drawerTab, tc.want)
+			}
+		})
+	}
+}
+
 func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	t.Parallel()
 	svc := &stubBiliService{
@@ -340,11 +383,11 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 			opened.len() == 2
 	})
 
-	if !w1T.HasText("多窗视频一号") || !w1T.HasText("一号窗口评论") {
-		t.Fatalf("window 1 missing its video title or comment; texts=%q", w1T.Texts())
+	if w1.title() != "多窗视频一号" || w1T.HasText("多窗视频一号") || !w1T.HasText("一号窗口评论") {
+		t.Fatalf("window 1 title duplicated, incorrect or comment missing; texts=%q", w1T.Texts())
 	}
-	if !w2T.HasText("多窗视频二号") || !w2T.HasText("二号窗口评论") {
-		t.Fatalf("window 2 missing its video title or comment; texts=%q", w2T.Texts())
+	if w2.title() != "多窗视频二号" || w2T.HasText("多窗视频二号") || !w2T.HasText("二号窗口评论") {
+		t.Fatalf("window 2 title duplicated, incorrect or comment missing; texts=%q", w2T.Texts())
 	}
 	if !mainT.HasText("多窗视频一号") || !mainT.HasText("多窗视频二号") {
 		t.Fatalf("main window lost browse cards; texts=%q", mainT.Texts())
@@ -357,6 +400,17 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	mainT.Frame()
 	if len(a.bili.windows) != 2 || a.bili.windows[0] != w1 {
 		t.Fatalf("re-clicking already-open video changed windows: count=%d", len(a.bili.windows))
+	}
+
+	w1T.Move(300, 200)
+	w1T.Advance(250 * time.Millisecond)
+	volume, ok := w1T.Find("音量")
+	if !ok {
+		t.Fatal("missing child volume button")
+	}
+	w1T.Wheel(volume.X+volume.W/2, volume.Y+volume.H/2, 0, 40)
+	if math.Abs(w1.volume-0.7) > 1e-6 || w2.volume != 0.8 || a.volume != 0.8 || !w1T.HasText("70%") {
+		t.Errorf("wheel volumes: child=%v sibling=%v main=%v", w1.volume, w2.volume, a.volume)
 	}
 
 	// Window-local shortcuts in w1 (Space, M, Down, Right, F, Esc, X) MUST target ONLY w1.
@@ -398,6 +452,13 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	w1T.Frame()
 	if math.Abs(w1.volume-0.1) > 1e-6 || math.Abs(w2.volume-0.8) > 1e-6 || math.Abs(a.volume-0.8) > 1e-6 {
 		t.Fatalf("Up in w1: w1=%v w2=%v main=%v, want (0.1, 0.8, 0.8)", w1.volume, w2.volume, a.volume)
+	}
+
+	a.volumeStepPct = 2
+	w1T.Key(ui.Shift, ui.KeyMinus)
+	w2T.Key(0, ui.KeyUp)
+	if w1.volume != .08 || w2.volume != .82 || a.volume != .8 {
+		t.Fatalf("2%% step: w1=%g w2=%g main=%g", w1.volume, w2.volume, a.volume)
 	}
 
 	// Quick tap on Right seeks only w1 (+5s), and holding Right boosts only w1.
@@ -449,11 +510,13 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 		t.Fatalf("main window settings modal blanked child video surfaces: w1.off=%v w2.off=%v", w1.video.off, w2.video.off)
 	}
 	a.settingsOpen = false
+	mainT.Frame()
 
-	// Close ONLY w1 via its close button (✕): w1 tears down its stream while w2 and main keep running.
-	if err := w1T.Click("关闭窗口"); err != nil {
-		t.Fatalf("Click(关闭窗口) on w1: %v", err)
+	if _, ok := w1T.Find("关闭窗口"); ok {
+		t.Error("child duplicates the native close button")
 	}
+	click(t, mainT, "播放窗口 · 2")
+	click(t, mainT, "关闭窗口 多窗视频一号")
 	w1T.Frame()
 	mainT.Frame()
 	w2T.Frame()
@@ -467,7 +530,7 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	if len(a.bili.windows) != 1 || a.bili.windows[0] != w2 {
 		t.Fatalf("remaining windows after closing w1 = %d, want [w2]", len(a.bili.windows))
 	}
-	if w2.closed || w2.player == nil || fp2.closed || !w2T.HasText("多窗视频二号") {
+	if w2.closed || w2.player == nil || fp2.closed || w2.title() != "多窗视频二号" {
 		t.Fatalf("closing w1 disrupted sibling w2: closed=%v player=%v fp2.closed=%v", w2.closed, w2.player != nil, fp2.closed)
 	}
 	if !mainT.HasText("多窗视频一号") {
@@ -523,6 +586,10 @@ func TestBiliWindowManager(t *testing.T) {
 	}
 	a.setBiliWindowMode(biliWindowModeMulti)
 	tt.Frame()
+	click(t, tt, "海边日落")
+	if tt.HasText("全部关闭") || middle.closed {
+		t.Fatal("direct switch should leave the manager closed and the player running")
+	}
 	click(t, tt, "播放窗口 · 3")
 	if !tt.HasText("山间日出") || !tt.HasText("海边日落") || !tt.HasText("城市夜景") {
 		t.Fatalf("missing player titles: %q", tt.Texts())

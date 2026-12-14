@@ -713,7 +713,7 @@ func (a *app) liveSetCellVolume(l *liveApp, slotIdx int, volume float64) {
 }
 
 func (a *app) liveSetVolumeForCell(cell *liveCell, volume float64) {
-	cell.volume = min(liveMaxVolume, max(0, math.Round(volume*20)/20))
+	cell.volume = min(liveMaxVolume, max(0, math.Round(volume*100)/100))
 	if cell.owner != nil {
 		if cell.volume > 0 {
 			cell.muted = false

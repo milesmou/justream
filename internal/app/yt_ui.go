@@ -146,6 +146,7 @@ func (a *app) ytTopBar(c *ui.Context, y *ytApp) {
 			if a.query != "" {
 				if iconButton(c.Key("yt-search-clear"), iconClose, 12, pal.muted, "清空搜索").Clicked() {
 					a.query = ""
+					a.cancelSuggestions()
 					y.sugs, y.sugFor = nil, ""
 				}
 			}

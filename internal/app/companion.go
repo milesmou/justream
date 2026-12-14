@@ -361,7 +361,8 @@ func (a *app) companionWebEval(ctx context.Context, req companion.WebEvalRequest
 			return out, err
 		}
 		for _, k := range cs {
-			out.Cookies = append(out.Cookies, companion.WebCookie{Name: k.Name, Value: k.Value, Domain: k.Domain, Path: k.Path})
+			out.Cookies = append(out.Cookies, companion.WebCookie{Name: k.Name, Value: k.Value, Domain: k.Domain, Path: k.Path,
+				Expires: k.Expires, Secure: k.Secure, HTTPOnly: k.HTTPOnly})
 		}
 		out.Value = []byte("null")
 	default:

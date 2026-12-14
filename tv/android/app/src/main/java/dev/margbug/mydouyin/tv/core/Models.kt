@@ -449,7 +449,11 @@ data class Comment(
     val timeText: String = "",
     val likeCount: Long = 0,
     val replyCount: Long = 0,
+    val replies: List<CommentReply> = emptyList(),
 )
+
+@Serializable
+data class CommentReply(val author: String = "", val text: String = "")
 
 @Serializable
 data class CommentPage(val items: List<Comment> = emptyList(), val nextCursor: String = "", val hasMore: Boolean = false)
@@ -463,6 +467,8 @@ data class SearchSection(
     val error: String = "",
     val nextCursor: String = "",
     val errorCode: String = "",
+    val localType3: List<String> = emptyList(),
+    val skippedType3: List<String> = emptyList(),
 ) {
     /** Stable key within a SearchResponse when a mode returns multiple categorized sections. */
     val sectionKey: String get() = if (kind.isEmpty()) source.id else "${source.id}:$kind"
@@ -562,8 +568,8 @@ data class TvboxSources(
     val lives: List<SourceEntry> = emptyList(),
     val activeSubId: String = "",
     val tmdbKey: String = "",
-    /** Type-3 (JAR) sites skipped because no desktop engine is paired. */
     val skippedType3: List<String> = emptyList(),
+    val localType3: List<String> = emptyList(),
 )
 
 /** [id] is a playable MyTV id (`remote:<disk>` + path): play it as `PlayRequest(tvbox, id)`. */
@@ -668,6 +674,7 @@ data class TvSettings(
     val theme: String = "dark",
     @SerialName("oledBlack") val oledPureBlack: Boolean = false,
     val shortVideoScale: VideoScaleMode = VideoScaleMode.FIT_CENTER,
+    val tvboxLocalT3: Boolean = false,
     val skipLive: Boolean = false,
     val allowAdSources: Boolean = false,
     val hideDouyinPicks: Boolean = false,
@@ -819,4 +826,15 @@ data class CoreEndpoint(
     val remoteWebUrl: String = "",
     val token: String = "",
     val error: String = "",
+)
+
+/** Latest Android/TV diagnostic text shared over the LAN QR export page. */
+@Serializable
+data class DiagnosticsSnapshot(
+    val report: String = "",
+    val version: String = "",
+    val platform: String = "",
+    val osDetail: String = "",
+    val mode: String = "",
+    val updatedAt: Long = 0,
 )

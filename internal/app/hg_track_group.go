@@ -23,7 +23,7 @@ var (
 	hgTailCNSeasonRe    = regexp.MustCompile(`[\s·:：\-—_/]*第\s*([0-9一二三四五六七八九十百零两]+)\s*([季部期辑])\s*$`)
 	hgTailENSeasonRe    = regexp.MustCompile(`(?i)[\s·:：\-—_/]+season\s*([0-9]{1,3})\s*$`)
 	hgTailSSeasonRe     = regexp.MustCompile(`(?i)(?:[\s·:：\-—_/]+|([^\x00-\x7F]))s([0-9]{1,2})\s*$`)
-	hgBareTrailingNumRe = regexp.MustCompile(`[\s·:：\-—_/]*([0-9]{1,2})\s*$`)
+	hgBareTrailingNumRe = regexp.MustCompile(`[\s·:：\-—_/]*([0-9]+)\s*$`)
 	hgLabelCNSeasonRe   = regexp.MustCompile(`^\s*第\s*([0-9一二三四五六七八九十百零两]+)\s*([季部期辑])\s*$`)
 	hgLabelENSeasonRe   = regexp.MustCompile(`(?i)^\s*(?:season\s*|s)([0-9]{1,3})\s*$`)
 )
@@ -285,20 +285,21 @@ func hgParseSeasonInfo(title, seasonLabel, albumID string) hgParsedSeason {
 		}
 	}
 
-	// Capture a trailing bare positive integer ONLY as a join candidate when
-	// another entry under the exact same base carries an explicit season marker.
-	if !p.explicit && p.displayBase != "" {
-		if loc := hgBareTrailingNumRe.FindStringSubmatchIndex(p.displayBase); loc != nil && loc[0] > 0 {
-			n := hgParseChineseOrArabicInt(p.displayBase[loc[2]:loc[3]])
-			if n >= 1 && n <= 99 {
-				if bare := hgCleanDisplayBase(p.displayBase[:loc[0]]); bare != "" {
-					if bn := hgNormSeasonBase(bare); bn != "" {
-						p.bareBase = bare
-						p.bareNormBase = bn
-						p.bareNum = n
-					}
-				}
-			}
+	// A reservation can have both a numbered title and a separate season label.
+	if explicitTitle {
+		return p
+	}
+	loc := hgBareTrailingNumRe.FindStringSubmatchIndex(p.displayBase)
+	if loc == nil || loc[0] == 0 || loc[3]-loc[2] > 2 {
+		return p
+	}
+	n := hgParseChineseOrArabicInt(p.displayBase[loc[2]:loc[3]])
+	bare := hgCleanDisplayBase(p.displayBase[:loc[0]])
+	if bn := hgNormSeasonBase(bare); bn != "" && n > 0 {
+		if p.explicit && p.seasonNum == n {
+			p.displayBase, p.normBase = bare, bn
+		} else if !p.explicit {
+			p.bareBase, p.bareNormBase, p.bareNum = bare, bn, n
 		}
 	}
 	return p
@@ -307,10 +308,8 @@ func hgParseSeasonInfo(title, seasonLabel, albumID string) hgParsedSeason {
 // hgGroupBySeason folds multi-season entries into one group positioned at the
 // group's first (highest-priority) entry in items.
 //
-// Invariant: bare trailing digits alone (e.g. "待上线剧0".."待上线剧34") NEVER
-// merge; grouping by title requires at least one entry under that base title
-// to carry an explicit season marker (第X季/部/期/辑, Season N, S02, or non-empty
-// SeasonLabel) or a shared non-empty AlbumID.
+// Numbered titles alone can be ordinary serial numbers. Without a season
+// marker, require the unnumbered original and a consecutive pair (#682).
 func hgGroupBySeason[T any](items []T, meta func(T) (id, title, seasonLabel, albumID string)) []hgSeasonGroup[T] {
 	n := len(items)
 	if n == 0 {
@@ -319,13 +318,24 @@ func hgGroupBySeason[T any](items []T, meta func(T) (id, title, seasonLabel, alb
 	ids := make([]string, n)
 	parsed := make([]hgParsedSeason, n)
 	explicitBases := map[string]bool{}
+	type suffix struct {
+		base string
+		num  int
+	}
+	titles := map[suffix]bool{}
+	titleOwner := map[string]int{}
 	for i, it := range items {
 		id, title, seasonLabel, albumID := meta(it)
 		ids[i] = id
 		p := hgParseSeasonInfo(title, seasonLabel, albumID)
 		parsed[i] = p
-		if p.explicit && p.normBase != "" {
+		switch {
+		case p.explicit:
 			explicitBases[p.normBase] = true
+		case p.bareNum > 1:
+			titles[suffix{p.bareNormBase, p.bareNum}] = true
+		case strings.TrimRight(p.normBase, "0123456789") == p.normBase:
+			titleOwner[p.normBase] = i
 		}
 	}
 
@@ -354,26 +364,26 @@ func hgGroupBySeason[T any](items []T, meta func(T) (id, title, seasonLabel, alb
 	}
 
 	albumOwner := map[string]int{}
-	titleOwner := map[string]int{}
 	for i := range n {
 		p := &parsed[i]
-		titleKey := ""
-		if p.normBase != "" && explicitBases[p.normBase] {
-			titleKey = p.normBase
-		} else if !p.explicit && p.bareNormBase != "" && explicitBases[p.bareNormBase] {
-			titleKey = p.bareNormBase
-			p.displayBase = p.bareBase
-			p.normBase = p.bareNormBase
-			p.seasonNum = p.bareNum
-			p.seasonUnit = hgUnitSeason
-			p.seasonLabel = hgFormatSeasonLabel(p.bareNum, hgUnitSeason)
-		}
 		if p.albumID != "" {
 			if prev, ok := albumOwner[p.albumID]; ok {
 				union(prev, i)
 			} else {
 				albumOwner[p.albumID] = i
 			}
+		}
+		titleKey := p.normBase
+		if !explicitBases[titleKey] {
+			base, num := p.bareNormBase, p.bareNum
+			original, found := titleOwner[base]
+			sameAlbum := found && p.albumID != "" && parsed[original].albumID == p.albumID
+			sequence := num > 1 && found && (num == 2 || titles[suffix{base, num - 1}] || titles[suffix{base, num + 1}])
+			if base == "" || !(explicitBases[base] || sameAlbum || sequence) {
+				continue
+			}
+			titleKey = base
+			p.displayBase, p.normBase, p.seasonNum = p.bareBase, base, num
 		}
 		if titleKey != "" {
 			if prev, ok := titleOwner[titleKey]; ok {

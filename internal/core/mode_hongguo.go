@@ -1480,7 +1480,7 @@ func (h *hongguoMode) Recent(ctx context.Context) ([]hub.Item, error) {
 	for _, e := range entries {
 		out = append(out, hub.Item{
 			Source: hub.Hongguo, ID: e.SeriesID, Episode: e.EpisodeIndex, Title: e.Title,
-			Cover: e.CoverURL, Progress: e.Position, WatchedAt: e.UpdatedAt,
+			Cover: e.CoverURL, Duration: e.Duration, Progress: e.Position, WatchedAt: e.UpdatedAt,
 		})
 	}
 	return out, nil

@@ -149,8 +149,8 @@ var keyActions = [actCount]keyAction{
 	}},
 	actFullscreen: {"fullscreen", scopePlayer, "全屏", key1(ui.KeyH), func(a *app, _ *slot) { a.toggleFullScreen() }},
 	actTheater:    {"theater", scopePlayer, "网页全屏", key1(ui.KeyY), func(a *app, _ *slot) { a.toggleTheater() }},
-	actVolumeUp:   {"volumeUp", scopePlayer, "增大音量", []keyCombo{{ui.Shift, ui.KeyEqual}}, func(a *app, _ *slot) { a.nudgeVolume(0.1) }},
-	actVolumeDown: {"volumeDown", scopePlayer, "减小音量", []keyCombo{{ui.Shift, ui.KeyMinus}}, func(a *app, _ *slot) { a.nudgeVolume(-0.1) }},
+	actVolumeUp:   {"volumeUp", scopePlayer, "增大音量", []keyCombo{{ui.Shift, ui.KeyEqual}}, func(a *app, _ *slot) { a.nudgeVolume(a.volumeKeyDelta()) }},
+	actVolumeDown: {"volumeDown", scopePlayer, "减小音量", []keyCombo{{ui.Shift, ui.KeyMinus}}, func(a *app, _ *slot) { a.nudgeVolume(-a.volumeKeyDelta()) }},
 	actSpeedUp:    {"speedUp", scopePlayer, "加速", key1(ui.KeyBracketRight), func(a *app, _ *slot) { a.nudgeSpeed(1) }},
 	actSpeedDown:  {"speedDown", scopePlayer, "减速", key1(ui.KeyBracketLeft), func(a *app, _ *slot) { a.nudgeSpeed(-1) }},
 	actSpeedReset: {"speedReset", scopePlayer, "恢复 1 倍速", key1(ui.KeyBackslash), func(a *app, _ *slot) { a.resetSpeed() }},
@@ -1136,9 +1136,46 @@ func (a *app) resetSpeed() {
 	a.indicate("倍速", "1x")
 }
 
+const maxVolumeStep = 25
+
+func (a *app) volumeStep() int {
+	if a.volumeStepPct == 0 {
+		return 10
+	}
+	return min(maxVolumeStep, max(1, a.volumeStepPct))
+}
+
+func (a *app) volumeKeyDelta() float64 { return float64(a.volumeStep()) / 100 }
+
+// Detached players also use ↑/↓. In the grid and PiP the arrows navigate.
+func (a *app) volumeKeys(c *ui.Context, arrows bool, nudge func(float64)) {
+	up := func() { nudge(a.volumeKeyDelta()) }
+	down := func() { nudge(-a.volumeKeyDelta()) }
+	if arrows {
+		c.OnShortcut(0, ui.KeyUp, up)
+		c.OnShortcut(0, ui.KeyDown, down)
+	}
+	for _, k := range a.bound(actVolumeUp).combos {
+		c.OnShortcut(k.mods, k.key, up)
+	}
+	for _, k := range a.bound(actVolumeDown).combos {
+		c.OnShortcut(k.mods, k.key, down)
+	}
+}
+
+// Remove floating point drift at whole percentages without rounding away
+// the smaller deltas from a trackpad.
+func nudgedVolume(base, delta float64) float64 {
+	v := base + delta
+	if rounded := math.Round(v*100) / 100; math.Abs(v-rounded) < 1e-9 {
+		return rounded
+	}
+	return v
+}
+
 // nudgeVolume turns the sound up or down by d, unmuted.
 func (a *app) nudgeVolume(d float64) {
-	a.setVolume(a.loudness()+d, false)
+	a.setVolume(nudgedVolume(a.loudness(), d), false)
 	a.indicate("音量", fmt.Sprintf("%d%%", int(math.Round(a.loudness()*100))))
 }
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvIcons
@@ -90,6 +91,12 @@ private fun CompactTouchTopBar(vm: AppViewModel, openDrawer: () -> Unit) {
             PillButton(info.label, { vm.intent(UiIntent.OpenModePicker) }, selected = true)
         }
         if (page == Page.FEED) {
+            if (vm.mode == Mode.HONGGUO) {
+                val target = if (vm.hongguoList) "网格" else "列表"
+                TopBarAction("切换到$target", vm::toggleHongguoLayout) {
+                    Text(target, style = MaterialTheme.typography.labelLarge, color = TvColors.text)
+                }
+            }
             TopBarAction("刷新", vm::refreshCurrentBrowseList) { Text("↻", fontSize = 26.sp, color = TvColors.text) }
             TopBarAction("搜索", {
                 if (modeSupportsSearch(vm.mode, info)) vm.openModeSearch() else vm.openGlobalSearch()

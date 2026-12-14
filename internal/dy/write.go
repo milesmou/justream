@@ -46,6 +46,7 @@ type Cookie struct {
 	Expires  int64  `json:"expires"`
 	Secure   bool   `json:"secure"`
 	HTTPOnly bool   `json:"httpOnly"`
+	LocalWeb bool   `json:"localWeb,omitempty"` // session issued in Android's WebView
 }
 
 // LoggedIn tells whether cookies hold a login.
@@ -259,8 +260,9 @@ func passportDecision(raw string) *PassportError {
 var errRetry = errors.New("retry")
 
 const (
-	form      = "application/x-www-form-urlencoded; charset=UTF-8"
-	writeHost = "https://www-hj.douyin.com"
+	form           = "application/x-www-form-urlencoded; charset=UTF-8"
+	writeHost      = "https://www-hj.douyin.com"
+	followEndpoint = "https://www.douyin.com/aweme/v1/web/commit/follow/user/"
 )
 
 // write sends a form to a write endpoint.
@@ -305,8 +307,20 @@ func (c *Client) sendResult(endpoint, query, body, typ string, tries int, intera
 	args, _ := json.Marshal([]string{u, typ, body})
 	// Douyin exposes x-tt-verify-passport-decision to the page across
 	// origins (#260's log read it so).
-	js := "const [u, type, body] = " + string(args) + `;
-const r = await fetch(u, { method: "POST", credentials: "include", headers: { "content-type": type }, body });
+	js := "const [u, type, body] = " + string(args) + ";\n"
+	if interactive {
+		// Android's onPageFinished doesn't wait for the signing scripts.
+		// Full pages, unlike the desktop signPage, may not expose getStatus.
+		js += `for (let i = 0; ; i++) {
+  const sdk = window.ucSecureConsumerSDK;
+  const status = sdk && typeof sdk.getStatus === "function" && sdk.getStatus();
+  if (document.readyState === "complete" && window.bdms && (!status || status.state === "ready")) break;
+  if (i === 20) throw new Error("抖音网页签名尚未就绪，请稍后重试");
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
+`
+	}
+	js += `const r = await fetch(u, { method: "POST", credentials: "include", headers: { "content-type": type }, body });
 const t = await r.text();
 let code = null;
 try { code = JSON.parse(t).status_code; } catch {}
@@ -342,6 +356,9 @@ return { http: r.status, code, text: code === 0 ? t : t.slice(0, 300), passport:
 	}
 	if err != nil {
 		return nil, err
+	}
+	if endpoint == followEndpoint && r.HTTP == 403 && r.Text == "" {
+		return nil, errors.New("抖音拒绝了关注操作（HTTP 403），请在抖音网页确认登录和验证状态后重试")
 	}
 	return nil, fmt.Errorf("抖音没接受（HTTP %d）：%.200s", r.HTTP, r.Text)
 }
@@ -516,7 +533,7 @@ func (c *Client) SetFollowed(uid, _ string, on bool) (int, error) {
 		return 0, errors.New("缺少作者 UID")
 	}
 	body := url.Values{"user_id": {uid}, "type": {strconv.Itoa(b2i(on))}}
-	b, err := c.sendResult("https://www.douyin.com/aweme/v1/web/commit/follow/user/", "", body.Encode(), form, 3, true, true)
+	b, err := c.sendResult(followEndpoint, "", body.Encode(), form, 3, true, true)
 	if err != nil {
 		return 0, err
 	}

@@ -63,6 +63,7 @@ type tvPlayer struct {
 	epIdx         int
 	epGroup       int
 	wantRoute     string
+	pendingRoute  string // selected before the spider returned its episodes
 	wantEp        int
 	favorite      bool
 
@@ -161,6 +162,10 @@ type tvPlayer struct {
 
 	hintDismissed bool
 	lastSave      time.Time
+}
+
+func (tp *tvPlayer) failed() bool {
+	return tp != nil && (tp.errMsg != "" || tp.detailErr != "")
 }
 
 func (tp *tvPlayer) route() (tvbox.PlayRoute, bool) {
@@ -508,7 +513,7 @@ func (a *app) tvEnsurePlayerResumed() {
 		return
 	}
 	tp := t.player
-	if tp.pl.vp != nil || tp.loading || tp.detailLoading || tp.errMsg != "" || tp.finished || tp.ext == tvExtHanded {
+	if tp.pl.vp != nil || tp.loading || tp.detailLoading || tp.failed() || tp.finished || tp.ext == tvExtHanded {
 		return
 	}
 	switch {
@@ -1010,7 +1015,8 @@ func (a *app) tvLoadDetail(tp *tvPlayer) {
 		return
 	}
 	tp.detailGen++
-	gen := tp.detailGen
+	gen, want := tp.detailGen, tp.pendingRoute
+	tp.pendingRoute = ""
 	tp.detailLoading, tp.detailErr = true, ""
 	svc, site, id := t.svc, tp.site, tp.vod.ID
 	go func() {
@@ -1020,6 +1026,20 @@ func (a *app) tvLoadDetail(tp *tvPlayer) {
 		a.post(func() {
 			if a.tv != t || t.player != tp || tp.detailGen != gen {
 				return
+			}
+			if want != "" && tp.detailLoaded {
+				// Keep the current stream if login was cancelled or the drive is still empty.
+				if err != nil || d == nil || !slices.ContainsFunc(d.Routes, func(r tvbox.PlayRoute) bool {
+					return r.Flag == want && len(r.Episodes) > 0
+				}) {
+					tp.detailLoading = false
+					a.toast = "片源未返回剧集。若是网盘资源，请在配置中心登录对应网盘后重试。"
+					return
+				}
+				tp.resume = tp.currentPos()
+			}
+			if want != "" {
+				tp.wantRoute = want
 			}
 			a.tvShowDetail(tp, d, err)
 		})
@@ -1037,15 +1057,18 @@ func (a *app) tvShowDetail(tp *tvPlayer, d *tvbox.VodDetail, err error) {
 		tp.detailErr = tvErrorText(err)
 		return
 	}
-	tp.detailLoaded = true
 	tp.detail = *d
 	tp.vod = tvMergeVod(tp.vod, d.Vod)
 	if tp.meta == nil && a.tv != nil {
 		tp.meta = a.tv.lookupTMDBHint(tp.title(), tp.year(), tp.series())
 	}
 	routeIdx := tvbox.PickDefaultRoute(d.Routes, tp.wantRoute)
-	if len(d.Routes) == 0 || len(d.Routes[routeIdx].Episodes) == 0 {
+	tp.detailLoaded = len(d.Routes) > 0 && len(d.Routes[routeIdx].Episodes) > 0
+	if !tp.detailLoaded {
 		tp.detailErr = "这部影片没有可播放的剧集"
+		if tp.site.Type == tvbox.SiteSpider {
+			tp.detailErr = "片源未返回剧集。若是网盘资源，请在配置中心登录对应网盘后重试。"
+		}
 		return
 	}
 	epIdx, resume := tp.wantEp, tp.resume
@@ -1106,6 +1129,11 @@ func (a *app) tvPlayEpisodeCore(tp *tvPlayer, routeIdx, epIdx int, resume time.D
 			page.title = tp.title()
 		}
 	}
+	if tp.detailLoading {
+		tp.detailGen++
+		tp.detailLoading = false
+	}
+	tp.pendingRoute = ""
 	tp.routeIdx, tp.epIdx = routeIdx, epIdx
 	tp.epGroup = epIdx / tvEpisodeGroupSize
 	tp.wantRoute, tp.wantEp = tp.detail.Routes[routeIdx].Flag, epIdx
@@ -1688,6 +1716,14 @@ func (a *app) tvSearchOnlineSubs(tp *tvPlayer) {
 			a.toast = onOff(added > 0, fmt.Sprintf("找到 %d 条在线字幕，在字幕菜单里选择", added), "没有找到新的在线字幕")
 		})
 	}()
+}
+
+func (a *app) tvAfterPanLogin(tp *tvPlayer) {
+	if tp != nil && tp.pendingRoute != "" {
+		a.tvLoadDetail(tp)
+	} else if tp.failed() {
+		a.tvRetry(tp)
+	}
 }
 
 func (a *app) tvRetry(tp *tvPlayer) {
@@ -2297,7 +2333,7 @@ func (a *app) tvStageStatus(c *ui.Context, tp *tvPlayer) {
 				if ui.Button(c.Key("tv-err-retry"), tl("重试")).Clicked() {
 					a.tvRetry(tp)
 				}
-				if !tp.live && len(tp.detail.Routes) > 1 && ui.Button(c.Key("tv-err-route"), tl("换线路")).Clicked() {
+				if tp.detailLoaded && len(tp.detail.Routes) > 1 && ui.Button(c.Key("tv-err-route"), tl("换线路")).Clicked() {
 					tp.drawerOpen, tp.drawerTab = true, tvDrawerEpisodes
 				}
 				if len(tp.altSources) > 1 && ui.Button(c.Key("tv-err-alt"), tl("换片源")).Clicked() {
@@ -3232,7 +3268,30 @@ func (a *app) movyOf(tp *tvPlayer) string {
 func (a *app) tvEpisodesBody(c *ui.Context, tp *tvPlayer) {
 	a.tvMovyRow(c, tp)
 	a.tvAltSources(c, tp)
-	if len(tp.detail.Routes) == 0 {
+	if len(tp.detail.Routes) > 1 || (tp.site.Type == tvbox.SiteSpider && len(tp.detail.Routes) == 1) {
+		ui.Column(c.Key("tv-routes")).Padding(10, 14, 6, 14).Gap(6).Children(func() {
+			ui.Text(c, tl("线路")).FontSize(11.5).FontWeight(600).TextColor(pal.faint)
+			ui.Row(c.Key("tv-routes-wrap")).Wrap().Gap(6).Children(func() {
+				for i, r := range tp.detail.Routes {
+					label := tvFirst(r.Flag, fmt.Sprintf("线路 %d", i+1))
+					if len(r.Episodes) == 0 {
+						if a.rrPill(c, fmt.Sprintf("tv-route:%d", i), label+" · "+tl("网盘配置"), false) {
+							tp.pendingRoute = r.Flag
+							a.tvOpenPanConfigOrInteractive(tvDetectPanApp(r.Flag), tp)
+						}
+						continue
+					}
+					if a.rrPill(c, fmt.Sprintf("tv-route:%d", i), fmt.Sprintf("%s · %d", label, len(r.Episodes)), i == tp.routeIdx) && i != tp.routeIdx {
+						ep := min(max(0, tp.epIdx), max(0, len(r.Episodes)-1))
+						a.tvPlayEpisode(i, ep, tp.currentPos())
+						tp.epList = ui.ListState{}
+					}
+				}
+			})
+		})
+	}
+	eps := tp.episodes()
+	if len(eps) == 0 {
 		ui.Column(c.Key("tv-ep-empty")).Grow(1).Center().Padding(20).Children(func() {
 			switch {
 			case tp.detailLoading:
@@ -3245,22 +3304,6 @@ func (a *app) tvEpisodesBody(c *ui.Context, tp *tvPlayer) {
 		})
 		return
 	}
-	if len(tp.detail.Routes) > 1 {
-		ui.Column(c.Key("tv-routes")).Padding(10, 14, 6, 14).Gap(6).Children(func() {
-			ui.Text(c, tl("线路")).FontSize(11.5).FontWeight(600).TextColor(pal.faint)
-			ui.Row(c.Key("tv-routes-wrap")).Wrap().Gap(6).Children(func() {
-				for i, r := range tp.detail.Routes {
-					label := tvFirst(r.Flag, fmt.Sprintf("线路 %d", i+1))
-					if a.rrPill(c, fmt.Sprintf("tv-route:%d", i), fmt.Sprintf("%s · %d", label, len(r.Episodes)), i == tp.routeIdx) && i != tp.routeIdx {
-						ep := min(max(0, tp.epIdx), max(0, len(r.Episodes)-1))
-						a.tvPlayEpisode(i, ep, tp.currentPos())
-						tp.epList = ui.ListState{}
-					}
-				}
-			})
-		})
-	}
-	eps := tp.episodes()
 	if len(tp.remoteFiles) > 1 {
 		ui.Row(c.Key("tv-ep-order")).Padding(4, 14, 6, 14).Justify(ui.End).Children(func() {
 			if a.rrPill(c, "tv-ep-reverse", onOff(tp.remoteReverse, "倒序", "正序"), tp.remoteReverse) {

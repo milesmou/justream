@@ -270,8 +270,10 @@ func TestBiliDynamicGridDensity(t *testing.T) {
 	}
 	a.openModeSettings(modeBili)
 	tt.Frame()
+	tt.Scroll(960, 600, 0, 180)
+	tt.Advance(200 * time.Millisecond)
 	row, ok := tt.Find("动态卡片密度选择")
-	if !ok {
+	if !ok || row.H == 0 {
 		t.Fatal("missing dynamic density setting")
 	}
 	tt.ClickAt(row.X+row.W/6, row.Y+row.H/2)

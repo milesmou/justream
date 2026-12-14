@@ -1639,7 +1639,7 @@ func TestRRSearchSharedQueryAndClear(t *testing.T) {
 	var searchMu sync.Mutex
 	var searched []string
 	sugStarted := make(chan struct{})
-	sugRelease := make(chan struct{})
+	sugCanceled := make(chan struct{})
 	var sugOnce sync.Once
 
 	svc := &stubRRService{
@@ -1651,10 +1651,13 @@ func TestRRSearchSharedQueryAndClear(t *testing.T) {
 				Items: []rr.Drama{{ID: "58458", Title: keyword + " 第一季"}},
 			}, nil
 		},
-		suggestFn: func(_ context.Context, prefix string) ([]string, error) {
+		suggestFn: func(ctx context.Context, prefix string) ([]string, error) {
 			if prefix == "黑镜" {
-				sugOnce.Do(func() { close(sugStarted) })
-				<-sugRelease
+				sugOnce.Do(func() {
+					close(sugStarted)
+					<-ctx.Done()
+					close(sugCanceled)
+				})
 				return []string{"黑镜第一季"}, nil
 			}
 			return nil, nil
@@ -1720,8 +1723,11 @@ func TestRRSearchSharedQueryAndClear(t *testing.T) {
 	if a.query != "" {
 		t.Fatalf("a.query after clear = %q, want empty", a.query)
 	}
-	close(sugRelease)
-	drainPost(t, a)
+	select {
+	case <-sugCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("clearing search did not cancel the pending request")
+	}
 	if err := tt.Click("搜索人人视频"); err != nil {
 		t.Fatalf("refocus Renren search after clear: %v", err)
 	}

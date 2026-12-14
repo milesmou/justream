@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,23 +42,57 @@ func (w *brokerWeb) page() string {
 }
 
 func (w *brokerWeb) run(ctx context.Context, op, js string) (WebResult, error) {
-	if o := w.e.companion(); o != nil {
-		r, err := o.WebEval(ctx, w.platform, op, w.page(), js)
-		if err == nil || w.desktopOnly() {
+	page := w.page()
+	var seeds []dy.Cookie
+	var session dy.Cookie
+	if w.platform == "douyin" {
+		seeds = w.e.seedCookies(w.platform, page)
+		for _, ck := range seeds {
+			if ck.Name == "sessionid" && ck.Value != "" {
+				session = ck
+				break
+			}
+		}
+	}
+	// A paired device can subsequently sign in on Android itself. Keep each
+	// login on the page that owns its device keys, including during refresh.
+	desktopOnly := w.platform == "douyin" && !session.LocalWeb && w.e.paired != nil && w.e.paired()
+	if o := w.e.companion(); o != nil && !session.LocalWeb {
+		if op == "eval" && session.Value != "" {
+			live, err := o.WebEval(ctx, w.platform, "cookies", page, "")
+			if err != nil {
+				return WebResult{}, err
+			}
+			if !slices.ContainsFunc(live.Cookies, func(c webCookie) bool {
+				return c.Name == "sessionid" && c.Value == session.Value
+			}) {
+				return WebResult{}, ErrNeedLogin("电脑上的抖音登录已改变，请在电脑确认登录后重新同步，或在本机网页登录")
+			}
+		}
+		r, err := o.WebEval(ctx, w.platform, op, page, js)
+		if err == nil || desktopOnly {
 			return r, err
 		}
 		if !w.e.bridge.Connected() {
 			return WebResult{}, err
 		}
 	}
-	if w.desktopOnly() {
+	if desktopOnly {
 		return WebResult{}, ErrNeedCompanion("电脑伴侣离线：请打开电脑上的 MyDouyin。若要独立使用，请在「设置 → 客厅伴侣」中断开配对")
 	}
 	if !w.e.bridge.Connected() {
 		return WebResult{}, ErrNeedCompanion("此操作需要网页签名：请在电脑上打开 MyDouyin 的「客厅伴侣服务」并配对，或使用带 WebView 的电视系统")
 	}
-	page := w.page()
-	return bridgeEval(ctx, w.e.bridge, page, js, false, w.e.seedCookies(w.platform, page)...)
+	if w.platform != "douyin" {
+		seeds = w.e.seedCookies(w.platform, page)
+	}
+	r, err := bridgeEval(ctx, w.e.bridge, page, js, false, seeds...)
+	if session.LocalWeb {
+		for i := range r.Cookies {
+			r.Cookies[i].LocalWeb = r.Cookies[i].Name == "sessionid"
+		}
+	}
+	return r, err
 }
 
 // Read the current profile for each local call: an import or account switch
@@ -90,14 +125,6 @@ func (e *env) seedCookies(platform, page string) []dy.Cookie {
 		fixDouyinHeaderDomain(cookies)
 	}
 	return cookies
-}
-
-// desktopOnly is Douyin with a desktop paired: its login came from the
-// desktop, and a second Douyin page on it renews the device's signing keys,
-// which logs the session out everywhere (dy.Web); its scripts run only on
-// the desktop's page.
-func (w *brokerWeb) desktopOnly() bool {
-	return w.platform == "douyin" && w.e.paired != nil && w.e.paired()
 }
 
 // bridgeEval runs js, the body of an async function, in the TV's WebView at
@@ -204,9 +231,5 @@ func (w *brokerWeb) Cookies() ([]dy.Cookie, error) {
 	if len(r.Cookies) == 0 {
 		return nil, errors.New("网页没有登录 Cookie")
 	}
-	out := make([]dy.Cookie, 0, len(r.Cookies))
-	for _, c := range r.Cookies {
-		out = append(out, dy.Cookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path})
-	}
-	return out, nil
+	return r.Cookies, nil
 }

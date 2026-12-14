@@ -55,6 +55,45 @@ func TestWebDouyinPastedLoginReachesBothDouyinHosts(t *testing.T) {
 	check(1)
 }
 
+type desktopLogin struct {
+	fakeCompanionOffloader
+	session string
+	posts   int
+}
+
+func (d *desktopLogin) WebEval(_ context.Context, _, op, _, _ string) (WebResult, error) {
+	if op == "cookies" {
+		return WebResult{Cookies: []webCookie{{Name: "sessionid", Value: d.session, Domain: ".douyin.com"}}}, nil
+	}
+	d.posts++
+	return WebResult{Value: []byte(`true`)}, nil
+}
+
+func TestPairedDouyinUsesTheWebViewThatLoggedIn(t *testing.T) {
+	desktop := &desktopLogin{session: "other"}
+	e := &env{profileDir: t.TempDir(), bridge: &bridge{}, offload: desktop, paired: func() bool { return true }}
+	w := e.Web("douyin")
+	set := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(e.profileDir, "cookies.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`[{"name":"sessionid","value":"synced"}]`)
+	if _, err := w.Eval(t.Context(), "return true"); err == nil || desktop.posts != 0 {
+		t.Error("used a different desktop login")
+	}
+	desktop.session = "synced"
+	desktop.posts = 0
+	if _, err := w.Eval(t.Context(), "return true"); err != nil || desktop.posts != 1 {
+		t.Fatalf("synced session failed: %v", err)
+	}
+	set(`[{"name":"sessionid","value":"phone","localWeb":true}]`)
+	if _, err := w.Eval(t.Context(), "return true"); err == nil || desktop.posts != 1 {
+		t.Error("sent a local login to the desktop while its own WebView was offline")
+	}
+}
+
 func TestWebBridgeSeedsCurrentLoginOnlyOnLocalPlatformPage(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	c := startCore(t, Config{})
@@ -113,4 +152,7 @@ func TestWebBridgeSeedsCurrentLoginOnlyOnLocalPlatformPage(t *testing.T) {
 	if _, err := douyin.Eval(ctx, "return true"); err == nil || ctx.Err() != nil {
 		t.Fatal("paired offline Douyin should refuse local evaluation immediately")
 	}
+	writeCookies(c.env.profileDir, `[{"name":"sessionid","value":"phone","localWeb":true}]`)
+	c.env.setOffload(fakeCompanionOffloader{val: "true"})
+	check(douyin, "phone")
 }

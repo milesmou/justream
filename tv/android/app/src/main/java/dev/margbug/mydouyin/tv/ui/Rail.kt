@@ -6,6 +6,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import dev.margbug.mydouyin.tv.ui.theme.TvIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.margbug.mydouyin.tv.core.ChannelTab
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.remote.UiIntent
@@ -104,6 +108,9 @@ fun Rail(vm: AppViewModel, requester: FocusRequester, content: FocusRequester) {
             .then(interaction),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val scrollWholeRail = !isTv
+        val scroll = if (scrollWholeRail) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        Column(Modifier.width(TvDims.railWidth).fillMaxHeight().then(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RailItem(
             "搜索", TvIcons.Search, selected = vm.page == Page.SEARCH,
             onFocus = { if (it) vm.onRailItemFocused(RailFocusItem.SEARCH) },
@@ -121,8 +128,8 @@ fun Rail(vm: AppViewModel, requester: FocusRequester, content: FocusRequester) {
         ) { vm.intent(UiIntent.OpenModePicker) }
 
         Box(Modifier.padding(vertical = 4.dp, horizontal = 10.dp).fillMaxWidth().height(1.dp).background(TvColors.border))
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(vm.channels.valueOrNull.orEmpty(), key = { i, tab -> "${tab.id}:$i" }) { _, tab ->
+        val channels = vm.channels.valueOrNull.orEmpty()
+        val channelItem: @Composable (ChannelTab) -> Unit = { tab ->
                 RailItem(
                     label = tab.title,
                     selected = vm.page == Page.FEED && vm.channelId == tab.id,
@@ -132,6 +139,13 @@ fun Rail(vm: AppViewModel, requester: FocusRequester, content: FocusRequester) {
                     vm.selectChannel(tab)
                     enterContent()
                 }
+        }
+        if (scrollWholeRail) {
+            channels.forEach { channelItem(it) }
+            Spacer(Modifier.weight(1f))
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(channels, key = { i, tab -> "${tab.id}:$i" }) { _, tab -> channelItem(tab) }
             }
         }
         RailItem(
@@ -140,6 +154,7 @@ fun Rail(vm: AppViewModel, requester: FocusRequester, content: FocusRequester) {
             onFocus = { if (it) vm.onRailItemFocused(RailFocusItem.SETTINGS) },
             afterPointerClick = ::leaveRailAfterPointerClick,
         ) { openPage(Page.SETTINGS) }
+        }
     }
 }
 

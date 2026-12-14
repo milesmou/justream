@@ -138,7 +138,6 @@ type ytApp struct {
 	searchFieldEl ui.Element
 	sugs          []string
 	sugFor        string
-	sugSeq        int
 	suggestDelay  time.Duration
 
 	player   *ytPlayer
@@ -447,7 +446,7 @@ func (a *app) ytSearch(raw string) {
 	if q == "" {
 		return
 	}
-	y.sugSeq++
+	a.cancelSuggestions()
 	y.sugs, y.sugFor = nil, ""
 	// Direct video ID or YouTube watch/youtu.be/shorts URL opens the player directly.
 	if vid := yt.ExtractVideoID(q); vid != "" {
@@ -481,34 +480,11 @@ func (a *app) ytSuggest() {
 	if y == nil || y.svc == nil {
 		return
 	}
-	q := strings.TrimSpace(a.query)
-	y.sugSeq++
-	if q == "" {
-		y.sugs, y.sugFor = nil, ""
-		return
-	}
-	seq := y.sugSeq
-	svc := y.svc
-	delay := y.suggestDelay
-	if delay <= 0 {
-		delay = ytSuggestDelay
-	}
-	go func() {
-		time.Sleep(delay)
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		sugs, err := svc.Suggest(ctx, q)
-		cancel()
-		if err != nil {
-			return
+	a.scheduleSuggestions(y.suggestDelay, 6*time.Second, y.svc.Suggest, func(q string, words []string) {
+		if a.yt == y {
+			y.sugs, y.sugFor = words, q
 		}
-		a.post(func() {
-			if a.yt != y || y.sugSeq != seq || strings.TrimSpace(a.query) != q {
-				return
-			}
-			y.sugs = sugs
-			y.sugFor = q
-		})
-	}()
+	})
 }
 
 func (a *app) ytOpenChannel(channelID, name, avatar string) {

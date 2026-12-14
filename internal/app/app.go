@@ -434,10 +434,17 @@ type app struct {
 	hot             []dy.Hot // the hot search list, under the search box
 	sugs            []string // what Douyin suggests for sugFor, under the search box
 	sugFor          string
-	sugSeq          int  // the search box's changes, the last of which a suggestion waits for
-	dms             *dms // the direct messages open beside the page, or nil
+	stopSuggest     func() // cancels the shared search box's timer and pending result
+	dms             *dms   // the direct messages open beside the page, or nil
 	hiddenDMs       hiddenDMs
 	fetchDMs        func() ([]dy.Chat, error)
+	dmFetching      bool
+	dmPrefs         dmNotificationSettings
+	dmWatch         *dmWatch
+	dmLaunch        string
+	dmNotify        func(mygo.NotificationOptions)
+	trayDMCount     int
+	trayDMEnglish   bool
 
 	mentionSeq int // invalidates a pending mention lookup on another click or navigation
 
@@ -445,6 +452,7 @@ type app struct {
 	defaultSpeeds  [modeCount]float64 // per-mode global default speed (#576); 0 remembers last speed
 	pluginSpeeds   map[string]float64 // per-plugin speeds keyed by plugin ID
 	speedStep      float64            // 调速步进, one of speedSteps; 0 for the default
+	volumeStepPct  int                // 音量步进 in percent; 0 defaults to 10
 	keys           keyBindings        // every action's keys (shortcuts.go); zero for the defaults
 	keyOverrides   map[string]string
 	keyRec         *keyRecording      // 快捷键 waiting for a key, nil otherwise
@@ -794,7 +802,9 @@ type app struct {
 	fqLineHeightPct      int    // default 175 (130..240 -> 1.30..2.40)
 	fqPageWidth          int    // default 760 (520..1200)
 	fqPaperTheme         string // "", "follow", "paper", "sepia", "green", "night"
-	fqPageMode           string // "", "scroll", "paged"
+	fqReaderFont         string
+	fqPageAnimation      string
+	fqPageMode           string // "", "scroll", "paged", "double"
 	fqSpineStyle         string
 	fqTapTurn            string // "", "off", "lr", "lcr"
 	fqCacheLimitMB       int    // default 100 (0..2048); paired with fqCacheLimitSet
@@ -844,6 +854,7 @@ type dms struct {
 	chats     []dy.Chat // unfiltered, so hiding a row never shifts open
 	sync      syncGate
 	account   string
+	jump      string // notification target, resolved by ID when the inbox arrives
 	open      int
 	loading   bool
 	msg       string
@@ -879,6 +890,7 @@ func (a *app) saveDMDraft(d *dms) {
 }
 
 func (a *app) closeChat(d *dms) {
+	a.readDMs("")
 	a.saveDMDraft(d)
 	d.open, d.draft, d.sendError = -1, "", ""
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
@@ -887,6 +899,8 @@ func (a *app) closeChat(d *dms) {
 // openChat shows chat i of the inbox and reads the works it shares, the
 // latest first, as the latest are what shows.
 func (a *app) openChat(d *dms, i int) {
+	d.jump = ""
+	a.readDMs(d.chats[i].ID)
 	a.saveDMDraft(d)
 	d.emojiOpen, d.caret, d.tab = false, 0, 0
 	d.open = i
@@ -1045,11 +1059,9 @@ func (a *app) playShare(d *dms, s dy.Share) {
 }
 
 // openDMs shows the direct messages, in the place of the comments and the
-// notifications; reading them marks nothing read.
+// notifications. Reading clears local badges only, never server read receipts.
 func (a *app) openDMs() {
-	a.sheet, a.notes = nil, nil
-	a.dms = &dms{open: -1, loading: true, account: a.me.ID}
-	a.refreshDMs(a.dms)
+	a.openDMTarget("")
 }
 
 // openNotes shows the notifications, in the place of the comments.
@@ -1896,6 +1908,7 @@ func (a *app) loudness() float64 {
 // setVolume sets the sound of every video, muted or at v from 0 to 1.
 func (a *app) setVolume(v float64, muted bool) {
 	a.volume, a.muted = max(0, min(1, v)), muted
+	a.refreshTrayMenu()
 	g := a.loudness()
 	volumeNow.Store(g)
 	for _, p := range a.pages {
@@ -1929,6 +1942,10 @@ func (a *app) setVolume(v float64, muted bool) {
 	a.tvApplyVolume(a.sound(modeTVBox))
 	a.liveApplyVolume()
 	a.xmApplyVolume(a.sound(modeXimalaya))
+	if a.fq != nil && a.fq.tts.engine != nil {
+		vol, _ := a.sound(modeFanqie)
+		a.fq.tts.engine.SetVolume(vol)
+	}
 	a.pluginsApplyVolume()
 }
 
@@ -2765,6 +2782,26 @@ func (a *app) toggleReplies(cm dy.Comment) {
 	}
 }
 
+// A page can overlap earlier pages and comments just posted locally. Keep
+// the first row and its local state. Rows without an ID are keyed by index.
+func appendCommentPage(items, page []dy.Comment) []dy.Comment {
+	if len(page) == 0 {
+		return items
+	}
+	seen := make(map[string]bool, len(items)+len(page))
+	for i := range items {
+		seen[items[i].ID] = true
+	}
+	for _, cm := range page {
+		if cm.ID != "" && seen[cm.ID] {
+			continue
+		}
+		seen[cm.ID] = true
+		items = append(items, cm)
+	}
+	return items
+}
+
 // moreReplies loads the next page of th.
 func (a *app) moreReplies(th *thread) {
 	if th.fetching || th.verifying || th.done {
@@ -2811,7 +2848,11 @@ func (a *app) moreReplies(th *thread) {
 				return
 			}
 			th.msg, th.done, th.verified = "", len(cs) == 0, false
-			th.items = append(th.items, cs...)
+			before := len(th.items)
+			th.items = appendCommentPage(th.items, cs)
+			if !th.done && len(th.items) == before && th.open && a.sheet == sh {
+				a.moreReplies(th)
+			}
 		})
 	}()
 }
@@ -3173,7 +3214,12 @@ func (a *app) moreComments(sh *sheet) {
 				return
 			}
 			sh.msg, sh.done, sh.verified = "", len(cs) == 0, false
-			sh.items = append(sh.items, cs...)
+			before := len(sh.items)
+			sh.items = appendCommentPage(sh.items, cs)
+			// EndReached won't fire again for the same row count.
+			if !sh.done && len(sh.items) == before {
+				a.moreComments(sh)
+			}
 		})
 	}()
 }
@@ -3590,6 +3636,9 @@ func (a *app) post(fn func()) {
 	}
 	a.win.Update(func() {
 		fn()
+		if a.inTray {
+			a.refreshTrayMenu()
+		}
 		if a.pip != nil {
 			a.pip.Invalidate()
 		}
@@ -4202,7 +4251,8 @@ func (a *app) prepare(s *slot) {
 		}
 	}
 	var preload *media.WarmVideo
-	if v.Live == nil && a.preload.slot == s && a.preload.url == videoQuality(v, quality).URL {
+	refreshForbidden := a.mode == modeDouyin && !isLocalVideo(v)
+	if v.Live == nil && a.preload.matches(s, videoQuality(v, quality).URL) {
 		preload = a.preload.asset
 		a.preload = nextVideo{}
 	}
@@ -4273,7 +4323,10 @@ func (a *app) prepare(s *slot) {
 				pl, err = a.build(ctx, v, quality, resume, 0, nil)
 			}
 		}
-		if err != nil && cached && refreshedVideo == nil && v.Live == nil && v.ID != "" && a.c != nil && ctx.Err() == nil {
+		// Signed CDN addresses can expire in a long-lived feed too. Preflight
+		// already tried the backup URLs. Refresh the detail at most once.
+		expired := refreshForbidden && errors.Is(err, media.ErrSourceForbidden)
+		if err != nil && (cached || expired) && refreshedVideo == nil && v.Live == nil && v.ID != "" && a.c != nil && ctx.Err() == nil {
 			if fv, ferr := a.c.Video(v.ID); ferr == nil && fv.PlayURL != "" {
 				v = fv
 				refreshedVideo = &fv
@@ -4570,7 +4623,10 @@ func (a *app) build(ctx context.Context, v dy.Video, quality string, resume time
 	// with pixels for it would keep a BGRA pool it never reads.
 	var stream *media.Live
 	if preload != nil {
-		stream, _ = preload.OpenContext(ctx, native)
+		stream, err = preload.OpenContext(ctx, native)
+		if opts.SplitMP4Audio && errors.Is(err, media.ErrSourceForbidden) {
+			return players{}, err // prepare refreshes the exhausted URL set
+		}
 	}
 	if stream == nil {
 		if stream, err = openVOD(ctx, url, opts, native); err != nil {
@@ -4660,7 +4716,10 @@ func (a *app) switchStream(s *slot) bool {
 // as the one that stalled. One reload per vodReloadGap, so a video that
 // stalls again shows 重新加载.
 func (a *app) reloadStalledVideo(s *slot) bool {
-	vp := s.vp
+	vp, ok := s.vp.(*streamPlayer)
+	if !ok {
+		return false
+	}
 	wait := pictureWait(vp)
 	if wait < vodStallReload || time.Since(s.stallReloadAt) < vodReloadGap {
 		return false
@@ -4670,6 +4729,13 @@ func (a *app) reloadStalledVideo(s *slot) bool {
 		if s.vp != vp || a.paused {
 			return
 		}
+		// The network can resume between the frame and this queued update.
+		vp.noteByteProgress(vp.lastUpdate)
+		if pictureWait(vp) < vodStallReload {
+			s.stallReloadAt = time.Time{}
+			return
+		}
+		a.preload.close()
 		log.Printf("douyin: reopen video %s: no picture for %v", s.v.ID, wait.Round(100*time.Millisecond))
 		media.DropIdleConnections()
 		a.release(s)
@@ -5113,6 +5179,7 @@ func (a *app) awayPlaybackActive() bool {
 // syncFollowAway runs the background tick loop only while a window is away
 // and playback is active, stopping cleanly once focused or paused.
 func (a *app) syncFollowAway() {
+	a.refreshTrayMenu()
 	a.followAway(a.windowAway() && a.awayPlaybackActive())
 }
 
@@ -5269,6 +5336,13 @@ func (a *app) seekBuffering(s *slot, at time.Duration, now time.Time) (show bool
 // watch follows where s plays, at, and reports whether it has looped back
 // to its start with 连播 on: the next video is to play instead.
 func (a *app) watch(s *slot, at time.Duration) bool {
+	if sp, ok := s.vp.(*streamPlayer); ok && sp.engine != nil && a.mode == modeDouyin {
+		ready := !a.paused && !s.seeking && sp.pictureMoving && (sp.preloadReady || sp.live.CanPreload(at, s.v.Duration))
+		if ready != sp.preloadReady {
+			sp.preloadReady = ready
+			a.preloadNextVideo(a.cur())
+		}
+	}
 	if s.seeking {
 		// AVPlayer seeks asynchronously; the old position is not a loop.
 		if s.live != nil {
@@ -5315,6 +5389,7 @@ func (a *app) toggle() {
 // Douyin's 直播 tab or a search of it, the rooms on air found for q.
 func (a *app) search(q string) {
 	if q = strings.TrimSpace(q); q != "" {
+		a.cancelSuggestions()
 		a.query = q
 		if a.hub != nil {
 			a.hub.RecordSearch(q, a.shortVideoSource())
@@ -5358,31 +5433,63 @@ func (a *app) search(q string) {
 	}
 }
 
-// suggest asks Douyin what it suggests for the search box's text once the
-// typing rests a moment.
+func (a *app) cancelSuggestions() {
+	if a.stopSuggest != nil {
+		a.stopSuggest()
+		a.stopSuggest = nil
+	}
+}
+
+// All modes using a.query share one debounce timer. Posting even an empty
+// callback invalidates every open player window, so only post a live result.
+func (a *app) scheduleSuggestions(delay, timeout time.Duration, fetch func(context.Context, string) ([]string, error), apply func(string, []string)) {
+	a.cancelSuggestions()
+	q := strings.TrimSpace(a.query)
+	if q == "" {
+		apply("", nil)
+		return
+	}
+	if delay <= 0 {
+		delay = 300 * time.Millisecond
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	timer := time.AfterFunc(delay, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		req, done := context.WithTimeout(ctx, timeout)
+		defer done()
+		words, err := fetch(req, q)
+		if err != nil || req.Err() != nil {
+			return
+		}
+		a.post(func() {
+			// The user may have switched modes after the result was queued.
+			if ctx.Err() == nil && strings.TrimSpace(a.query) == q {
+				apply(q, words)
+			}
+		})
+	})
+	a.stopSuggest = func() {
+		cancel()
+		timer.Stop()
+	}
+}
+
 func (a *app) suggest() {
 	if a.isTikTok() || a.c == nil {
 		return
 	}
-	a.sugSeq++
-	seq, q := a.sugSeq, strings.TrimSpace(a.query)
-	if q == "" || q == a.sugFor {
+	if strings.TrimSpace(a.query) == a.sugFor {
+		a.cancelSuggestions()
 		return
 	}
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		a.post(func() {
-			if seq != a.sugSeq {
-				return // typed on
-			}
-			go func() {
-				ws, err := a.c.Suggest(q)
-				if err == nil {
-					a.post(func() { a.sugs, a.sugFor = ws, q })
-				}
-			}()
-		})
-	}()
+	client := a.c
+	a.scheduleSuggestions(0, 20*time.Second, func(_ context.Context, q string) ([]string, error) {
+		return client.Suggest(q)
+	}, func(q string, words []string) {
+		a.sugs, a.sugFor = words, q
+	})
 }
 
 // openAuthor opens a user's videos, their profile above, unless p is that
@@ -5545,6 +5652,7 @@ func (a *app) shutdownBeforeDestroy() {
 		return
 	}
 	a.quitting = true
+	a.stopDMWatch()
 	a.web.closed, a.ttWeb.closed, a.ytWeb.closed, a.guestSigner.closed = true, true, true, true
 	// Persist pending changes before any slow player or WebView teardown (#504).
 	if err := a.flushSettings(); err != nil {
@@ -5696,15 +5804,14 @@ func Run() error {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyProhibited)
 	}
 	a.installZoomMenu()
-	// A click on a notification of a reserved series coming out opens it; one
-	// that launched the app comes before the window, which opens it then.
+	// A notification that launched the app may arrive before its window.
 	var launchNotice string
 	mygo.App.OnNotificationClick(func(id string) {
 		if a.win == nil {
 			launchNotice = id
 			return
 		}
-		if a.hgOpenReleaseNotice(id) {
+		if a.openDMNotice(id) || a.hgOpenReleaseNotice(id) {
 			mygo.App.Focus()
 			a.win.Invalidate()
 		}
@@ -5806,8 +5913,11 @@ func Run() error {
 				a.startDouyinServices()
 			}
 		}
+		a.syncDMWatch()
 		if launchNotice != "" {
-			a.hgOpenReleaseNotice(launchNotice)
+			if !a.openDMNotice(launchNotice) {
+				a.hgOpenReleaseNotice(launchNotice)
+			}
 		}
 		a.resumeLaunch(os.Args[1:])
 		a.applyLaunchCLI(os.Args[1:])

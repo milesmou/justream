@@ -50,7 +50,9 @@ func (a *app) hubProviders() []hub.Provider {
 		ps = append(ps, dyHubProvider{a: a})
 	}
 	if a.hg != nil && a.hg.svc != nil {
-		ps = append(ps, hgHubProvider{a: a, h: a.hg})
+		h := a.hg
+		ps = append(ps, hgHubProvider{svc: h.svc, hist: h.hist,
+			cloud: slices.Clone(h.auth.cloudHistory()), read: h.auth.histRead})
 	}
 	if a.bili != nil && a.bili.svc != nil {
 		ps = append(ps, biliHubProvider{a: a, b: a.bili})
@@ -71,22 +73,41 @@ func (a *app) hubProviders() []hub.Provider {
 		ps = append(ps, xmHubProvider{x: a.xm})
 	}
 	for _, m := range a.pluginManifests() {
-		if strings.TrimSpace(m.ID) != "" {
-			ps = append(ps, pluginHubProvider{a: a, manifest: m})
+		if id := strings.TrimSpace(m.ID); id != "" {
+			p := pluginHubProvider{reg: a.pluginReg, manifest: m}
+			if pa := a.plugins[id]; pa != nil {
+				p.hist = pa.hist
+			}
+			if p.hist == nil {
+				p.histPath = a.pluginHistoryPath(id)
+			}
+			ps = append(ps, p)
 		}
 	}
 	return ps
 }
 
-// hubHistoryNow merges the local watch log with every server history ready,
-// newest first. Local always wins on time; a server copy adds metadata.
-func (a *app) hubHistoryNow(ctx context.Context) []hub.Item {
+// hubHistoryNow runs off the UI thread with providers captured before launch.
+func (a *app) hubHistoryNow(ctx context.Context, providers []hub.Provider) []hub.Item {
 	var local []hub.Item
 	if a.hub != nil {
 		local = a.hub.Recent(0)
 		local = slices.DeleteFunc(local, func(it hub.Item) bool { return removedHubSource(it.Source) })
 	}
-	server, _ := hub.RecentAll(ctx, a.hubProviders())
+	server, _ := hub.RecentAll(ctx, providers)
+	// Hongguo already resolved stale uploads vs intentional rewinds. Keep
+	// the log's metadata, but don't let Merge's max position undo that choice.
+	checkpoints := make(map[string]*hub.Item)
+	for i := range local {
+		if local[i].Source == hub.Hongguo {
+			checkpoints[local[i].ID] = &local[i]
+		}
+	}
+	for _, it := range server {
+		if old := checkpoints[it.ID]; it.Source == hub.Hongguo && old != nil && it.WatchedAt.After(old.WatchedAt) {
+			old.Progress = it.Progress
+		}
+	}
 	return a.hub.Visible(hub.Merge(local, server))
 }
 
@@ -144,20 +165,26 @@ func dyHubItems(vs []dy.Video, src hub.Source) []hub.Item {
 // hgHubProvider serves MyHongguo. Its history is local already, so Recent
 // just reads the same store the 追剧 tab does.
 type hgHubProvider struct {
-	a *app
-	h *hgApp
+	svc   hg.Service
+	hist  *hg.HistoryStore
+	cloud []hg.CloudProgress
+	read  *hgHistoryRead
 }
 
 func (p hgHubProvider) Source() hub.Source { return hub.Hongguo }
 
-func (p hgHubProvider) Recent(context.Context) ([]hub.Item, error) {
-	if p.h.hist == nil {
-		return nil, nil
+func (p hgHubProvider) Recent(ctx context.Context) ([]hub.Item, error) {
+	if p.read != nil {
+		select {
+		case <-p.read.done:
+			p.cloud = p.read.items
+		case <-ctx.Done():
+		}
 	}
-	entries := p.h.hist.Recent()
+	entries := hgMergeHistory(p.hist, p.cloud)
 	out := make([]hub.Item, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, hgHubItem(e))
+		out = append(out, hgHubItem(e.WatchEntry))
 	}
 	return out, nil
 }
@@ -177,7 +204,7 @@ func hgHubItem(e hg.WatchEntry) hub.Item {
 }
 
 func (p hgHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error) {
-	page, err := p.h.svc.Search(ctx, q, "", hg.SearchAll)
+	page, err := p.svc.Search(ctx, q, "", hg.SearchAll)
 	if err != nil {
 		return nil, err
 	}
@@ -540,8 +567,10 @@ func (p xmHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 }
 
 type pluginHubProvider struct {
-	a        *app
+	reg      *plugin.Registry
 	manifest plugin.Manifest
+	hist     *plugin.HistoryStore
+	histPath string
 }
 
 func (p pluginHubProvider) Source() hub.Source {
@@ -549,32 +578,19 @@ func (p pluginHubProvider) Source() hub.Source {
 }
 
 func (p pluginHubProvider) Recent(context.Context) ([]hub.Item, error) {
-	if p.a == nil {
-		return nil, nil
-	}
-	id := strings.TrimSpace(p.manifest.ID)
-	if id == "" {
-		return nil, nil
-	}
-	var hist *plugin.HistoryStore
-	if p.a.plugins != nil {
-		if pa := p.a.plugins[id]; pa != nil && pa.hist != nil {
-			hist = pa.hist
-		}
-	}
+	hist := p.hist
 	if hist == nil {
-		hp := p.a.pluginHistoryPath(id)
-		if !localFileExists(hp) {
+		if !localFileExists(p.histPath) {
 			return nil, nil
 		}
 		var err error
-		hist, err = plugin.NewHistoryStore(hp)
+		hist, err = plugin.NewHistoryStore(p.histPath)
 		if err != nil || hist == nil {
 			return nil, nil
 		}
 	}
 	entries := hist.List()
-	src := hub.Source(id)
+	src := p.Source()
 	out := make([]hub.Item, 0, len(entries))
 	for _, e := range entries {
 		if strings.TrimSpace(e.VariantID) == "" {
@@ -596,7 +612,7 @@ func (p pluginHubProvider) Recent(context.Context) ([]hub.Item, error) {
 }
 
 func (p pluginHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error) {
-	if p.a == nil {
+	if p.reg == nil {
 		return nil, nil
 	}
 	id := strings.TrimSpace(p.manifest.ID)
@@ -606,11 +622,7 @@ func (p pluginHubProvider) Search(ctx context.Context, q string) ([]hub.Item, er
 	if len(p.manifest.Capabilities) > 0 && !p.manifest.HasCapability(plugin.CapSearch) {
 		return nil, nil
 	}
-	reg := p.a.ensurePluginRegistry()
-	if reg == nil {
-		return nil, nil
-	}
-	inst, err := reg.Open(id)
+	inst, err := p.reg.Open(id)
 	if err != nil || inst == nil {
 		return nil, err
 	}

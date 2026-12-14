@@ -269,6 +269,7 @@ type biliPlayer struct {
 	drawerInit bool
 	drawerFull theaterDrawer
 	drawerTab  int
+	autoTab    bool
 	descOpen   bool
 	footScroll ui.ScrollState // under the stage, where a long 简介 opened scrolls
 	epGridMode bool
@@ -736,6 +737,7 @@ func (a *app) biliNewVideoPlayer(b *biliApp, owner *biliWindow, v bili.Video, re
 		playlist:     pl,
 		wantQN:       biliPreferredQN(b),
 		drawerTab:    drawerTab,
+		autoTab:      pl == nil && keepDrawerFrom == nil,
 		activeSubIdx: -1,
 		resume:       max(0, resume),
 		resumeHint:   hint,
@@ -887,9 +889,6 @@ func (a *app) biliLoadDetail(bp *biliPlayer) {
 			}
 			bp.video.Stat = detail.Stat
 			bp.video.Desc = detail.Desc
-			if bp.hasCollection() && bp.drawerTab == biliDrawerTabComments && (bp.comments == nil || len(bp.comments.items) == 0) {
-				bp.drawerTab = biliDrawerTabParts
-			}
 			cid := bp.currentCID()
 			if cid > 0 && bp.pl.vp == nil && !bp.loading && bp.errMsg == "" {
 				a.biliLoadStream(bp, cid, bp.resume)
@@ -2012,8 +2011,10 @@ func biliPreviewCut(bp *biliPlayer, at, dur time.Duration) bool {
 func (a *app) biliWatchHeader(c *ui.Context, bp *biliPlayer) {
 	ui.Column(c.Key("bili-watch-head")).Padding(0, 2, 10, 2).Gap(5).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tl(biliFirstNonEmpty(bp.video.Title, bp.video.BVID))).FontSize(18.5).FontWeight(700).
-				TextColor(pal.strong).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			if bp.owner == nil {
+				ui.Text(c, tl(biliFirstNonEmpty(bp.video.Title, bp.video.BVID))).FontSize(18.5).FontWeight(700).
+					TextColor(pal.strong).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			}
 			if ep, ok := bp.currentPGCEpisode(); ok {
 				ui.Row(c).Height(22).PaddingX(8).Radius(6).AlignItems(ui.Center).Background(pal.accent.Alpha(0.14)).Children(func() {
 					ui.Text(c, tl(pgcEpisodeLabel(ep))).FontSize(11.5).FontWeight(600).TextColor(pal.accent).SingleLine().MaxWidth(240)
@@ -3030,7 +3031,11 @@ func (a *app) biliVolumeButton(c *ui.Context, bp *biliPlayer) {
 	if muted || vol == 0 {
 		icon = iconMuted
 	}
-	btn := iconButton(c.Key("bili-volume"), icon, 17, white, "音量")
+	nudge := a.nudgeVolume
+	if bp.owner != nil {
+		nudge = bp.owner.nudgeVolume
+	}
+	btn := iconButton(c.Key("bili-volume"), icon, 17, white, "音量").HandleInput(volumeWheel(nudge))
 	if btn.Clicked() {
 		bp.volumeOpen = !bp.volumeOpen
 		if bp.volumeOpen {
@@ -3228,6 +3233,14 @@ func (a *app) biliDetailDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 // 详情 on one line with its close button, the title in the top bar (#295).
 func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float32, immersive bool) {
 	bp.drawerW = sideW
+	// Detail and comments can arrive in either order. Only a confirmed empty feed defaults to episodes.
+	if f := bp.comments; bp.autoTab && bp.detailLoaded && f != nil && (f.loaded || f.err != "") {
+		bp.autoTab = false
+		empty := f.loaded && !f.guestLimited && !f.hasMore && f.total == 0 && len(f.items) == 0
+		if empty && bp.video.Stat.Reply == 0 && bp.drawerTab == biliDrawerTabComments && bp.hasCollection() {
+			bp.drawerTab = biliDrawerTabParts
+		}
+	}
 	if !immersive && bp.drawerTab == biliDrawerTabDetail {
 		bp.drawerTab = biliDrawerTabComments
 	}
@@ -3296,6 +3309,7 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 				for _, tb := range tabs {
 					on := bp.drawerTab == tb.idx
 					if a.biliUnderlineTab(c, "bili-dtab:"+tb.key, tb.label, on) {
+						bp.autoTab = false
 						bp.drawerTab = tb.idx
 						switch tb.idx {
 						case biliDrawerTabComments:
@@ -3962,6 +3976,7 @@ func (a *app) biliNavigateBack() {
 
 // toggleComments opens the side panel on 评论, or closes it showing them.
 func (bp *biliPlayer) toggleComments() {
+	bp.autoTab = false
 	if bp.drawerOpen && bp.drawerTab == biliDrawerTabComments {
 		bp.drawerOpen = false
 		return

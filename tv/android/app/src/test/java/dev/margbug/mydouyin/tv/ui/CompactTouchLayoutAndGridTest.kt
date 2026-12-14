@@ -4,9 +4,13 @@ import android.graphics.Bitmap
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -18,9 +22,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Aspect
@@ -28,6 +35,8 @@ import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
 import dev.margbug.mydouyin.tv.core.FeedPage
+import dev.margbug.mydouyin.tv.core.FilterGroup
+import dev.margbug.mydouyin.tv.core.FilterOption
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.InteractRequest
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -46,6 +55,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import dev.margbug.mydouyin.tv.remote.RemoteState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -102,11 +112,19 @@ class CompactTouchLayoutAndGridTest {
         compose.waitForIdle()
     }
 
-    private fun openBrowse() {
+    private fun openBrowse(mode: Mode = Mode.BILI, isTv: Boolean = false) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = requireNotNull(request.requestUrl)
                 val body = when (url.encodedPath) {
+                    "/api/v1/modes/hongguo/channels" -> """{"channels":[{"id":"recommend","title":"推荐","kind":"grid"},{"id":"track","title":"追剧","kind":"mine"}]}"""
+                    "/api/v1/modes/hongguo/feed" -> {
+                        val filters = if (url.queryParameter("channel") == "track") listOf(
+                            FilterGroup("track", "追剧", listOf(FilterOption("favorites", "我的追剧"), FilterOption("recent", "最近观看"))),
+                            FilterGroup("source", "来源", listOf(FilterOption("all", "全部"), FilterOption("hongguo", "红果"), FilterOption("fanqie", "番茄"))),
+                        ) else emptyList()
+                        CoreJson.encodeToString(FeedPage.serializer(), FeedPage(items = dramas, filters = filters))
+                    }
                     "/api/v1/modes/bili/channels" -> """{"channels":[{"id":"home","title":"推荐","kind":"grid"},{"id":"hot","title":"热门","kind":"grid"}]}"""
                     "/api/v1/modes/bili/feed" -> {
                         val cards = if (url.queryParameter("channel") == "hot") {
@@ -120,7 +138,10 @@ class CompactTouchLayoutAndGridTest {
                         if (action.action != InteractAction.FOLLOW || action.authorId != "creator") return MockResponse().setResponseCode(400)
                         """{"canFollow":true,"followed":${action.on}}"""
                     }
-                    "/api/v1/search" -> CoreJson.encodeToString(SearchResponse.serializer(), SearchResponse(listOf(mixed)))
+                    "/api/v1/search" -> {
+                        val section = if (mode == Mode.HONGGUO) SearchSection(mode, items = dramas) else mixed
+                        CoreJson.encodeToString(SearchResponse.serializer(), SearchResponse(listOf(section)))
+                    }
                     else -> "{}"
                 }
                 return MockResponse().setBody(body)
@@ -139,9 +160,9 @@ class CompactTouchLayoutAndGridTest {
             isAccessible = true
             invoke(vm, CoreUi.Ready)
         }
-        vm.selectMode(Mode.BILI)
-        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        awaitResponse { vm.feeds["bili/home"]?.load is Load.Ready }
+        vm.selectMode(mode)
+        compose.setContent { CompositionLocalProvider(LocalIsTv provides isTv) { AppRoot(vm) } }
+        awaitResponse { vm.feeds["${mode.id}/${vm.channelId}"]?.load is Load.Ready }
     }
 
     @After fun close() {
@@ -209,6 +230,84 @@ class CompactTouchLayoutAndGridTest {
         compose.onNodeWithText("模式").assertDoesNotExist()
     }
 
+    private val dramas = List(25) { i ->
+        MediaCard(Mode.HONGGUO, "$i", "夏日的约定第${i}季", subtitle = "全30集", aspect = Aspect.PORTRAIT,
+            isVertical = true, badge = "都市", score = "9.2")
+    }
+
+    private fun dramaBounds(index: Int) = compose.onNodeWithText(dramas[index].title).getUnclippedBoundsInRoot()
+
+    private fun assertFirstRowThrough(index: Int) {
+        // Grid cells split spare pixels, so 3:4 posters can differ slightly in height.
+        assertEquals(dramaBounds(0).top.value, dramaBounds(index).top.value, 2f)
+    }
+
+    @Test fun hongguoPhoneFitsThreePostersAndRemembersListAcrossChannels() {
+        openBrowse(Mode.HONGGUO)
+        assertFirstRowThrough(2)
+        assertTrue(dramaBounds(3).top > dramaBounds(0).top)
+        assertTrue(compose.onAllNodes(hasText("全30集"))[8].getUnclippedBoundsInRoot().bottom <= 844.dp)
+        compose.onNodeWithText("列表").performClick()
+        assertTrue(dramaBounds(1).top > dramaBounds(0).top)
+        val reopened = AppViewModel(compose.activity.application)
+        try {
+            assertTrue(reopened.hongguoList)
+        } finally {
+            reopened.playback.close()
+        }
+        compose.onNodeWithText("追剧").performClick()
+        awaitResponse { vm.feeds["hongguo/track"]?.load is Load.Ready }
+        assertTrue(dramaBounds(1).top > dramaBounds(0).top)
+        compose.onNodeWithText("网格").performClick()
+        assertFirstRowThrough(2)
+    }
+
+    @Test fun hongguoSearchCanSwitchBetweenPostersAndRows() {
+        openBrowse(Mode.HONGGUO)
+        compose.onNodeWithContentDescription("搜索").performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("夏日")
+        field.performImeAction()
+        awaitResponse { vm.search.submission?.load is Load.Ready }
+        assertFirstRowThrough(2)
+        compose.onNodeWithText("列表").performClick()
+        assertTrue(dramaBounds(1).top > dramaBounds(0).top)
+    }
+
+    @Test @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun hongguoLandscapeFitsSevenPostersAndShowsEpisodeCountsBelowFilters() {
+        openBrowse(Mode.HONGGUO)
+        assertFirstRowThrough(6)
+        compose.onNodeWithText(dramas[6].title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("追剧").performClick()
+        awaitResponse { vm.feeds["hongguo/track"]?.load is Load.Ready }
+        assertFirstRowThrough(6)
+        assertTrue(compose.onAllNodes(hasText("全30集"))[6].getUnclippedBoundsInRoot().bottom <= 360.dp)
+    }
+
+    @Test @Config(qualifiers = "w1024dp-h768dp-land-mdpi")
+    fun hongguoTabletFitsMorePostersAndMultipleCompactColumns() {
+        openBrowse(Mode.HONGGUO)
+        assertFirstRowThrough(7)
+        compose.onNodeWithText("列表").performClick()
+        assertEquals(dramaBounds(0).top, dramaBounds(1).top)
+        assertTrue(dramaBounds(3).top > dramaBounds(0).top)
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
+    fun hongguoTvCanSwitchLayoutAndMoveFocusIntoList() {
+        openBrowse(Mode.HONGGUO, isTv = true)
+        assertFirstRowThrough(7)
+        val toggle = compose.onNodeWithText("列表")
+        toggle.performSemanticsAction(SemanticsActions.RequestFocus)
+        toggle.assertIsFocused()
+        toggle.performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNodeWithText("网格").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNodeWithText(dramas[2].title).assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("网格").assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertFirstRowThrough(7)
+    }
+
     @Test fun phoneUsesFullWidthAndCanSwitchRefreshAndNavigate() {
         openBrowse()
         compose.onNodeWithContentDescription("设置").assertDoesNotExist()
@@ -255,6 +354,21 @@ class CompactTouchLayoutAndGridTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("模式").assertDoesNotExist()
         assertEquals(Page.SEARCH, vm.page)
+    }
+
+    @Test @Config(qualifiers = "w800dp-h260dp-land-xhdpi")
+    fun shortLandscapeRailScrollsToSettingsAndBackToModePicker() {
+        openBrowse()
+        val settings = compose.onNodeWithContentDescription("设置")
+        val mode = compose.onNodeWithText("模式")
+        val x = mode.fetchSemanticsNode().boundsInRoot.center.x
+        settings.assertIsNotDisplayed()
+        compose.onRoot().performTouchInput { swipe(Offset(x, height * .9f), Offset(x, height * .1f)) }
+        settings.assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(Page.SETTINGS, vm.page) }
+        compose.onRoot().performTouchInput { swipe(Offset(x, height * .1f), Offset(x, height * .9f)) }
+        mode.assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle { assertTrue(vm.remote is RemoteState.ModePicker) }
     }
 
     @Test @Config(qualifiers = "w800dp-h600dp-land-xhdpi")

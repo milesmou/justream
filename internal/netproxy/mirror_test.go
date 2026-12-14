@@ -224,4 +224,42 @@ func TestReleaseMirrorFallsBackWhenPrimaryStallsOrReturnsHTTPError(t *testing.T)
 			t.Fatalf("expected cooldown to skip dead primary on follow-up fetch, got %d requests: %v", len(got), got)
 		}
 	})
+
+	t.Run("mutable release manifests bypass intermediary caches on primary and mirror", func(t *testing.T) {
+		var sawHeaders []struct{ url, cc, pragma string }
+		rt := WithReleaseMirror(funcRT(func(req *http.Request) (*http.Response, error) {
+			sawHeaders = append(sawHeaders, struct{ url, cc, pragma string }{
+				url:    req.URL.String(),
+				cc:     req.Header.Get("Cache-Control"),
+				pragma: req.Header.Get("Pragma"),
+			})
+			if req.URL.Host == releaseHost && strings.HasSuffix(req.URL.Path, "SHA256SUMS") {
+				return nil, errors.New("primary failed")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok")), Request: req}, nil
+		}))
+		for _, u := range []string{
+			"https://dl.imclawd.tech/mydouyin/update-windows-amd64.json",
+			"https://dl.imclawd.tech/mydouyin/SHA256SUMS",
+			"https://dl.imclawd.tech/mydouyin/mydouyin-0.3.12-windows-amd64.tar.gz",
+		} {
+			req, _ := http.NewRequest(http.MethodGet, u, nil)
+			resp, err := rt.RoundTrip(req)
+			if err != nil || resp.StatusCode != 200 {
+				t.Fatalf("%s: resp=%v err=%v", u, resp, err)
+			}
+			resp.Body.Close()
+		}
+		if len(sawHeaders) != 4 {
+			t.Fatalf("expected 4 requests (manifest + primary/mirror sums + archive), got %+v", sawHeaders)
+		}
+		for i := range 3 {
+			if sawHeaders[i].cc != "no-cache" || sawHeaders[i].pragma != "no-cache" {
+				t.Fatalf("manifest request %d missing no-cache headers: %+v", i, sawHeaders[i])
+			}
+		}
+		if sawHeaders[3].cc != "" || sawHeaders[3].pragma != "" {
+			t.Fatalf("immutable archive request should not force no-cache: %+v", sawHeaders[3])
+		}
+	})
 }

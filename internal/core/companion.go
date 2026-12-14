@@ -99,11 +99,13 @@ func (s *companionState) updateEngine() {
 
 func (s *companionState) onStatus(online bool) {
 	peer, paired := s.client.Paired()
+	if online || s.c.env.settings.Get().TVBoxLocalT3 {
+		s.updateEngine()
+	}
 	s.c.env.events.Emit(EvCompanionStatus, map[string]any{"paired": paired, "online": online, "peerName": peer.Name})
 	if !online {
 		return
 	}
-	s.updateEngine()
 	targetID := peer.ID
 	go func() {
 		ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
@@ -179,7 +181,8 @@ func (o offloadClient) WebEval(ctx context.Context, platform, op, pageURL, js st
 	}
 	out := WebResult{Value: r.Value}
 	for _, ck := range r.Cookies {
-		out.Cookies = append(out.Cookies, webCookie{Name: ck.Name, Value: ck.Value, Domain: ck.Domain, Path: ck.Path})
+		out.Cookies = append(out.Cookies, webCookie{Name: ck.Name, Value: ck.Value, Domain: ck.Domain, Path: ck.Path,
+			Expires: ck.Expires, Secure: ck.Secure, HTTPOnly: ck.HTTPOnly})
 	}
 	return out, nil
 }

@@ -48,9 +48,7 @@ type tvboxMode struct {
 	svc   *tvbox.Client
 	store *tvbox.Store
 	dir   string
-	// noEngineDir never holds the engine's jar: the client looks for a local
-	// Java engine there and finds none, so T3 sites run only on an external
-	// engine (a paired desktop's), never on the TV.
+	// The TV never launches the desktop JVM. Android DEX runs via the bridge.
 	noEngineDir string
 
 	// discover is one page of a 发现 shelf (Douban, or TMDB with a key).
@@ -112,7 +110,19 @@ func newTVBoxMode(e *env) (adapter, error) {
 		lives:       readTVBoxLives(filepath.Join(dir, tvboxLivesFile)),
 	}
 	svc.ConfigureCompanion(t.noEngineDir, "", t.store.LoadState().CompanionURL)
+	t.applyLocalT3()
 	return t, nil
+}
+
+func (t *tvboxMode) applyLocalT3() {
+	t.cfgMu.Lock()
+	defer t.cfgMu.Unlock()
+	if t.e != nil && t.e.settings != nil && t.e.bridge != nil && t.e.settings.Get().TVBoxLocalT3 {
+		t.svc.SetAndroidSpider(t.e.bridge.Call, func() bool { return t.e.companion() != nil })
+	} else {
+		t.svc.SetAndroidSpider(nil, nil)
+	}
+	t.Trim()
 }
 
 func (t *tvboxMode) Info(context.Context) ModeInfo { return ModeInfo{Ready: true} }
@@ -130,6 +140,7 @@ func (t *tvboxMode) Trim() {
 }
 
 func (t *tvboxMode) Close() {
+	t.svc.SetAndroidSpider(nil, nil)
 	_ = t.store.Flush()
 	_ = t.svc.Close()
 }
@@ -210,8 +221,7 @@ func (t *tvboxMode) setConfig(key string, cfg *tvbox.LoadedConfig) {
 	t.mu.Unlock()
 }
 
-// tvboxSites are cfg's sites the client can query; type-3 ones are there
-// only while an external engine is set.
+// tvboxSites includes T3 candidates while either engine is configured.
 func tvboxSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	if cfg == nil {
 		return nil
@@ -225,10 +235,45 @@ func tvboxSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	return out
 }
 
+// A desktop engine can come up while the companion remains paired. Probe it
+// before a cached local failure can remove the last site from the picker.
+func (t *tvboxMode) vodConfig(ctx context.Context) (*tvbox.LoadedConfig, error) {
+	cfg, err := t.config(ctx)
+	if err != nil || cfg == nil || cfg.Diag.EnabledType3 == 0 || !t.e.settings.Get().TVBoxLocalT3 || t.e.companion() == nil {
+		return cfg, err
+	}
+	if st := t.svc.CompanionStatus(); st.Running || st.BaseURL == "" {
+		return cfg, nil
+	}
+	for _, s := range cfg.Sites {
+		if local, failed := t.svc.AndroidSite(s); local || failed {
+			if _, err := t.svc.StartCompanion(ctx); err == nil {
+				t.mu.Lock()
+				clear(t.homes)
+				clear(t.details)
+				t.mu.Unlock()
+			}
+			break
+		}
+	}
+	return cfg, nil
+}
+
+func (t *tvboxMode) availableSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
+	sites := tvboxSites(cfg)
+	out := sites[:0]
+	for _, s := range sites {
+		if _, failed := t.svc.AndroidSite(s); !failed {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // activeSite is the site 片库 shows: the one chosen last, else the first
 // visible one.
 func (t *tvboxMode) activeSite(cfg *tvbox.LoadedConfig) (tvbox.Site, bool) {
-	sites := tvboxSites(cfg)
+	sites := t.availableSites(cfg)
 	key := t.store.LoadState().ActiveSiteKey
 	t.mu.Lock()
 	if h, ok := t.homes[t.chosen]; t.cfg == cfg && ok && time.Since(h.at) < tvboxCacheTTL {
@@ -254,7 +299,7 @@ func (t *tvboxMode) activeSite(cfg *tvbox.LoadedConfig) (tvbox.Site, bool) {
 // site is the active subscription's site key. A key it lacks while the
 // config skipped type-3 sites is most likely one of them.
 func (t *tvboxMode) site(ctx context.Context, key string) (tvbox.Site, error) {
-	cfg, err := t.config(ctx)
+	cfg, err := t.vodConfig(ctx)
 	if err != nil {
 		return tvbox.Site{}, err
 	}
@@ -279,7 +324,7 @@ func (t *tvboxMode) searchSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	if ok && active.CanSearch() {
 		out = append(out, active)
 	}
-	for _, s := range tvboxSites(cfg) {
+	for _, s := range t.availableSites(cfg) {
 		if len(out) >= tvboxSearchSites {
 			break
 		}
@@ -318,6 +363,27 @@ func (t *tvboxMode) home(ctx context.Context, cfg *tvbox.LoadedConfig, site tvbo
 	}
 	t.mu.Unlock()
 	return res, nil
+}
+
+// Skip unsupported defaults without imposing one full timeout per broken JAR.
+func (t *tvboxMode) defaultHome(ctx context.Context, cfg *tvbox.LoadedConfig, site tvbox.Site) (tvbox.Site, *tvbox.HomeResult, error) {
+	home, err := t.home(ctx, cfg, site)
+	if err == nil || site.Type != tvbox.SiteSpider || !t.e.settings.Get().TVBoxLocalT3 {
+		return site, home, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
+	defer cancel()
+	for _, next := range t.availableSites(cfg) {
+		if _, failed := t.svc.AndroidSite(site); !failed || ctx.Err() != nil {
+			break
+		}
+		site = next
+		home, err = t.home(ctx, cfg, site)
+		if err == nil {
+			break
+		}
+	}
+	return site, home, err
 }
 
 func siteTimeout(site tvbox.Site) time.Duration {
@@ -649,16 +715,16 @@ func (t *tvboxMode) discoverItems(ctx context.Context, catID string, page int) (
 // (a folder card's vodId, listed in its place), and the category's own
 // filter keys; the cursor is the page.
 func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, error) {
-	cfg, err := t.config(ctx)
+	cfg, err := t.vodConfig(ctx)
 	if err != nil {
 		return FeedPage{}, err
 	}
 	if cfg == nil {
 		return FeedPage{}, errTVBoxNoSource()
 	}
-	sites := tvboxSites(cfg)
+	sites := t.availableSites(cfg)
 	if len(sites) == 0 {
-		if cfg.Diag.SkippedType3 > 0 {
+		if cfg.Diag.SkippedType3 > 0 || len(tvboxSites(cfg)) > 0 {
 			return FeedPage{}, ErrNeedCompanion(tvboxNeedCompanion)
 		}
 		return FeedPage{}, ErrUnsupported("这个订阅没有点播站点，去「直播」看看")
@@ -770,6 +836,23 @@ func (t *tvboxMode) needSearchEngineErr() *Error {
 	return ErrNeedCompanion("这个订阅的站点需要安卓源引擎：请在左侧「桌面伴侣」配对开着客厅伴侣服务的电脑，或换用 CMS / T4 订阅")
 }
 
+func (t *tvboxMode) searchDiagnostics(cfg *tvbox.LoadedConfig) (local, skipped []string) {
+	if !t.e.settings.Get().TVBoxLocalT3 {
+		return nil, nil
+	}
+	for _, s := range cfg.Sites {
+		if !s.CanSearch() {
+			continue
+		}
+		if works, failed := t.svc.AndroidSite(s); works {
+			local = append(local, s.Name)
+		} else if failed {
+			skipped = append(skipped, s.Name)
+		}
+	}
+	return local, skipped
+}
+
 func allSpiderSites(sites []tvbox.Site) bool {
 	if len(sites) == 0 {
 		return false
@@ -786,7 +869,7 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 	if cursor != "" {
 		return SearchSection{}, nil
 	}
-	cfg, err := t.config(ctx)
+	cfg, err := t.vodConfig(ctx)
 	if err != nil {
 		return SearchSection{}, err
 	}
@@ -795,13 +878,19 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 	}
 	sites := t.searchSites(cfg)
 	if len(sites) == 0 {
-		if cfg.Diag.SkippedType3 > 0 {
+		if _, skipped := t.searchDiagnostics(cfg); cfg.Diag.SkippedType3 > 0 || len(skipped) > 0 {
 			return SearchSection{}, t.needSearchEngineErr()
 		}
 		return SearchSection{}, ErrUnsupported("这个订阅没有能搜索的站点")
 	}
 	_, _ = t.store.AddSearchHistory(q)
-	ctx, cancel := context.WithTimeout(ctx, tvboxSearchTimeout)
+	budget := tvboxSearchTimeout
+	if deadline, ok := ctx.Deadline(); ok && cfg.Diag.EnabledType3 > 0 && t.e.settings.Get().TVBoxLocalT3 {
+		// Return completed hits before the outer search handler times out.
+		remaining := time.Until(deadline)
+		budget = min(budget, remaining-min(remaining/10, 250*time.Millisecond))
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	hits := t.svc.SearchSites(ctx, sites, q, nil)
 	var out SearchSection
@@ -817,7 +906,8 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 			}
 		}
 	}
-	if len(out.Items) == 0 && !succeeded && allSpiderSites(sites) && !t.svc.CompanionStatus().Running {
+	out.LocalType3, out.SkippedType3 = t.searchDiagnostics(cfg)
+	if len(out.Items) == 0 && !succeeded && allSpiderSites(sites) && (!t.svc.CompanionStatus().Running || len(out.SkippedType3) > 0) {
 		return SearchSection{}, t.needSearchEngineErr()
 	}
 	return out, nil

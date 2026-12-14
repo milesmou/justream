@@ -149,11 +149,7 @@ func (a *app) rrTopBar(c *ui.Context, r *rrApp) {
 				if iconButton(c.Key("rr-search-clear"), iconClose, 12, pal.muted, "清空搜索").Clicked() {
 					a.query = ""
 					r.suggests, r.sugFor = nil, ""
-					r.sugSeq++
-					if r.sugTimer != nil {
-						r.sugTimer.Stop()
-						r.sugTimer = nil
-					}
+					a.cancelSuggestions()
 				}
 			}
 			ui.Box(c).Width(1).Height(16).Background(pal.hairline)

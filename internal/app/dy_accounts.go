@@ -57,6 +57,7 @@ func (a *app) enterSession(session string) {
 // which load anew for the next.
 func (a *app) resetAccount() {
 	a.acctGen++
+	a.stopDMWatch()
 	a.signedIn = false
 	if !a.isTikTok() && len(a.pages) > 0 {
 		r := a.pages[0]
@@ -145,6 +146,7 @@ func (a *app) switchAccount(session string) {
 				return
 			}
 			a.signedIn = true
+			a.syncDMWatch()
 			a.toast = "已切换账号"
 			a.loadAccount()
 			go a.c.RefreshGuard()
@@ -165,6 +167,8 @@ func (a *app) restoreLogin(session string) {
 			a.acctBusy = false
 			if err != nil {
 				a.toast = "登录状态没读到：" + err.Error()
+			} else {
+				a.syncDMWatch()
 			}
 		})
 	}()

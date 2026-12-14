@@ -314,6 +314,12 @@ func TestSplitWindowControlsShortcutsIndependentAudioSwapDockModalIsolationAndCl
 		t.Fatalf("after wheel: sideVolume=%v mainVolume=%v, want (0.6, 0.8)", a.sideVolume(), a.volume)
 	}
 
+	a.volumeStepPct = 3
+	secT.Key(ui.Shift, ui.KeyEqual)
+	if a.sideVolume() != .63 || a.volume != .8 {
+		t.Fatalf("3%% step: side=%g main=%g", a.sideVolume(), a.volume)
+	}
+
 	// Pin (置顶) and Fullscreen (F / H / double-click / Escape) in secondary window.
 	if err := secT.Click("置顶"); err != nil {
 		t.Fatalf("Click(置顶): %v", err)

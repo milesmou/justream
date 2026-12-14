@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,15 @@ fun ChannelPane(vm: AppViewModel, tab: ChannelTab) {
         if (searchable && !LocalCompactTouch.current) {
             ModeSearchBar(vm, info, tab)
         }
+        if (vm.mode == Mode.BILI && tab.id == "mine") {
+            val collections = vm.feeds[vm.feedKey(vm.mode, tab.id)]?.filter?.get("tab") == "collections"
+            Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("概览", { vm.setFilter("tab", "") }, selected = !collections,
+                    onFocus = { if (it) vm.onNonCardContentFocused() })
+                PillButton("合集与订阅", { vm.setFilter("tab", "collections") }, selected = collections,
+                    onFocus = { if (it) vm.onNonCardContentFocused() })
+            }
+        }
         Box(Modifier.weight(1f).fillMaxSize()) {
             when {
                 tab.kind == ChannelKind.SOURCES -> SourcesPane(vm)
@@ -103,6 +113,7 @@ internal fun ModeSearchBar(vm: AppViewModel, info: ModeInfo, tab: ChannelTab) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(end = 12.dp),
         )
+        if (vm.mode == Mode.HONGGUO) HongguoLayoutButton(vm, Modifier.padding(end = 8.dp))
         PillButton(
             text = modeSearchButtonLabel(info),
             onClick = { vm.openModeSearch() },
@@ -110,6 +121,16 @@ internal fun ModeSearchBar(vm: AppViewModel, info: ModeInfo, tab: ChannelTab) {
             onFocus = { if (it) vm.onNonCardContentFocused() },
         )
     }
+}
+
+@Composable
+internal fun HongguoLayoutButton(vm: AppViewModel, modifier: Modifier = Modifier) {
+    PillButton(
+        text = if (vm.hongguoList) "网格" else "列表",
+        onClick = vm::toggleHongguoLayout,
+        modifier = modifier,
+        onFocus = { if (it) vm.onNonCardContentFocused() },
+    )
 }
 
 @Composable
@@ -259,11 +280,23 @@ internal fun gridFeedAspect(
     tab: ChannelTab,
     items: List<MediaCard>,
 ): Aspect = when {
+    // Hongguo's 3:4 posters differ from the 9:16 episodes they open.
+    mode == Mode.HONGGUO -> Aspect.PORTRAIT
     mode == Mode.DOUYIN && tab.id == "picks" -> Aspect.LANDSCAPE
     items.isNotEmpty() && items.all { it.aspect == Aspect.LANDSCAPE } -> Aspect.LANDSCAPE
     isVerticalMode -> Aspect.VERTICAL
     items.isNotEmpty() -> items.first().aspect
     else -> Aspect.LANDSCAPE
+}
+
+internal fun hongguoColumns(width: Dp, isTv: Boolean, list: Boolean): Int {
+    val minWidth = when {
+        list -> if (isTv) 320.dp else 272.dp
+        isTv -> 120.dp
+        width >= CompactTouchWidth -> 88.dp
+        else -> 90.dp
+    }
+    return tabletColumns(width, minWidth, 12.dp)
 }
 
 internal fun touchGridColumns(availableWidth: Dp, aspect: Aspect, spacing: Dp): Int = when {
@@ -285,6 +318,7 @@ internal fun GridFilters(
     filter: Map<String, String>,
     filtersExpanded: Boolean,
     toggleFilters: () -> Unit,
+    sideBySide: Boolean = false,
     onSelect: (String, String) -> Unit,
 ) {
     if (groups.isEmpty()) return
@@ -310,7 +344,13 @@ internal fun GridFilters(
                 }
             }
         }
-        groups.take(2).forEachIndexed { i, group -> FilterRow(group, i == 1 && groups.size > 2) }
+        if (sideBySide && groups.size == 2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                groups.forEach { group -> Box(Modifier.weight(1f)) { FilterRow(group) } }
+            }
+        } else {
+            groups.take(2).forEachIndexed { i, group -> FilterRow(group, i == 1 && groups.size > 2) }
+        }
         if (filtersExpanded && groups.size > 2) {
             Column(Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 groups.drop(2).forEach { FilterRow(it) }
@@ -319,7 +359,7 @@ internal fun GridFilters(
     }
 }
 
-/** Filterable, paging grid: 4 landscape or 6 portrait cards per row on TV. */
+/** Filterable, paging grid. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridFeed(
@@ -330,6 +370,8 @@ private fun GridFeed(
     val isTv = LocalIsTv.current
     val mode = vm.mode
     val aspect = gridFeedAspect(mode, vm.modeInfo().isVertical, tab, items)
+    val hongguo = mode == Mode.HONGGUO
+    val shortLandscape = hongguo && !isTv && !LocalCompactTouch.current && LocalConfiguration.current.screenHeightDp < 480
     Column(Modifier.fillMaxSize()) {
         if (mode == Mode.TVBOX && tab.id == "library" && page.filters.isNotEmpty()) {
             Column(Modifier.padding(bottom = 8.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -348,7 +390,7 @@ private fun GridFeed(
                 }
             }
         } else {
-            GridFilters(page.filters, state.filter, filtersExpanded, toggleFilters, vm::setFilter)
+            GridFilters(page.filters, state.filter, filtersExpanded, toggleFilters, sideBySide = shortLandscape, onSelect = vm::setFilter)
         }
         if (mode == Mode.HONGGUO && tab.id == "track" && state.filter["track"] == "reservations" && items.isNotEmpty()) {
             Text(
@@ -377,10 +419,14 @@ private fun GridFeed(
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = if (isTv) {
-                if (aspect == Aspect.LANDSCAPE) 4 else 6
-            } else touchGridColumns(maxWidth, aspect, 16.dp)
             val inset = if (LocalCompactTouch.current) 0.dp else 6.dp
+            val list = hongguo && vm.hongguoList
+            val spacing = if (hongguo) 12.dp else 16.dp
+            val columns = when {
+                hongguo -> hongguoColumns(maxWidth - inset * 2, isTv, list)
+                isTv -> if (aspect == Aspect.LANDSCAPE) 4 else 6
+                else -> touchGridColumns(maxWidth, aspect, spacing)
+            }
             val grid = rememberLazyGridState()
             if (!isTv && page.hasMore) {
                 LaunchedEffect(grid, key, page.nextCursor, columns, items.size) {
@@ -398,8 +444,8 @@ private fun GridFeed(
                     modifier = Modifier.fillMaxSize().focusRestorer(),
                     state = grid,
                     contentPadding = PaddingValues(top = 10.dp, bottom = if (isTv) 120.dp else 20.dp, start = inset, end = inset),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                    verticalArrangement = Arrangement.spacedBy(if (hongguo) 12.dp else 18.dp),
                 ) {
                     itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                         val focusKey = "$key/grid/${card.id}/$i"
@@ -418,6 +464,7 @@ private fun GridFeed(
                             card = card,
                             aspect = aspect,
                             width = null,
+                            compactRow = list,
                             onClick = { vm.openCard(card, items, key) },
                             onLongClick = cardLongClick,
                             onFocused = {
@@ -459,6 +506,9 @@ internal fun gridEmptyState(
             )
             else -> GridEmptyState(message = "这里还没有内容")
         }
+    }
+    if (mode == Mode.BILI && tabId == "mine" && filter["tab"] == "collections") {
+        return GridEmptyState("还没有收藏的合集或订阅夹")
     }
     if (mode == Mode.BILI && tabId == "dynamic") {
         return GridEmptyState(

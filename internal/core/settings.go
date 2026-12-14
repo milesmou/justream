@@ -34,6 +34,7 @@ var playbackSpeeds = []float64{0.5, 0.75, 1, 1.25, 1.5, 2}
 // Settings are the TV's own (GET/PUT /api/v1/settings).
 type Settings struct {
 	Theme             string   `json:"theme"` // dark oled
+	TVBoxLocalT3      bool     `json:"tvboxLocalT3"`
 	SkipLive          bool     `json:"skipLive"`
 	AllowAdSources    bool     `json:"allowAdSources,omitempty"`
 	HideDouyinPicks   bool     `json:"hideDouyinPicks,omitempty"`

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.media3.common.VideoSize
+import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
@@ -96,11 +97,14 @@ class PlayerClockAndOrientationTest {
         }
     }
 
+    private fun checkOrientation(expected: Int) = compose.runOnIdle {
+        assertEquals(expected, compose.activity.requestedOrientation)
+    }
+
     @Test fun rotationButtonOnlyOverridesTheCurrentVideo() {
         vm.chooseTouchOrientation(TouchScreenOrientation.LANDSCAPE)
         play(Mode.DOUYIN, "1")
         renderPlayer(tv = false)
-        fun checkOrientation(expected: Int) = compose.runOnIdle { assertEquals(expected, compose.activity.requestedOrientation) }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         compose.onNodeWithText("竖屏").performClick()
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
@@ -113,8 +117,46 @@ class PlayerClockAndOrientationTest {
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
         compose.runOnIdle { vm.playback.manualLandscape = true }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        compose.runOnIdle {
+            val nextPart = checkNotNull(vm.playback.session).copy(sessionId = "part-2", currentEpisodeIndex = 1)
+            vm.playback.applyOpenedState(nextPart, PlayRequest(Mode.BILI, "3", episodeIndex = 1))
+        }
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+        compose.runOnIdle { vm.playback.manualLandscape = true }
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         compose.runOnIdle { vm.intent(UiIntent.ClosePlayer) }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+    }
+
+    @Test fun rotationButtonOverridesOnlyTheOpenHongguoDrama() {
+        vm.chooseTouchOrientation(TouchScreenOrientation.LANDSCAPE)
+        val episodes = List(2) { Episode(it, "ep-$it") }
+        fun open(id: String, index: Int) {
+            val session = PlaySession(
+                "$id-$index", Mode.HONGGUO, id, streamUrl = "", isVertical = true,
+                episodes = episodes, currentEpisodeIndex = index,
+            )
+            vm.playback.applyOpenedState(session, PlayRequest(Mode.HONGGUO, id, episodeIndex = index))
+        }
+        vm.intent(UiIntent.PlayShort)
+        open("a", 0)
+        renderPlayer(tv = false)
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        compose.onNodeWithText("竖屏").performClick()
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+        compose.runOnIdle { open("a", 1) }
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+        compose.runOnIdle { open("b", 1) }
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        compose.onNodeWithText("竖屏").performClick()
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
+        compose.runOnIdle { vm.intent(UiIntent.ClosePlayer) }
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        compose.runOnIdle {
+            vm.intent(UiIntent.PlayShort)
+            open("b", 1)
+        }
+        checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
     }
 
     @Test @Config(sdk = [23, 28])

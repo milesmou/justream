@@ -94,7 +94,27 @@ class NativeReverseBridgeTest {
 
         val wwwOnly = RecordingCookieManager(mapOf(url to header))
         assertFalse(seedWebCookies(wwwOnly, url, seeds))
-        assertEquals(listOf(url to "sessionid=same; Domain=.douyin.com; Path=/; Secure"), wwwOnly.writes)
+        assertEquals(listOf(url to "sessionid=same; Domain=.douyin.com; Path=/; Secure; HttpOnly"), wwwOnly.writes)
+    }
+
+    @Test
+    fun sameLoginRepairsMissingWriteCookiesWithoutReplacingFreshTokens() {
+        val url = WebLoginSite.DOUYIN.cookieUrl
+        val write = "https://www-hj.douyin.com/"
+        val manager = RecordingCookieManager(mapOf(
+            url to "sessionid=same; sessionid_ss=same; sid_tt=same; passport_csrf_token=fresh; msToken=device",
+            write to "sessionid=same; sid_tt=same",
+        ))
+        val seeds = listOf(
+            SeedCookie("sessionid", "same"), SeedCookie("sessionid_ss", "same", "www.douyin.com", httpOnly = true),
+            SeedCookie("sid_tt", "same"), SeedCookie("passport_csrf_token", "old"), SeedCookie("msToken", "old"),
+        )
+        assertFalse(seedWebCookies(manager, url, seeds))
+        val parsed = manager.writes.map { (origin, header) -> Cookie.parse(origin!!.toHttpUrl(), header!!)!! }
+        assertEquals(listOf("sessionid_ss", "passport_csrf_token"), parsed.map { it.name })
+        assertTrue(parsed.all { it.secure && it.matches(write.toHttpUrl()) })
+        assertTrue(parsed.first().httpOnly)
+        assertEquals("fresh", parsed.last().value)
     }
 
     @Test

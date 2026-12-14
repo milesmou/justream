@@ -253,3 +253,100 @@ func TestRelaunchUpdatedAndHideToTrayFlushPendingSettings(t *testing.T) {
 		t.Fatalf("hideToTray did not flush pending settings: closeToTray=%v volume=%v", s.CloseToTray, s.Volume)
 	}
 }
+
+func TestInstallUpdateJumpsDirectlyToLatestVersion(t *testing.T) {
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+	tt := newTester(a)
+	drain := func(until func() bool, what string) {
+		deadline := time.After(2 * time.Second)
+		for !until() {
+			select {
+			case fn := <-a.posted:
+				fn()
+				tt.Frame()
+			case <-deadline:
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+
+	origRelaunch := relaunchApp
+	t.Cleanup(func() { relaunchApp = origRelaunch })
+	var relaunched bool
+	relaunchApp = func(_ ...string) { relaunched = true }
+
+	var installed []string
+	var serverVer = "0.3.11"
+	a.upd.check = func(context.Context) (*release, error) {
+		v := serverVer
+		return &release{
+			Version: v,
+			Notes:   "- 发布 " + v,
+			install: func(_ context.Context, progress func(done, total int64)) error {
+				installed = append(installed, v)
+				progress(100, 100)
+				return nil
+			},
+		}, nil
+	}
+
+	// Earlier check cached 0.3.11, then 0.3.12 was published before the user clicked update.
+	a.checkUpdate(false)
+	drain(func() bool { return a.upd.found != nil && a.upd.found.Version == "0.3.11" }, "cached 0.3.11")
+	serverVer = "0.3.12"
+
+	a.upd.dialogOpen = true
+	tt.Frame()
+	if err := tt.Click("更新并重启"); err != nil {
+		t.Fatal(err)
+	}
+	drain(func() bool { return relaunched }, "relaunch into 0.3.12")
+
+	if len(installed) != 1 || installed[0] != "0.3.12" {
+		t.Fatalf("installed versions = %v, want [0.3.12] directly without hopping through 0.3.11", installed)
+	}
+	if a.upd.found == nil || a.upd.found.Version != "0.3.12" || !a.upd.ready {
+		t.Fatalf("unexpected final update state: found=%+v ready=%v", a.upd.found, a.upd.ready)
+	}
+}
+
+func TestUpdateRecheckSupersedesReadyAndDialogRefresh(t *testing.T) {
+	t.Parallel()
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+	tt := newTester(a)
+	drain := func(until func() bool, what string) {
+		deadline := time.After(2 * time.Second)
+		for !until() {
+			select {
+			case fn := <-a.posted:
+				fn()
+				tt.Frame()
+			case <-deadline:
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+
+	serverVer := "0.3.11"
+	a.upd.check = func(context.Context) (*release, error) {
+		v := serverVer
+		return &release{Version: v, Notes: "- " + v}, nil
+	}
+	a.upd.found = &release{Version: "0.3.11", Notes: "- 0.3.11"}
+	a.upd.ready = true
+	a.upd.checkedAt = time.Now().Add(-updateStaleAfter - time.Minute)
+	tt.Frame()
+
+	// Opening the update dialog after the cache goes stale should refresh to 0.3.12 and clear ready.
+	serverVer = "0.3.12"
+	if err := tt.Click("有新版本 v0.3.11"); err != nil {
+		t.Fatal(err)
+	}
+	drain(func() bool { return a.upd.found != nil && a.upd.found.Version == "0.3.12" && !a.upd.checking }, "stale dialog refresh to 0.3.12")
+	if a.upd.ready {
+		t.Fatal("ready flag should clear when a newer release supersedes the staged one")
+	}
+	if !tt.HasText("发现新版本 v0.3.12") || !tt.HasText("更新并重启") {
+		t.Fatalf("dialog did not switch to 0.3.12: %q", tt.Texts())
+	}
+}

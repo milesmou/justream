@@ -294,7 +294,6 @@ type hgApp struct {
 	hotFailed    bool // waits for hgRetryIfErrored, not the next frame
 	sugs         []string
 	sugFor       string
-	sugSeq       int
 	suggestDelay time.Duration
 
 	// Cached actor name -> userID mappings discovered from rankings.
@@ -692,6 +691,32 @@ func (a *app) hgPrefetchDiscoverCovers(h *hgApp, channel string) {
 	}
 }
 
+func (a *app) hgResetDiscover() {
+	h := a.hg
+	for _, l := range h.discPages {
+		l.reset()
+	}
+	h.orbit.offset, h.orbit.pendingAdvance = 0, false
+	h.feed, h.feedIdx = nil, 0
+	clear(h.feedSeen)
+	if hp := h.player; hp != nil && hp.feed {
+		// The active player still occupies the first slot when swiping down.
+		h.feed = []hg.Series{hp.series}
+		h.feedSeen[hp.series.ID] = true
+	}
+	if a.mode != modeHongguo {
+		return
+	}
+	switch h.root {
+	case hgRootDiscover:
+		a.hgLoadDiscover(h.discChannel, true)
+	case hgRootOrbit:
+		a.hgEnsureOrbitLoaded()
+	case hgRootFeed:
+		a.hgFeedLoadMore()
+	}
+}
+
 func (a *app) hgLoadDiscover(channel string, reset bool) {
 	h := a.hg
 	if h == nil || h.svc == nil {
@@ -720,7 +745,7 @@ func (a *app) hgLoadDiscover(channel string, reset bool) {
 		page, err := svc.Discover(ctx, channel, cursor)
 		cancel()
 		a.post(func() {
-			if l.gen != gen {
+			if a.hg != h || l.gen != gen {
 				return
 			}
 			l.loading = false
@@ -890,42 +915,15 @@ func (a *app) hgSuggest() {
 	if h == nil || h.svc == nil {
 		return
 	}
-	h.sugSeq++
-	seq, q := h.sugSeq, strings.TrimSpace(a.query)
-	if q == "" {
-		h.sugs, h.sugFor = nil, ""
+	if strings.TrimSpace(a.query) == h.sugFor {
+		a.cancelSuggestions()
 		return
 	}
-	if q == h.sugFor {
-		return
-	}
-	delay := h.suggestDelay
-	if delay <= 0 {
-		delay = hgSuggestDelay
-	}
-	svc := h.svc
-	go func() {
-		time.Sleep(delay)
-		a.post(func() {
-			if a.hg != h || seq != h.sugSeq {
-				return
-			}
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), hgRequestTimeout)
-				ws, err := svc.Suggest(ctx, q)
-				cancel()
-				if err != nil {
-					return
-				}
-				a.post(func() {
-					if a.hg != h || seq != h.sugSeq {
-						return
-					}
-					h.sugs, h.sugFor = ws, q
-				})
-			}()
-		})
-	}()
+	a.scheduleSuggestions(h.suggestDelay, hgRequestTimeout, h.svc.Suggest, func(q string, words []string) {
+		if a.hg == h {
+			h.sugs, h.sugFor = words, q
+		}
+	})
 }
 
 func (a *app) hgSearch(query string) {
@@ -946,6 +944,7 @@ func (a *app) hgSearchWithFilter(query string, filter hg.SearchFilter, forceFilt
 	if a.hub != nil {
 		a.hub.RecordSearch(q, hub.Hongguo)
 	}
+	a.cancelSuggestions()
 	h := a.ensureHG()
 	a.query = q
 	p := h.top()
@@ -1810,6 +1809,7 @@ func (a *app) hgRemoveHistory(seriesID string, inCloud bool) {
 		a.toast = "删除观看记录失败：" + err.Error()
 		return
 	}
+	a.forgetHubItem(hub.Item{Source: hub.Hongguo, ID: seriesID})
 	a.toast = onOff(inCloud, "已从本机的最近观看移除，红果账号里的记录不变", "已删除观看记录")
 }
 

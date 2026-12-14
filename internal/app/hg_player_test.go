@@ -1579,6 +1579,125 @@ func TestHGPlayerListEpisodesErrorDoesNotLoopLoading(t *testing.T) {
 	}
 }
 
+func TestHGPlayerSeasonPreview(t *testing.T) {
+	var calls atomic.Int32
+	cancelled := make(chan struct{})
+	svc := &playerStubHGService{resolveFn: func(_ context.Context, id string) (hg.Playback, error) {
+		return hg.Playback{EpisodeID: id, Duration: time.Minute, Streams: []hg.Stream{{Definition: "720p", Codec: "h264", URL: "https://cdn.example/" + id + ".mp4"}}}, nil
+	}}
+	svc.seasonsFn = func(context.Context, string) ([]hg.Season, error) {
+		return []hg.Season{{SeriesID: "a", Label: "第1季", Current: true}, {SeriesID: "b", Label: "第2季", Title: "第二季"}}, nil
+	}
+	svc.episodesFn = func(ctx context.Context, id string) ([]hg.Episode, error) {
+		if calls.Add(1) == 1 {
+			<-ctx.Done()
+			close(cancelled)
+			return nil, ctx.Err()
+		}
+		return []hg.Episode{{ID: id + "1", Index: 1}, {ID: id + "2", Index: 2}, {ID: id + "3", Index: 3}}, nil
+	}
+	a, tt, _, _ := newHGPlayerTestEnv(t, svc, time.Minute)
+	a.switchMode(modeHongguo)
+	tt.Frame()
+	if err := a.hg.hist.RecordProgress(hg.Series{ID: "b"}, hg.Episode{ID: "b2", Index: 2}, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	a.hgOpenPlayer(hg.Series{ID: "a", Title: "第一季"}, []hg.Episode{{ID: "a1", Index: 1}}, 0)
+	hp := a.hg.player
+	hp.showEpisodes()
+	waitUntil(t, a, tt, "first season", func() bool { return hp.pl.vp != nil && len(hp.seasons) == 2 })
+	vp := hp.pl.vp
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%v: %q", err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	click("第2季")
+	if !tt.HasText("正在加载剧集列表…") || hp.pl.vp != vp {
+		t.Fatal(tt.Texts())
+	}
+	click("收起选集")
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("preview request still running")
+	}
+	hp.showEpisodes()
+	tt.Frame()
+	if hp.preview != nil || !tt.HasText("第1集") || tt.HasText("第2集") {
+		t.Fatal(tt.Texts())
+	}
+	click("第2季")
+	waitUntil(t, a, tt, "preview grid", func() bool { return tt.HasText("第3集") })
+	if hp.pl.vp != vp || !vp.Playing() || hp.series.ID != "a" || a.hg.top().seriesID != "a" || !hp.seasons[0].Current || svc.totalResolves() != 1 {
+		t.Fatal("season preview changed playback")
+	}
+	mark, ok := tt.Find("看过")
+	cell, _ := tt.Find("第2集")
+	if !ok || mark.X < cell.X || mark.X >= cell.X+cell.W || mark.Y < cell.Y || mark.Y >= cell.Y+cell.H {
+		t.Fatalf("watched marker %+v outside %+v", mark, cell)
+	}
+	click("第3集")
+	waitUntil(t, a, tt, "selected episode", func() bool { return hp.series.ID == "b" && hp.pl.vp != nil && !hp.loading })
+	if hp.epIdx != 2 || hp.preview != nil || svc.resolveCount("b3") != 1 || svc.totalResolves() != 2 || calls.Load() != 2 || a.hg.top().epIdx != 2 || !hp.seasons[1].Current {
+		t.Fatalf("selected %s/%d, resolves=%d lists=%d", hp.series.ID, hp.epIdx, svc.totalResolves(), calls.Load())
+	}
+	shot(t, tt, "hg-watched.png")
+}
+
+func TestHGPlayerWrappedEpisodeDrawer(t *testing.T) {
+	a, _, _, _ := newHGPlayerTestEnv(t, &playerStubHGService{}, time.Minute)
+	a.switchMode(modeHongguo)
+	hp := &hgPlayer{series: hg.Series{ID: "s1", Title: "千集短剧"}, episodes: make([]hg.Episode, 1000), drawerOpen: true}
+	a.hg.player = hp
+	for i := range 16 {
+		hp.seasons = append(hp.seasons, hg.Season{SeriesID: fmt.Sprintf("s%d", i+1), Label: fmt.Sprintf("第%d季", i+1)})
+	}
+	for i := range hp.episodes {
+		hp.episodes[i] = hg.Episode{ID: fmt.Sprintf("ep%d", i+1), Index: i + 1}
+	}
+	const height = 460
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { a.hgEpisodeDrawer(c, a.hg, hp) })
+	}, hgDrawerWidth, height)
+	tt.Frame()
+	find := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok || r.X < 0 || r.X+r.W > hgDrawerWidth {
+			t.Fatalf("%s %+v %q", label, r, tt.Texts())
+		}
+		return r
+	}
+	find("第1季")
+	if err := tt.Click("11-16季"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	find("第16季")
+	if find("991-1000").Y <= find("1-30").Y {
+		t.Fatal("range row did not wrap")
+	}
+	shot(t, tt, "hg-wrapped.png")
+	tt.Wheel(160, 340, 0, 900)
+	tt.Advance(time.Second)
+	last := find("991-1000")
+	if last.Y+last.H > find("第1集").Y || last.Y < find("选集").Y {
+		t.Fatalf("ranges overlap: %+v", last)
+	}
+	if err := tt.Click("991-1000"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	r := find("第1000集")
+	if hp.epGroup != 33 || r.Y+r.H > height || r.Y < find("991-1000").Y+last.H {
+		t.Fatalf("last episode not reachable: %+v", r)
+	}
+	shot(t, tt, "hg-wrapped-last.png")
+}
+
 func TestHGPlayerUpcomingSeasonKeepsPlaybackAndEmptySeriesShowsNotice(t *testing.T) {
 	t.Parallel()
 	var epCalls atomic.Int32

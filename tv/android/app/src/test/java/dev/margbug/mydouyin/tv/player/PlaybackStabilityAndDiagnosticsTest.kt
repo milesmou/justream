@@ -26,6 +26,7 @@ import dev.margbug.mydouyin.tv.BuildConfig
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
+import dev.margbug.mydouyin.tv.core.DiagnosticsSnapshot
 import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
@@ -39,6 +40,10 @@ import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.CoreUi
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.Page
+import dev.margbug.mydouyin.tv.ui.androidBugModeLabel
+import dev.margbug.mydouyin.tv.ui.androidBugVersion
+import dev.margbug.mydouyin.tv.ui.buildAndroidFeedbackIssueUrl
+import dev.margbug.mydouyin.tv.ui.diagnosticsRemoteUrl
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -73,6 +78,8 @@ class PlaybackStabilityAndDiagnosticsTest {
     private val server = MockWebServer()
     private val plays = CopyOnWriteArrayList<String>()
     private val closed = CopyOnWriteArrayList<String>()
+    private val uploadedDiagnostics = CopyOnWriteArrayList<DiagnosticsSnapshot>()
+    private var mockRemoteWebUrl: String = ""
     private val releaseB = CountDownLatch(1)
     private val receivedB = CountDownLatch(1)
     private lateinit var vm: AppViewModel
@@ -84,6 +91,13 @@ class PlaybackStabilityAndDiagnosticsTest {
                 if (request.method == "DELETE") {
                     closed += path.substringAfterLast('/')
                     return MockResponse().setBody("{}")
+                }
+                if (path == "/api/v1/health") {
+                    return MockResponse().setBody("""{"ok":true,"remoteWebUrl":"$mockRemoteWebUrl"}""")
+                }
+                if (path == "/api/v1/diagnostics/snapshot" && request.method == "POST") {
+                    uploadedDiagnostics += CoreJson.decodeFromString<DiagnosticsSnapshot>(request.body.readUtf8())
+                    return MockResponse().setBody("""{"ok":true}""")
                 }
                 if (path != "/api/v1/play") return MockResponse().setResponseCode(404)
                 val req = CoreJson.decodeFromString<PlayRequest>(request.body.readUtf8())
@@ -285,7 +299,56 @@ class PlaybackStabilityAndDiagnosticsTest {
         compose.onNodeWithText("item-42", substring = true).assertExists()
         compose.onNodeWithText("复制诊断信息").performClick()
         assertEquals("已复制诊断信息", ShadowToast.getTextOfLatestToast())
+        compose.onNodeWithText("一键反馈").assertExists()
         compose.onNodeWithText("关闭").performClick()
+    }
+
+    @Test fun tvDiagnosticsUploadsSnapshotAndShowsLanQrExport() {
+        mockRemoteWebUrl = "http://192.168.1.42:43210/remote?k=secret-key"
+        vm.playback.diagnostics.record("codec_error_test")
+        compose.setContent { CompositionLocalProvider(LocalIsTv provides true) { AppRoot(vm) } }
+        compose.onNodeWithText("设置").performClick()
+        openDiagnosticsRow()
+        waitFor { uploadedDiagnostics.isNotEmpty() && vm.remoteWebUrl == mockRemoteWebUrl }
+        compose.onNodeWithText("手机扫码导出").assertExists()
+        compose.onNodeWithText("http://192.168.1.42:43210/remote/diagnostics?k=secret-key").assertExists()
+        val snap = uploadedDiagnostics.last()
+        assertEquals("Android TV", snap.platform)
+        assertEquals(androidBugVersion(BuildConfig.VERSION_NAME), snap.version)
+        assertTrue("codec_error_test" in snap.report)
+        compose.onNodeWithText("关闭").performClick()
+    }
+
+    @Test fun androidDiagnosticsQrUrlAndFeedbackIssueUrlHelpers() {
+        assertEquals(
+            "http://192.168.1.20:38888/remote/diagnostics?k=abc123",
+            diagnosticsRemoteUrl("http://192.168.1.20:38888/remote?k=abc123"),
+        )
+        assertEquals("", diagnosticsRemoteUrl("http://127.0.0.1:38888/remote?k=abc123"))
+        assertEquals("", diagnosticsRemoteUrl(""))
+        assertEquals("0.3.12", androidBugVersion("0.3.12-tv-api22"))
+        assertEquals("红果短剧（MyHongguo）", androidBugModeLabel(Mode.HONGGUO))
+
+        val longReport = "MyDouyin 0.3.12-tv\nAndroid 9 SDK=28\n" +
+            "line-padding-content\n".repeat(300) +
+            "FINAL_EXO_ERROR_1004"
+        val issueUrl = buildAndroidFeedbackIssueUrl(
+            versionName = "0.3.12-tv",
+            isTv = false,
+            osDetail = "Xiaomi 14，Android 15",
+            mode = Mode.BILI,
+            report = longReport,
+        )
+        assertTrue(issueUrl.startsWith("https://github.com/milesmou/JuStream/issues/new?"))
+        assertTrue(issueUrl.length < 5000)
+        val parsed = android.net.Uri.parse(issueUrl)
+        assertEquals("bug.yml", parsed.getQueryParameter("template"))
+        assertEquals("0.3.12", parsed.getQueryParameter("version"))
+        assertEquals("Android（手机 / 平板）", parsed.getQueryParameter("platform"))
+        assertEquals("哔哩哔哩（MyBili）", parsed.getQueryParameter("mode"))
+        val diagParam = parsed.getQueryParameter("diagnostics").orEmpty()
+        assertTrue("MyDouyin 0.3.12-tv" in diagParam)
+        assertTrue("FINAL_EXO_ERROR_1004" in diagParam)
     }
 
     @Test fun tvSettingsOpenScrollRefreshCopyAndCloseDiagnostics() {

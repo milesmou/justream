@@ -48,6 +48,7 @@ func (c *Core) routes() http.Handler {
 	}
 	mode := func(pattern string, fn endpoint) { h(pattern, c.usingModes(fn)) }
 	h("GET /api/v1/health", c.health)
+	h("POST /api/v1/diagnostics/snapshot", c.putDiagnosticsSnapshot)
 	h("GET /api/v1/update", c.checkUpdate)
 	h("GET /api/v1/update/download", c.downloadStatus)
 	h("POST /api/v1/update/download", c.startDownload)
@@ -393,6 +394,7 @@ func (c *Core) searchMode(ctx context.Context, m Mode, q, cursor string) SearchS
 			return sec
 		}
 		sec.Items, sec.NextCursor = ans.s.Items, ans.s.NextCursor
+		sec.LocalType3, sec.SkippedType3 = ans.s.LocalType3, ans.s.SkippedType3
 	case <-ctx.Done(): // Douyin's and TikTok's searches take no context
 		sec.Error = hub.ErrTimeout
 	}
@@ -836,9 +838,19 @@ func (c *Core) putSettings(r *http.Request) (any, error) {
 
 // applySettings patches the settings.
 func (c *Core) applySettings(patch []byte) (Settings, error) {
-	_, cur, err := c.env.settings.Patch(patch)
+	old, cur, err := c.env.settings.Patch(patch)
 	if err == nil && c.plugins != nil {
 		c.plugins.SetAllowAdSources(cur.AllowAdSources)
 	}
-	return cur, err
+	if err != nil {
+		return cur, err
+	}
+	if old.TVBoxLocalT3 != cur.TVBoxLocalT3 {
+		if l := c.lazyModeOf(ModeTVBox); l != nil {
+			if tv, ok := l.loaded().(*tvboxMode); ok {
+				tv.applyLocalT3()
+			}
+		}
+	}
+	return cur, nil
 }

@@ -112,7 +112,7 @@ func NewDASHAccel(cfg DASHAccelConfig) *DASHAccel {
 		lookahead: look,
 		ctx:       ctx,
 		cancel:    cancel,
-		slots:     &slotPool{free: conns, bgCap: max(1, conns/2)},
+		slots:     &slotPool{free: conns, videoFree: max(1, conns-1), bgCap: max(1, conns/2)},
 		clients:   map[*http.Client]*http.Client{},
 	}
 }
@@ -203,12 +203,13 @@ func (a *DASHAccel) client(base *http.Client) *http.Client {
 
 // ripSource is one track as a rip fetches it.
 type ripSource struct {
-	client  *http.Client
-	headers map[string]string
-	urls    []string
-	hosts   []string    // urls' hosts, lowercased
-	note    func(int)   // bytes that reach the output, once each
-	total   func(int64) // the entity length a Content-Range told
+	videoWithAudio bool
+	client         *http.Client
+	headers        map[string]string
+	urls           []string
+	hosts          []string    // urls' hosts, lowercased
+	note           func(int)   // bytes that reach the output, once each
+	total          func(int64) // the entity length a Content-Range told
 }
 
 func urlHosts(urls []string) []string {
@@ -256,7 +257,7 @@ func (a *DASHAccel) rip(ctx context.Context, src *ripSource, start, end int64, u
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			release, err := a.slots.acquire(ctx, urgent)
+			release, err := a.slots.acquire(ctx, urgent, src.videoWithAudio)
 			if err != nil {
 				ch <- result{err: err}
 				return
@@ -627,34 +628,36 @@ func (t *nodeTable) stats(hosts []string, now time.Time) []DASHNodeStat {
 // slotPool is the connections a DASHAccel may hold at once. The player's
 // requests are served first; fetches ahead hold at most bgCap.
 type slotPool struct {
-	mu    sync.Mutex
-	free  int
-	bg    int
-	bgCap int
-	queue []*slotWaiter
+	mu        sync.Mutex
+	free      int
+	videoFree int // leave one slot for audio even while every video chunk is slow
+	bg        int
+	bgCap     int
+	queue     []*slotWaiter
 }
 
 type slotWaiter struct {
+	video  bool
 	urgent *atomic.Bool
 	grant  chan bool // true: granted as background
 }
 
 func isUrgent(u *atomic.Bool) bool { return u == nil || u.Load() }
 
-func (s *slotPool) acquire(ctx context.Context, urgent *atomic.Bool) (func(), error) {
+func (s *slotPool) acquire(ctx context.Context, urgent *atomic.Bool, video bool) (func(), error) {
 	s.mu.Lock()
-	if s.free > 0 && (isUrgent(urgent) || s.bg < s.bgCap) {
-		bg := !isUrgent(urgent)
-		s.take(bg)
+	bg := !isUrgent(urgent)
+	if s.free > 0 && (!video || s.videoFree > 0) && (!bg || s.bg < s.bgCap) {
+		s.take(bg, video)
 		s.mu.Unlock()
-		return func() { s.release(bg) }, nil
+		return func() { s.release(bg, video) }, nil
 	}
-	w := &slotWaiter{urgent: urgent, grant: make(chan bool, 1)}
+	w := &slotWaiter{urgent: urgent, video: video, grant: make(chan bool, 1)}
 	s.queue = append(s.queue, w)
 	s.mu.Unlock()
 	select {
 	case bg := <-w.grant:
-		return func() { s.release(bg) }, nil
+		return func() { s.release(bg, video) }, nil
 	case <-ctx.Done():
 		s.mu.Lock()
 		if i := slices.Index(s.queue, w); i >= 0 {
@@ -663,22 +666,28 @@ func (s *slotPool) acquire(ctx context.Context, urgent *atomic.Bool) (func(), er
 			return nil, ctx.Err()
 		}
 		s.mu.Unlock()
-		s.release(<-w.grant) // granted as ctx ended
+		s.release(<-w.grant, video) // granted as ctx ended
 		return nil, ctx.Err()
 	}
 }
 
-func (s *slotPool) take(bg bool) {
+func (s *slotPool) take(bg, video bool) {
 	s.free--
+	if video {
+		s.videoFree--
+	}
 	if bg {
 		s.bg++
 	}
 }
 
-func (s *slotPool) release(bg bool) {
+func (s *slotPool) release(bg, video bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.free++
+	if video {
+		s.videoFree++
+	}
 	if bg {
 		s.bg--
 	}
@@ -695,17 +704,18 @@ func (s *slotPool) kick() {
 // grantLocked hands free slots to waiters: urgent ones first, in order.
 func (s *slotPool) grantLocked() {
 	for s.free > 0 {
-		i := slices.IndexFunc(s.queue, func(w *slotWaiter) bool { return isUrgent(w.urgent) })
+		eligible := func(w *slotWaiter) bool { return !w.video || s.videoFree > 0 }
+		i := slices.IndexFunc(s.queue, func(w *slotWaiter) bool { return eligible(w) && isUrgent(w.urgent) })
 		bgGrant := i < 0
-		if bgGrant {
-			if s.bg >= s.bgCap || len(s.queue) == 0 {
-				return
-			}
-			i = 0
+		if bgGrant && s.bg < s.bgCap {
+			i = slices.IndexFunc(s.queue, eligible)
+		}
+		if i < 0 {
+			return
 		}
 		w := s.queue[i]
 		s.queue = slices.Delete(s.queue, i, i+1)
-		s.take(bgGrant)
+		s.take(bgGrant, w.video)
 		w.grant <- bgGrant
 	}
 }
@@ -738,12 +748,13 @@ func (c *aheadCache) dropLocked(a *DASHAccel, k int, e *aheadEntry) {
 // ripSourceOf is ts as p's rips fetch it.
 func (p *dashPlan) ripSourceOf(ts *dashTrackState) *ripSource {
 	return &ripSource{
-		client:  p.client,
-		headers: p.headers,
-		urls:    ts.track.URLs,
-		hosts:   ts.hosts,
-		note:    p.noteBytes,
-		total:   ts.setTotalSize,
+		videoWithAudio: ts == p.video && p.audio != nil,
+		client:         p.client,
+		headers:        p.headers,
+		urls:           ts.track.URLs,
+		hosts:          ts.hosts,
+		note:           p.noteBytes,
+		total:          ts.setTotalSize,
 	}
 }
 
@@ -766,12 +777,21 @@ func (p *dashPlan) aheadSeg(ts *dashTrackState, start, end int64) int {
 func (p *dashPlan) fromAhead(ctx context.Context, ts *dashTrackState, seg int, start, end int64) ([]byte, bool) {
 	c := ts.ahead
 	c.mu.Lock()
+	// Free bandwidth for a forward seek before fetching its target. A
+	// concurrent player request may still be reading an earlier segment.
+	for k, entry := range c.entries {
+		if k < seg && !entry.held && !entry.urgent.Load() {
+			c.dropLocked(p.accel, k, entry)
+		}
+	}
 	e := c.entries[seg]
+	if e != nil {
+		e.urgent.Store(true)
+	}
 	c.mu.Unlock()
 	if e == nil {
 		return nil, false
 	}
-	e.urgent.Store(true)
 	p.accel.slots.kick()
 	select {
 	case <-e.done:

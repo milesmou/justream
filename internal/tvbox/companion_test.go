@@ -128,6 +128,14 @@ func spiderReplyFor(req map[string]string) string {
 	case "categoryContent":
 		return okData(`{"page":1,"pagecount":3,"list":[{"vod_id":"c1","vod_name":"分类片"}]}`)
 	case "detailContent":
+		if req["id"] == "disk" {
+			return okData(`{"list":[{"vod_id":"disk","vod_name":"火旺",` +
+				`"vod_play_from":"夸克原画#0102$$$夸克原画#0103$$$夸克智#0102$$$夸克智#0103$$$百度原画#0102",` +
+				`"vod_play_url":"[1.13GB] E01.iso$q1#[1.71GB] E02.iso$q2#[1.71GB] E03.iso$q3$$$E01.iso$q4$$$E01.iso$t1$$$E01.iso$t4$$$E01.iso$b1"}]}`)
+		}
+		if req["id"] == "pending" {
+			return okData(`{"list":[{"vod_id":"pending","vod_play_from":"夸克原画#0102$$$百度原画#0103","vod_play_url":""}]}`)
+		}
 		return okData(`{"list":[{"vod_id":"` + req["id"] + `","vod_name":"详情片","vod_play_from":"夸克$$$线路2",` +
 			`"vod_play_url":"第1集$ep1#第2集$ep2$$$正片$ep3"}]}`)
 	case "searchContent":
@@ -250,6 +258,36 @@ func TestCompanionLoadConfigType3(t *testing.T) {
 	}
 	if cfg.Sites[1].Ext != srv.URL+"/cfg/js/site.js" || !cfg.Sites[0].CanSearch() {
 		t.Fatalf("js ext %q / wogg searchable %+v", cfg.Sites[1].Ext, cfg.Sites[0])
+	}
+}
+
+func TestCompanionNetdiskDetail(t *testing.T) {
+	fake := newFakeCompanion(t)
+	c := newCompanionClient(t, Config{})
+	c.ConfigureCompanion("", "", fake.srv.URL)
+	ctx := context.Background()
+	d, err := c.Detail(ctx, spiderSite, "disk")
+	if err != nil || len(d.Routes) != 5 || len(d.Routes[0].Episodes) != 3 || d.Routes[0].Episodes[1].Name != "[1.71GB] E02.iso" {
+		t.Fatalf("detail = %+v, %v", d, err)
+	}
+	if req := fake.lastCall("detailContent"); req["timeoutMs"] != "45000" {
+		t.Fatalf("detail timeout too short for QR login: %v", req["timeoutMs"])
+	}
+	for i, flag := range []string{"夸克原画#0102", "夸克原画#0103", "夸克智#0102", "夸克智#0103", "百度原画#0102"} {
+		r := d.Routes[i]
+		if r.Flag != flag || len(r.Episodes) == 0 {
+			t.Fatalf("route %d = %+v", i, r)
+		}
+	}
+	if _, err := c.Play(ctx, spiderSite, d.Routes[0].Flag, d.Routes[0].Episodes[1].URL); err != nil {
+		t.Fatal(err)
+	}
+	if req := fake.lastCall("playerContent"); req["flag"] != "夸克原画#0102" || req["id"] != "q2" {
+		t.Fatalf("wrong player request: %v", req)
+	}
+	d, err = c.Detail(ctx, spiderSite, "pending")
+	if err != nil || len(d.Routes) != 2 || d.Routes[1].Flag != "百度原画#0103" || len(d.Routes[0].Episodes) != 0 {
+		t.Fatalf("missing pending routes: %+v, %v", d, err)
 	}
 }
 

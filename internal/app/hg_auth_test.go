@@ -227,6 +227,72 @@ func newHGAuthTestApp(t *testing.T, acct *fakeHGAccount) (*app, *ui.Tester) {
 	return a, tt
 }
 
+func TestHGDiscoverRefreshesOnAccountChange(t *testing.T) {
+	acct := &fakeHGAccount{}
+	svc := &stubHGService{discoverFn: func(_ context.Context, channel, cursor string) (hg.Page[hg.Series], error) {
+		name := cmp.Or(acct.CurrentAccount().Name, "游客")
+		return hg.Page[hg.Series]{Items: []hg.Series{{ID: name, Title: name + "的推荐", Score: "9"}}}, nil
+	}}
+	a, tt := newHGTestApp(t, svc)
+	a.newHGAccount = func(hg.Service) hgAccountAPI { return acct }
+	h := a.ensureHG()
+	h.root = hgRootDiscover
+	a.switchMode(modeHongguo)
+	l := h.discoverList("推荐")
+	waitFor := func(name string) {
+		t.Helper()
+		waitUntil(t, a, tt, name, func() bool { return l.loaded && !l.loading })
+		tt.Frame()
+		if len(l.items) != 1 || l.items[0].ID != name || !tt.HasText(name+"的推荐") {
+			t.Fatalf("want %s, got %+v", name, l.items)
+		}
+	}
+	waitFor("游客")
+	for _, name := range []string{"甲", "乙"} {
+		acc := hg.Account{BizUserID: name, Name: name}
+		l.cursor = "old"
+		acct.mu.Lock()
+		acct.account, acct.loggedIn = acc, true
+		acct.mu.Unlock()
+		a.hgOnLoginSuccess(acc)
+		if l.cursor != "" || len(l.items) != 0 {
+			t.Fatal("previous recommendations survived login")
+		}
+		waitFor(name)
+	}
+	a.hgLogout()
+	waitFor("游客")
+}
+
+func TestHGDiscoverLogoutDuringFeed(t *testing.T) {
+	acct := &fakeHGAccount{loggedIn: true, account: hg.Account{BizUserID: "7001"}}
+	svc := &stubHGService{
+		discoverFn: func(context.Context, string, string) (hg.Page[hg.Series], error) {
+			id := onOff(acct.LoggedIn(), "signed", "guest")
+			return hg.Page[hg.Series]{Items: []hg.Series{{ID: id, Title: id, Score: "9"}}}, nil
+		},
+		episodesFn: func(_ context.Context, id string) ([]hg.Episode, error) {
+			return []hg.Episode{{ID: id + "-1", Index: 1}}, nil
+		},
+	}
+	a, tt := newHGTestApp(t, svc)
+	a.newHGAccount = func(hg.Service) hgAccountAPI { return acct }
+	a.switchMode(modeHongguo)
+	a.hgSelectRoot(hgRootFeed)
+	tt.Frame()
+	h := a.hg
+	waitUntil(t, a, tt, "signed-in drama", func() bool {
+		return h.player != nil && h.player.series.ID == "signed" && len(h.player.episodes) > 0
+	})
+	a.hgLogout()
+	waitUntil(t, a, tt, "guest feed", func() bool { return h.discoverList("推荐").loaded })
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	waitUntil(t, a, tt, "guest drama after swipe", func() bool {
+		return h.player != nil && h.player.series.ID == "guest"
+	})
+}
+
 func TestHGQRLoginModalSignsIn(t *testing.T) {
 	old := hgQRPollInterval
 	hgQRPollInterval = 5 * time.Millisecond

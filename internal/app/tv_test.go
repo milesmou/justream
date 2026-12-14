@@ -1978,6 +1978,74 @@ func TestTVSpiderDialogsStackWithScanHint(t *testing.T) {
 	}
 }
 
+func TestTVNetdiskDetailRetry(t *testing.T) {
+	for _, login := range []bool{false, true} {
+		t.Run(fmt.Sprintf("login=%t", login), func(t *testing.T) {
+			svc := &fakeTVUI{fakeTVService: newFakeTVService()}
+			svc.cfg.Sites = append(slices.Clone(tvTestSites), tvTestSpiders...)
+			svc.pages["2"] = []tvbox.Vod{{ID: "login", Title: "登入自己网盘", Action: "LoginShow"}}
+			svc.detail = &tvbox.VodDetail{}
+			if login {
+				svc.detail.Routes = []tvbox.PlayRoute{{Flag: "夸克原画#0102"}, {Flag: "百度原画#0103"}}
+			}
+			a, tt, _ := newTVTestApp(t, svc)
+			a.switchMode(modeTVBox)
+			a.tvAddSubscription("", "http://nas/t4/tok")
+			waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+			a.tvOpenVod(tvbox.Vod{SiteKey: "玩偶", ID: "disk", Title: "火旺"})
+			waitTV(t, a, tt, "empty detail", func() bool { return a.tv.player.detailErr != "" })
+			tvFrames(a, tt, 2)
+			if !tt.HasText("打开内置配置中心") || login && !tt.HasText("百度原画#0103") {
+				t.Fatalf("no setup path: %v", tt.Texts())
+			}
+			svc.fakeTVService.mu.Lock()
+			svc.detail = &tvbox.VodDetail{Routes: []tvbox.PlayRoute{{Flag: "夸克原画#0102", Episodes: []tvbox.Episode{{Name: "[1.13GB] E01.iso", URL: "q1"}}}}}
+			svc.fakeTVService.mu.Unlock()
+			if login {
+				if err := tt.Click("打开内置配置中心"); err != nil {
+					t.Fatal(err)
+				}
+				waitTV(t, a, tt, "login", func() bool { _, act := svc.log(); return act == "MDrive:LoginShow" })
+				a.tvApplyCompanionUIEvent(a.tv, tvbox.CompanionUIEvent{Type: "show", Dialog: tvQRDialog(t, 1)})
+				a.tvApplyCompanionUIEvent(a.tv, tvbox.CompanionUIEvent{Type: "dismiss", ID: 1})
+			} else if err := tt.Click("重试"); err != nil {
+				t.Fatal(err)
+			}
+			waitTV(t, a, tt, "reloaded episode", func() bool { return a.tv.player.pl.vp != nil && tt.HasText("E01") })
+			if _, _, plays, _ := svc.snapshot(); strings.Join(plays, ",") != "夸克原画#0102|q1" {
+				t.Fatalf("play = %v", plays)
+			}
+		})
+	}
+}
+
+func TestTVNetdiskUnlockAnotherRoute(t *testing.T) {
+	svc := &fakeTVUI{fakeTVService: newFakeTVService()}
+	svc.cfg.Sites = append(slices.Clone(tvTestSites), tvTestSpiders...)
+	svc.pages["2"] = []tvbox.Vod{{ID: "login", Title: "登入自己网盘", Action: "LoginShow"}}
+	ready := tvbox.PlayRoute{Flag: "夸克原画#0102", Episodes: []tvbox.Episode{{Name: "E01.iso", URL: "q1"}}}
+	svc.detail = &tvbox.VodDetail{Routes: []tvbox.PlayRoute{{Flag: "百度原画#0103"}, ready}}
+	a, tt, _ := newTVTestApp(t, svc)
+	a.switchMode(modeTVBox)
+	a.tvAddSubscription("", "http://nas/t4/tok")
+	waitTV(t, a, tt, "config", func() bool { return a.tv.loaded != nil })
+	a.tvOpenVod(tvbox.Vod{SiteKey: "玩偶", ID: "disk", Title: "火旺"})
+	waitTV(t, a, tt, "ready drive", func() bool { return a.tv.player.pl.vp != nil })
+	if err := tt.Click("百度原画#0103 · 网盘配置"); err != nil {
+		t.Fatal(err)
+	}
+	waitTV(t, a, tt, "login", func() bool { _, act := svc.log(); return act == "MDrive:LoginShow" })
+	svc.fakeTVService.mu.Lock()
+	svc.detail = &tvbox.VodDetail{Routes: []tvbox.PlayRoute{ready, {Flag: "百度原画#0103", Episodes: []tvbox.Episode{{Name: "E01.iso", URL: "b1"}}}}}
+	svc.fakeTVService.mu.Unlock()
+	a.tvApplyCompanionUIEvent(a.tv, tvbox.CompanionUIEvent{Type: "show", Dialog: tvQRDialog(t, 2)})
+	a.tvApplyCompanionUIEvent(a.tv, tvbox.CompanionUIEvent{Type: "dismiss", ID: 2})
+	waitTV(t, a, tt, "selected drive", func() bool {
+		_, _, plays, _ := svc.snapshot()
+		return strings.Join(plays, ",") == "夸克原画#0102|q1,百度原画#0103|b1"
+	})
+}
+
 // When playing a netdisk title pops the spider's login code and it expires,
 // the error offers 重新扫码 rather than a config page the spider does not
 // have. 饭太硬's spider shows that code once per run, so 重新扫码 opens its
@@ -2147,7 +2215,7 @@ func TestTVOneClickCineFlowSources(t *testing.T) {
 		t.Fatalf("click builtin CineFlow button: %v", err)
 	}
 	waitTV(t, a, tt, "cineflow builtin loaded", func() bool {
-		return a.tv.loaded != nil && len(a.tv.sites()) == 11 && a.tv.homeLoaded
+		return a.tv.loaded != nil && len(a.tv.sites()) == len(tvbox.BuiltinCineFlowSites()) && a.tv.homeLoaded
 	})
 	st := tvbox.NewStore(a.tvDir()).LoadState()
 	if len(st.Subscriptions) != 1 || st.Subscriptions[0].URL != tvbox.BuiltinCineFlowURL || !a.tv.hasBuiltinCineFlow() {

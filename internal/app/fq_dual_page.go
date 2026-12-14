@@ -668,7 +668,7 @@ func (a *app) fqReaderSyncDualLayout(c *ui.Context, f *fqApp, rd *fqReaderState,
 	ttsBarOpen := a.fqTTSActiveForReader(f, rd)
 	geom := computeFQDualGeometry(bodyW, stageH, a.fqPageWidthValue(), bubblesAllowed, ttsBarOpen)
 
-	effectiveFont := rd.fontFamily
+	effectiveFont := a.fqBodyFont(rd)
 	if effectiveFont == "" {
 		if th := c.Theme(); th != nil {
 			effectiveFont = th.Font
@@ -877,7 +877,7 @@ func (a *app) fqReaderDualLeaf(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 	selColor := rp.accent.Alpha(0.28)
 	highlightActive := rd.searchOpen && !rd.searchBookMode && len(rd.matches) > 0 && len(rd.paraMatchRange) == len(rd.trimmedParas)
 	ttsPara, ttsHighlighted := a.fqTTSHighlightPara(f, rd)
-	customFont := rd.fontFamily
+	customFont := a.fqBodyFont(rd)
 	shapeFont := fqFirstNonEmpty(customFont, layout.key.fontFamily)
 	selectable := !ch.FontUnmapped && !rd.autoRead.active && a.fqTapTurnValue() == fqTapTurnOff
 	indentOn := !rd.noIndent
@@ -1058,8 +1058,8 @@ func (a *app) fqReaderDualHeader(c *ui.Context, rd *fqReaderState, rp fqReaderPa
 		}
 		if strings.TrimSpace(ch.Title) != "" {
 			t := rawText(c, ch.Title).FontSize(fontSize + 7).FontWeight(700).TextColor(rp.strong).LineHeight(1.32)
-			if rd.fontFamily != "" {
-				t.Font(rd.fontFamily)
+			if family := a.fqBodyFont(rd); family != "" {
+				t.Font(family)
 			}
 			if selectable {
 				t.Selectable().SelectionColor(selColor)

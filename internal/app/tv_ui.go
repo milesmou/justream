@@ -684,7 +684,7 @@ func (a *app) tvOnboarding(c *ui.Context, t *tvApp) {
 				ui.Text(c, tl("第一次用？一键就好")).FontSize(14).FontWeight(700).TextColor(pal.strong)
 				tvProtoBadge(c, "推荐")
 			})
-			ui.Text(c, tl("内置 11 个影视站（电影天堂、非凡、360、无尽、爱奇艺、猫眼等），不用找订阅地址")).FontSize(12).LineHeight(1.45).TextColor(pal.muted)
+			ui.Text(c, tl("内置 8 个影视站（电影天堂、非凡、360、暴风、爱奇艺、猫眼等），不用找订阅地址")).FontSize(12).LineHeight(1.45).TextColor(pal.muted)
 			if tvPrimaryButton(c, "tv-onboard-cineflow", onOff(t.subSubmitting, "接入中…", "一键接入内置片源"), 38) && !t.subSubmitting {
 				a.tvUseBuiltinCineFlow()
 			}
@@ -2225,7 +2225,7 @@ func (a *app) tvSubsPanel(c *ui.Context, t *tvApp) {
 				}
 				tvSectionLabel(c, "添加片源")
 				if !t.hasBuiltinCineFlow() {
-					tvAddCard(c, "tv-subs-builtin", "内置片源（推荐）", "11 个影视站（电影天堂、非凡、360、无尽、爱奇艺、猫眼等），不用找订阅地址", func() {
+					tvAddCard(c, "tv-subs-builtin", "内置片源（推荐）", "8 个影视站（电影天堂、非凡、360、暴风、爱奇艺、猫眼等），不用找订阅地址", func() {
 						if tvPrimaryButton(c, "tv-subs-cineflow", onOff(t.subSubmitting, "接入中…", "一键接入"), 30) && !t.subSubmitting {
 							a.tvUseBuiltinCineFlow()
 						}
