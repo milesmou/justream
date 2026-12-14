@@ -799,6 +799,9 @@ func (s *scriptInstance) ResolveEpisode(ctx context.Context, episodeToken string
 	if err != nil {
 		return EpisodeResolve{}, err
 	}
+	if s.ID() == "dongpian" {
+		out.Lines = FilterDongpianLines(out.Lines, s.allowAdSources.Load())
+	}
 	return cloneEpisodeResolve(out), nil
 }
 
@@ -810,6 +813,9 @@ func (s *scriptInstance) ResolveLine(ctx context.Context, ticket string) (LineOp
 	if err != nil {
 		return LineOption{}, err
 	}
+	if s.ID() == "dongpian" && dongpianLineTier(out).blocked(s.allowAdSources.Load()) {
+		return LineOption{}, errDongpianFiltered
+	}
 	return cloneLineOption(out), nil
 }
 
@@ -820,6 +826,12 @@ func (s *scriptInstance) ResolvePlayable(ctx context.Context, episodeToken, pref
 	}, &out)
 	if err != nil {
 		return ResolvedStream{}, err
+	}
+	if s.ID() == "dongpian" {
+		out, err = s.filterDongpianStream(ctx, episodeToken, preferredProviderID, out)
+		if err != nil {
+			return ResolvedStream{}, err
+		}
 	}
 	return cloneResolvedStream(out), nil
 }

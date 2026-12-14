@@ -1667,6 +1667,9 @@ func (a *app) pluginSwitchLine(p *pluginApp, pl *pluginPlayer, line plugin.LineO
 	if p == nil || pl == nil {
 		return
 	}
+	if p.id == "dongpian" && !a.allowAdSources && plugin.IsDongpianWatermarkLine(line) {
+		return
+	}
 	lineKey := pluginLineKey(line)
 	if pl.switchingLineKey == "" && pluginIsLineActive(pl, line) && pl.pl.vp != nil && pl.pl.vp.Err() == nil && pl.errMsg == "" && !pl.loading {
 		return

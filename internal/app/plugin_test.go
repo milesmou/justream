@@ -1625,13 +1625,19 @@ func TestPluginPlayerForwardsMediaClientAndAutoFailsOverOnBrokenCDN(t *testing.T
 	if p.player == nil || p.player.pl.vp == nil {
 		t.Fatalf("expected auto-failover to open backup line, errMsg=%q", p.player.errMsg)
 	}
-	a.pluginSelectLine(p, p.player, plugin.LineOption{
+	watermark := plugin.LineOption{
 		ID:         "l_md",
 		ProviderID: "mdzy",
 		Label:      "魔都资源",
 		URL:        "https://play.example.com/index.m3u8",
 		URLKind:    "m3u8",
-	})
+	}
+	a.pluginSelectLine(p, p.player, watermark)
+	if p.player.loading || p.player.stream.ProviderID == watermark.ProviderID {
+		t.Fatal("disabled watermark source accepted through a stale line selection")
+	}
+	a.setAllowAdSources(true)
+	a.pluginSelectLine(p, p.player, watermark)
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()
@@ -1718,6 +1724,7 @@ func TestPluginLineActiveDisambiguationAndDirectSwitchDanmaku(t *testing.T) {
 	}
 
 	env := newPluginTestEnv(t)
+	env.a.setAllowAdSources(true) // This test manually selects the mdzy watermark line.
 	env.a.dmOff = true
 	env.a.switchMode(pluginMode("dongpian"))
 	env.wait(t, "HomeFeed loaded", func() bool {

@@ -1056,7 +1056,7 @@ func TestDongpianGuestBootstrapFastQuotaFallbackMillisecondDanmakuAndStaleDiskUp
 	if err := os.MkdirAll(staleDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(staleDir, "manifest.json"), []byte(`{"id":"dongpian","version":"0.1.0","name":"MyDongpian","label":"旧版懂片帝","entry":"plugin.ts"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(staleDir, "manifest.json"), []byte(`{"id":"dongpian","version":"0.1.3","name":"MyDongpian","label":"旧版懂片帝","entry":"plugin.ts"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(staleDir, "plugin.ts"), []byte(`export async function homeFeed() { return { sections: [] }; }`), 0o600); err != nil {
@@ -1068,7 +1068,7 @@ func TestDongpianGuestBootstrapFastQuotaFallbackMillisecondDanmakuAndStaleDiskUp
 	}
 	defer regUpgrade.Close()
 	mUp, ok := regUpgrade.Manifest("dongpian")
-	if !ok || !mUp.Builtin || CompareVersions(mUp.Version, "0.1.3") < 0 {
+	if !ok || !mUp.Builtin || CompareVersions(mUp.Version, "0.1.4") < 0 {
 		t.Fatalf("stale disk plugin overshadowed newer builtin: %+v", mUp)
 	}
 }
@@ -1344,6 +1344,7 @@ func TestDongpianDirectSourceFilteringAndTieredPriority(t *testing.T) {
 					{"id": "l_jszy", "provider_id": "jszy", "label": "极速资源", "url": srvURL + "/jszy.m3u8", "resolve_required": false, "preference_weight": 990},
 					{"id": "l_wujin", "provider_id": "wujin", "label": "无尽资源", "url": srvURL + "/wujin.m3u8", "resolve_required": false, "preference_weight": 980},
 					// Watermark ad sources (mid-video or intro sponsor banners): filtered when AllowAdSources=false, sorted last when true.
+					{"id": "l_xl", "provider_id": "xinlang", "label": "新浪资源", "url": srvURL + "/xl.m3u8", "resolve_required": false, "preference_weight": 975},
 					{"id": "l_hn", "provider_id": "hongniu", "label": "红牛资源", "url": srvURL + "/hn.m3u8", "resolve_required": false, "preference_weight": 970},
 					{"id": "l_sn", "provider_id": "suoni", "label": "索尼资源", "url": srvURL + "/suoni.m3u8", "resolve_required": false, "preference_weight": 965},
 					{"id": "l_ikun", "provider_id": "ikun", "label": "ikun资源", "url": srvURL + "/ikun.m3u8", "resolve_required": false, "preference_weight": 960},
@@ -1410,7 +1411,7 @@ func TestDongpianDirectSourceFilteringAndTieredPriority(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveEpisode (on): %v", err)
 	}
-	wantOn := []string{"mgzy", "freshsite", "bfzy", "hongniu", "suoni", "ikun"}
+	wantOn := []string{"mgzy", "freshsite", "bfzy", "xinlang", "hongniu", "suoni", "ikun"}
 	if len(epOn.Lines) != len(wantOn) {
 		t.Fatalf("allowAdSources=true lines = %+v, want providers %v", epOn.Lines, wantOn)
 	}

@@ -35,6 +35,10 @@ func fastestDongpianLine(ctx context.Context, lines []plugin.LineOption, skipURL
 	candidates := make([]plugin.LineOption, 0, dongpianProbeLimit)
 	seen := map[string]bool{strings.TrimSpace(skipURL): true}
 	for _, line := range lines {
+		// Watermark lines are fallback-only even when explicitly enabled.
+		if plugin.IsDongpianWatermarkLine(line) {
+			continue
+		}
 		rawURL := dongpianDirectURL(line)
 		if seen[rawURL] {
 			continue

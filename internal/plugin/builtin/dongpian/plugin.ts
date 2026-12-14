@@ -4,7 +4,6 @@ declare const host: {
     proxyUrl: string;
     direct: boolean;
     hevcAudioProbe?: boolean;
-    allowAdSources?: boolean;
   };
   hmacSHA256Hex(secret: string, message: string): string;
   sha256Hex(message: string): string;
@@ -229,46 +228,6 @@ const LEGACY_TS_SYNC_PEEK = 8192;
 const EXTENDED_TS_SYNC_PEEK = 65536;
 const LEGACY_TS_PROBE_MAX_BYTES = 131072;
 const LEGACY_TS_PROBE_TIMEOUT_MS = 3000;
-// Direct (third-party) source classification verified by scripts/dongpian_source_audit.py:
-// 1. Unavailable / broken TLS direct sources are always removed.
-const UNAVAILABLE_DIRECT_PROVIDERS = new Set([
-  "jinying",
-  "jszy",
-  "uku",
-  "liangzi",
-  "dbzy",
-  "wujin",
-]);
-// 2. Hardcoded gambling watermark ad sources (intro sponsor banners or mid-video watermarks,
-//    cannot be stripped by HLS FilterAds): hidden by default, enabled only when allowAdSources is true.
-const WATERMARK_AD_PROVIDERS = new Set([
-  "hhzy",
-  "hongniu",
-  "subo",
-  "xinlang",
-  "ikun",
-  "mdzy",
-  "suoni",
-  "maotai",
-]);
-// 3. Clean direct sources (no m3u8 discontinuity ads, no intro or mid-video watermarks): highest direct priority.
-const CLEAN_DIRECT_PROVIDERS = new Set(["mgzy"]);
-// 4. Discontinuity-spliced ad sources (strippable by HLS FilterAds): lower direct priority.
-const DISCONTINUITY_AD_PROVIDERS = new Set([
-  "bfzy",
-  "iqiyi",
-  "zy360",
-  "yyzy1080",
-  "zuida",
-  "niuniu",
-  "ffzy",
-  "xigua",
-  "maoyan",
-  "ruyi",
-  "dytt",
-  "wsyzy",
-]);
-
 const MP3_RATES_V1 = [44100, 48000, 32000];
 const MP3_RATES_V2 = [22050, 24000, 16000];
 const MP3_RATES_V25 = [11025, 12000, 8000];
@@ -1125,52 +1084,6 @@ function isFourKLine(line: LineOption): boolean {
   return prov === "bytevod-lv5" || prov === "bytevod-cloudflare-4k" || line.label.toUpperCase().includes("4K");
 }
 
-function allowWatermarkAdSources(): boolean {
-  return Boolean(host.config().allowAdSources);
-}
-
-function shouldFilterDirectLine(line: LineOption): boolean {
-  if (line.resolve_required) {
-    return false;
-  }
-  const prov = line.provider_id.trim().toLowerCase();
-  if (!prov) {
-    return false;
-  }
-  if (UNAVAILABLE_DIRECT_PROVIDERS.has(prov)) {
-    return true;
-  }
-  if (WATERMARK_AD_PROVIDERS.has(prov) && !allowWatermarkAdSources()) {
-    return true;
-  }
-  return false;
-}
-
-function lineSortTier(line: LineOption): number {
-  if (line.resolve_required) {
-    return 0;
-  }
-  const prov = line.provider_id.trim().toLowerCase();
-  if (CLEAN_DIRECT_PROVIDERS.has(prov)) {
-    return 1;
-  }
-  if (DISCONTINUITY_AD_PROVIDERS.has(prov)) {
-    return 3;
-  }
-  if (WATERMARK_AD_PROVIDERS.has(prov)) {
-    return 4;
-  }
-  return 2;
-}
-
-function compareLineOptions(a: LineOption, b: LineOption): number {
-  const tierDiff = lineSortTier(a) - lineSortTier(b);
-  if (tierDiff !== 0) {
-    return tierDiff;
-  }
-  return (b.preference_weight ?? 0) - (a.preference_weight ?? 0);
-}
-
 function findTSSyncOffset(data: Uint8Array, maxPeek: number): number {
   if (data.length < TS_PACKET_SIZE) {
     return -1;
@@ -1675,11 +1588,12 @@ export async function resolveEpisode(episodeToken: string): Promise<EpisodeResol
   const lines: LineOption[] = [];
   for (const wl of srcLines) {
     const lo = wireToLineOption(wl);
-    if (lo.url && !shouldFilterDirectLine(lo)) {
+    if (lo.url) {
       lines.push(lo);
     }
   }
-  lines.sort(compareLineOptions);
+  // The Go host filters and ranks direct sources for all plugin versions.
+  lines.sort((a, b) => (b.preference_weight ?? 0) - (a.preference_weight ?? 0));
 
   const ce = raw?.current_episode || {};
   return {

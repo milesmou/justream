@@ -68,6 +68,10 @@ Windows 与 Android TV 下线 YouTube、TikTok，默认打开首个频道（红�
 
 第三方直连源按实测结果分级处理：移除不可用源（`jinying`、`jszy`、`uku`、`liangzi`、`dbzy`、`wujin`）；桌面端与 Android TV 统一提供「允许含水印广告的源」（`allowAdSources`，默认关闭），关闭时隐藏硬编码博彩水印/片头赞助文字源（`hhzy`、`hongniu`、`subo`、`xinlang`、`ikun`、`mdzy`、`suoni`、`maotai`），开启时作为最末兜底；播放排序上官方线路优先，第三方源按「纯净源（`mgzy`）→ 未知源 → 可移除断点的插播源（`bfzy`、`iqiyi`、`zy360`、`yyzy1080` 等）→ 水印源」递减。MyTV 内置源（`internal/tvbox/builtin.go`）移除不可用的 `wujin`、`lzi`、`ruyi`，保留 8 个无硬编码水印的可用站。
 
+懂片帝内置插件版本升至 `0.1.4`。桌面端和 Android TV 共用 Go 层的线路规则（`internal/plugin/dongpian_lines.go`）。`internal/plugin/runtime.go` 对内置和商店安装的懂片帝插件统一检查剧集线路、单条解析结果和最终播放地址。按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。桌面端关闭开关时清理当前菜单和线路缓存，保留正在播放的流。开启时水印线路不参加并行测速。
+
+核对时运行 `go test -short ./internal/plugin ./internal/app -run TestDongpian`。`internal/plugin/dongpian_lines_test.go` 模拟安装忽略开关的高版本插件，检查自动选线、历史偏好、单线解析和仅剩广告源的情况。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
+
 主要文件有 `internal/app/plugin_line_probe.go`、`internal/app/plugin_player.go`、`internal/app/plugin_state.go`、`internal/app/settings.go`、`internal/plugin/builtin/dongpian/plugin.ts`、`internal/plugin/runtime.go`、`internal/plugin/registry.go`、`internal/core/settings.go`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/core/Models.kt`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/ui/Panes.kt`、`internal/plugin/dongpian_plugin_test.go`。
 
 ## 红果与共享核心

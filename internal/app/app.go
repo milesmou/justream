@@ -3506,6 +3506,18 @@ func (a *app) setAllowAdSources(on bool) {
 	if a.pluginReg != nil {
 		a.pluginReg.SetAllowAdSources(on)
 	}
+	// A player opened before the change can switch directly from its cached
+	// menu without invoking the plugin again. Leave the current stream alone.
+	if p := a.plugins["dongpian"]; !on && p != nil && p.player != nil {
+		pl := p.player
+		pl.resolvedLines = nil
+		pl.stream.Lines = plugin.FilterDongpianLines(slices.Clone(pl.stream.Lines), false)
+		lines := plugin.FilterDongpianLines(pl.lines, false)
+		pl.lines = nil
+		if len(lines) > 0 {
+			pl.setLines(p, lines)
+		}
+	}
 }
 
 // pruneSkipped takes what the pages now skip out of the lists already loaded.
