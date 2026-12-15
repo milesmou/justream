@@ -122,6 +122,13 @@ type stubLiveBackend struct {
 	sentDanmaku   []string
 	searchResults []livepkg.SearchRoom
 	searchErr     error
+	follows       []livepkg.AccountFollows
+}
+
+func (s *stubLiveBackend) AccountFollows(context.Context) []livepkg.AccountFollows {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.follows)
 }
 
 func newStubLiveBackend() *stubLiveBackend {
@@ -887,12 +894,20 @@ func TestMyLiveQuadGridSoloAudioFocusMaximizeAndChat(t *testing.T) {
 	}
 	env.a.ml.focusedSlot = 2
 	env.a.ml.chatOpen = true
+	biliCell.wsOnline = true
+	beforeSend := len(biliCell.messages)
 	biliCell.chatDraft = "干杯 MyLive!"
 	env.tt.Frame()
 	if err := env.tt.Click("发送"); err != nil {
 		t.Fatalf("click 发送 in live chat drawer: %v", err)
 	}
 	env.settle()
+	for _, user := range []string{"我", "观众"} {
+		env.a.liveHandleDanmakuForCell(biliCell, livepkg.DanmakuMsg{Platform: livepkg.PlatformBili, User: user, Text: "干杯 MyLive!"})
+	}
+	if len(biliCell.messages) != beforeSend+2 || biliCell.chatDraft != "" {
+		t.Fatalf("push after receipt: %v", biliCell.messages[beforeSend:])
+	}
 	if len(env.backend.sentDanmaku) != 1 || env.backend.sentDanmaku[0] != "6:干杯 MyLive!" {
 		t.Fatalf("sentDanmaku = %v, want [6:干杯 MyLive!]", env.backend.sentDanmaku)
 	}

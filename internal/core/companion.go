@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"douyin/internal/companion"
+	"douyin/internal/dy"
 	"douyin/internal/fq"
 	"douyin/internal/hub"
 	"douyin/internal/live"
@@ -703,8 +704,12 @@ func (c *Core) updateCompanionSnapshotCaps(peerID string, caps []string) {
 }
 
 func isAdditiveOrSettingsPath(rel string) bool {
-	return rel == "Douyin/settings.json" || rel == "Douyin/live-follows.json" || rel == "Douyin/fanqie/fanqie-shelf.json"
+	return rel == "Douyin/settings.json" || rel == "Douyin/live-follows.json" || rel == "Douyin/fanqie/fanqie-shelf.json" ||
+		rel == douyinLoginsPath
 }
+
+// douyinLoginsPath is where Douyin's other accounts come in (#787).
+const douyinLoginsPath = "Douyin/" + dy.LoginsFile
 
 func extractCompanionSnapshotData(files []companion.File) ([]companion.File, companionDesktopSettings, error) {
 	valid := make([]companion.File, 0, len(files))
@@ -879,6 +884,19 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 			n++
 			continue
 		}
+		if rel == douyinLoginsPath {
+			if err := mergeDouyinLogins(root, dy.ParseLogins(f.Data)); err != nil {
+				return n, managed, setTTS, err
+			}
+			n++
+			continue
+		}
+		if rel == "Douyin/cookies.json" {
+			// The login in use here stays one tap away once another replaces it.
+			if err := keepDouyinLogin(root, f.Data); err != nil {
+				return n, managed, setTTS, err
+			}
+		}
 		if err := writeFileAtomic(filepath.Join(root, filepath.FromSlash(rel)), f.Data); err != nil {
 			return n, managed, setTTS, err
 		}
@@ -893,6 +911,43 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 		setTTS = st
 	}
 	return n, managed, setTTS, nil
+}
+
+// mergeDouyinLogins merges the accounts another device keeps into this
+// one's: its logins are the newer, and accounts only here stay (#787).
+func mergeDouyinLogins(root string, incoming []dy.SavedLogin) error {
+	file := filepath.Join(root, filepath.FromSlash(douyinLoginsPath))
+	var kept []dy.SavedLogin
+	if b, err := os.ReadFile(file); err == nil {
+		kept = dy.ParseLogins(b)
+	}
+	merged := dy.MergeLogins(kept, incoming)
+	if len(merged) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(merged)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(file, b)
+}
+
+// keepDouyinLogin keeps the login cookies.json holds among the accounts
+// before next, another login's cookies.json, replaces it.
+func keepDouyinLogin(root string, next []byte) error {
+	b, err := os.ReadFile(filepath.Join(root, "Douyin", "cookies.json"))
+	if err != nil {
+		return nil
+	}
+	var cur, incoming []dy.Cookie
+	if json.Unmarshal(b, &cur) != nil || !dy.LoggedIn(cur) {
+		return nil
+	}
+	_ = json.Unmarshal(next, &incoming)
+	if dy.SessionOf(cur) == dy.SessionOf(incoming) {
+		return nil
+	}
+	return mergeDouyinLogins(root, []dy.SavedLogin{{Cookies: cur}})
 }
 
 // importPath allows only the desktop's own data: a clean relative path in

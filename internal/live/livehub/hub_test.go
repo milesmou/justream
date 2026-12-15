@@ -26,6 +26,15 @@ type stubBiliService struct {
 	searchRooms []bili.LiveRoom
 	sentMsg     string
 	sentRoom    int64
+	following   []bili.LiveRoom
+	followErr   error
+}
+
+func (s *stubBiliService) LiveFollowing(_ context.Context, page int) ([]bili.LiveRoom, bool, error) {
+	if page > 1 {
+		return nil, false, nil
+	}
+	return s.following, false, s.followErr
 }
 
 func (s *stubBiliService) SearchLive(_ context.Context, _ string, _ int) ([]bili.LiveRoom, bool, error) {

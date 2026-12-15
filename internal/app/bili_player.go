@@ -439,6 +439,9 @@ func (bp *biliPlayer) currentCID() int64 {
 	if ep, ok := bp.currentPGCEpisode(); ok && ep.CID > 0 {
 		return ep.CID
 	}
+	if bp.pgcWantEPID > 0 {
+		return 0 // A retry must resolve the episode before using any archive CID.
+	}
 	if pg, ok := bp.currentPart(); ok && pg.CID > 0 {
 		return pg.CID
 	}
@@ -853,6 +856,14 @@ func (a *app) biliLoadDetail(bp *biliPlayer) {
 			bp.detailLoading = false
 			if err != nil {
 				bp.detailErr = err.Error()
+				return
+			}
+			if detail.EPID > 0 {
+				// A card with a CID may already have started a regular stream.
+				bp.releasePlayer()
+				bp.errMsg = ""
+				bp.pgcWantEPID = detail.EPID
+				a.biliLoadPGCDetail(bp)
 				return
 			}
 			bp.detailLoaded = true

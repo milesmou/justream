@@ -13,7 +13,21 @@ import (
 	"time"
 )
 
+type rawEpisodeLink struct {
+	EPID        flexInt64 `json:"ep_id"`
+	RedirectURL string    `json:"redirect_url"`
+	JumpURL     string    `json:"jump_url"`
+}
+
+func (l rawEpisodeLink) episodeID() int64 {
+	if l.EPID > 0 {
+		return int64(l.EPID)
+	}
+	return cmp.Or(bangumiIDFromURI(l.RedirectURL, "ep"), bangumiIDFromURI(l.JumpURL, "ep"))
+}
+
 type rawDynamicArchive struct {
+	rawEpisodeLink
 	AID          flexInt64 `json:"aid"`
 	BVID         string    `json:"bvid"`
 	Title        string    `json:"title"`
@@ -259,6 +273,7 @@ func (it *rawDynamicItem) card(includeText bool) (Video, bool) {
 			return v, true
 		}
 		if arc := cmp.Or(major.Archive, major.UGCSeason); arc != nil && strings.TrimSpace(arc.BVID) != "" {
+			v.EPID = arc.episodeID()
 			v.AID = int64(arc.AID)
 			v.BVID = strings.TrimSpace(arc.BVID)
 			v.Title = cleanHTMLText(arc.Title)
@@ -571,7 +586,7 @@ func (c *Client) History(ctx context.Context, cursor HistoryCursor) (HistoryPage
 			// For pgc, kid is the season and history.oid the episode's aid.
 			seasonID = int64(it.Kid)
 			if seasonID == 0 {
-				seasonID = seasonIDFromURI(it.URI)
+				seasonID = bangumiIDFromURI(it.URI, "ss")
 			}
 			epID = int64(it.HistoryInfo.EPID)
 			if bvid == "" {
@@ -614,17 +629,18 @@ func (c *Client) History(ctx context.Context, cursor HistoryCursor) (HistoryPage
 	return HistoryPage{Items: items, Next: next, HasMore: hasMore}, nil
 }
 
-// seasonIDFromURI reads the season out of a bangumi link such as
-// https://www.bilibili.com/bangumi/play/ss28747; 0 when it has none.
-func seasonIDFromURI(uri string) int64 {
-	_, rest, ok := strings.Cut(uri, "/bangumi/play/ss")
+func bangumiIDFromURI(uri, prefix string) int64 {
+	_, rest, ok := strings.Cut(uri, "/bangumi/play/"+prefix)
 	if !ok {
 		return 0
 	}
 	if i := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
 		rest = rest[:i]
 	}
-	id, _ := strconv.ParseInt(rest, 10, 64)
+	id, err := strconv.ParseInt(rest, 10, 64)
+	if err != nil {
+		return 0
+	}
 	return id
 }
 

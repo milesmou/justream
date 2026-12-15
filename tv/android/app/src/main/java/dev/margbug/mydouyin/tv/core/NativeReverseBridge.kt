@@ -240,6 +240,17 @@ class NativeReverseBridge(
         }
     }
 
+    /**
+     * Forgets the Douyin login the app's WebViews hold, so the next web or QR login signs another account in
+     * rather than showing the one in use (#787). The core keeps that one, and seeds it again on the next call.
+     */
+    internal fun forgetDouyinWebLogin() {
+        discardDouyinLogin()
+        if (pageUrl != null && WebLoginSite.DOUYIN.allowsNavigation(pageUrl.orEmpty().removePrefix("blank:"))) pageUrl = null
+        if (pageUrl == VERIFIED_DOUYIN) pageUrl = null
+        runCatching { clearDouyinCookies(CookieManager.getInstance()) }
+    }
+
     internal fun discardDouyinLogin() {
         verifiedLogin?.destroy()
         verifiedLogin = null
@@ -440,6 +451,26 @@ internal class SeedCookie(
 )
 
 private val douyinWriteCookies = setOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "passport_csrf_token", "passport_csrf_token_default")
+
+/** Douyin's origins whose cookies hold its login: the site, its write host, and the login and creator pages. */
+private val douyinCookieOrigins = listOf(
+    "https://www.douyin.com/", "https://douyin.com/", "https://www-hj.douyin.com/",
+    "https://sso.douyin.com/", "https://creator.douyin.com/", "https://passport.douyin.com/",
+)
+
+/** Expires every douyin.com cookie [manager] holds, leaving other sites' logins alone. */
+internal fun clearDouyinCookies(manager: CookieManager) {
+    for (origin in douyinCookieOrigins) {
+        val host = origin.toHttpUrlOrNull()?.host ?: continue
+        val names = manager.getCookie(origin).orEmpty().split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
+        for (name in names.distinct()) {
+            manager.setCookie(origin, "$name=; Max-Age=0; Path=/")
+            manager.setCookie(origin, "$name=; Max-Age=0; Domain=.douyin.com; Path=/")
+            manager.setCookie(origin, "$name=; Max-Age=0; Domain=$host; Path=/")
+        }
+    }
+    manager.flush()
+}
 
 /** Returns true when the page must reload under a different login. Called under evalLock, before page(). */
 internal fun seedWebCookies(manager: CookieManager, url: String, seeds: List<SeedCookie>): Boolean {

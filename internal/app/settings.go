@@ -74,6 +74,9 @@ type settings struct {
 	HiddenModes           []string      `json:"hiddenModes,omitempty"` // the modes the lists leave out
 	DockOrder             []string      `json:"dockOrder,omitempty"`   // Douyin's sidebar order by dyDockID; nil for default (#449)
 	HiddenDock            []string      `json:"hiddenDock,omitempty"`  // Douyin's hidden sidebar entries (#449)
+	HiddenDouyinPickTabs  []int         `json:"hiddenDouyinPickTabs,omitempty"`
+	BiliDockOrder         []string      `json:"biliDockOrder,omitempty"`
+	HiddenBiliDock        []string      `json:"hiddenBiliDock,omitempty"`
 	HGSignerURL           string        `json:"hgSignerURL,omitempty"`
 	HGSignerToken         string        `json:"hgSignerToken,omitempty"`
 	HGFeedScope           string        `json:"hgFeedScope,omitempty"`           // what 红果刷剧 plays: "" for all, 真人剧 or 漫剧
@@ -104,6 +107,7 @@ type settings struct {
 	BlurAction            string        `json:"blurAction,omitempty"`            // 切走窗口时: "", "pause" or "pip" (#220)
 	KeepOverlays          bool          `json:"keepOverlays,omitempty"`          // 沉浸播放 off: Douyin's overlays stay while it plays (#143)
 	RevealOnSwitch        bool          `json:"revealOnSwitch,omitempty"`        // 切换视频时显示文案 in 沉浸播放 (#765)
+	KeepIdleCaption       bool          `json:"keepIdleCaption,omitempty"`       // 空闲时保留标题 in 沉浸播放 (#795)
 	ClearScreen           bool          `json:"clearScreen,omitempty"`           // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	CommentsBelow         bool          `json:"commentsBelow,omitempty"`         // 互动面板位置 下方: every mode's comments and live chat open under the video (#207, #325)
 	CommentsHeight        float32       `json:"commentsHeight,omitempty"`        // their height there, as the divider left it; 0 for the default
@@ -257,6 +261,9 @@ func (s settings) equal(other settings) bool {
 		slices.Equal(s.HiddenModes, other.HiddenModes) &&
 		slices.Equal(s.DockOrder, other.DockOrder) &&
 		slices.Equal(s.HiddenDock, other.HiddenDock) &&
+		slices.Equal(s.HiddenDouyinPickTabs, other.HiddenDouyinPickTabs) &&
+		slices.Equal(s.BiliDockOrder, other.BiliDockOrder) &&
+		slices.Equal(s.HiddenBiliDock, other.HiddenBiliDock) &&
 		s.HGSignerURL == other.HGSignerURL &&
 		s.HGSignerToken == other.HGSignerToken &&
 		s.HGFeedScope == other.HGFeedScope &&
@@ -287,6 +294,7 @@ func (s settings) equal(other settings) bool {
 		s.BiliRightDouble == other.BiliRightDouble &&
 		s.KeepOverlays == other.KeepOverlays &&
 		s.RevealOnSwitch == other.RevealOnSwitch &&
+		s.KeepIdleCaption == other.KeepIdleCaption &&
 		s.ClearScreen == other.ClearScreen &&
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
@@ -621,6 +629,8 @@ func (a *app) loadSettings(file string) {
 		a.launchPage = launchPages[0].value
 	}
 	a.dyDock = parseDyDockLayout(s.DockOrder, s.HiddenDock)
+	a.setHiddenPickTabs(s.HiddenDouyinPickTabs)
+	a.biliSidebar = biliDockCatalog.parse(s.BiliDockOrder, s.HiddenBiliDock)
 	a.hgSignerURL = strings.TrimSpace(s.HGSignerURL)
 	a.hgSignerToken = strings.TrimSpace(s.HGSignerToken)
 	if slices.ContainsFunc(hgFeedScopes, func(sc struct{ label, value string }) bool { return sc.value == s.HGFeedScope }) {
@@ -723,6 +733,7 @@ func (a *app) loadSettings(file string) {
 	a.biliRight = [2]biliRightAction{parseBiliRightAction(s.BiliRightClick), parseBiliRightAction(s.BiliRightDouble)}
 	a.keepOverlay = s.KeepOverlays
 	a.revealOnSwitch = s.RevealOnSwitch
+	a.keepIdleCaption = s.KeepIdleCaption
 	a.setClear(s.ClearScreen)
 	a.commentsBelow, a.commentsH, a.commentsW = s.CommentsBelow, max(0, s.CommentsHeight), max(0, s.CommentsWidth)
 	a.biliDrawerW = max(0, s.BiliDrawerWidth)
@@ -847,6 +858,7 @@ func (a *app) current() settings {
 	boostRate := a.boostRateValue()
 	modeOrder, hiddenModes := a.modes.names()
 	dockOrder, hiddenDock := a.dyDock.names()
+	biliOrder, hiddenBili := a.biliSidebar.names()
 	compMode := a.comp.effectiveMode()
 	playbackSpeed := a.playSpeed()
 	if def := a.defaultSpeedOf(a.mode); def > 0 {
@@ -896,6 +908,9 @@ func (a *app) current() settings {
 		HiddenModes:           hiddenModes,
 		DockOrder:             dockOrder,
 		HiddenDock:            hiddenDock,
+		HiddenDouyinPickTabs:  slices.Clone(a.hiddenPickTabs),
+		BiliDockOrder:         biliOrder,
+		HiddenBiliDock:        hiddenBili,
 		HGSignerURL:           strings.TrimSpace(a.hgSignerURL),
 		HGSignerToken:         strings.TrimSpace(a.hgSignerToken),
 		HGFeedScope:           a.hgFeedScope,
@@ -928,6 +943,7 @@ func (a *app) current() settings {
 		BiliRightDouble:       string(a.biliRight[1]),
 		KeepOverlays:          a.keepOverlay,
 		RevealOnSwitch:        a.revealOnSwitch,
+		KeepIdleCaption:       a.keepIdleCaption,
 		ClearScreen:           a.clear,
 		CommentsBelow:         a.commentsBelow,
 		CommentsHeight:        a.commentsH,
@@ -1950,6 +1966,28 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 	case modeDouyin:
 		a.settingsModeCard(s, modeDouyin, "抖音（MyDouyin）", isCurrent, collapsible, func() {
 			a.douyinAccountRow(c, s.row)
+			s.disclosure("pick-tabs", "精选分类管理", "选择精选页顶部显示的分类，至少保留一个", "", false, &a.settingsPickTabsOpen, func() {
+				for _, tab := range dy.Tabs {
+					s.row(tab.Name, "", func() {
+						shown := !slices.Contains(a.hiddenPickTabs, tab.ID)
+						last := shown && len(a.hiddenPickTabs) == len(dy.Tabs)-1
+						if ui.Switch(c.Key(fmt.Sprintf("pick-tab-%d", tab.ID)), &shown).Label(tl("显示 " + tab.Name)).Disabled(last).Changed() {
+							if shown {
+								a.setHiddenPickTabs(slices.DeleteFunc(slices.Clone(a.hiddenPickTabs), func(id int) bool { return id == tab.ID }))
+							} else {
+								a.setHiddenPickTabs(append(a.hiddenPickTabs, tab.ID))
+							}
+						}
+					})
+				}
+				if len(a.hiddenPickTabs) > 0 {
+					s.row("显示全部精选分类", "", func() {
+						if ui.Button(c.Key("pick-tabs-reset"), tl("恢复默认")).Clicked() {
+							a.setHiddenPickTabs(nil)
+						}
+					})
+				}
+			})
 			a.dmNotificationRows(s)
 			s.row("点赞不计入通知红点", "通知铃铛的未读数只算评论、回复与关注，下次启动生效", func() {
 				ui.Switch(c.Key("quietLikes"), &a.quietLikes).Label(tl("点赞不计入通知红点开关"))
@@ -2025,7 +2063,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 				regionChoice = "US"
 			}
 			regionChoices := []string{"US", "JP", "GB", "SG", "KR", "TW"}
-			s.row("TikTok 区域", "设置请求语言与地区提示", func() {
+			s.row("TikTok 区域", "告诉 TikTok 你偏好的地区和语言", func() {
 				if trSelect(c.Key("ttRegion"), &regionChoice, regionChoices).Width(92).Label(tl("TikTok 区域选择")).Changed() {
 					a.applyTikTokRegion(regionChoice)
 					if a.isTikTok() && a.ttFeed != nil {
@@ -2070,7 +2108,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 			s.breadcrumb = "各模式专属 · 红果"
 		}
 		s.group("红果网络与签名", func() {
-			s.row("红果匿名设备", "拉取异常时可重置匿名设备标识", func() {
+			s.row("红果匿名设备", "短剧加载失败时，可尝试重置匿名设备标识", func() {
 				b := ui.Button(c.Key("hg-reset-device"), tl(onOff(a.hgResetBusy, "重置中…", "重置")))
 				if a.hgResetBusy {
 					b.Disabled(true)
@@ -2153,10 +2191,14 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 			})
 		})
 
+		if s.searching() || !(collapsible && a.isModeCollapsed(modeBili)) {
+			a.biliLayout().settings(c, s, "bili-dock", "B 站侧栏", "恢复 B 站侧栏的默认顺序并显示所有入口", nil, a.leaveHiddenBiliPage)
+		}
+
 	case modeYouTube:
 		a.settingsModeCard(s, modeYouTube, "YouTube（MyYouTube）", isCurrent, collapsible, func() {
 			a.ytAccountRow(c, s.row)
-			s.row("YouTube 默认画质", "每条视频从该档起播，无该档时取不超过它的最高画质", func() {
+			s.row("YouTube 默认画质", "视频没有所选画质时，自动选用最接近的较低画质", func() {
 				labels := make([]string, len(ytQualities))
 				label := ""
 				for i, h := range ytQualities {
@@ -2267,7 +2309,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 				if pm.ID == "dongpian" || pm.HasCapability(plugin.CapAISearch) {
 					s.row("AI 智能找片与多线路解析", "支持自然语言剧情搜索、竖屏短剧直播与官方 1080P/4K + 直连备份线路切换", nil)
 				} else {
-					s.row("影视插件与多线路播放", "基于插件清单动态渲染片单、分类筛选、剧集播放与本地观看记录", nil)
+					s.row("影视插件与多线路播放", "浏览片单、按分类筛选和选集播放，观看记录保存在本机", nil)
 				}
 			})
 		}
@@ -2356,6 +2398,9 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 		if !a.keepOverlay {
 			s.row("切换视频时显示文案", "沉浸播放时切到新视频，先显示文案与控制栏，鼠标不动 2.5 秒后再隐藏", func() {
 				ui.Switch(c.Key("revealOnSwitch"), &a.revealOnSwitch).Label(tl("切换视频时显示文案开关"))
+			})
+			s.row("空闲时保留标题", "控制栏隐藏后，在底部保留单行作者与标题，不显示简介和遮罩", func() {
+				ui.Switch(c.Key("keepIdleCaption"), &a.keepIdleCaption).Label(tl("空闲时保留标题开关"))
 			})
 		}
 		s.row("互动面板位置", "评论区和直播互动展开的位置，下方支持拖动调高", func() {
@@ -2505,11 +2550,11 @@ func (a *app) settingsLookBody(s *settingsUI) {
 		})
 		fontDesc := "优化文字显示清晰度，支持选择常用字体或输入系统已安装的自定义字体"
 		if res := a.resolveCurrentUIFont(); res.missing {
-			fontDesc = "当前系统未安装所选字体，已回退到系统默认字体；安装字体并重启后即可生效"
+			fontDesc = "未安装所选字体，暂用系统字体。安装后重启应用即可使用"
 		} else if a.uiFont == "" && res.matched != "" {
-			fontDesc = fmt.Sprintf("默认自动优先已安装的优选字体（当前：%s）；如需使用系统字体请选「跟随系统」", res.matched)
+			fontDesc = fmt.Sprintf("已自动选择 %s。想用系统字体，请选「跟随系统」", res.matched)
 		} else if res.matched != "" {
-			fontDesc = fmt.Sprintf("优化文字显示清晰度，当前已匹配系统字体：%s", res.matched)
+			fontDesc = fmt.Sprintf("当前使用的字体：%s", res.matched)
 		}
 		s.row("界面字体", fontDesc, func() {
 			labels := make([]string, 0, len(uiFontPresets)+1)
@@ -2540,7 +2585,7 @@ func (a *app) settingsLookBody(s *settingsUI) {
 			}
 		})
 		if a.uiFontCustom || s.searching() {
-			s.row("自定义字体", "输入系统已安装的字体族名称，支持逗号分隔多个回退字体，留空恢复默认", func() {
+			s.row("自定义字体", "输入已安装的字体名称，多个字体用逗号分隔，按顺序尝试。留空恢复默认", func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					in := ui.TextInput(c.Key("uiFontCustom"), &a.uiFontDraft).Bind(&a.uiFontBox).Width(176).Height(28).
 						Placeholder(tl("例如 Sarasa Gothic SC")).Label(tl("自定义字体名称"))
@@ -2581,10 +2626,10 @@ func (a *app) settingsLookBody(s *settingsUI) {
 				a.blurAction, a.blurResume, a.blurPip = blurActions[slices.Index(labels, v)].value, nil, false
 			})
 		})
-		s.row("关闭窗口时缩到托盘", "保留托盘图标，点图标回到窗口，右键托盘退出；关窗后暂停播放，不按「切走窗口时」处理", func() {
+		s.row("关闭窗口时缩到托盘", "关窗后应用留在托盘，默认暂停播放。点击托盘图标恢复窗口，右键可退出", func() {
 			ui.Switch(c.Key("closeToTray"), &a.closeToTray).Label(tl("关闭窗口时缩到托盘"))
 		})
-		s.row("最小化窗口时缩到托盘", "最小化时也收进托盘，仍按「切走窗口时」处理：自动暂停的回到窗口接着播，自动小窗则开小窗", func() {
+		s.row("最小化窗口时缩到托盘", "最小化时可按设置暂停或打开小窗。缩到托盘后，任务栏图标会隐藏，第三方 Dock 也可能不再显示窗口", func() {
 			ui.Switch(c.Key("minimizeToTray"), &a.minimizeToTray).Label(tl("最小化窗口时缩到托盘"))
 		})
 		s.row("托盘图标常驻", "启动后始终在系统托盘显示图标，关闭或恢复窗口后仍保持常驻", func() {
@@ -2593,7 +2638,7 @@ func (a *app) settingsLookBody(s *settingsUI) {
 				a.setAlwaysShowTray(on)
 			}
 		})
-		s.row("缩到托盘时继续播放", "关闭或最小化到托盘后都不暂停、不开小窗，优先于「切走窗口时」，适合听音乐", func() {
+		s.row("缩到托盘时继续播放", "适合听音乐。关闭或最小化到托盘后继续在后台播放，不会自动暂停或打开小窗", func() {
 			ui.Switch(c.Key("trayKeepsPlaying"), &a.trayKeepsPlaying).Label(tl("缩到托盘时继续播放"))
 		})
 		s.row("小窗方向", "自动跟随视频横竖；固定后换视频不再翻转窗口，画面加黑边完整显示，小窗底栏也能切换", func() {
@@ -2623,7 +2668,7 @@ func (a *app) settingsLookBody(s *settingsUI) {
 					a.toast = tl(onOff(a.softwareRender, "已开启兼容渲染模式，重启 MyDouyin 后生效", "已恢复 GPU 加速渲染，重启 MyDouyin 后生效"))
 				}
 			})
-			s.row("全屏时使用最大化窗口形态", "全屏画面不变，但窗口按系统最大化处理，灵动岛、顶部状态栏等工具仍可从屏幕顶边呼出；下次进入全屏时生效", func() {
+			s.row("全屏时使用最大化窗口形态", "下次进入全屏时，仍可从屏幕顶边呼出灵动岛、顶部状态栏等工具", func() {
 				ui.Switch(c.Key("fullScreenMaximized"), &a.fullScreenMaximized).Label(tl("全屏时使用最大化窗口形态"))
 			})
 		}
@@ -2634,7 +2679,7 @@ func (a *app) settingsNetworkBody(s *settingsUI) {
 	c := s.c
 	s.group("跨设备协同", func() {
 		compPill, compPillOK := a.companionStatusPill()
-		s.disclosure("companion", "客厅电视伴侣", "局域网同步订阅、登录与观看记录，支持作为服务端或连接外部伴侣", compPill, compPillOK, &a.settingsCompOpen, func() {
+		s.disclosure("companion", "客厅电视伴侣", "在同一局域网内，与电视或其他伴侣设备同步订阅、登录信息和观看记录", compPill, compPillOK, &a.settingsCompOpen, func() {
 			a.companionRows(c, s.row, s.seg)
 		})
 	})

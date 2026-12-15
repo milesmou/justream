@@ -1,6 +1,10 @@
 package app
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -35,6 +39,41 @@ func clearDouyinSession(session string) {
 			_ = mygo.Cookies.Delete(k)
 		}
 	}
+}
+
+// douyinAccountCookies reads the douyin.com cookies of an account's WebView
+// session; tests swap it, as the real one needs the WebView's store.
+var douyinAccountCookies = func(session string) ([]dy.Cookie, error) {
+	cs, err := sessionCookies(douyinSession(session), "douyin.com")
+	return dyCookies(cs), err
+}
+
+// douyinLoginsExport is every Douyin account kept under root (the config
+// dir), each with its session's cookies, as dy.LoginsFile holds them: a
+// phone or TV synced from here can switch between them (#787). Nil with
+// no account logged in.
+func douyinLoginsExport(root string) []byte {
+	raw, err := os.ReadFile(filepath.Join(root, "Douyin", "accounts.json"))
+	if err != nil {
+		return nil
+	}
+	var accs dy.Accounts
+	if json.Unmarshal(raw, &accs) != nil {
+		return nil
+	}
+	var list []dy.SavedLogin
+	for _, acc := range accs.List {
+		cs, err := douyinAccountCookies(acc.Session)
+		if err != nil || !dy.LoggedIn(cs) {
+			continue
+		}
+		list = append(list, dy.SavedLogin{UID: acc.UID, SecUID: acc.SecUID, Name: acc.Name, Avatar: acc.Avatar, Cookies: cs})
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(list)
+	return b
 }
 
 func (a *app) saveAccounts() {

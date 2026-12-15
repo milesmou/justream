@@ -20,17 +20,20 @@ const BackupSchema = "yourown-live-backup-v1"
 var DefaultGroups = []string{"全部", "LOL", "王者", "户外", "娱乐", "综合"}
 
 type Channel struct {
-	Programme, Artwork string   `json:"-"`
-	ID                 string   `json:"id"`
-	Platform           Platform `json:"platform"`
-	RoomID             string   `json:"roomId"`
-	Name               string   `json:"name"`
-	Group              string   `json:"group"`
-	URL                string   `json:"url"`
-	Pinned             bool     `json:"pinned"`
-	RemarkLocked       bool     `json:"remarkLocked,omitempty"`
-	GroupLocked        bool     `json:"groupLocked,omitempty"`
-	CreatedAt          int64    `json:"createdAt"`
+	Programme, Artwork string `json:"-"`
+	// FromAccount marks a room a signed-in platform account follows, shown
+	// beside the subscriptions but never saved with them.
+	FromAccount  bool     `json:"-"`
+	ID           string   `json:"id"`
+	Platform     Platform `json:"platform"`
+	RoomID       string   `json:"roomId"`
+	Name         string   `json:"name"`
+	Group        string   `json:"group"`
+	URL          string   `json:"url"`
+	Pinned       bool     `json:"pinned"`
+	RemarkLocked bool     `json:"remarkLocked,omitempty"`
+	GroupLocked  bool     `json:"groupLocked,omitempty"`
+	CreatedAt    int64    `json:"createdAt"`
 }
 
 type groupSynonymRule struct {

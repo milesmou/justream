@@ -223,3 +223,77 @@ func TestTVBoxLocalT3ToggleAndMixedSites(t *testing.T) {
 		t.Fatalf("desktop recovery %v %v, local calls %d", section, err, bad.Load())
 	}
 }
+
+// A paired desktop that is switched off leaves the TV on its own: with the
+// local engine on, type-3 sites run on the device without waiting on the
+// desktop; with it off, the error says the desktop is offline and still
+// offers the local engine (#812).
+func TestTVBoxPairedDesktopOfflineFallsBackToLocalT3(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
+	c := startCore(t, Config{ConfigDir: t.TempDir()})
+	conn := dialWS(t, c, "/api/v1/native/bridge")
+	ctx := context.Background()
+	var local atomic.Int32
+	go func() {
+		for {
+			var req bridgeRequest
+			if wsjson.Read(ctx, conn, &req) != nil {
+				return
+			}
+			result := map[string]any{"code": 0}
+			if req.Method == "/spider/call" {
+				local.Add(1)
+				result["data"] = `{"list":[{"vod_id":"1","vod_name":"电影"}]}`
+			}
+			if wsjson.Write(ctx, conn, map[string]any{"id": req.ID, "result": result}) != nil {
+				return
+			}
+		}
+	}()
+	sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"spider":"./lib.jar","sites":[{"key":"good","name":"好站","api":"csp_Good","type":3,"searchable":1}]}`)
+	}))
+	defer sub.Close()
+	var desktopHits atomic.Int32
+	desktop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		desktopHits.Add(1)
+		http.Error(w, "switched off", http.StatusBadGateway)
+	}))
+	defer desktop.Close()
+
+	a, err := c.mode(ModeTVBox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Paired earlier: the desktop's engine URL is still set, but its event
+	// stream is down, so the companion is not online.
+	c.env.paired = func() bool { return true }
+	c.env.setOffload(nil)
+	if err := a.(*tvboxMode).SetExternalEngine(desktop.URL); err != nil {
+		t.Fatal(err)
+	}
+	if st := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: strings.Replace(sub.URL, "127.0.0.1", "localhost.", 1)}, nil); st != 200 {
+		t.Fatal(st)
+	}
+
+	_, err = a.Feed(ctx, FeedQuery{Channel: "library"})
+	if e := asError(err); e == nil || e.Code != codeNeedLocalT3 || !strings.Contains(e.Message, "不在线") {
+		t.Fatalf("local engine off: %v, want need_local_t3 saying the desktop is offline", err)
+	}
+
+	if call(t, c, "PUT", "/api/v1/settings", map[string]bool{"tvboxLocalT3": true}, nil) != 200 {
+		t.Fatal("toggle")
+	}
+	before := desktopHits.Load()
+	page, err := a.Feed(ctx, FeedQuery{Channel: "library"})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != "good::1" {
+		t.Fatalf("library with the desktop off: %+v %v", page, err)
+	}
+	section, err := a.Search(ctx, "电影", "")
+	if err != nil || len(section.Items) != 1 {
+		t.Fatalf("search with the desktop off: %+v %v", section, err)
+	}
+	if desktopHits.Load() != before || local.Load() < 2 {
+		t.Fatalf("desktop calls %d, local calls %d; want every call on the device", desktopHits.Load()-before, local.Load())
+	}
+}

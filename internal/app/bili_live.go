@@ -646,6 +646,9 @@ func (a *app) biliSendLiveChat(lp *biliLivePlayer) {
 				return
 			}
 			lp.chatDraft = ""
+			if lp.wsOnline {
+				return // B 站回执没有消息 ID，在线时只显示房间推送。
+			}
 			a.biliHandleLiveEvent(lp, bili.LiveEvent{
 				Kind:  bili.LiveEventDanmaku,
 				User:  biliFirstNonEmpty(b.account.Name, "我"),

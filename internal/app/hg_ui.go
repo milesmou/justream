@@ -1198,7 +1198,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 	}
 	fav = hgIsFavorited(h, p.seriesID)
 
-	ui.Scroll(c.Key("hg-detail-scroll:"+p.seriesID)).Grow(1).Padding(8, 24+barGutter, 28, 24).Gap(20).Children(func() {
+	ui.Scroll(c.Key("hg-detail-scroll:"+p.seriesID)).TrackScroll(&p.detailScroll.ScrollState).Grow(1).Padding(8, 24+barGutter, 28, 24).Gap(20).Children(func() {
 		if p.err.Kind != hg.ErrKindNone {
 			a.hgErrorBanner(c, "detail:"+p.seriesID, p.err, func() {
 				a.hgLoadDetail(p)

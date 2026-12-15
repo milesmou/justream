@@ -661,6 +661,13 @@ func extFits(t *testing.T, tt *ui.Tester, timed bool) {
 		}
 		ext, ok := tt.Access("用 mpv 打开")
 		shown := ok && ext.Bounds.W > 0
+		if _, more := tt.Find("更多播放选项"); more && !shown {
+			openBarMore(t, tt)
+			ext, ok = tt.Access("用 mpv 打开")
+			shown = ok && ext.Bounds.W > 0
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+		}
 		if i == 0 && !shown {
 			t.Fatalf("外部播放 is not on the bar at %d wide: %q", w, tt.Texts())
 		}
@@ -813,6 +820,7 @@ func TestDouyinHandoffVODLocalLiveAndAlbum(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		extFits(t, tt, true)
+		openBarMore(t, tt)
 
 		got := h.click(t, a, tt, 1)
 		if got.src != "https://cdn.douyin.example/v1080.mp4" || !got.vod {

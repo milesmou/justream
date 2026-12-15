@@ -425,15 +425,20 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	start := fp1.Position()
 	w1T.KeyDown(ui.KeyRight)
 	w1T.Advance(time.Second)
+	if w1.player.paused || !fp1.Playing() || w1.rate() != 2 || w2.rate() != 1 {
+		t.Fatalf("paused hold: playing=%v rates=%g/%g", fp1.Playing(), w1.rate(), w2.rate())
+	}
 	w1T.KeyUp(ui.KeyRight)
 	w1T.Frame()
-	if !w1.player.paused || fp1.Position() != start+5*time.Second || len(fp2.seekLog()) != 0 {
+	if w1.player.paused || w1.rate() != 1 || fp1.Position() != start || len(fp2.seekLog()) != 0 {
 		t.Fatalf("paused hold in w1: w1 seeks=%v w2 seeks=%v", fp1.seekLog(), fp2.seekLog())
 	}
 	w1T.Key(0, ui.KeySpace)
 	w1T.Frame()
-	if w1.player.paused {
-		t.Fatal("second Space in w1 did not resume w1")
+	w1T.Key(0, ui.KeyRight)
+	w1T.Frame()
+	if w1.player.paused || !fp1.Playing() || fp1.Position() != start+5*time.Second {
+		t.Fatal("paused tap in w1 did not seek and resume")
 	}
 
 	w1T.Key(0, ui.KeyM)

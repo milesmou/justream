@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -259,6 +260,55 @@ func TestWindowsSourceReaderWaitsForBackgroundAudio(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("source still present after audio shutdown: %v", err)
+	}
+}
+
+type shutdownProbe struct {
+	windowsPlayer
+	apartment chan uint32
+}
+
+func (p shutdownProbe) Close() {
+	// S_FALSE means this worker already entered the MTA before Close.
+	hr, _, _ := procCoInitializeEx.Call(0, 0)
+	if hr == 0 || hr == 1 {
+		procCoUninitialize.Call()
+	}
+	p.apartment <- uint32(hr)
+}
+
+func TestWindowsReaderLeavesCOMBeforeShutdownNotification(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	probe := shutdownProbe{apartment: make(chan uint32, 2)}
+	probe.Close()
+	if hr := <-probe.apartment; hr != 0 {
+		t.Skipf("thread already has a COM apartment (%#x)", hr)
+	}
+	v := &VideoDecoder{onClose: probe.Close}
+	v.Close()
+	v.Close()
+	if len(probe.apartment) != 1 || <-probe.apartment != 0 {
+		t.Fatal("reader must signal shutdown once, after leaving COM")
+	}
+}
+
+func TestWindowsShutdownReleasesPlayerInCOM(t *testing.T) {
+	isolatePlayback(t)
+	probe := shutdownProbe{apartment: make(chan uint32, 2)}
+	l, err := trackLive(&Live{vp: probe}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ShutdownPlayback(5 * time.Second) {
+		t.Fatal("shutdown timed out")
+	}
+	l.Close()
+	if n := len(probe.apartment); n != 1 {
+		t.Fatalf("player closed %d times", n)
+	}
+	if hr := <-probe.apartment; hr != 1 {
+		t.Fatalf("CoInitializeEx during release = %#x, want S_FALSE", hr)
 	}
 }
 

@@ -112,6 +112,10 @@ func (f *hgCommentFeed) appendUnique(items []hg.Comment) {
 	}
 }
 
+func (f *hgCommentFeed) canLoadMore() bool {
+	return len(f.items) > 0 && f.hasMore && !f.loading && f.err == ""
+}
+
 func (f *hgCommentFeed) isSeries() bool {
 	return f == nil || f.episodeID == ""
 }
@@ -275,7 +279,7 @@ func (a *app) hgEnsureActiveComments(hp *hgPlayer) {
 		if hp.seriesComments == nil || hp.seriesComments.seriesID != hp.series.ID {
 			hp.seriesComments = newHGCommentFeed(hp.series.ID, "")
 		}
-		if !hp.seriesComments.loaded && !hp.seriesComments.loading {
+		if !hp.seriesComments.loaded && !hp.seriesComments.loading && hp.seriesComments.err == "" {
 			a.hgLoadCommentFeed(hp.seriesComments, false)
 		}
 		return
@@ -287,7 +291,7 @@ func (a *app) hgEnsureActiveComments(hp *hgPlayer) {
 	if hp.epComments == nil || hp.epComments.seriesID != hp.series.ID || hp.epComments.episodeID != ep.ID {
 		hp.epComments = newHGCommentFeed(hp.series.ID, ep.ID)
 	}
-	if !hp.epComments.loaded && !hp.epComments.loading {
+	if !hp.epComments.loaded && !hp.epComments.loading && hp.epComments.err == "" {
 		a.hgLoadCommentFeed(hp.epComments, false)
 	}
 }
@@ -373,6 +377,7 @@ func (a *app) hgCommentsDrawerBody(c *ui.Context, h *hgApp, hp *hgPlayer) {
 	}
 
 	rows := flattenHGCommentRows(feed)
+	loadOnListEnd(&feed.list, feed.canLoadMore(), func() { a.hgLoadCommentFeed(feed, false) })
 	ui.List(c.Key(fmt.Sprintf("hg-cm-list:%s:%s:%d", feed.seriesID, feed.episodeID, hp.commentTab)), &feed.list, len(rows), func(row int) {
 		r := rows[row]
 		switch r.kind {
@@ -524,6 +529,9 @@ func (a *app) hgDetailReviewsSection(c *ui.Context, h *hgApp, p *hgPage) {
 		return
 	}
 	f := p.reviews
+	if p.detailScroll.reachedEnd() && f.canLoadMore() {
+		a.hgLoadCommentFeed(f, false)
+	}
 	ui.Column(c.Key("hg-detail-reviews:" + p.seriesID)).Gap(12).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, tl("剧评")).FontSize(15).FontWeight(700).TextColor(pal.strong)
@@ -598,7 +606,7 @@ func (a *app) hgDetailReviewsSection(c *ui.Context, h *hgApp, p *hgPage) {
 			ui.Text(c, tl("正在加载更多剧评…")).FontSize(12).TextColor(pal.faint)
 		} else if f.hasMore {
 			ui.Row(c).Children(func() {
-				if ui.Button(c.Key("hg-rev-more"), tl("查看更多剧评")).Clicked() {
+				if ui.Button(c.Key("hg-rev-more"), tl(onOff(f.err != "", "重试", "查看更多剧评"))).Clicked() {
 					a.hgLoadCommentFeed(f, false)
 				}
 			})

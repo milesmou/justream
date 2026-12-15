@@ -81,16 +81,16 @@ func TestResolvePlaybackFallsBackToVideoTabOnEmpty200(t *testing.T) {
 		case strings.Contains(r.URL.Path, "device_register"):
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"device_id":7100000000000001,"install_id":7200000000000001,"device_id_str":"7100000000000001","install_id_str":"7200000000000001"}`))
-		case r.URL.Path == defaultV5PlayerPath:
+		case r.URL.Path == defaultV5PlayerPath, r.URL.Path == defaultV5Path:
 			mu.Lock()
-			routeHits = append(routeHits, "v5_player")
+			routeHits = append(routeHits, r.URL.Path)
 			mu.Unlock()
 			w.Header().Set("X-Tt-Logid", "log-v5-empty-200")
 			w.Header().Set("Server-Timing", "inner;dur=12")
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == defaultVideoTabPath:
 			mu.Lock()
-			routeHits = append(routeHits, "video_tab")
+			routeHits = append(routeHits, r.URL.Path)
 			vtMethod = r.Method
 			vtQuery = r.URL.RawQuery
 			vtHeaders = r.Header.Clone()
@@ -136,8 +136,8 @@ func TestResolvePlaybackFallsBackToVideoTabOnEmpty200(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Equal(routeHits, []string{"v5_player", "video_tab"}) {
-		t.Fatalf("routeHits = %v, want [v5_player video_tab]", routeHits)
+	if !slices.Equal(routeHits, []string{defaultV5PlayerPath, defaultV5Path, defaultVideoTabPath}) {
+		t.Fatalf("routeHits = %v, want [v5_player v5 video_tab]", routeHits)
 	}
 	if vtMethod != http.MethodGet {
 		t.Fatalf("video_tab method = %s, want GET", vtMethod)
@@ -198,7 +198,7 @@ func TestResolvePlaybackSkipsRouteWithOnlyUndecodableStreams(t *testing.T) {
 				switch {
 				case strings.Contains(r.URL.Path, "device_register"):
 					_, _ = w.Write([]byte(`{"device_id":7100000000000001,"install_id":7200000000000001,"device_id_str":"7100000000000001","install_id_str":"7200000000000001"}`))
-				case r.URL.Path == defaultV5PlayerPath:
+				case r.URL.Path == defaultV5PlayerPath, r.URL.Path == defaultV5Path:
 					if tc.v5Codec == "" {
 						w.WriteHeader(http.StatusOK)
 						return
@@ -257,22 +257,22 @@ func TestResolvePlaybackFallsBackToLegacyWithArgusOnEmpty200(t *testing.T) {
 		case strings.Contains(r.URL.Path, "device_register"):
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"device_id":7100000000000001,"install_id":7200000000000001,"device_id_str":"7100000000000001","install_id_str":"7200000000000001"}`))
-		case r.URL.Path == defaultV5PlayerPath:
+		case r.URL.Path == defaultV5PlayerPath, r.URL.Path == defaultV5Path:
 			mu.Lock()
-			routeHits = append(routeHits, "v5_player")
+			routeHits = append(routeHits, r.URL.Path)
 			mu.Unlock()
 			w.Header().Set("X-Tt-Logid", "log-v5-empty")
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == defaultVideoTabPath:
 			mu.Lock()
-			routeHits = append(routeHits, "video_tab")
+			routeHits = append(routeHits, r.URL.Path)
 			mu.Unlock()
 			w.Header().Set("X-Tt-Logid", "log-vt-empty")
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == defaultLegacyPath:
 			body, _ := io.ReadAll(r.Body)
 			mu.Lock()
-			routeHits = append(routeHits, "legacy")
+			routeHits = append(routeHits, r.URL.Path)
 			legacyHdrs = r.Header.Clone()
 			legacyBody = body
 			legacyQuery = r.URL.RawQuery
@@ -308,8 +308,8 @@ func TestResolvePlaybackFallsBackToLegacyWithArgusOnEmpty200(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Equal(routeHits, []string{"v5_player", "video_tab", "legacy"}) {
-		t.Fatalf("routeHits = %v, want [v5_player video_tab legacy]", routeHits)
+	if !slices.Equal(routeHits, []string{defaultV5PlayerPath, defaultV5Path, defaultVideoTabPath, defaultLegacyPath}) {
+		t.Fatalf("routeHits = %v, want [v5_player v5 video_tab legacy]", routeHits)
 	}
 	if !strings.Contains(legacyQuery, "ts=") || !strings.Contains(legacyQuery, "_rticket=") {
 		t.Fatalf("legacy query missing ts/_rticket: %s", legacyQuery)
@@ -386,7 +386,8 @@ func TestResolvePlaybackRefreshesSignedR2ConfigOnEmpty200(t *testing.T) {
 		case strings.Contains(r.URL.Path, "device_register"):
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"device_id":7100000000000001,"install_id":7200000000000001,"device_id_str":"7100000000000001","install_id_str":"7200000000000001"}`))
-		case r.URL.Path == defaultV5PlayerPath || r.URL.Path == defaultVideoTabPath || r.URL.Path == defaultLegacyPath:
+		case r.URL.Path == defaultV5PlayerPath, r.URL.Path == defaultVideoTabPath, r.URL.Path == defaultLegacyPath,
+			r.URL.Path == defaultV5Path && r.URL.Query().Get("version_code") != refreshedCfg.VersionCode:
 			mu.Lock()
 			pathsHit = append(pathsHit, r.URL.Path)
 			mu.Unlock()
@@ -451,7 +452,7 @@ func TestResolvePlaybackRefreshesSignedR2ConfigOnEmpty200(t *testing.T) {
 	}
 
 	mu.Lock()
-	wantPaths := []string{defaultV5PlayerPath, defaultVideoTabPath, defaultLegacyPath, defaultV5Path}
+	wantPaths := []string{defaultV5PlayerPath, defaultV5Path, defaultVideoTabPath, defaultLegacyPath, defaultV5Path}
 	if !slices.Equal(pathsHit, wantPaths) {
 		t.Fatalf("pathsHit = %v, want %v", pathsHit, wantPaths)
 	}
@@ -479,6 +480,45 @@ func TestResolvePlaybackRefreshesSignedR2ConfigOnEmpty200(t *testing.T) {
 	}
 }
 
+func TestPlaybackAccountSession(t *testing.T) {
+	wantSession := true
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		cookie, token := r.Header.Get("Cookie"), r.Header.Get("X-Tt-Token")
+		if wantSession {
+			if cookie != "sessionid=test" || token != "test-token" {
+				t.Fatal("missing login session")
+			}
+		} else if cookie != "" || token != "" {
+			t.Fatal("unexpected login session")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	account := &AccountService{session: &accountSession{Cookie: "sessionid=test", Token: "test-token"}, transport: transport}
+	c := &Client{account: account, fallbackClient: &http.Client{Transport: transport}}
+	cfg := DefaultPlaybackConfig()
+	play := func(route PlaybackRoute) {
+		t.Helper()
+		_, _, err := c.doPlaybackRoute(context.Background(), deviceIdentity{}, route, "7100000000000704", "1", 1, cfg, cfg.SignProfile(), playbackRouteOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, route := range []PlaybackRoute{RouteV5Player, RouteV5, RouteVideoTab, RouteLegacy} {
+		play(route)
+	}
+	wantSession = false
+	c.fallbackBase = "https://example.org"
+	play(RouteVideoTab)
+	c.fallbackBase = ""
+	cfg.VideoTabPath = "/other/"
+	play(RouteVideoTab)
+	cfg = DefaultPlaybackConfig()
+	if err := account.Logout(); err != nil {
+		t.Fatal(err)
+	}
+	play(RouteVideoTab)
+}
+
 func TestResolvePlaybackGatewayErrorAndClassify(t *testing.T) {
 	const epID = "7100000000000704"
 	var registerHits atomic.Int32
@@ -492,6 +532,9 @@ func TestResolvePlaybackGatewayErrorAndClassify(t *testing.T) {
 		case r.URL.Path == defaultV5PlayerPath:
 			w.Header().Set("X-Tt-Logid", "log-v5-gw")
 			w.Header().Set("Server-Timing", "gw;dur=5")
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == defaultV5Path:
+			w.Header().Set("X-Tt-Logid", "log-standard-v5-gw")
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == defaultVideoTabPath:
 			w.Header().Set("X-Tt-Logid", "log-vt-gw")
@@ -525,12 +568,13 @@ func TestResolvePlaybackGatewayErrorAndClassify(t *testing.T) {
 	if !errors.Is(err, sdk.ErrAnonymousLimited) {
 		t.Fatalf("errors.Is(err, sdk.ErrAnonymousLimited) = false, want true")
 	}
-	if gw.EpisodeID != epID || len(gw.Attempts) != 3 {
-		t.Fatalf("gateway error = %+v, want 3 attempts for %s", gw, epID)
+	if gw.EpisodeID != epID || len(gw.Attempts) != 4 {
+		t.Fatalf("gateway error = %+v, want 4 attempts for %s", gw, epID)
 	}
 	if gw.Attempts[0].Route != RouteV5Player || gw.Attempts[0].LogID != "log-v5-gw" || gw.Attempts[0].ServerTiming != "gw;dur=5" ||
-		gw.Attempts[1].Route != RouteVideoTab || gw.Attempts[1].LogID != "log-vt-gw" ||
-		gw.Attempts[2].Route != RouteLegacy || gw.Attempts[2].LogID != "log-legacy-gw" || gw.Attempts[2].BodyLen != 0 || gw.Attempts[2].HTTPStatus != http.StatusOK {
+		gw.Attempts[1].Route != RouteV5 || gw.Attempts[1].LogID != "log-standard-v5-gw" ||
+		gw.Attempts[2].Route != RouteVideoTab || gw.Attempts[2].LogID != "log-vt-gw" ||
+		gw.Attempts[3].Route != RouteLegacy || gw.Attempts[3].LogID != "log-legacy-gw" || gw.Attempts[3].BodyLen != 0 || gw.Attempts[3].HTTPStatus != http.StatusOK {
 		t.Fatalf("unexpected gateway attempts: %+v", gw.Attempts)
 	}
 	if gw.LastLogID() != "log-legacy-gw" {
@@ -540,20 +584,20 @@ func TestResolvePlaybackGatewayErrorAndClassify(t *testing.T) {
 	if _, err2 := c.ResolvePlayback(context.Background(), epID); !errors.Is(err2, sdk.ErrAnonymousLimited) {
 		t.Fatalf("second ResolvePlayback err = %v, want ErrAnonymousLimited", err2)
 	}
-	if got := registerHits.Load(); got != 1 {
-		t.Fatalf("device_register hit %d times across empty 200s, want at most 1", got)
+	if got := registerHits.Load(); got != 2 {
+		t.Fatalf("device_register hit %d times across empty 200s, want initial registration and one recovery", got)
 	}
 
 	info := ClassifyError(err)
-	wantMsg := "匿名访问受限（播放网关返回空响应，logid: log-legacy-gw），可尝试重置设备或配置签名服务"
-	if info.Kind != ErrKindAnonymousLimited || !info.Retryable || !info.CanResetDevice || !info.CanOpenSettings || info.Message != wantMsg {
-		t.Fatalf("ClassifyError(gw) = %+v, want Kind=AnonymousLimited msg=%q", info, wantMsg)
+	wantMsg := "播放网关返回空响应，请稍后重试（logid: log-legacy-gw）"
+	if info.Kind != ErrKindNetwork || !info.Retryable || !info.CanResetDevice || !info.CanOpenSettings || info.Message != wantMsg {
+		t.Fatalf("ClassifyError(gw) = %+v, want Kind=Network msg=%q", info, wantMsg)
 	}
 
 	noLogInfo := ClassifyError(&PlaybackGatewayError{EpisodeID: epID})
 	const plainMsg = "匿名访问受限，可尝试重置设备或配置签名服务"
-	if noLogInfo.Kind != ErrKindAnonymousLimited || noLogInfo.Message != plainMsg {
-		t.Fatalf("ClassifyError(gw without logid) = %+v, want msg=%q", noLogInfo, plainMsg)
+	if noLogInfo.Kind != ErrKindNetwork || noLogInfo.Message != "播放网关返回空响应，请稍后重试" {
+		t.Fatalf("ClassifyError(gw without logid) = %+v", noLogInfo)
 	}
 	plainInfo := ClassifyError(sdk.ErrAnonymousLimited)
 	if plainInfo.Kind != ErrKindAnonymousLimited || plainInfo.Message != plainMsg {

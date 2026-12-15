@@ -62,6 +62,7 @@ func (a *app) keepInTray() bool {
 // pauseForTray pauses what plays as the window goes to the tray, unless
 // 缩到托盘时继续播放 keeps it playing, as for music (#362).
 func (a *app) pauseForTray() {
+	a.blurAutoPause, a.blurResume = false, nil
 	if !a.trayKeepsPlaying {
 		a.pausePlayback()
 	}
@@ -277,6 +278,7 @@ func (a *app) leaveAs(action string) {
 	a.blurClick.reset()
 	switch action {
 	case blurPause:
+		a.blurAutoPause = true
 		if a.blurResume == nil && (!a.isShortVideo() || a.shortPlays()) {
 			a.blurResume = a.pausePlayback()
 		}
@@ -301,6 +303,8 @@ func (a *app) shortPlays() bool {
 // it paused plays on, unless it plays already, and the 小窗 it opened
 // closes, the video back in the main window. What the user paused stays.
 func (a *app) cameBack() {
+	a.restoreExternalTray()
+	a.blurAutoPause = false
 	if resume := a.blurResume; resume != nil {
 		a.blurResume = nil
 		if a.playToggle() == nil {
@@ -316,6 +320,7 @@ func (a *app) cameBack() {
 }
 
 func (a *app) pauseOnScreenLock() {
+	a.blurResume = nil
 	a.screenLocked = true
 	a.screenLocks++
 	if !a.isShortVideo() || a.shortPlays() {
@@ -333,7 +338,18 @@ func (a *app) pauseOnScreenLock() {
 // finishes opening, even if the screen has unlocked by then.
 func (a *app) pauseOnOpen() func() bool {
 	locked, locks := a.screenLocked, a.screenLocks
-	return func() bool { return locked || locks != a.screenLocks }
+	return func() bool {
+		if locked || locks != a.screenLocks || a.bossHidden {
+			return true
+		}
+		if a.blurAutoPause {
+			if a.blurResume == nil {
+				a.blurResume = a.playToggle()
+			}
+			return true
+		}
+		return a.inTray && !a.trayKeepsPlaying
+	}
 }
 
 // bossKey is 老板键 (#48): it pauses and hides the window and its Dock or
@@ -885,6 +901,20 @@ func (s trayMenuState) items(a *app) []*mygo.MenuItem {
 		}},
 	)
 	return items
+}
+
+// A Dock can restore or activate the window without a tray click.
+// Never call Show or Focus from inside those notifications.
+func (a *app) restoreExternalTray() {
+	if !a.inTray || a.bossHidden || a.quitting || (a.win != nil && (!a.win.IsVisible() || a.win.IsMinimized())) {
+		return
+	}
+	a.inTray = false
+	if a.win != nil {
+		mygo.App.Dock.Show()
+	}
+	a.syncTray()
+	a.syncFollowAway()
 }
 
 // showFromTray brings the window back from the tray, restored if it went

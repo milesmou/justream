@@ -69,6 +69,8 @@ func (s *splitWinTestLiveService) SendDanmaku(context.Context, livepkg.Platform,
 	return livepkg.DanmakuMsg{}, nil
 }
 
+func (s *splitWinTestLiveService) AccountFollows(context.Context) []livepkg.AccountFollows { return nil }
+
 func measureMainRoomSize(a *app, mainT *ui.Tester) (gotW, gotH float32) {
 	probe := ui.NewTester(func(c *ui.Context) {
 		gotW, gotH = a.roomSize(c)

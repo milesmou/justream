@@ -3797,12 +3797,11 @@ func (a *app) xmCommentsPanel(c *ui.Context, x *xmApp) {
 		}
 		return fmt.Sprintf("cm:%d:%s", row, cm.items[row].ID)
 	}
+	more := func() { a.xmLoadComments(cm.trackID, false) }
+	loadOnListEnd(&cm.list, len(cm.items) > 0 && cm.hasMore && !cm.loading && cm.err == "", more)
 	ui.List(c.Key("xm-cm-list:"+cm.trackID), &cm.list, total, func(row int) {
 		if row == len(cm.items) {
-			a.fqListFooter(c, "xm-cm", cm.loading, cm.loaded, len(cm.items), cm.hasMore, cm.err, "暂无评论",
-				func() { a.xmLoadComments(cm.trackID, false) },
-				func() { a.xmLoadComments(cm.trackID, false) },
-			)
+			a.fqListFooter(c, "xm-cm", cm.loading, cm.loaded, len(cm.items), cm.hasMore, cm.err, "暂无评论", more, more)
 			return
 		}
 		item := cm.items[row]

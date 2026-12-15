@@ -715,11 +715,14 @@ func (a *app) liveLogoutPlatform(p livepkg.Platform) {
 	a.liveReloadPlatformCells(p)
 }
 
+// liveReloadPlatformCells reopens platform p's rooms after its account signs
+// in or out, and asks the accounts again which followed rooms are on air.
 func (a *app) liveReloadPlatformCells(p livepkg.Platform) {
 	l := a.ml
 	if l == nil {
 		return
 	}
+	a.liveResyncAccounts()
 	for i := range l.cells {
 		if l.cells[i].hasRoom() && l.cells[i].platform == p && !l.cells[i].paused && !l.cells[i].occludedSuspended {
 			a.liveLoadCellStream(i, true)

@@ -1475,6 +1475,9 @@ func (a *app) liveSendDanmakuForCell(cell *liveCell) {
 				return
 			}
 			cell.chatDraft = ""
+			if plat == livepkg.PlatformBili && cell.wsOnline {
+				return // B 站回执没有消息 ID，在线时只显示房间推送。
+			}
 			sent.Platform, sent.User, sent.Color, sent.At = plat, firstNonEmptyStr(sent.User, "我"), 0x10b981, a.clockNow()
 			sent.Text = firstNonEmptyStr(sent.Text, txt)
 			a.liveHandleDanmakuForCell(cell, sent)
@@ -1497,8 +1500,9 @@ func (a *app) liveTick(c *ui.Context) {
 	}
 	now := a.clockNow()
 
-	// 1. Background 90s CheckStatuses polling while active and follows non-empty.
-	if !l.modeSuspended && l.follows != nil && len(l.follows.List()) > 0 && !l.checking {
+	// 1. Background 90s polling of the subscriptions and the signed-in
+	// accounts' followed rooms while active.
+	if !l.modeSuspended && !l.checking && a.liveWantsStatusPoll(l) {
 		if l.lastCheckAt.IsZero() {
 			l.lastCheckAt = now
 		}

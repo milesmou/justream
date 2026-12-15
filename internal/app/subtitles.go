@@ -361,7 +361,7 @@ func (a *app) subtitleMenu(c *ui.Context, s *slot) {
 		active = true
 	}
 	b := chip(c.Key("subtitle"), label, active)
-	b.Label(tl("字幕：" + label))
+	b.Label(tl("字幕：" + label)).Tooltip(tl("字幕：" + label))
 	if b.Clicked() {
 		a.subtitleOpen = !a.subtitleOpen
 	}

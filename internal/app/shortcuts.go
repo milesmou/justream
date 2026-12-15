@@ -776,46 +776,53 @@ func (a *app) shownVideo() *slot {
 	return p.list[p.idx]
 }
 
-// seekBy moves the video showing d on; nil without one that seeks.
-func (a *app) seekBy() func(d time.Duration) {
+// Capture playback state before seeking: a seek can finish a playing video
+// or clear its finished flag. Finished videos still accept ← and Home.
+func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 	switch a.mode {
 	case modeDouyin, modeTikTok:
 		if s := a.shownVideo(); s != nil && s.v.Live == nil && !s.v.IsAlbum() {
-			return func(d time.Duration) { a.seek(s, s.at()+d) }
+			return func(d time.Duration) { a.seek(s, s.at()+d) }, a.paused && (s.dec != nil || s.live != nil), false
 		}
 	case modeHongguo:
 		if a.hgPlaying() && a.hg.player != nil {
 			hp := a.hg.player
-			return func(d time.Duration) { a.hgSeek(hp, hp.at()+d) }
+			return func(d time.Duration) { a.hgSeek(hp, hp.at()+d) }, hp.paused && hp.pl.vp != nil, hp.finished
 		}
 	case modeBili:
-		if a.biliPlaying() {
-			return a.biliSeekRelative
+		if a.biliPlaying() && a.bili.player != nil {
+			bp := a.bili.player
+			return a.biliSeekRelative, bp.paused && bp.pl.vp != nil, bp.finished
 		}
 	case modeYouTube:
 		if a.ytPlaying() && a.yt.player != nil {
-			return func(d time.Duration) { a.ytSeekRelative(d) }
+			yp := a.yt.player
+			return a.ytSeekRelative, yp.paused && yp.pl.vp != nil && !yp.isLive(), yp.finished
 		}
 	case modeRenren:
 		if a.rrPlaying() && a.rr.player != nil {
-			return func(d time.Duration) { a.rrSeekRelative(d) }
+			rp := a.rr.player
+			return a.rrSeekRelative, rp.paused && rp.pl.vp != nil, rp.finished
 		}
 	case modeTVBox:
 		if a.tvPlaying() && a.tv.player != nil {
-			return func(d time.Duration) { a.tvSeekRelative(d) }
+			tp := a.tv.player
+			return a.tvSeekRelative, tp.paused && tp.pl.vp != nil, tp.finished
 		}
 	case modeXimalaya:
 		if a.xmPlaying() {
-			return a.xmSeekRelative
+			xp := &a.xm.player
+			return a.xmSeekRelative, xp.paused && xp.audio != nil, xp.ended
 		}
 	default:
 		if a.mode.isPlugin() && a.pluginPlaying() {
 			if p := a.activePlugin(); p != nil && p.player != nil {
-				return func(d time.Duration) { a.pluginSeekRelative(d) }
+				pl := p.player
+				return a.pluginSeekRelative, pl.paused && pl.pl.vp != nil && !pl.isLive(), pl.finished
 			}
 		}
 	}
-	return nil
+	return nil, false, false
 }
 
 // seekStart runs only where seekBy enables the seek keys. Hold-to-boost can
@@ -894,25 +901,36 @@ var xmVideoOnlyActs = map[keyActionID]bool{
 // a dialog or a text field, and ends a held → once it is let go of. In 小窗
 // (pip) it registers pipActs alone.
 func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
-	seek := a.seekBy()
+	seek, canResume, finished := a.seekBy()
 	keysBlocked := blocked || (a.fqBeside() && !a.split.detached && a.split.zoomed)
 	if a.fwd.held && (a.fwd.fromPip == pip || !a.pipOn) {
+		var resume func()
+		if canResume && !finished {
+			resume = a.playPause(false, false)
+		}
 		if !anyKeyDown(c, a.bound(actSeekForward).combos) {
 			switch {
 			case a.fwd.boosted:
 				a.fwd.boosted = false
 				a.applyRate()
 				a.redraw()
-			case seek != nil:
+			case seek != nil && !finished:
+				// Seek while paused so a tap near the end won't trigger auto-next.
 				seek(5 * time.Second)
+				if resume != nil {
+					resume()
+				}
 				a.indicate("快进", "+5秒")
 			}
 			a.fwd.held = false
 			a.fwd.downAt = time.Time{}
-		} else if !a.fwd.boosted && !keysBlocked && seek != nil {
+		} else if !a.fwd.boosted && !keysBlocked && seek != nil && !finished {
 			if left := a.fwd.downAt.Add(boostHoldDelay).Sub(c.Now()); left <= 0 {
 				a.fwd.boosted = true
 				a.applyRate()
+				if resume != nil {
+					resume()
+				}
 				a.redraw()
 			} else {
 				c.After(left)
@@ -1012,11 +1030,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	}
 	forward := func() {
 		if !c.ShortcutRepeated() && !a.fwd.held {
-			if a.mode == modeBili && a.bili.player != nil && a.bili.player.paused {
-				seek(5 * time.Second)
-				a.indicate("快进", "+5秒")
-				return
-			}
 			a.fwd.held = true
 			a.fwd.fromPip = pip
 			a.fwd.downAt = c.Now()

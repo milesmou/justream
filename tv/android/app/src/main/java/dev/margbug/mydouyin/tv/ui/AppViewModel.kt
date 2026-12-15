@@ -17,6 +17,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.PlaybackException
 import coil3.ImageLoader
+import dev.margbug.mydouyin.tv.R
 import dev.margbug.mydouyin.tv.core.AddSourceRequest
 import dev.margbug.mydouyin.tv.core.AuthStatus
 import dev.margbug.mydouyin.tv.core.ChannelKind
@@ -64,6 +65,7 @@ import dev.margbug.mydouyin.tv.core.SuggestResponse
 import dev.margbug.mydouyin.tv.core.ToastLevel
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.TvboxSources
+import dev.margbug.mydouyin.tv.core.VerifyChallenge
 import dev.margbug.mydouyin.tv.core.WebDavPatch
 import dev.margbug.mydouyin.tv.core.WebDavView
 import dev.margbug.mydouyin.tv.core.WebLoginSite
@@ -76,6 +78,7 @@ import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.isUserCard
+import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.image.CoverImages
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.player.saveVideo
@@ -214,7 +217,12 @@ data class ReplyThread(
     val page: CommentPage? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    /** Douyin's verification of the failed page, which this device can pass itself (#761). */
+    val verify: VerifyChallenge? = null,
 )
+
+/** A [VerifyChallenge] being shown, and what to run once it is passed. */
+internal data class VerificationUi(val mode: Mode, val challenge: VerifyChallenge, val retry: () -> Unit, val passing: Boolean = false)
 
 /** Reply threads of one comment list, keyed by [replyThreadKey]; a new [sessionKey] starts empty. */
 data class ReplyThreads(val sessionKey: String = "", val threads: Map<String, ReplyThread> = emptyMap())
@@ -315,6 +323,7 @@ const val READER_TOUCH_FONT_DEFAULT = 18
 
 private const val PREF_HONGGUO_LIST = "hongguoList"
 private const val PREF_YOUTUBE_LIST = "youtubeList"
+private const val PREF_SHORT_COVERS_LARGE = "shortCoversLarge"
 
 /** The id of 媒体库's 稍后观看 shelf (yt.BrowseWatchLater). */
 internal const val YOUTUBE_WATCH_LATER = "VLWL"
@@ -701,7 +710,7 @@ internal fun toggleModeVisibility(
  * [hidden] with tab [id] shown again, or hidden; null when [id] is the last of [all] still shown,
  * which stays (#753).
  */
-internal fun toggleHiddenChannel(hidden: List<String>, all: List<String>, id: String): List<String>? = when {
+internal fun <T> toggleHiddenChannel(hidden: List<T>, all: List<T>, id: T): List<T>? = when {
     id in hidden -> hidden - id
     all.count { it !in hidden && it != id } == 0 -> null
     else -> hidden + id
@@ -884,6 +893,15 @@ class AppViewModel internal constructor(
     fun toggleYouTubeLayout() {
         youtubeList = !youtubeList
         modePreferences.edit().putBoolean(PREF_YOUTUBE_LIST, youtubeList).apply()
+    }
+
+    /** A phone's 9:16 browse grid in two big columns instead of three compact ones (#813), switched in its top bar. */
+    var shortCoversLarge by mutableStateOf(modePreferences.getBoolean(PREF_SHORT_COVERS_LARGE, false))
+        private set
+
+    fun toggleShortCoversSize() {
+        shortCoversLarge = !shortCoversLarge
+        modePreferences.edit().putBoolean(PREF_SHORT_COVERS_LARGE, shortCoversLarge).apply()
     }
 
     var themeMode by mutableStateOf(loadThemeMode(modePreferences, isTv))
@@ -1597,14 +1615,20 @@ class AppViewModel internal constructor(
         loadFeed(mode, ch, filter)
     }
 
-    private fun loadFeed(m: Mode, channel: String, filter: Map<String, String>) {
+    private fun loadFeed(m: Mode, channel: String, requested: Map<String, String>) {
         val c = client ?: return
         val key = feedKey(m, channel)
+        val filter = if (m == Mode.DOUYIN && channel == "picks" &&
+            (requested["tab"]?.toIntOrNull() ?: 0) in settings.hiddenDouyinPickTabs
+        ) {
+            val first = settings.douyinPickTabs.firstOrNull { it.pickId !in settings.hiddenDouyinPickTabs }
+            if (first == null || first.value.isEmpty()) requested - "tab" else requested + ("tab" to first.value)
+        } else requested
         val library = m == Mode.TVBOX && channel == "library"
         val previous = feeds[key]?.takeIf { library && it.load is Load.Ready }
-        val requested = filter["site"]?.takeIf { previous != null && filter.size == 1 }
-        val pending = if (requested != null && previous != null) {
-            previous.copy(loadingMore = true, switchingSite = requested)
+        val site = filter["site"]?.takeIf { previous != null && filter.size == 1 }
+        val pending = if (site != null && previous != null) {
+            previous.copy(loadingMore = true, switchingSite = site)
         } else FeedState(Load.Loading, filter)
         if (feeds[key] == pending) return
         feeds[key] = pending
@@ -1612,7 +1636,7 @@ class AppViewModel internal constructor(
             val query = if (m == Mode.TVBOX && channel == "discover") filter + ("lazy" to "1") else filter
             val r = runCatching { c.feed(m, channel, "", query) }
             if (feeds[key] === pending) {
-                if (requested != null && previous != null && r.isFailure) {
+                if (site != null && previous != null && r.isFailure) {
                     feeds[key] = previous.copy(loadingMore = false)
                     if (mode == m && channelId == channel) showToast("切换失败，已保留原片源")
                     return@launch
@@ -1620,10 +1644,10 @@ class AppViewModel internal constructor(
                 // Site selection is a one-shot preference. Do not pin a failed request on refresh.
                 val applied = if (library && filter.size == 1 && r.isSuccess) filter - "site" else filter
                 feeds[key] = FeedState(r.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) }), applied)
-                if (requested != null && r.isSuccess) {
+                if (site != null && r.isSuccess) {
                     feeds.remove(feedKey(m, "discover"))
                     val winner = r.getOrNull()?.filters?.firstOrNull { it.key == "site" }?.options?.firstOrNull()
-                    if (winner != null && winner.value != requested && mode == m && channelId == channel) {
+                    if (winner != null && winner.value != site && mode == m && channelId == channel) {
                         showToast("所选站点暂不可用，当前使用 ${winner.label}")
                     }
                 }
@@ -2711,7 +2735,7 @@ class AppViewModel internal constructor(
             val t = now.threads[key] ?: return@launch
             val next = result.fold(
                 { page -> t.copy(page = base?.let { mergeCommentPage(it, page) } ?: page, loading = false) },
-                { err -> t.copy(loading = false, error = errorOf(err).message) },
+                { err -> errorOf(err).let { t.copy(loading = false, error = it.message, verify = it.verify) } },
             )
             replyThreads = now.copy(threads = now.threads + (key to next))
         }
@@ -3547,6 +3571,12 @@ class AppViewModel internal constructor(
             invalidateMode(Mode.TVBOX)
             refreshSources()
         }
+        if (prev.hiddenDouyinPickTabs != saved.hiddenDouyinPickTabs) {
+            val old = feeds.remove(feedKey(Mode.DOUYIN, "picks"))
+            if (mode == Mode.DOUYIN && channelId == "picks" && "picks" !in saved.hiddenDouyinChannels) {
+                loadFeed(Mode.DOUYIN, "picks", old?.filter.orEmpty())
+            }
+        }
         if (prev.hiddenDouyinChannels != saved.hiddenDouyinChannels) {
             saved.hiddenDouyinChannels.forEach { feeds.remove(feedKey(Mode.DOUYIN, it)) }
             // Reloading moves off a tab just hidden, to the first one shown.
@@ -3647,6 +3677,15 @@ class AppViewModel internal constructor(
             return
         }
         updateSettings { it.copy(hiddenDouyinChannels = next) }
+    }
+
+    fun toggleDouyinPickTab(id: Int) {
+        val next = toggleHiddenChannel(settings.hiddenDouyinPickTabs, settings.douyinPickTabs.map { it.pickId }, id)
+        if (next == null) {
+            showToast(getApplication<Application>().getString(R.string.pick_tabs_last), ToastLevel.WARN)
+            return
+        }
+        updateSettings { it.copy(hiddenDouyinPickTabs = next) }
     }
 
     fun toggleModeVisibility(target: Mode) {
@@ -3757,6 +3796,34 @@ class AppViewModel internal constructor(
 
     internal fun prepareDouyinLogin(view: android.webkit.WebView) = bridge?.prepareDouyinLogin(view)
 
+    /** The verification shown over the app, or null. */
+    internal var verification by mutableStateOf<VerificationUi?>(null)
+        private set
+
+    /** Shows [challenge] for the user to pass on this device, then runs [retry] (#761). */
+    fun startVerification(m: Mode, challenge: VerifyChallenge, retry: () -> Unit) {
+        verification = VerificationUi(m, challenge, retry)
+    }
+
+    fun closeVerification() {
+        verification = null
+    }
+
+    /** The page answered the held-back read: the core keeps the page's cookies and reads through it, then [VerificationUi.retry]. */
+    internal fun verificationPassed() {
+        val v = verification?.takeIf { !it.passing } ?: return
+        val c = client ?: return
+        verification = v.copy(passing = true)
+        viewModelScope.launch {
+            runCatching { c.verified(v.mode) }.onFailure {
+                if (it is CancellationException) throw it
+                showError(it)
+            }
+            if (verification?.challenge == v.challenge) verification = null
+            v.retry()
+        }
+    }
+
     internal fun finishWebLogin(cookieHeader: String?, onImported: () -> Unit = {}) {
         val current = webLogin ?: return
         val c = client ?: return
@@ -3811,6 +3878,15 @@ class AppViewModel internal constructor(
     /** Makes a saved login the mode's session; the AuthUpdated event that follows reloads its feeds. */
     fun switchAccount(m: Mode, account: SavedAccount) {
         changeAccount(m, "已切换到 ${account.name}") { it.switchAccount(m, account.id) }
+    }
+
+    /**
+     * Signs another account in beside those kept. Douyin's WebViews forget the login in use first, or its web
+     * login would just show that account again; the core keeps it in the list, one tap away (#787).
+     */
+    fun addAccount(m: Mode, preferWeb: Boolean) {
+        if (m == Mode.DOUYIN) bridge?.forgetDouyinWebLogin()
+        startLogin(m, preferWeb = preferWeb)
     }
 
     fun removeAccount(m: Mode, account: SavedAccount) {

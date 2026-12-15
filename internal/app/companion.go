@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/companion"
+	"douyin/internal/dy"
 	"douyin/internal/fq"
 	"douyin/internal/hub"
 	"douyin/internal/tiktok"
@@ -322,6 +323,9 @@ func companionExportWithPlugins(_ context.Context, parts []string, extraPluginID
 						out.Files = append(out.Files, companion.File{Path: companionFanqieSessionPath, Data: encoded})
 					}
 				}
+			}
+			if raw := douyinLoginsExport(root); raw != nil {
+				out.Files = append(out.Files, companion.File{Path: "Douyin/" + dy.LoginsFile, Data: raw})
 			}
 			if raw, err := tiktok.ExportPersistedCookiesJSON(); err == nil && len(raw) > 0 {
 				out.Files = append(out.Files, companion.File{Path: companionTikTokCookiesPath, Data: raw})

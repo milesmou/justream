@@ -10,6 +10,65 @@ import (
 	"douyin/internal/dy"
 )
 
+func openBarMore(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("更多播放选项"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+}
+
+func TestBarMoreScaleSelection(t *testing.T) {
+	p := stub("推荐", 1)
+	a := withRoots(&app{pages: []*page{p}, theater: true})
+	tt := newTesterSized(a, 400, 700)
+	tt.Frame()
+	tt.Frame()
+	openBarMore(t, tt)
+	for _, label := range []string{"画面：适应", "铺满"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	if !a.barMoreOpen {
+		openBarMore(t, tt)
+	}
+	if _, ok := tt.Find("画面：铺满"); !ok {
+		t.Fatal("More lost the selected scale")
+	}
+}
+
+func TestControlBarWidthTransitions(t *testing.T) {
+	for _, en := range []bool{false, true} {
+		old := uiEnglish.Swap(en)
+		defer uiEnglish.Store(old)
+		p := stub("推荐", 1)
+		p.authorID = "author"
+		s := p.list[0]
+		s.v.Duration = 2 * time.Hour
+		s.v.Chapters = []dy.Chapter{{Title: "长章节标题超过十个字用来测试"}, {At: time.Minute, Title: "下一章"}}
+		s.v.Qualities = []dy.Quality{{Name: "1080P"}}
+		a := withRoots(&app{pages: []*page{p}, theater: true, quality: "1080P"})
+		tt := newTesterSized(a, 400, 600)
+		for _, width := range []int{400, 440, 504, 524, 624, 730, 860, 960, 1000, 1124, 1354, 1500, 1624} {
+			tt.SetSize(width, 600)
+			for range 3 {
+				tt.Frame()
+			}
+			play, ok := tt.Find(tl("暂停"))
+			full, found := tt.Find(tl("全屏"))
+			if !ok || !found || play.X < 0 || full.X+full.W > float32(width) || play.Y != full.Y {
+				t.Errorf("en=%v width=%d play=%+v full=%+v", en, width, play, full)
+			}
+		}
+	}
+}
+
 func TestVideoControlBounds(t *testing.T) {
 	for _, tc := range []struct {
 		width, height int
@@ -39,17 +98,23 @@ func TestVideoControlBounds(t *testing.T) {
 			}
 			stage := a.pictureBounds
 			buttons := map[string]ui.Rect{}
+			var overflow []string
 			theater := onOff(a.theater, "退出网页全屏", "网页全屏")
 			for _, label := range []string{"暂停", "00:00 / 04:20", "弹幕", "弹幕设置", "弹幕内容", "发送弹幕", "章节要点", "下一章", "连播", "倒序", "清屏", "清晰度：智能", "画面：适应", "字幕：字幕", "倍速：倍速", "稍后再看", "小窗", "隐身模式", "外部播放", "静音", theater, "旋转画面", "全屏"} {
 				r, ok := tt.Find(label)
 				if label == "退出网页全屏" {
+					ok = false
 					for _, node := range tt.AccessAll() {
 						if node.Name == label && node.Bounds.Y > bar.Y {
-							r = node.Bounds
+							r, ok = node.Bounds, true
 						}
 					}
 				}
-				if !ok || r.W <= 0 || r.H <= 0 {
+				if !ok {
+					overflow = append(overflow, label)
+					continue
+				}
+				if r.W <= 0 || r.H <= 0 {
 					t.Errorf("missing %s", label)
 					continue
 				}
@@ -63,13 +128,21 @@ func TestVideoControlBounds(t *testing.T) {
 				}
 				buttons[label] = r
 			}
-			for _, label := range []string{"静音", theater, "旋转画面", "全屏"} {
-				if r := buttons[label]; r.Y+1 < buttons["暂停"].Y || r.Y > buttons["暂停"].Y+1 {
+			for _, label := range []string{"暂停", "静音", "清晰度：智能", "倍速：倍速", "全屏"} {
+				if r, ok := buttons[label]; !ok || r.Y+5 < buttons["暂停"].Y || r.Y > buttons["暂停"].Y+5 {
 					t.Errorf("%s is not on the playback row", label)
 				}
 			}
 			if r, ok := tt.Find("作者主页"); !a.theater && (!ok || r.Y < stage.Y || r.H < r.W) {
 				t.Errorf("author avatar clipped at %+v", r)
+			}
+			if len(overflow) > 0 {
+				openBarMore(t, tt)
+				for _, label := range overflow {
+					if r, ok := tt.Find(label); !ok || r.X < 0 || r.Y < 0 || r.X+r.W > float32(tc.width) || r.Y+r.H > float32(tc.height) {
+						t.Errorf("overflow %s missing or clipped: %+v", label, r)
+					}
+				}
 			}
 			if tc.comments {
 				tt.Move(bar.X+bar.W/2, bar.Y+bar.H/2)
@@ -77,11 +150,11 @@ func TestVideoControlBounds(t *testing.T) {
 				tt.Frame()
 				tt.Advance(time.Second)
 				if err := tt.Click("连播"); err != nil || !a.autoNext {
-					t.Fatalf("wrapped row did not stay clickable: %v", err)
+					t.Fatalf("More menu did not stay clickable: %v", err)
 				}
 			}
-			if tc.width == 1920 && stage.Y+stage.H-bar.Y != 62 {
-				t.Errorf("wide bar height = %v", stage.Y+stage.H-bar.Y)
+			if stage.Y+stage.H-bar.Y != 62 {
+				t.Errorf("bar height = %v", stage.Y+stage.H-bar.Y)
 			}
 		})
 	}
@@ -110,7 +183,7 @@ func TestVideoClockHoldsItsWidth(t *testing.T) {
 			tt.Advance(time.Second)
 			tt.Frame()
 			out := map[string]ui.Rect{}
-			for _, label := range []string{clock, "弹幕", "连播", "倍速：倍速", "全屏"} {
+			for _, label := range []string{clock, "弹幕", "更多播放选项", "倍速：倍速", "全屏"} {
 				r, ok := tt.Find(label)
 				if !ok {
 					t.Fatalf("missing %s in %q", label, tt.Texts())

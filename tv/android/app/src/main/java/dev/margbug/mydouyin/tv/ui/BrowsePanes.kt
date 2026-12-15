@@ -322,13 +322,24 @@ internal fun hongguoColumns(width: Dp, isTv: Boolean, list: Boolean): Int {
     return tabletColumns(width, minWidth, 12.dp)
 }
 
-/** How many columns a channel's grid has: one in YouTube's list view (#758). */
-internal fun feedGridColumns(mode: Mode, width: Dp, inset: Dp, aspect: Aspect, isTv: Boolean, hongguoList: Boolean, youtubeList: Boolean, spacing: Dp): Int = when {
+/**
+ * How many columns a channel's grid has: one in YouTube's list view (#758). A phone's 9:16 grid has three
+ * unless [shortCoversLarge]: Douyin's feed covers are 330 px on their short side, which two columns blew up
+ * past twice their size (#813).
+ */
+internal fun feedGridColumns(
+    mode: Mode, width: Dp, inset: Dp, aspect: Aspect, isTv: Boolean, hongguoList: Boolean, youtubeList: Boolean, spacing: Dp,
+    shortCoversLarge: Boolean = false,
+): Int = when {
     mode == Mode.HONGGUO -> hongguoColumns(width - inset * 2, isTv, hongguoList)
     mode == Mode.YOUTUBE && youtubeList -> 1
     isTv -> if (aspect == Aspect.LANDSCAPE) 4 else 6
+    aspect == Aspect.VERTICAL && !shortCoversLarge && width >= DenseShortGridMinWidth && width < CompactTouchWidth -> 3
     else -> touchGridColumns(width, aspect, spacing)
 }
+
+/** Below this a phone keeps two columns of 9:16 covers: three would leave a title too few characters a line. */
+internal val DenseShortGridMinWidth = 300.dp
 
 internal fun touchGridColumns(availableWidth: Dp, aspect: Aspect, spacing: Dp): Int = when {
     availableWidth < 240.dp -> 1
@@ -463,8 +474,9 @@ private fun GridFeed(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val inset = if (LocalCompactTouch.current) 0.dp else 6.dp
             val list = hongguo && vm.hongguoList
-            val spacing = if (hongguo) 12.dp else 16.dp
-            val columns = feedGridColumns(mode, maxWidth, inset, aspect, isTv, vm.hongguoList, vm.youtubeList, spacing)
+            val columns = feedGridColumns(mode, maxWidth, inset, aspect, isTv, vm.hongguoList, vm.youtubeList, if (hongguo) 12.dp else 16.dp, vm.shortCoversLarge)
+            val dense = !isTv && aspect == Aspect.VERTICAL && columns >= 3 && maxWidth < CompactTouchWidth
+            val spacing = if (hongguo) 12.dp else if (dense) 8.dp else 16.dp
             val grid = rememberLazyGridState()
             if (!isTv && page.hasMore) {
                 LaunchedEffect(grid, key, page.nextCursor, columns, items.size) {
@@ -488,7 +500,7 @@ private fun GridFeed(
                         end = if (compact) 12.dp else inset,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(spacing),
-                    verticalArrangement = Arrangement.spacedBy(if (hongguo) 12.dp else 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (hongguo || dense) 12.dp else 18.dp),
                 ) {
                     itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                         val focusKey = "$key/grid/${card.id}/$i"

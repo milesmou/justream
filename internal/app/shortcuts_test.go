@@ -474,6 +474,53 @@ func TestShortcutSeekStartPlayers(t *testing.T) {
 	}
 }
 
+func TestForwardDoesNotRestartFinishedOrUnloadedPlayer(t *testing.T) {
+	t.Parallel()
+	bp := &biliPlayer{paused: true}
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, bili: &biliApp{player: bp, stack: []*biliPage{{kind: biliPagePlayer}}}})
+	a.mode = modeBili
+	tt := ui.NewTester(func(c *ui.Context) { a.playerKeys(c, false, false) }, 800, 450)
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if !bp.paused || a.fwd.held {
+		t.Fatal("tap before load changed playback")
+	}
+	vp := &fakeHGVideoPlayer{dur: time.Minute, pos: time.Minute}
+	bp.pl.vp, bp.finished = vp, true
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if !bp.paused || !bp.finished || vp.Playing() || vp.Position() != time.Minute {
+		t.Fatalf("tap after completion: paused=%v finished=%v position=%v", bp.paused, bp.finished, vp.Position())
+	}
+}
+
+func TestShortVideoPausedForward(t *testing.T) {
+	t.Parallel()
+	a, tt, s := newPlayingShortVideo(t)
+	a.toggle()
+	tt.KeyDown(ui.KeyRight)
+	tt.Advance(boostHoldDelay)
+	if a.paused || a.rate() != 2 || s.seeking {
+		t.Fatalf("hold: paused=%v rate=%g seeking=%v", a.paused, a.rate(), s.seeking)
+	}
+	tt.KeyUp(ui.KeyRight)
+	tt.Frame()
+	if a.paused || a.rate() != 1.5 || s.seeking {
+		t.Fatalf("release: paused=%v rate=%g seeking=%v", a.paused, a.rate(), s.seeking)
+	}
+	a.toggle()
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if !a.paused || s.seekTarget != 0 || a.indicator.label != "快退" {
+		t.Fatalf("←: paused=%v target=%v indicator=%v", a.paused, s.seekTarget, a.indicator.label)
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if a.paused || s.seekTarget != 5*time.Second {
+		t.Fatalf("tap: paused=%v target=%v", a.paused, s.seekTarget)
+	}
+}
+
 func TestSeekKeysIndicator(t *testing.T) {
 	t.Parallel()
 	a, tt, s := newPlayingShortVideo(t)

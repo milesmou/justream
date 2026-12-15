@@ -1598,6 +1598,9 @@ func (p *streamProxy) register(ctx context.Context, source string, headers map[s
 }
 
 func (p *streamProxy) registerOptions(ctx context.Context, source string, opts StreamOptions, vod bool) (string, func(), error) {
+	if p == localProxy {
+		SyncLoopbackProxy()
+	}
 	return p.registerAt(ctx, "", source, opts, vod)
 }
 

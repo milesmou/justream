@@ -121,6 +121,10 @@ type companionHealth struct {
 func (c *Client) companion() *companion {
 	c.compOnce.Do(func() {
 		tr := &http.Transport{
+			// A switched-off desktop drops the SYN. Without a bound a call
+			// waits out the OS connect timeout before the TV's own engine
+			// can take it (#812).
+			DialContext:         (&net.Dialer{Timeout: companionHealthWait, KeepAlive: 30 * time.Second}).DialContext,
 			MaxIdleConns:        16,
 			MaxIdleConnsPerHost: 16,
 			IdleConnTimeout:     60 * time.Second,

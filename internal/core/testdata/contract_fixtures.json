@@ -515,6 +515,17 @@
       "action": "login"
     }
   },
+  "errorVerifyBody": {
+    "error": {
+      "code": "need_verify",
+      "message": "抖音要求先完成验证",
+      "action": "companion",
+      "verify": {
+        "pageUrl": "https://www.douyin.com/user/self",
+        "probeUrl": "https://www.douyin.com/aweme/v1/web/comment/list/reply/?device_platform=webapp\u0026aid=6383\u0026channel=channel_pc_web\u0026item_id=1\u0026comment_id=2\u0026cut_version=1\u0026cursor=0\u0026count=20\u0026item_type=0"
+      }
+    }
+  },
   "eventRemoteSearch": {
     "type": "remote.search",
     "payload": {
@@ -985,9 +996,22 @@
     "hiddenDouyinChannels": [
       "picks"
     ],
+    "hiddenDouyinPickTabs": [
+      0
+    ],
     "hideDouyinHot": true,
     "tapToPause": "single",
-    "backgroundPlayback": true
+    "backgroundPlayback": true,
+    "douyinPickTabs": [
+      {
+        "value": "",
+        "label": "全部"
+      },
+      {
+        "value": "100000",
+        "label": "公开课"
+      }
+    ]
   },
   "startCoreConfig": {
     "deviceId": "android-tv-uuid",

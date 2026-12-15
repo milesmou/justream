@@ -203,6 +203,7 @@ type hgPlayer struct {
 	dmTotal   int
 	dmLoaded  bool
 	dmLoading bool
+	dmFailed  bool
 	dmGen     int
 	dmList    ui.ListState
 	dmDraft   string // the 弹幕 being written in the bar
@@ -435,6 +436,7 @@ func (hp *hgPlayer) clearDanmaku() {
 	hp.dmHasMore = false
 	hp.dmTotal = 0
 	hp.dmLoaded = false
+	hp.dmFailed = false
 	hp.dmLoading = false
 	hp.dmList = ui.ListState{}
 }
@@ -2174,7 +2176,7 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 		if ep, ok := hp.currentEpisode(); ok {
 			if !hp.dmLoaded {
 				a.hgLoadDanmaku(hp, ep, at.Milliseconds(), "")
-			} else if hp.dmHasMore {
+			} else if hp.dmHasMore && !hp.dmFailed {
 				var maxAt time.Duration
 				if len(hp.danmaku) > 0 {
 					maxAt = hp.danmaku[len(hp.danmaku)-1].At
@@ -2249,6 +2251,7 @@ func (a *app) hgLoadDanmaku(hp *hgPlayer, ep hg.Episode, startMs int64, cursor s
 		return
 	}
 	hp.dmLoading = true
+	hp.dmFailed = false
 	gen, seriesID, epID, svc := hp.dmGen, hp.series.ID, ep.ID, h.svc
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), hgRequestTimeout)
@@ -2261,7 +2264,7 @@ func (a *app) hgLoadDanmaku(hp *hgPlayer, ep hg.Episode, startMs int64, cursor s
 			hp.dmLoading = false
 			hp.dmLoaded = true
 			if err != nil {
-				hp.dmHasMore = false
+				hp.dmFailed = true
 				return
 			}
 			if len(page.Items) > 0 {
@@ -3491,8 +3494,15 @@ func (a *app) hgDanmakuDrawerBody(c *ui.Context, hp *hgPlayer) {
 		}
 	})
 
+	more := func() { a.hgLoadDanmaku(hp, ep, at.Milliseconds(), hp.dmCursor) }
 	if len(hp.danmaku) == 0 {
 		ui.Column(c.Key("hg-dm-empty")).Grow(1).Center().Padding(20).Gap(8).Children(func() {
+			if hp.dmFailed && hasEp {
+				if ui.Button(c.Key("hg-dm-retry"), tl("重试")).Clicked() {
+					more()
+				}
+				return
+			}
 			msg := "本集暂无弹幕"
 			if hp.dmLoading {
 				msg = "正在加载弹幕…"
@@ -3516,15 +3526,16 @@ func (a *app) hgDanmakuDrawerBody(c *ui.Context, hp *hgPlayer) {
 		return fmt.Sprintf("%d:%d", row, d.At.Milliseconds())
 	}
 
+	loadOnListEnd(&hp.dmList, hasEp && hp.dmHasMore && !hp.dmLoading && !hp.dmFailed, more)
 	ui.List(c.Key("hg-dm-list"), &hp.dmList, totalRows, func(row int) {
 		if row == nItems {
 			ui.Row(c.Key("hg-dm-foot")).Padding(10, 14, 18, 14).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				switch {
 				case hp.dmLoading:
 					ui.Text(c, tl("正在加载更多弹幕…")).FontSize(12).TextColor(pal.faint)
-				case hp.dmHasMore && hasEp:
-					if ui.Button(c.Key("hg-dm-more"), tl("加载更多弹幕")).Clicked() {
-						a.hgLoadDanmaku(hp, ep, at.Milliseconds(), hp.dmCursor)
+				case (hp.dmHasMore || hp.dmFailed) && hasEp:
+					if ui.Button(c.Key("hg-dm-more"), tl(onOff(hp.dmFailed, "重试", "加载更多弹幕"))).Clicked() {
+						more()
 					}
 				default:
 					ui.Text(c, tl("点击任意弹幕可跳转到对应时间")).FontSize(11.5).TextColor(pal.faint)

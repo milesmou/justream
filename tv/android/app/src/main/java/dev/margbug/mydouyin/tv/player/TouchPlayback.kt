@@ -32,8 +32,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.margbug.mydouyin.tv.ui.theme.TvIcons
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -80,7 +86,10 @@ import dev.margbug.mydouyin.tv.ui.PillButton
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
 import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
+import dev.margbug.mydouyin.tv.ui.PlaybackQueue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -511,6 +520,72 @@ internal fun swipeStep(dragPx: Float, thresholdPx: Float): Int? = when {
     else -> null
 }
 
+internal const val SHORT_SLIDE_MS = 280
+
+/**
+ * The vertical feed's slide between cards (#792). One player surface stays bound, so the stage itself moves: it
+ * follows the finger with the neighbor card's cover in the gap, and after any one-card step (swipe, key, autoplay)
+ * the new stage slides in from the side it came from. The step is never held back for the animation, so the next
+ * video starts loading the moment the finger lifts.
+ */
+@Stable
+internal class ShortSlide(
+    private val scope: CoroutineScope,
+    private val queue: () -> PlaybackQueue?,
+    /** Whether a step that way lands on another card of the queue, not on an episode or past the end. */
+    private val slidesTo: (Int) -> Boolean,
+) {
+    private val settled = Animatable(0f)
+    private var drag by mutableFloatStateOf(0f)
+    private var shownIndex = -1
+    private var shownCard: Any? = null
+
+    /** The stage's height in px, the distance of one card. */
+    var height = 0f
+
+    /** The stage's vertical offset in px, negative is up. Read it in layout, not composition. */
+    val offset: Float get() = settled.value + drag
+    val moving by derivedStateOf { offset != 0f }
+
+    fun dragTo(dy: Float) {
+        drag = if (slidesTo(if (dy < 0) 1 else -1)) dy.coerceIn(-height, height) else dy * RUBBER_BAND
+    }
+
+    /** Ends a drag: [dir] steps (and the new card slides in) or, when null, the stage settles back. */
+    fun release(dir: Int?, step: (Int) -> Unit) {
+        scope.launch {
+            settled.snapTo(offset)
+            drag = 0f
+            if (dir != null) step(dir)
+            if (!follow()) settled.animateTo(0f, tween(SHORT_SLIDE_MS, easing = FastOutSlowInEasing))
+        }
+    }
+
+    /** Slides the new card in after a one-card step; another change of card (a new list) lands at once. */
+    suspend fun follow(): Boolean {
+        val q = queue()
+        val index = q?.index ?: -1
+        val card = q?.current
+        if (index == shownIndex && card === shownCard) return false
+        val wasShown = shownCard != null
+        val d = if (q != null && q.cards.getOrNull(shownIndex) === shownCard) index - shownIndex else 0
+        shownIndex = index
+        shownCard = card
+        if (!wasShown) return false
+        if (abs(d) != 1) {
+            settled.snapTo(0f)
+            return true
+        }
+        settled.snapTo((settled.value + d * height).coerceIn(-height, height))
+        settled.animateTo(0f, tween(SHORT_SLIDE_MS, easing = FastOutSlowInEasing))
+        return true
+    }
+
+    private companion object {
+        const val RUBBER_BAND = 0.3f
+    }
+}
+
 internal fun stageSeekTarget(startMs: Long, durationMs: Long, width: Int, dx: Float): Long {
     val spanMs = minOf(durationMs, 60_000L)
     return (startMs + (dx / width.coerceAtLeast(1) * spanMs).roundToLong()).coerceIn(0L, durationMs)
@@ -529,6 +604,8 @@ internal fun TouchStageGestures(
     onStep: (Int) -> Unit,
     onSeek: (Long) -> Unit = pb::seekTo,
     acceptsDown: (PointerType) -> Boolean = { true },
+    /** The vertical feed's stage, moved by a vertical drag (#792). */
+    slide: ShortSlide? = null,
     content: @Composable () -> Unit = {},
 ) {
     val sessionId = pb.session?.sessionId
@@ -548,11 +625,14 @@ internal fun TouchStageGestures(
             if (abs(delta.y) >= abs(delta.x)) {
                 if (!shortFeed && !live) return@awaitEachGesture
                 var dy = delta.y
+                slide?.dragTo(dy)
                 val released = drag(first.id) {
                     dy = it.position.y - down.position.y
+                    slide?.dragTo(dy)
                     it.consume()
                 }
-                if (released) swipeStep(dy, 40.dp.toPx())?.let(step)
+                val dir = if (released) swipeStep(dy, 40.dp.toPx()) else null
+                if (slide != null) slide.release(dir, step) else dir?.let(step)
                 return@awaitEachGesture
             }
             if (live || pb.switching || pb.session?.isLive != false) return@awaitEachGesture

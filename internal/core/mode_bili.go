@@ -904,7 +904,7 @@ func (b *biliMode) Detail(ctx context.Context, q DetailQuery) (Detail, error) {
 		return Detail{}, err
 	}
 	d := Detail{
-		Card: b.videoCard(v.Video), Description: v.Desc,
+		Card: b.videoCard(v.Video), Description: biliDescription(v.Desc),
 		Routes:        []Route{{ID: biliRouteParts, Name: "选集", Episodes: biliPartEpisodes(v)}},
 		ResumeRouteID: biliRouteParts, CanCollect: true, CanFollow: v.Owner.MID > 0,
 	}
@@ -1336,6 +1336,7 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 	wg.Wait()
 
 	s.ID, s.Title, s.Author, s.AuthorID = req.ID, d.Title, d.Owner.Name, adaptID(d.Owner.MID)
+	s.Description = biliDescription(d.Desc)
 	s.AuthorAvatar = b.e.ImageURL(ModeBili, bili.NormalizeImageURL(d.Owner.Avatar))
 	s.Cover = b.e.ImageURL(ModeBili, bili.NormalizeImageURL(d.Cover))
 	if len(d.Pages) > 1 {
@@ -1381,6 +1382,14 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 		CommentCount: d.Stat.Reply,
 	}
 	return s, nil
+}
+
+// Bili shows "-" for a video posted without a description.
+func biliDescription(desc string) string {
+	if desc == "-" {
+		return ""
+	}
+	return desc
 }
 
 func biliDanmakuEndpoint(id string, ep int) string {

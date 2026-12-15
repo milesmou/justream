@@ -878,6 +878,34 @@ func TestSettingsDecoupledHongguoMyTVAndCoexistingShortAccounts(t *testing.T) {
 	}
 }
 
+func TestSettingsTrayHints(t *testing.T) {
+	defer setUILang("")
+	for _, lang := range []string{"", langEnglish} {
+		setUILang(lang)
+		a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
+		a.openSettings(settingsLook)
+		a.settingsQuery = "托盘"
+		tt := newTester(a)
+		tt.Frame()
+		for _, note := range []string{
+			"关窗后应用留在托盘，默认暂停播放。点击托盘图标恢复窗口，右键可退出",
+			"最小化时可按设置暂停或打开小窗。缩到托盘后，任务栏图标会隐藏，第三方 Dock 也可能不再显示窗口",
+			"适合听音乐。关闭或最小化到托盘后继续在后台播放，不会自动暂停或打开小窗",
+		} {
+			want := note
+			if lang == langEnglish {
+				want = enText[note]
+				if want == "" || hasHan(want) {
+					t.Fatalf("missing English translation for %q", note)
+				}
+			}
+			if !tt.HasText(want) {
+				t.Errorf("language %q missing tray hint %q in %q", lang, want, tt.Texts())
+			}
+		}
+	}
+}
+
 // Typing into the sidebar global search box finds matching rows across all
 // modes and global pages with source breadcrumbs, and clicking a nav tab clears search.
 func TestSettingsGlobalSearch(t *testing.T) {

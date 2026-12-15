@@ -1082,16 +1082,23 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 			case bw.fwd.boosted:
 				bw.fwd.boosted = false
 				bw.applyRate()
-			case bp != nil && bp.pl.vp != nil:
+			case bp != nil && bp.pl.vp != nil && !bp.finished:
+				paused := bp.paused
 				a.biliSeek(bp, bp.currentPos()+5*time.Second)
+				if paused {
+					a.biliTogglePlayFor(bp)
+				}
 				bw.indicate("快进", "+5秒")
 			}
 			bw.fwd.held = false
 			bw.fwd.downAt = time.Time{}
-		} else if !bw.fwd.boosted && !blocked && bp != nil && bp.pl.vp != nil {
+		} else if !bw.fwd.boosted && !blocked && bp != nil && bp.pl.vp != nil && !bp.finished {
 			if left := bw.fwd.downAt.Add(boostHoldDelay).Sub(c.Now()); left <= 0 {
 				bw.fwd.boosted = true
 				bw.applyRate()
+				if bp.paused {
+					a.biliTogglePlayFor(bp)
+				}
 			} else {
 				c.After(left)
 			}
@@ -1214,11 +1221,6 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 		}
 		forward := func() {
 			if !c.ShortcutRepeated() && !bw.fwd.held {
-				if bp.paused {
-					a.biliSeek(bp, bp.currentPos()+5*time.Second)
-					bw.indicate("快进", "+5秒")
-					return
-				}
 				bw.fwd.held = true
 				bw.fwd.downAt = c.Now()
 				c.After(boostHoldDelay)

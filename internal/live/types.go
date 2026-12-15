@@ -86,6 +86,25 @@ type RoomStatus struct {
 	CheckedAt  time.Time `json:"checkedAt"`
 }
 
+// FollowSync is what came of asking one platform's account for the rooms it
+// follows.
+type FollowSync int
+
+const (
+	FollowSignedOut   FollowSync = iota // no account signed in: nothing asked
+	FollowSynced                        // Rooms are the followed rooms on air now
+	FollowUnsupported                   // signed in, but the follow list can't be read
+	FollowFailed                        // the request failed: Err says why
+)
+
+// AccountFollows is one platform's answer to which followed rooms are live.
+type AccountFollows struct {
+	Platform Platform
+	Sync     FollowSync
+	Rooms    []RoomStatus
+	Err      error
+}
+
 type Quality struct {
 	ID      string `json:"id"`
 	Label   string `json:"label"`

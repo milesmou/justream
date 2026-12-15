@@ -256,6 +256,9 @@ data class ChannelsResponse(
 @Serializable
 data class FilterOption(val value: String, val label: String)
 
+/** The Picks feed represents 全部 with an empty filter value, settings with ID 0. */
+val FilterOption.pickId: Int get() = value.ifEmpty { "0" }.toInt()
+
 @Serializable
 data class FilterGroup(val key: String, val label: String, val options: List<FilterOption> = emptyList())
 
@@ -434,6 +437,8 @@ data class PlaySession(
     val authorId: String = "",
     val authorAvatar: String = "",
     val cover: String = "",
+    /** The uploader's description (Bili videos, #811). */
+    val description: String = "",
     val isLive: Boolean = false,
     val isVertical: Boolean = false,
     val aspectRatio: Float = 16f / 9f,
@@ -792,6 +797,8 @@ data class TvSettings(
     val allowAdSources: Boolean = false,
     /** 抖音 tabs, by channel id, left out of its top bar; one always stays (#753). */
     val hiddenDouyinChannels: List<String> = emptyList(),
+    val hiddenDouyinPickTabs: List<Int> = emptyList(),
+    val douyinPickTabs: List<FilterOption> = emptyList(),
     /** 抖音's search shows no 热搜 (#753). */
     val hideDouyinHot: Boolean = false,
     @SerialName("autoNext") val autoplayNext: Boolean = true,
@@ -942,7 +949,20 @@ data class WebDavPatch(
 data class WebDavResult(val logins: Int = 0)
 
 @Serializable
-data class ErrorDetail(val code: String = "", val message: String = "", val action: ErrorAction = ErrorAction.NONE)
+data class ErrorDetail(
+    val code: String = "",
+    val message: String = "",
+    val action: ErrorAction = ErrorAction.NONE,
+    /** With code `need_verify`: a verification this device can show itself (#761). */
+    val verify: VerifyChallenge? = null,
+)
+
+/**
+ * A read the platform held back for its verification (internal/core/errors.go VerifyChallenge): show [pageUrl],
+ * fetch [probeUrl] from it until the answer is no longer held back, then `POST /auth/{mode}/verified` and retry.
+ */
+@Serializable
+data class VerifyChallenge(val pageUrl: String = "", val probeUrl: String = "")
 
 @Serializable
 data class ErrorBody(val error: ErrorDetail = ErrorDetail())

@@ -1584,9 +1584,15 @@ func TestBiliPhase3DynamicMineSpacePGCAndLive(t *testing.T) {
 	waitUntil(t, a, tt, "live stream + WS events arrived", func() bool {
 		return a.bili.live != nil && a.bili.live.pl.vp != nil && a.bili.live.wsOnline && tt.HasText("实时弹幕到达") && tt.HasText("给主播加鸡腿")
 	})
-	a.bili.live.chatDraft = "主播666"
+	lp := a.bili.live
+	n := len(lp.messages)
+	lp.chatDraft = "主播666"
 	a.biliSendLiveChat(a.bili.live)
-	waitUntil(t, a, tt, "live chat sent", func() bool { return tt.HasText("主播666") })
+	a.biliHandleLiveEvent(lp, bili.LiveEvent{Kind: bili.LiveEventDanmaku, User: "我", Text: "主播666"})
+	waitUntil(t, a, tt, "live chat sent", func() bool { return !lp.chatSending && lp.chatDraft == "" })
+	if len(lp.messages) != n+1 || !tt.HasText("主播666") {
+		t.Fatalf("push before receipt: %v", lp.messages[n:])
+	}
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -1597,6 +1603,58 @@ func TestBiliPhase3DynamicMineSpacePGCAndLive(t *testing.T) {
 	defer mu.Unlock()
 	if !wsClosed || sentLiveMsg != "主播666" {
 		t.Fatalf("expected WS closed and chat sent: wsClosed=%v msg=%q", wsClosed, sentLiveMsg)
+	}
+}
+
+func TestBiliMovieRedirectPlaysChineseEdition(t *testing.T) {
+	const epID, cid = 8709645, 44305089213
+	v := bili.Video{BVID: "BV1gnCizmEBU", Title: "【波斯王子：时之刃】中文版"}
+	svc := &stubBiliService{
+		detailFn: func(context.Context, string) (bili.VideoDetail, error) {
+			return bili.VideoDetail{Video: bili.Video{BVID: v.BVID, EPID: epID, CID: cid}}, nil
+		},
+		pgcDetailFn: func(_ context.Context, _, ep int64) (bili.PGCSeason, error) {
+			if ep != epID {
+				t.Errorf("season lookup ep%d", ep)
+			}
+			return bili.PGCSeason{SeasonID: 373526, Episodes: []bili.PGCEpisode{
+				{EPID: 8709643, CID: 44305089102, Title: "原版"},
+				{EPID: epID, CID: cid, Title: "中文版", BVID: v.BVID},
+			}}, nil
+		},
+	}
+	a, tt, _ := newBiliTestApp(t, svc)
+	a.switchMode(modeBili)
+	a.biliOpenVideo(v)
+	bp := a.bili.player
+	waitUntil(t, a, tt, "movie opened", func() bool { return bp.pl.vp != nil || bp.errMsg != "" })
+	if bp.pgc == nil || bp.pgcEpIdx != 1 || bp.pb.CID != cid || bp.pb.URL != "https://cdn.example/pgc.mp4" {
+		t.Fatalf("episode index %d, cid %d, error %q", bp.pgcEpIdx, bp.pb.CID, bp.errMsg)
+	}
+}
+
+func TestBiliMovieRetryIgnoresArchiveCID(t *testing.T) {
+	var calls atomic.Int32
+	svc := &stubBiliService{
+		detailFn: func(context.Context, string) (bili.VideoDetail, error) {
+			return bili.VideoDetail{Video: bili.Video{EPID: 42}}, nil
+		},
+		pgcDetailFn: func(context.Context, int64, int64) (bili.PGCSeason, error) {
+			if calls.Add(1) == 1 {
+				return bili.PGCSeason{}, errors.New("剧集加载失败")
+			}
+			return bili.PGCSeason{Episodes: []bili.PGCEpisode{{EPID: 42, CID: 99}}}, nil
+		},
+	}
+	a, tt, _ := newBiliTestApp(t, svc)
+	a.switchMode(modeBili)
+	a.biliOpenVideo(bili.Video{BVID: "BV1gnCizmEBU", CID: 11})
+	bp := a.bili.player
+	waitUntil(t, a, tt, "episode retry", func() bool { return tt.HasText("剧集加载失败") })
+	click(t, tt, "重试")
+	waitUntil(t, a, tt, "episode playing", func() bool { return bp.pl.vp != nil })
+	if bp.pb.CID != 99 || calls.Load() != 2 {
+		t.Fatalf("retry played cid%d after %d lookups", bp.pb.CID, calls.Load())
 	}
 }
 
@@ -2039,9 +2097,15 @@ func TestBiliWatchPlayerFillsHeight(t *testing.T) {
 // and collapses to one column when very narrow (#517).
 func TestBiliRankTwoColumns(t *testing.T) {
 	t.Parallel()
+	const cover = "https://i0.hdslb.com/bfs/archive/rank.jpg"
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 672, 378))); err != nil {
+		t.Fatal(err)
+	}
 	svc := &stubBiliService{rankingFn: func(context.Context, int) ([]bili.Video, error) {
-		return []bili.Video{{AID: 1, BVID: "BV1rk0000001", Title: "榜一的视频"}, {AID: 2, BVID: "BV1rk0000002", Title: "榜二的视频"}}, nil
+		return []bili.Video{{AID: 1, BVID: "BV1rk0000001", Title: "榜一的视频", Cover: cover}, {AID: 2, BVID: "BV1rk0000002", Title: "榜二的视频"}}, nil
 	}}
+	svc.fetchImageFn = func(string) ([]byte, error) { return buf.Bytes(), nil }
 	a, tt, _ := newBiliTestApp(t, svc)
 	a.switchMode(modeBili)
 	a.biliSelectRoot(biliRootRank)
@@ -2054,6 +2118,17 @@ func TestBiliRankTwoColumns(t *testing.T) {
 		tt.SetSize(c.w, 800)
 		tt.Frame()
 		tt.Frame()
+		waitUntil(t, a, tt, "rank cover decoded", func() bool {
+			for key, p := range a.bili.img.m {
+				if strings.HasPrefix(key, cover) && p.bmp != nil {
+					if w, _ := p.bmp.Size(); w != coverEdge || key != bili.ResizeImageURL(cover, 672, 378) {
+						t.Fatalf("rank cover %s decoded at %d px", key, w)
+					}
+					return true
+				}
+			}
+			return false
+		})
 		one, ok1 := tt.Access("榜一的视频")
 		two, ok2 := tt.Access("榜二的视频")
 		if !ok1 || !ok2 {

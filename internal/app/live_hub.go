@@ -224,6 +224,7 @@ type liveService interface {
 	ConnectDanmaku(ctx context.Context, platform livepkg.Platform, roomID string, onMsg func(livepkg.DanmakuMsg)) error
 	CanSendDanmaku(platform livepkg.Platform) bool
 	SendDanmaku(ctx context.Context, platform livepkg.Platform, roomID, text string) (livepkg.DanmakuMsg, error)
+	AccountFollows(ctx context.Context) []livepkg.AccountFollows
 }
 
 // liveApp holds all runtime state for MyLive (modeLive).
@@ -316,6 +317,7 @@ type liveApp struct {
 
 	// Live status polling
 	statuses      map[string]livepkg.RoomStatus
+	account       liveAccountFollows // live_account_follows.go
 	checking      bool
 	checkGen      int
 	lastCheckAt   time.Time
@@ -599,7 +601,7 @@ func (a *app) liveEnsureActiveLoaded() {
 	l.modeSuspended = false
 	if !l.initialLoaded {
 		l.initialLoaded = true
-		if len(l.follows.List()) > 0 {
+		if a.liveWantsStatusPoll(l) {
 			a.liveRefreshStatuses()
 		}
 	}
@@ -844,6 +846,14 @@ func (l *liveApp) service() liveService {
 	return nil
 }
 
+// liveWantsStatusPoll: there are subscriptions to check, or a signed-in
+// account whose followed rooms on air the list shows.
+func (a *app) liveWantsStatusPoll(l *liveApp) bool {
+	return l.follows != nil && len(l.follows.List()) > 0 || a.liveLoggedInCount(l) > 0
+}
+
+// liveRefreshStatuses checks the subscriptions' rooms and asks each
+// signed-in account which rooms it follows are on air (#767).
 func (a *app) liveRefreshStatuses() {
 	l := a.ensureLive()
 	svc := l.service()
@@ -851,17 +861,19 @@ func (a *app) liveRefreshStatuses() {
 		return
 	}
 	channels := l.follows.List()
-	if len(channels) == 0 {
-		l.lastCheckAt = a.clockNow()
-		return
-	}
 	l.checking = true
 	l.checkGen++
 	gen := l.checkGen
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		res := svc.CheckStatuses(ctx, channels)
+		var res map[string]livepkg.RoomStatus
+		var wg sync.WaitGroup
+		if len(channels) > 0 {
+			wg.Go(func() { res = svc.CheckStatuses(ctx, channels) })
+		}
+		followed := svc.AccountFollows(ctx)
+		wg.Wait()
 		cancel()
 		a.post(func() {
 			if a.ml != l || l.checkGen != gen {
@@ -876,6 +888,7 @@ func (a *app) liveRefreshStatuses() {
 			for k, st := range res {
 				l.statuses[k] = st
 			}
+			l.account.update(followed, groups, l.statuses)
 			// Enrich unlocked channel remarks and auto-matched groups when fresh metadata arrives.
 			for _, ch := range l.follows.List() {
 				st, ok := l.roomStatus(ch)
@@ -1453,7 +1466,7 @@ func (l *liveApp) filteredChannels() []livepkg.Channel {
 	if l == nil || l.follows == nil {
 		return nil
 	}
-	all := l.follows.List()
+	all := append(l.follows.List(), l.accountChannels()...)
 	origIdx := make(map[string]int, len(all))
 	for i, ch := range all {
 		origIdx[ch.ID] = i
@@ -1515,7 +1528,7 @@ func (l *liveApp) liveCounts() (liveNow, total int) {
 	if l == nil || l.follows == nil {
 		return 0, 0
 	}
-	for _, ch := range l.follows.List() {
+	for _, ch := range append(l.follows.List(), l.accountChannels()...) {
 		if !livepkg.IsLivePlatform(ch.Platform) {
 			continue
 		}
@@ -1752,7 +1765,7 @@ func (a *app) liveSidebar(c *ui.Context, l *liveApp) {
 
 				refBtn := ui.ButtonBase(c.Key("live-refresh-btn")).Size(24, 24).Radius(6).Center().
 					FocusRing(false).Disabled(l.checking).Background(pal.pillBg).Border(1, pal.pillBorder).
-					Label(tl("刷新开播状态")).Tooltip(tl("立即刷新全部关注主播开播状态 (F5)"))
+					Label(tl("刷新开播状态")).Tooltip(tl("刷新订阅的开播状态，并读取已登录账号关注的开播主播 (F5)"))
 				refBtn.Children(func() {
 					ui.Icon(c, iconRefresh).Size(12, 12).TextColor(onOff(l.checking, pal.accent, pal.muted))
 				})
@@ -1782,6 +1795,7 @@ func (a *app) liveSidebar(c *ui.Context, l *liveApp) {
 		if l.discoverOpen {
 			a.liveDiscoverShelf(c, l)
 		} else {
+			a.liveAccountNotices(c, l)
 			channels := l.filteredChannels()
 			if len(channels) == 0 {
 				ui.Column(c.Key("live-chan-empty")).Grow(1).Center().Padding(20).Gap(8).Children(func() {
@@ -1789,8 +1803,7 @@ func (a *app) liveSidebar(c *ui.Context, l *liveApp) {
 					if activeFilterKw == "" && !livepkg.IsDirectLinkOrCommand(l.rawInput) {
 						activeFilterKw = strings.TrimSpace(l.rawInput)
 					}
-					emptyTitle := "还没有关注主播"
-					emptySub := "在上方输入主播/游戏名直接搜索全网直播，或粘贴直播间链接即可开看"
+					emptyTitle, emptySub := a.liveEmptyFollowsText(l)
 					if l.onlyLive {
 						emptyTitle = "暂无正在开播的主播"
 						emptySub = "点击上方「仅看开播」可查看全部已关注主播"
@@ -2126,7 +2139,10 @@ func (a *app) liveChannelRow(c *ui.Context, l *liveApp, ch livepkg.Channel) {
 					sub = "#" + ch.RoomID
 				}
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					if ch.Group != "" && ch.Group != "全部" {
+					if ch.FromAccount {
+						ui.Text(c, tl("账号关注")).FontSize(10.5).FontWeight(600).TextColor(pal.accent).SingleLine().Shrink(0)
+						ui.Text(c, "·").FontSize(10.5).TextColor(pal.faint)
+					} else if ch.Group != "" && ch.Group != "全部" {
 						ui.Text(c, tl(ch.Group)).FontSize(10.5).TextColor(pal.faint).SingleLine()
 						ui.Text(c, "·").FontSize(10.5).TextColor(pal.faint)
 					}
@@ -2138,7 +2154,12 @@ func (a *app) liveChannelRow(c *ui.Context, l *liveApp, ch livepkg.Channel) {
 			a.livePlayChannelInSlot(l.targetPlaySlot(), ch)
 		}
 
-		if hovered {
+		if hovered && ch.FromAccount {
+			liveIconActionBtn(c, "chan-sub:"+ch.ID, iconPlus, "订阅到本地列表", false, func() {
+				a.liveSubscribeSearchRoom(livepkg.SearchRoom{Platform: ch.Platform, RoomID: ch.RoomID,
+					Title: st.Title, Anchor: st.Anchor, Category: st.Category, Cover: st.Cover, Avatar: st.Avatar, State: st.State})
+			})
+		} else if hovered {
 			ui.Row(c.Key("chan-acts:" + ch.ID)).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
 				pinLbl := onOff(ch.Pinned, "取消置顶", "置顶")
 				if liveIconActionBtn(c, "chan-pin:"+ch.ID, onOff(ch.Pinned, iconPinFilled, iconPin), pinLbl, ch.Pinned, func() {

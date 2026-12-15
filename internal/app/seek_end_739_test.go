@@ -63,7 +63,10 @@ func TestTailSeeksEndTheEpisode(t *testing.T) {
 		for m, md := range modes {
 			a.mode = m
 			*md.paused() = paused
-			for range 3 { // tapped as fast as the seeks go
+			for i := range 3 { // the second tap is now during playback
+				if i == 1 && paused && (*md.paused() || !md.vp.Playing() || md.finished() || md.vp.Position() != dur-time.Second) {
+					t.Errorf("mode %v: first paused tap should resume at the last second, playing=%v finished=%v pos=%v", m, md.vp.Playing(), md.finished(), md.vp.Position())
+				}
 				tt.Key(0, ui.KeyRight)
 				tt.Frame()
 				md.tick()
@@ -71,10 +74,7 @@ func TestTailSeeksEndTheEpisode(t *testing.T) {
 			for range 5 { // and then let it play on: the picture stands at the last seek
 				md.tick()
 			}
-			switch {
-			case paused && (md.finished() || md.vp.Position() != dur-time.Second):
-				t.Errorf("mode %v paused: finished %v at %v; want it held a second before the end", m, md.finished(), md.vp.Position())
-			case !paused && !md.finished():
+			if !md.finished() {
 				t.Errorf("mode %v: still playing at %v after → ran into the end; seeks %v", m, md.vp.Position(), md.vp.seeks)
 			}
 		}

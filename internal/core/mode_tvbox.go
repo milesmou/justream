@@ -42,6 +42,9 @@ const (
 	tvboxSearchPrefix = "search:"
 
 	tvboxNeedCompanion = "该片源需要电脑端伴侣的安卓源引擎：在电脑上打开聚合视频的客厅伴侣服务并与电视配对后再试"
+	// tvboxCompanionOffline is tvboxNeedCompanion once a desktop is paired:
+	// pairing again would not help while it is switched off (#812).
+	tvboxCompanionOffline = "该片源需要电脑端伴侣的安卓源引擎，但已配对的电脑现在不在线：开机并打开聚合视频的客厅伴侣服务后再试"
 	// codeNeedLocalT3 is need_companion for sites the device's own DEX
 	// engine could run, while the user has not turned it on.
 	codeNeedLocalT3 = "need_local_t3"
@@ -312,6 +315,8 @@ func (t *tvboxMode) engineError(sites []tvbox.Site, skippedDex int, search bool)
 	e := ErrNeedCompanion(tvboxNeedCompanion)
 	if search {
 		e = t.needSearchEngineErr()
+	} else if t.isPaired() && t.e.companion() == nil {
+		e = ErrNeedCompanion(tvboxCompanionOffline)
 	}
 	// Android can run these JARs itself once the user opts in (#747): say
 	// so in the code, so the app can offer it next to pairing.

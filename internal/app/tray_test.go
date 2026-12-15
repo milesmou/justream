@@ -357,6 +357,59 @@ func TestMinimizeToTrayFollowsBlurAction(t *testing.T) {
 	}
 }
 
+func TestExternalTrayRestore(t *testing.T) {
+	factory, _ := fakeTrayFactory()
+	a := withRoots(&app{pages: []*page{stub("推荐", 2)}, newTray: factory})
+	newTester(a).Frame()
+	a.minimizeToTray, a.blurAction = true, blurPause
+	a.minimizedToTray()
+	a.cameBack() // Dock activated the window without a tray click
+	if a.inTray || a.tray != nil || a.paused {
+		t.Fatal("external restore left tray or pause active")
+	}
+	a.leftApp()
+	if !a.paused {
+		t.Fatal("switching away again did not pause")
+	}
+}
+
+func TestPauseOnOpenWhileAway(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		tray, keep, want bool
+	}{
+		{"blur", false, false, true}, {"tray", true, false, true}, {"keep playing", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			factory, _ := fakeTrayFactory()
+			hp := &hgPlayer{}
+			a := withRoots(&app{
+				pages: []*page{stub("推荐", 2)}, mode: modeHongguo, newTray: factory,
+				hg: &hgApp{player: hp, stack: []*hgPage{{kind: hgPagePlayer}}},
+			})
+			a.minimizeToTray, a.trayKeepsPlaying, a.blurAction = tc.tray, tc.keep, blurPause
+			pause := a.pauseOnOpen()
+			if tc.tray {
+				a.minimizedToTray()
+			}
+			a.leftApp()
+			vp := &fakeHGVideoPlayer{}
+			hp.pl.vp = vp
+			hp.paused = pause()
+			if hp.paused != tc.want {
+				t.Fatalf("opened paused=%v, want %v", hp.paused, tc.want)
+			}
+			a.cameBack()
+			if tc.want && !vp.Playing() {
+				t.Fatal("focus did not resume the newly opened episode")
+			}
+			if pause() {
+				t.Fatal("stream opening after return still paused")
+			}
+		})
+	}
+}
+
 // #785: closing to the tray is not leaving the app: it pauses, opens no
 // 小窗 and plays nothing on as the window comes back, whatever 切走窗口时.
 func TestCloseToTrayIgnoresBlurAction(t *testing.T) {

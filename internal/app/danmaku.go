@@ -2084,7 +2084,7 @@ func (a *app) danmakuLayer(c *ui.Context, key string, moving bool, fly func(w, h
 // danmakuSettingsButton draws the compact gear trigger beside the 弹幕 chip
 // and rises a popover to tune speed, size, weight, stroke, opacity, and area live.
 func (a *app) danmakuSettingsButton(c *ui.Context, key string, open *bool, onOpen func()) {
-	b := iconButton(c.Key(key), iconSettings, 14, onOff(*open, vid.accent, ui.RGBA(255, 255, 255, 0.78)), "弹幕设置")
+	b := iconButton(c.Key(key), iconSettings, 14, onOff(*open, vid.accent, ui.RGBA(255, 255, 255, 0.78)), "弹幕设置").Tooltip(tl("弹幕设置"))
 	if b.Clicked() {
 		*open = !*open
 		if *open && onOpen != nil {

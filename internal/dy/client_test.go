@@ -583,8 +583,16 @@ func TestVerifyHeldBack(t *testing.T) {
 
 	c.ResetReplyPage()
 	w.replies, w.scripts = []string{`{"http":200,"text":"","verify":true}`}, nil
-	if _, err := c.Replies("1", "2")(); !errors.Is(err, ErrVerify) || len(w.scripts) != 1 {
+	_, err = c.Replies("1", "2")()
+	if !errors.Is(err, ErrVerify) || len(w.scripts) != 1 {
 		t.Fatalf("held back in the page too: %v, the page asked %d times", err, len(w.scripts))
+	}
+	// The app passes the verification by asking that same read from a page
+	// the user can see (#761).
+	ve, ok := errors.AsType[*VerifyError](err)
+	if !ok || !strings.HasPrefix(ve.URL, "https://www.douyin.com/aweme/v1/web/comment/list/reply/?device_platform=webapp&aid=6383&") ||
+		!strings.Contains(ve.URL, "item_id=1&comment_id=2&") {
+		t.Fatalf("held-back reply names %+v, want the reply read as the page asks it", ve)
 	}
 }
 

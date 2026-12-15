@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -64,12 +65,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.margbug.mydouyin.tv.R
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.TvUpdate
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.core.WebLoginSite
+import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.player.DANMAKU_LINES
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.player.danmakuLinesLabel
@@ -168,6 +171,7 @@ internal fun PhoneSettingsScreen(vm: AppViewModel) {
 
     var danmakuExpanded by rememberSaveable { mutableStateOf(false) }
     var visibilityExpanded by rememberSaveable { mutableStateOf(false) }
+    var picksExpanded by rememberSaveable { mutableStateOf(false) }
 
     fun set(transform: (TvSettings) -> TvSettings) = vm.updateSettings(transform)
 
@@ -626,6 +630,17 @@ internal fun PhoneSettingsScreen(vm: AppViewModel) {
                         onCheckedChange = { checked -> set { it.copy(skipLive = checked) } },
                     )
                 }
+                if (vis.showShortVideoQuality) {
+                    PhoneHairlineDivider()
+                    SettingsValueRow(
+                        icon = PhoneIcons.Grid,
+                        iconTint = Color(0xFFFE2C55),
+                        title = "短视频封面大小",
+                        subtitle = "手机上浏览抖音等竖版视频列表时",
+                        value = if (vm.shortCoversLarge) "大图（2 列）" else "紧凑（3 列）",
+                        onClick = vm::toggleShortCoversSize,
+                    )
+                }
                 if (vis.showDouyinOptions) {
                     LaunchedEffect(Unit) { vm.loadDouyinChannelCatalog() }
                     PhoneHairlineDivider()
@@ -645,6 +660,36 @@ internal fun PhoneSettingsScreen(vm: AppViewModel) {
                             checked = tab.id !in s.hiddenDouyinChannels,
                             onCheckedChange = { vm.toggleDouyinChannel(tab.id) },
                         )
+                    }
+                    if (s.douyinPickTabs.isNotEmpty()) {
+                        PhoneHairlineDivider()
+                        SettingsValueRow(
+                            icon = PhoneIcons.Star,
+                            iconTint = Color(0xFFFE2C55),
+                            title = stringResource(R.string.pick_tabs_manage),
+                            value = stringResource(if (picksExpanded) R.string.pick_tabs_collapse else R.string.pick_tabs_expand),
+                            onClick = { picksExpanded = !picksExpanded },
+                        )
+                        if (picksExpanded) {
+                            PhoneHairlineDivider()
+                            SettingsValueRow(
+                                icon = PhoneIcons.Star,
+                                iconTint = Color(0xFFFE2C55),
+                                title = stringResource(R.string.pick_tabs_reset),
+                                value = "",
+                                onClick = { set { it.copy(hiddenDouyinPickTabs = emptyList()) } },
+                            )
+                            s.douyinPickTabs.forEach { tab ->
+                                PhoneHairlineDivider()
+                                SettingsSwitchRow(
+                                    icon = PhoneIcons.Star,
+                                    iconTint = Color(0xFFFE2C55),
+                                    title = tab.label,
+                                    checked = tab.pickId !in s.hiddenDouyinPickTabs,
+                                    onCheckedChange = { vm.toggleDouyinPickTab(tab.pickId) },
+                                )
+                            }
+                        }
                     }
                 }
                 if (vis.showTikTokRegion) {

@@ -128,12 +128,12 @@ func ClassifyError(err error) ErrorInfo {
 			CanResetDevice: true,
 		}
 	case isGatewayErr:
-		msg := "匿名访问受限，可尝试重置设备或配置签名服务"
+		msg := "播放网关返回空响应，请稍后重试"
 		if logID := gw.LastLogID(); logID != "" {
-			msg = "匿名访问受限（播放网关返回空响应，logid: " + logID + "），可尝试重置设备或配置签名服务"
+			msg = "播放网关返回空响应，请稍后重试（logid: " + logID + "）"
 		}
 		return ErrorInfo{
-			Kind:            ErrKindAnonymousLimited,
+			Kind:            ErrKindNetwork,
 			Message:         msg,
 			Retryable:       true,
 			CanResetDevice:  true,

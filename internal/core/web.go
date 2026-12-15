@@ -99,6 +99,21 @@ func (w *brokerWeb) run(ctx context.Context, op, js string) (WebResult, error) {
 	return r, err
 }
 
+// dyPageHere tells whether a Douyin page read runs in this device's own
+// WebView, as brokerWeb.run picks it: a login made here, or no desktop
+// paired at all. Only then can a verification passed here help.
+func (e *env) dyPageHere() bool {
+	if e.bridge == nil || !e.bridge.Connected() {
+		return false
+	}
+	if slices.ContainsFunc(e.seedCookies("douyin", webHome["douyin"]), func(c dy.Cookie) bool {
+		return c.Name == "sessionid" && c.LocalWeb
+	}) {
+		return true
+	}
+	return e.companion() == nil && (e.paired == nil || !e.paired())
+}
+
 // Read the current profile for each local call: an import or account switch
 // can replace it while the broker and the Android page are both still alive.
 func (e *env) seedCookies(platform, page string) []dy.Cookie {

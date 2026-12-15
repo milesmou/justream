@@ -3,33 +3,55 @@ package media
 import (
 	"fmt"
 	"strings"
+	"unsafe"
 
-	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows"
 )
 
+var (
+	getIEProxyConfig = windows.NewLazySystemDLL("winhttp.dll").NewProc("WinHttpGetIEProxyConfigForCurrentUser")
+	freeProxyString  = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalFree")
+)
+
+// WINHTTP_CURRENT_USER_IE_PROXY_CONFIG describes the active connection.
+// Disabled manual proxies and PAC scripts have nil pointers. WinHTTP reads
+// the system settings independently of our process's WinINet override.
+type ieProxyConfig struct {
+	detect                int32
+	pac, server, override *uint16
+}
+
 type internetProxySettings struct {
-	enabled                       uint64
-	server, override, pac, detect string
+	enabled               uint64
+	server, override, pac string
+	detect                bool
 }
 
 func readInternetProxySettings() (internetProxySettings, error) {
-	var s internetProxySettings
-	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Internet Settings`, registry.QUERY_VALUE)
-	if err != nil {
-		return s, err
+	if err := getIEProxyConfig.Find(); err != nil {
+		return internetProxySettings{}, err
 	}
-	defer k.Close()
-	s.enabled, _, _ = k.GetIntegerValue("ProxyEnable")
-	s.server, _, _ = k.GetStringValue("ProxyServer")
-	s.override, _, _ = k.GetStringValue("ProxyOverride")
-	s.pac, _, _ = k.GetStringValue("AutoConfigURL")
-	s.detect = "unknown"
-	if c, err := registry.OpenKey(k, `Connections`, registry.QUERY_VALUE); err == nil {
-		if b, _, err := c.GetBinaryValue("DefaultConnectionSettings"); err == nil && len(b) > 8 {
-			s.detect = onOff(b[8]&0x08 != 0)
+	var c ieProxyConfig
+	if ok, _, err := getIEProxyConfig.Call(uintptr(unsafe.Pointer(&c))); ok == 0 {
+		if err == windows.ERROR_FILE_NOT_FOUND {
+			return internetProxySettings{}, nil
 		}
-		c.Close()
+		return internetProxySettings{}, err
 	}
+	take := func(p *uint16) string {
+		if p == nil {
+			return ""
+		}
+		s := windows.UTF16PtrToString(p)
+		freeProxyString.Call(uintptr(unsafe.Pointer(p)))
+		return s
+	}
+	var s internetProxySettings
+	if c.server != nil {
+		s.enabled = 1
+	}
+	s.server, s.override, s.pac = take(c.server), take(c.override), take(c.pac)
+	s.detect = c.detect != 0
 	return s, nil
 }
 
@@ -43,5 +65,5 @@ func systemProxyShape() string {
 	if s.enabled != 0 && strings.TrimSpace(s.server) != "" {
 		manual = "on(" + proxyWhere(s.server) + ")"
 	}
-	return fmt.Sprintf("manual=%s bypass127=%s pac=%s autodetect=%s", manual, onOff(bypassesLoopback(s.override)), onOff(strings.TrimSpace(s.pac) != ""), s.detect)
+	return fmt.Sprintf("manual=%s bypass127=%s pac=%s autodetect=%s", manual, onOff(bypassesLoopback(s.override)), onOff(strings.TrimSpace(s.pac) != ""), onOff(s.detect))
 }

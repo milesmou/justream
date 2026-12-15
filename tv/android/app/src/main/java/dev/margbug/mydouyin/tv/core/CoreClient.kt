@@ -241,6 +241,9 @@ class CoreClient(
 
     suspend fun logout(mode: Mode) { post<Map<String, String>, Unit>(v1("auth", mode.id, "logout"), emptyMap()) }
 
+    /** Tells the core the user passed the [VerifyChallenge] of a `need_verify` error. */
+    suspend fun verified(mode: Mode) { post<Map<String, String>, Unit>(v1("auth", mode.id, "verified"), emptyMap()) }
+
     suspend fun accounts(mode: Mode): List<SavedAccount> = get<AccountsResponse>(v1("auth", mode.id, "accounts")).accounts
     suspend fun switchAccount(mode: Mode, id: String): List<SavedAccount> =
         post<Map<String, String>, AccountsResponse>(v1("auth", mode.id, "accounts", id, "switch"), emptyMap()).accounts

@@ -82,7 +82,7 @@ func init() {
 	enText["AI 智能找片与多线路解析"] = "AI Movie Finder & Multi-Line Streaming"
 	enText["支持自然语言剧情搜索、竖屏短剧直播与官方 1080P/4K + 直连备份线路切换"] = "Natural-language plot search, instant vertical short dramas, and 1080P/4K + direct backup lines"
 	enText["影视插件与多线路播放"] = "VOD Plugin & Multi-Line Playback"
-	enText["基于插件清单动态渲染片单、分类筛选、剧集播放与本地观看记录"] = "Manifest-driven shelves, catalog filters, episode playback, and isolated local watch history"
+	enText["浏览片单、按分类筛选和选集播放，观看记录保存在本机"] = "Browse lists, filter by category and choose episodes to play. Watch history stays on this device"
 
 	enText["影视库"] = "Catalog"
 	enText["追剧周表"] = "Release Schedule"

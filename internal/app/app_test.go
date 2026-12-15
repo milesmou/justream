@@ -862,8 +862,11 @@ func TestControlBar(t *testing.T) {
 	a := withRoots(&app{pages: []*page{p}})
 	a.setSpeed(a.mode, 1)
 	tt := newTester(a)
-	tt.Frame() // the bar learns the widths of its groups in its first frame
+	tt.Frame()
 	for _, name := range []string{"弹幕", "连播", "清屏"} {
+		if name == "连播" {
+			openBarMore(t, tt)
+		}
 		if err := tt.Click(name); err != nil {
 			t.Fatal(name, err)
 		}
@@ -872,6 +875,9 @@ func TestControlBar(t *testing.T) {
 	if !a.dmHidden(modeDouyin) || !a.autoNext || !a.clear || a.paused || tt.HasText("听抖音") || tt.HasText("@作者") {
 		t.Fatalf("after the switches: dmOff %v autoNext %v clear %v paused %v: %q", a.dmHidden(modeDouyin), a.autoNext, a.clear, a.paused, tt.Texts())
 	}
+	tt.Move(500, 735)
+	tt.Advance(300 * time.Millisecond)
+	openBarMore(t, tt)
 	tt.Click("清屏")
 	tt.Frame()
 	if a.clear || !tt.HasText("听抖音") {
@@ -2601,7 +2607,7 @@ func TestBarExtras(t *testing.T) {
 		sent = append(sent, "dm "+id+" "+text)
 		return <-answer
 	}
-	tt := newTesterSized(a, 1400, 820)
+	tt := newTesterSized(a, 1700, 820)
 	if err := tt.Click("稍后再看"); err != nil {
 		t.Fatal(err)
 	}

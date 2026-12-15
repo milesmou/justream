@@ -49,6 +49,13 @@ class ContractJsonTest {
         val e: ErrorDetail = fixture("errorBody", ErrorBody.serializer()).error
         assertEquals("need_login", e.code)
         assertEquals(ErrorAction.LOGIN, e.action)
+        assertNull(e.verify)
+        val v = fixture("errorVerifyBody", ErrorBody.serializer()).error
+        assertEquals("need_verify", v.code)
+        assertEquals(ErrorAction.COMPANION, v.action)
+        val challenge: VerifyChallenge? = v.verify
+        assertEquals("https://www.douyin.com/user/self", challenge?.pageUrl)
+        assertTrue(challenge?.probeUrl.orEmpty().contains("/aweme/v1/web/comment/list/reply/"))
     }
 
     @Test
@@ -342,6 +349,8 @@ class ContractJsonTest {
         // Settings saved before #748 keep filling the danmaku area.
         assertEquals(0, CoreJson.decodeFromString(TvSettings.serializer(), "{}").danmakuLines)
         assertEquals(listOf("picks"), s.hiddenDouyinChannels)
+        assertEquals(listOf(0), s.hiddenDouyinPickTabs)
+        assertEquals(listOf(0, 100000), s.douyinPickTabs.map { it.pickId })
         assertTrue(s.hideDouyinHot)
         assertEquals("1080P", s.preferredQuality)
         assertEquals("flac", s.biliAudioQuality)
@@ -373,6 +382,7 @@ class ContractJsonTest {
         assertEquals(Mode.BILI, legacy.defaultMode)
         assertEquals(VideoScaleMode.FIT_CENTER, legacy.shortVideoScale)
         assertTrue(legacy.hiddenDouyinChannels.isEmpty())
+        assertTrue(legacy.hiddenDouyinPickTabs.isEmpty())
         assertFalse(legacy.hideDouyinHot)
         assertTrue(legacy.hiddenModes.isEmpty())
         assertFalse(legacy.newModesDisabled)

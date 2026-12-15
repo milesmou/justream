@@ -390,7 +390,7 @@ func (s *splitAudio) close() {
 		s.p.Close()
 	}
 	if s.restoredVP != nil {
-		s.restoredVP.Close()
+		closeWindowsPlayer(s.restoredVP)
 		s.restoredVP = nil
 	}
 }
@@ -442,7 +442,7 @@ func openDASHSplit(original, base string, release func(), opts StreamOptions, p 
 		}
 		dec.Close()
 		if vp != nil {
-			vp.Close()
+			closeWindowsPlayer(vp)
 		}
 		return nil
 	}
@@ -553,7 +553,7 @@ func (l *Live) openRestoredNative(s *splitAudio, native string, route *proxyRout
 	l.mu.Lock()
 	if l.closed || l.split != s {
 		l.mu.Unlock()
-		vp.Close()
+		closeWindowsPlayer(vp)
 		return
 	}
 	s.restoredVP = vp
@@ -573,7 +573,7 @@ func (l *Live) installRestoredNativeLocked(old *ui.VideoPlayer, s *splitAudio, v
 	l.vpReady = false
 	l.ratePending = !l.paused && l.speed != 1
 	l.afterPins = append(l.afterPins, func() {
-		old.Close()
+		closeWindowsPlayer(old)
 		s.close()
 	})
 	loop, muted, paused, speed := l.loop, l.muted, l.paused, l.speed

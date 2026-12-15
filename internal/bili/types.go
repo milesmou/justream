@@ -276,7 +276,7 @@ type DislikeReason struct {
 // Video represents one Bilibili video card or archive metadata.
 type Video struct {
 	AID            int64
-	EPID           int64 // followed episode in the dynamic feed
+	EPID           int64 // PGC episode from a dynamic card or video detail redirect
 	BVID           string
 	CID            int64
 	Title          string

@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.margbug.mydouyin.tv.R
 import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.CompanionPeer
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -88,6 +90,7 @@ import dev.margbug.mydouyin.tv.core.TvUpdate
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.isUserCard
+import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.player.DANMAKU_LINES
 import dev.margbug.mydouyin.tv.player.danmakuLinesLabel
 import dev.margbug.mydouyin.tv.ui.phone.PhoneCompanionScreen
@@ -763,6 +766,7 @@ fun SettingsPane(vm: AppViewModel) {
     val hidden = vm.hiddenModes
     val isTv = LocalIsTv.current
     val category = vm.settingsCategory
+    var picksExpanded by rememberSaveable { mutableStateOf(false) }
     val tabRequesters = remember { SettingsCategory.entries.associateWith { FocusRequester() } }
     val selectedTabFocus = tabRequesters.getValue(category)
     fun set(t: (TvSettings) -> TvSettings) = vm.updateSettings(t)
@@ -817,7 +821,9 @@ fun SettingsPane(vm: AppViewModel) {
                         SettingsCategory.GENERAL -> generalSettingsItems(vm, s, hidden, isTv, ::set)
                         SettingsCategory.DANMAKU_SUBTITLE -> danmakuSubtitleSettingsItems(s, ::set)
                         SettingsCategory.PLATFORMS -> platformManagementItems(vm, s, hidden, ::set)
-                        SettingsCategory.PLATFORM_ACCOUNTS -> platformAccountSettingsItems(vm, s, hidden, isTv, ::set)
+                        SettingsCategory.PLATFORM_ACCOUNTS -> platformAccountSettingsItems(vm, s, hidden, isTv, ::set, picksExpanded) {
+                            picksExpanded = !picksExpanded
+                        }
                     }
                 }
             }
@@ -971,6 +977,8 @@ private fun LazyListScope.platformAccountSettingsItems(
     hidden: Set<Mode>,
     isTv: Boolean,
     set: ((TvSettings) -> TvSettings) -> Unit,
+    picksExpanded: Boolean,
+    togglePicks: () -> Unit,
 ) {
     val vis = platformSettingsVisibility(hidden, vm.modes)
     if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinOptions || vis.showTikTokRegion) {
@@ -995,6 +1003,27 @@ private fun LazyListScope.platformAccountSettingsItems(
             items(vm.douyinChannelCatalog, key = { "douyin-tab:${it.id}" }) { tab ->
                 SettingRow("抖音「${tab.title}」栏目", onOff(tab.id !in s.hiddenDouyinChannels)) {
                     vm.toggleDouyinChannel(tab.id)
+                }
+            }
+            if (s.douyinPickTabs.isNotEmpty()) {
+                item {
+                    SettingRow(
+                        stringResource(R.string.pick_tabs_manage),
+                        stringResource(if (picksExpanded) R.string.pick_tabs_collapse else R.string.pick_tabs_expand),
+                        onClick = togglePicks,
+                    )
+                }
+                if (picksExpanded) {
+                    item {
+                        SettingRow(stringResource(R.string.pick_tabs_reset), "") {
+                            set { it.copy(hiddenDouyinPickTabs = emptyList()) }
+                        }
+                    }
+                    items(s.douyinPickTabs, key = { "douyin-pick:${it.value}" }) { tab ->
+                        SettingRow(tab.label, onOff(tab.pickId !in s.hiddenDouyinPickTabs)) {
+                            vm.toggleDouyinPickTab(tab.pickId)
+                        }
+                    }
                 }
             }
         }

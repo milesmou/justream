@@ -177,6 +177,7 @@ type hgPage struct {
 	recFallback    bool
 	recGen         int
 	reviews        *hgCommentFeed
+	detailScroll   commentScroll
 	epGroup        int
 	loading        bool
 	epLoading      bool

@@ -95,7 +95,7 @@ func (f *fakeBili) Recommend(context.Context, int) ([]bili.Video, error) {
 }
 func (f *fakeBili) VideoDetail(_ context.Context, bvid string) (bili.VideoDetail, error) {
 	return bili.VideoDetail{
-		Video: bili.Video{AID: 7, BVID: bvid, Title: "首页视频", Owner: bili.Author{MID: 9, Name: "UP"}},
+		Video: bili.Video{AID: 7, BVID: bvid, Title: "首页视频", Desc: "简介第一行\nhttps://b23.tv/x", Owner: bili.Author{MID: 9, Name: "UP"}},
 		Pages: []bili.Page{
 			{CID: 11, Index: 1, Part: "上", Duration: 300 * time.Second, Width: 1920, Height: 1080},
 			{CID: 12, Index: 2, Part: "下", Duration: 400 * time.Second, Width: 1920, Height: 1080},
@@ -202,6 +202,9 @@ func TestBiliFeedDetailPlayDanmakuSearch(t *testing.T) {
 	s, body := playAndFetch(t, c, PlayRequest{Source: ModeBili, ID: fakeBV, EpisodeIndex: 1})
 	if body != "FAKE-VIDEO:/ok/bili-12.mp4" {
 		t.Fatalf("stream body = %q", body)
+	}
+	if d.Description != "简介第一行\nhttps://b23.tv/x" || s.Description != d.Description {
+		t.Fatalf("description detail=%q session=%q", d.Description, s.Description)
 	}
 	if s.StreamType != "progressive" || s.ResumePositionSec != 30 || s.CurrentEpisodeIndex != 1 || len(s.Qualities) != 2 || !s.Qualities[0].Active {
 		t.Fatalf("session = %+v", s)

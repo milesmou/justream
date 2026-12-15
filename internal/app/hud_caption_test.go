@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,57 @@ import (
 
 	"douyin/internal/dy"
 )
+
+func TestBriefCaptionNoScrim(t *testing.T) {
+	p := stub("推荐", 1)
+	s := p.list[0]
+	s.v.Desc = "标题\n完整简介"
+	a := withRoots(&app{pages: []*page{p}})
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Size(400, 200).Background(white).Children(func() {
+			a.caption(c, p, s, 200, onOff(a.paused, float32(1), 0), a.paused)
+		})
+	}, 400, 200)
+
+	// Default off: idle hides everything; paused shows the normal full caption.
+	tt.Frame()
+	if tt.HasText("@作者  标题") || tt.HasText("标题") {
+		t.Fatal("default off: idle should hide caption")
+	}
+	a.paused = true
+	tt.Frame()
+	if _, ok := tt.Find("@作者"); !ok || !tt.HasText("标题") || tt.HasText("@作者  标题") {
+		t.Fatal("default off: paused should show normal caption, not brief caption")
+	}
+
+	// Enabled: idle keeps only unshaded author + first line; paused still keeps normal caption.
+	a.keepIdleCaption = true
+	a.paused = false
+	tt.Frame()
+	if !tt.HasText("@作者  标题") || tt.HasText("完整简介") {
+		t.Fatal("enabled idle: expected only author and first line")
+	}
+	if px := tt.Image().RGBAAt(380, 190); px.R != 255 {
+		t.Fatalf("enabled idle: caption darkened background: %v", px)
+	}
+	a.paused = true
+	tt.Frame()
+	if _, ok := tt.Find("@作者"); !ok || tt.HasText("@作者  标题") {
+		t.Fatal("enabled paused: should match playing bar with normal caption")
+	}
+
+	// Setting persists cleanly across restarts.
+	file := filepath.Join(t.TempDir(), "settings.json")
+	saved := withRoots(&app{pages: []*page{p}})
+	saved.loadSettings(file)
+	saved.keepIdleCaption = true
+	flushTestSettings(t, saved)
+	reloaded := &app{}
+	reloaded.loadSettings(file)
+	if !reloaded.keepIdleCaption {
+		t.Fatal("空闲时保留标题 not persisted")
+	}
+}
 
 func TestDouyinCaptionClearance(t *testing.T) {
 	const epsilon = 0.001 // Adjacent float32 layout edges can differ by a few ULPs.
@@ -74,9 +126,15 @@ func TestDouyinCaptionClearance(t *testing.T) {
 			tt.Frame()
 			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
-			if _, ok := tt.Find("@作者"); ok {
-				t.Fatal("idle caption should fade with the controls")
+			if _, ok := tt.Find("@作者"); ok || tt.HasText("@作者  城市夜景 #旅行 @朋友") {
+				t.Fatal("default idle should hide caption")
 			}
+			a.keepIdleCaption = true
+			tt.Frame()
+			if _, ok := tt.Find("@作者"); ok || !tt.HasText("@作者  城市夜景 #旅行 @朋友") {
+				t.Fatal("enabled idle should show only the brief caption")
+			}
+			a.keepIdleCaption = false
 			shot(t, tt, "idle-"+tc.name+".png")
 			if tc.name == "chapters" {
 				s.v.Mix.ID, s.v.Mix.Name = "mix", "城市夜景"
@@ -99,7 +157,7 @@ func TestDouyinCaptionClearance(t *testing.T) {
 			mention := find("@朋友")
 			if tc.name == "chapters" {
 				date, mix := find("· 1分钟前"), find("合集：城市夜景")
-				if mix.X < date.X+date.W || mix.Y+mix.H > mention.Y+epsilon {
+				if mix.Y < mention.Y+mention.H && (mix.X < date.X+date.W || mix.Y+mix.H > mention.Y+epsilon) || mix.Y+mix.H > bar.Y {
 					t.Errorf("collection overlaps caption: %+v", mix)
 				}
 			}
@@ -111,14 +169,12 @@ func TestDouyinCaptionClearance(t *testing.T) {
 	}
 }
 
-// A narrow window wraps the controls a group at a time: playback keeps the
-// bottom line, and 弹幕 stays beside its input. Widened again, the controls
-// return to one line.
-func TestNarrowControlsWrapByGroup(t *testing.T) {
+func TestNarrowControlsMoreMenu(t *testing.T) {
 	for _, width := range []int{400, 640, 960} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			p := stub("推荐", 1)
 			p.list[0].v.Duration = 22 * time.Minute
+			p.list[0].v.Chapters = []dy.Chapter{{Title: "开头"}, {Title: "下一段", At: time.Minute}}
 			p.list[0].v.Qualities = []dy.Quality{{Name: "1080P"}, {Name: "720P"}}
 			a := withRoots(&app{pages: []*page{p}, theater: true})
 			tt := newTesterSized(a, width, 900)
@@ -139,17 +195,28 @@ func TestNarrowControlsWrapByGroup(t *testing.T) {
 			}
 			mid := func(r ui.Rect) float32 { return r.Y + r.H/2 }
 			pause, full := find("暂停"), find("全屏")
-			chip, field, clear := find("弹幕"), find("弹幕内容"), find("清屏")
 			if d := mid(pause) - mid(full); d < -1 || d > 1 {
 				t.Errorf("playback split across lines: 暂停 %+v 全屏 %+v", pause, full)
 			}
-			if d := mid(chip) - mid(field); d < -1 || d > 1 {
-				t.Errorf("弹幕 %+v left its input %+v", chip, field)
+			if err := tt.Click("更多播放选项"); err != nil {
+				t.Fatal(err)
 			}
-			if mid(chip) >= mid(pause) || mid(clear) >= mid(pause) {
-				t.Errorf("playback should own the bottom line: 暂停 %+v 弹幕 %+v 清屏 %+v", pause, chip, clear)
+			settle()
+			find("弹幕内容")
+			find("清屏")
+			if err := tt.Click("连播"); err != nil || !a.autoNext {
+				t.Fatalf("toggle: %v", err)
 			}
-			tt.SetSize(1600, 900)
+			settle()
+			if err := tt.Click("连播"); err != nil || a.autoNext {
+				t.Fatalf("toggle back: %v", err)
+			}
+			tt.ClickAt(40, 100)
+			settle()
+			if _, ok := tt.Find("连播"); ok {
+				t.Fatal("outside click left menu open")
+			}
+			tt.SetSize(1800, 900)
 			settle()
 			if pause, chip, full := find("暂停"), find("弹幕"), find("全屏"); mid(chip) != mid(pause) || mid(full) != mid(pause) {
 				t.Errorf("widened controls stay wrapped: 暂停 %+v 弹幕 %+v 全屏 %+v", pause, chip, full)

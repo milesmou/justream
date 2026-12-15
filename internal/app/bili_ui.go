@@ -314,50 +314,89 @@ func (a *app) biliWantImmTopBar(c *ui.Context, root ui.Element, b *biliApp) bool
 	return false
 }
 
-// biliDock mirrors MyDouyin / MyHongguo's floating glass left dock for MyBili's
-// primary roots (首页 / 动态 / 热门 / 排行榜 / 番剧 / 直播 / 关注直播 / 我的).
-func (a *app) biliDock(c *ui.Context, b *biliApp, winH float32) {
-	type biliDockItem struct {
-		key   string
-		icon  *ui.SVG
-		label string
-		root  biliRootKind
+var biliDockCatalog = newDockCatalog([]dockSpec{
+	{id: "hist", icon: iconHistory, label: "历史"},
+	{id: "watchlater", icon: iconLater, label: "稍后再看"},
+	{id: "downloads", icon: iconDownload, label: "下载"},
+	{id: "home", icon: iconCompass, label: "首页", isPage: true, root: biliRootHome},
+	{id: "dynamic", icon: iconFollow, label: "动态", isPage: true, root: biliRootDynamic},
+	{id: "popular", icon: iconSpark, label: "热门", isPage: true, root: biliRootPopular},
+	{id: "rank", icon: iconTrend, label: "排行榜", isPage: true, root: biliRootRank},
+	{id: "pgc", icon: iconDrama, label: "番剧", isPage: true, root: biliRootPGC},
+	{id: "live", icon: iconLive, label: "直播", isPage: true, root: biliRootLive},
+	{id: "live-following", icon: iconHeart, label: "关注直播", isPage: true, root: biliRootLiveFollowing},
+	{id: "mine", icon: iconUser, label: "我的", isPage: true, root: biliRootMine},
+})
+
+func (a *app) biliLayout() *dockLayout {
+	a.biliSidebar.catalog = biliDockCatalog
+	return &a.biliSidebar
+}
+
+func (a *app) firstBiliRoot() biliRootKind {
+	for _, id := range a.biliLayout().ordered() {
+		if sp := biliDockCatalog.byID[id]; sp.isPage && !a.biliSidebar.hidden[id] {
+			return sp.root
+		}
 	}
-	items := []biliDockItem{
-		{key: "home", icon: iconCompass, label: "首页", root: biliRootHome},
-		{key: "dynamic", icon: iconFollow, label: "动态", root: biliRootDynamic},
-		{key: "popular", icon: iconSpark, label: "热门", root: biliRootPopular},
-		{key: "rank", icon: iconTrend, label: "排行榜", root: biliRootRank},
-		{key: "pgc", icon: iconDrama, label: "番剧", root: biliRootPGC},
-		{key: "live", icon: iconLive, label: "直播", root: biliRootLive},
-		{key: "live-following", icon: iconHeart, label: "关注直播", root: biliRootLiveFollowing},
-		{key: "mine", icon: iconUser, label: "我的", root: biliRootMine},
+	return biliRootHome
+}
+
+func (a *app) leaveHiddenBiliPage(id string) {
+	b := a.bili
+	if b == nil {
+		return
+	}
+	active := biliDockCatalog.byID[id].isPage && b.root == biliDockCatalog.byID[id].root
+	if b.root == biliRootMine && b.mine != nil && b.mine.tab == biliMineTabWatchLater {
+		active = id == "watchlater"
+	}
+	if active {
+		a.openBiliDockRoot(b, a.firstBiliRoot())
+	}
+}
+
+func (a *app) openBiliDockRoot(b *biliApp, root biliRootKind) {
+	if root == biliRootMine && b.mine != nil && b.mine.tab == biliMineTabWatchLater {
+		a.biliOpenMineTab(biliMineTabHistory)
+	} else {
+		a.biliSelectRoot(root)
+	}
+}
+
+func (a *app) biliDock(c *ui.Context, b *biliApp, winH float32) {
+	var items []dockSpec
+	divs := 0
+	for _, id := range a.biliLayout().ordered() {
+		if a.biliSidebar.hidden[id] {
+			continue
+		}
+		sp := biliDockCatalog.byID[id]
+		if len(items) > 0 && items[len(items)-1].isPage != sp.isPage {
+			divs++
+		}
+		items = append(items, sp)
 	}
 
 	watchLaterActive := len(b.stack) == 0 && b.root == biliRootMine && b.mine != nil && b.mine.tab == biliMineTabWatchLater
-	dock, look := a.dockFrame(c, "bili-dock", winH, len(items)+3, 1) // 历史, 稍后再看, 下载 and their divider
+	dock, look := a.dockFrame(c, "bili-dock", winH, len(items), divs)
 	dock.Children(func() {
-		if dockRow(c, "bili-dock:hist", iconHistory, "历史", a.hubUI.open, pal.accent, look, "") {
-			a.openHubHistory()
-		}
-		if dockRow(c, "bili-dock:watchlater", iconLater, "稍后再看", watchLaterActive, pal.accent, look, "") {
-			a.biliOpenMineTab(biliMineTabWatchLater)
-		}
-		if dockRow(c, "bili-dock:downloads", iconDownload, "下载", a.dl.open, pal.accent, look, "") {
-			a.dl.open = true
-		}
-		ui.Box(c.Key("bili-div-hist")).Height(1).Margin(2, 10).Background(pal.hairline)
-		for _, it := range items {
-			on := len(b.stack) == 0 && b.root == it.root
-			if it.root == biliRootMine {
-				on = on && !watchLaterActive
+		for i, it := range items {
+			if i > 0 && items[i-1].isPage != it.isPage {
+				ui.Box(c.Key("bili-div-"+it.id)).Height(1).Margin(2, 10).Background(pal.hairline)
 			}
-			if dockRow(c, "bili-dock:"+it.key, it.icon, it.label, on, pal.accent, look, "") {
-				if it.root == biliRootMine && b.mine != nil && b.mine.tab == biliMineTabWatchLater {
-					a.biliOpenMineTab(biliMineTabHistory)
-				} else {
-					a.biliSelectRoot(it.root)
-				}
+			on := len(b.stack) == 0 && b.root == it.root && !watchLaterActive
+			click := func() { a.openBiliDockRoot(b, it.root) }
+			switch it.id {
+			case "hist":
+				on, click = a.hubUI.open, a.openHubHistory
+			case "watchlater":
+				on, click = watchLaterActive, func() { a.biliOpenMineTab(biliMineTabWatchLater) }
+			case "downloads":
+				on, click = a.dl.open, func() { a.dl.open = true }
+			}
+			if dockRow(c, "bili-dock:"+it.id, it.icon, it.label, on, pal.accent, look, "") {
+				click()
 			}
 		}
 	})
@@ -878,6 +917,10 @@ func biliWideRow(c *ui.Context, inset float32, cols int, spec biliGridSpec, row,
 	})
 }
 
+func (b *biliApp) gridCover(url string) *ui.Bitmap {
+	return b.img.getSized(bili.ResizeImageURL(url, 672, 378), coverEdge)
+}
+
 // biliWideCard is a video in 排行榜, 观看历史, or 稍后再看: its 16:9 cover with
 // duration and optional overlay badges/progress, title, compact footer lines,
 // and an optional top-right cover action (such as 稍后再看's remove button).
@@ -914,7 +957,7 @@ func (a *app) biliWideCardView(c *ui.Context, b *biliApp, wc biliWideCard) bool 
 			coverBtn := ui.ButtonBase(c.Key("open")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 				FocusRing(false).Label(tl(wc.title))
 			coverBtn.Children(func() {
-				if bmp := b.img.getSized(bili.ResizeImageURL(wc.cover, 480, 270), thumbEdge); bmp != nil {
+				if bmp := b.gridCover(wc.cover); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
 				}
 				if hov {
@@ -1368,7 +1411,7 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 					})
 					return
 				}
-				if bmp := b.img.getSized(bili.ResizeImageURL(v.Cover, 672, 378), coverEdge); bmp != nil {
+				if bmp := b.gridCover(v.Cover); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
 				}
 				if v.Invalid {
