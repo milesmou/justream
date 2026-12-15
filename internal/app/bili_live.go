@@ -1069,7 +1069,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 		})
 
 		// Real-time GPU flying danmaku overlay from live WebSocket; 小窗 flies them meanwhile.
-		if !a.clear && !a.pipOn {
+		if !a.clear && !a.pipOn && !a.dmHidden(modeBili) {
 			a.danmakuLayer(c, "bili-live-dm-layer", !lp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
 				if overBar {
 					pt = dmPointer{}
@@ -1148,8 +1148,8 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 				if show[biliLiveBarReload] && refreshIconButton(c.Key("blive-reload"), 15, white, "刷新直播流").Clicked() {
 					a.biliLoadLiveStream(lp)
 				}
-				if show[biliLiveBarDanmaku] && chip(c.Key("blive-dm"), "弹", !a.dmOff).Clicked() {
-					a.dmOff = !a.dmOff
+				if show[biliLiveBarDanmaku] && chip(c.Key("blive-dm"), "弹", !a.dmHidden(modeBili)).Clicked() {
+					a.toggleDanmaku(modeBili)
 				}
 				if show[biliLiveBarDanmakuSet] {
 					a.danmakuSettingsButton(c, "blive-dm-set", &lp.dmSettingsOpen, func() {

@@ -39,9 +39,11 @@ type settings struct {
 	FollowLatest          bool          `json:"followLatest,omitempty"` // 关注 sorted 最新, the newest videos first (#227)
 	SearchVideos          bool          `json:"searchVideos,omitempty"` // 抖音 searches 视频 only, not 综合 (#358)
 	SkipLive              bool          `json:"skipLive,omitempty"`
+	HideDouyinHot         bool          `json:"hideDouyinHot,omitempty"`
 	SkipAds               bool          `json:"skipAds,omitempty"`        // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
-	AllowAdSources        bool          `json:"allowAdSources,omitempty"` // 允许含水印广告的源（默认关闭）
+	QuietLikes            bool          `json:"quietLikes,omitempty"`     // 点赞不计入通知红点 (#766)
 	LoudnessNorm          bool          `json:"loudnessNorm,omitempty"`   // 音量均衡
+	AllowAdSources        bool          `json:"allowAdSources,omitempty"` // 允许含水印广告的源（默认关闭）
 	Danmaku               bool          `json:"danmaku"`
 	DanmakuSpeed          float64       `json:"danmakuSpeed,omitempty"`
 	DanmakuSize           float32       `json:"danmakuSize,omitempty"`
@@ -101,6 +103,7 @@ type settings struct {
 	TrayKeepsPlaying      bool          `json:"trayPlaying,omitempty"`           // 缩到托盘时继续播放 rather than pause (#362)
 	BlurAction            string        `json:"blurAction,omitempty"`            // 切走窗口时: "", "pause" or "pip" (#220)
 	KeepOverlays          bool          `json:"keepOverlays,omitempty"`          // 沉浸播放 off: Douyin's overlays stay while it plays (#143)
+	RevealOnSwitch        bool          `json:"revealOnSwitch,omitempty"`        // 切换视频时显示文案 in 沉浸播放 (#765)
 	ClearScreen           bool          `json:"clearScreen,omitempty"`           // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	CommentsBelow         bool          `json:"commentsBelow,omitempty"`         // 互动面板位置 下方: every mode's comments and live chat open under the video (#207, #325)
 	CommentsHeight        float32       `json:"commentsHeight,omitempty"`        // their height there, as the divider left it; 0 for the default
@@ -117,11 +120,15 @@ type settings struct {
 	UIFont                string        `json:"uiFont,omitempty"`                // 界面字体, "" for default, preset value, or custom family list (#498)
 	YTQuality             int           `json:"ytQuality,omitempty"`             // MyYouTube's 固定画质, a height of ytQualities; 0 for 自动 (#128)
 	YTTheater             bool          `json:"ytTheater,omitempty"`             // MyYouTube opens videos in 剧场 (#130)
-	AISub                 *aisub.Config `json:"aiSub,omitempty"`                 // AI 实时字幕用户自填接口配置
+	AISub                 *aisub.Config `json:"aiSub,omitempty"`                 // AI 实时字幕接口与本地模型配置
 	AISubAuto             bool          `json:"aiSubAuto,omitempty"`             // 无自带字幕时自动启用 AI 字幕
 	Lang                  string        `json:"lang,omitempty"`                  // 界面语言: "" for Chinese, "en" for English (#228)
 
 	IsolatedSearch map[hub.Source]bool `json:"isolatedSearch,omitempty"`
+
+	// DanmakuByMode is each mode's own 弹 by appMode.String; a mode left out
+	// keeps Danmaku, the one 弹 all modes shared before (#771).
+	DanmakuByMode map[string]bool `json:"danmakuByMode,omitempty"`
 
 	BiliGridDensity        string `json:"biliGridDensity,omitempty"`        // default large
 	BiliDynamicGridDensity string `json:"biliDynamicGridDensity,omitempty"` // default medium
@@ -213,8 +220,11 @@ func (s settings) equal(other settings) bool {
 		s.SkipLive == other.SkipLive &&
 		s.SkipAds == other.SkipAds &&
 		s.AllowAdSources == other.AllowAdSources &&
+		s.QuietLikes == other.QuietLikes &&
+		s.HideDouyinHot == other.HideDouyinHot &&
 		s.LoudnessNorm == other.LoudnessNorm &&
 		s.Danmaku == other.Danmaku &&
+		maps.Equal(s.DanmakuByMode, other.DanmakuByMode) &&
 		s.DanmakuSpeed == other.DanmakuSpeed &&
 		s.DanmakuSize == other.DanmakuSize &&
 		s.DanmakuWeight == other.DanmakuWeight &&
@@ -276,6 +286,7 @@ func (s settings) equal(other settings) bool {
 		s.BiliRightClick == other.BiliRightClick &&
 		s.BiliRightDouble == other.BiliRightDouble &&
 		s.KeepOverlays == other.KeepOverlays &&
+		s.RevealOnSwitch == other.RevealOnSwitch &&
 		s.ClearScreen == other.ClearScreen &&
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
@@ -327,6 +338,19 @@ func (s settings) equal(other settings) bool {
 
 // cannot mutate a shared pointer and absent values default to true.
 var defaultSettings = settings{Danmaku: true, Volume: 1, PlaybackSpeed: 1, AutoUpdate: true}
+
+// negated flips each value: the app keeps each mode's 弹 as hidden, the file
+// as shown, as danmaku is.
+func negated(m map[string]bool) map[string]bool {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(m))
+	for k, v := range m {
+		out[k] = !v
+	}
+	return out
+}
 
 // settingsFile is where they are kept; "" without a configuration
 // directory, as in a test.
@@ -557,9 +581,12 @@ func (a *app) loadSettings(file string) {
 	a.autoNext, a.dmOff, a.quality, a.liveQuality, a.upd.auto = s.AutoNext, !s.Danmaku, s.Quality, s.LiveQuality, s.AutoUpdate
 	a.reverseNext, a.followLatest, a.searchVideos = s.ReverseNext, s.FollowLatest, s.SearchVideos
 	a.isolatedSearch = maps.Clone(s.IsolatedSearch)
+	a.dmOffBy = negated(s.DanmakuByMode)
 	a.setSkipLive(s.SkipLive)
 	a.setSkipAds(s.SkipAds)
 	a.setAllowAdSources(s.AllowAdSources)
+	a.quietLikes = s.QuietLikes
+	a.hideDouyinHot = s.HideDouyinHot
 	a.setDanmakuStyle(danmakuStyle{
 		Speed:   s.DanmakuSpeed,
 		Size:    s.DanmakuSize,
@@ -695,6 +722,7 @@ func (a *app) loadSettings(file string) {
 	}
 	a.biliRight = [2]biliRightAction{parseBiliRightAction(s.BiliRightClick), parseBiliRightAction(s.BiliRightDouble)}
 	a.keepOverlay = s.KeepOverlays
+	a.revealOnSwitch = s.RevealOnSwitch
 	a.setClear(s.ClearScreen)
 	a.commentsBelow, a.commentsH, a.commentsW = s.CommentsBelow, max(0, s.CommentsHeight), max(0, s.CommentsWidth)
 	a.biliDrawerW = max(0, s.BiliDrawerWidth)
@@ -717,6 +745,7 @@ func (a *app) loadSettings(file string) {
 	} else {
 		a.aiSub.cfg = aisub.Config{}
 	}
+	a.aiSub.configChanged()
 	a.setAISubAuto(s.AISubAuto)
 	a.biliGridDensity = normalizeBiliGridDensity(s.BiliGridDensity)
 	a.biliDynamicGridDensity = normalizeBiliDynamicGridDensity(s.BiliDynamicGridDensity)
@@ -832,8 +861,11 @@ func (a *app) current() settings {
 		SkipLive:              a.skipLive,
 		SkipAds:               a.skipAds,
 		AllowAdSources:        a.allowAdSources,
+		QuietLikes:            a.quietLikes,
+		HideDouyinHot:         a.hideDouyinHot,
 		LoudnessNorm:          a.loudnessNorm,
 		Danmaku:               !a.dmOff,
+		DanmakuByMode:         negated(a.dmOffBy),
 		DanmakuSpeed:          dm.Speed,
 		DanmakuSize:           dm.Size,
 		DanmakuWeight:         dm.Weight,
@@ -895,6 +927,7 @@ func (a *app) current() settings {
 		BiliRightClick:        string(a.biliRight[0]),
 		BiliRightDouble:       string(a.biliRight[1]),
 		KeepOverlays:          a.keepOverlay,
+		RevealOnSwitch:        a.revealOnSwitch,
 		ClearScreen:           a.clear,
 		CommentsBelow:         a.commentsBelow,
 		CommentsHeight:        a.commentsH,
@@ -1918,6 +1951,9 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 		a.settingsModeCard(s, modeDouyin, "抖音（MyDouyin）", isCurrent, collapsible, func() {
 			a.douyinAccountRow(c, s.row)
 			a.dmNotificationRows(s)
+			s.row("点赞不计入通知红点", "通知铃铛的未读数只算评论、回复与关注，下次启动生效", func() {
+				ui.Switch(c.Key("quietLikes"), &a.quietLikes).Label(tl("点赞不计入通知红点开关"))
+			})
 			s.row("抖音启动页", "进入抖音时优先打开的页面，下次启动生效", func() {
 				labels, cur := make([]string, len(launchPages)), launchPages[0].label
 				for i, l := range launchPages {
@@ -1954,6 +1990,12 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 				s.seg("searchVideos", "搜索默认范围选择", cur, []string{"综合", "视频"}, func(v string) {
 					a.searchVideos = v == "视频"
 				})
+			})
+			s.row("隐藏抖音热搜", "搜索框下与引力场不再展示热搜榜，输入时的联想词照常", func() {
+				on := a.hideDouyinHot
+				if ui.Switch(c.Key("hideDouyinHot"), &on).Label(tl("隐藏抖音热搜开关")).Changed() {
+					a.setHideDouyinHot(on)
+				}
 			})
 			for _, dir := range a.lv.store.Folders {
 				s.row(dir, "本地视频目录", func() {
@@ -2311,6 +2353,11 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 				a.keepOverlay = !on
 			}
 		})
+		if !a.keepOverlay {
+			s.row("切换视频时显示文案", "沉浸播放时切到新视频，先显示文案与控制栏，鼠标不动 2.5 秒后再隐藏", func() {
+				ui.Switch(c.Key("revealOnSwitch"), &a.revealOnSwitch).Label(tl("切换视频时显示文案开关"))
+			})
+		}
 		s.row("互动面板位置", "评论区和直播互动展开的位置，下方支持拖动调高", func() {
 			cur := onOff(a.commentsBelow, "下方", "右侧")
 			s.seg("commentsBelow", "互动面板位置选择", cur, []string{"右侧", "下方"}, func(v string) {
@@ -2359,8 +2406,9 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 				}
 			})
 		}
-		aiPill := onOff(a.aiSub.cfg.Ready(), "已配置", "未配置")
-		s.disclosure("aisub", "AI 实时字幕接口", "自填 OpenAI 兼容语音识别与翻译接口", aiPill, a.aiSub.cfg.Ready(), &a.settingsAISubOpen, func() {
+		aiReady := a.aiSub.cfg.Ready()
+		aiPill := onOff(aiReady, "已配置", "未配置")
+		s.disclosure("aisub", "AI 实时字幕接口", "语音识别与翻译可使用 API 或本地模型", aiPill, aiReady, &a.settingsAISubOpen, func() {
 			a.aiSubRows(c, s.row)
 		})
 	})
@@ -2521,7 +2569,7 @@ func (a *app) settingsLookBody(s *settingsUI) {
 	})
 
 	s.group("窗口行为", func() {
-		s.row("切走窗口时", "切换到其他程序时的播放行为（小窗仅抖音、TikTok、红果与 B 站支持）", func() {
+		s.row("切走窗口时", "切到其他程序或最小化窗口时的播放行为（小窗仅抖音、红果与 B 站支持）", func() {
 			labels, cur := make([]string, len(blurActions)), ""
 			for i, b := range blurActions {
 				labels[i] = b.label
@@ -2533,10 +2581,10 @@ func (a *app) settingsLookBody(s *settingsUI) {
 				a.blurAction, a.blurResume, a.blurPip = blurActions[slices.Index(labels, v)].value, nil, false
 			})
 		})
-		s.row("关闭窗口时缩到托盘", "保留托盘图标，点图标回到窗口，右键托盘退出", func() {
+		s.row("关闭窗口时缩到托盘", "保留托盘图标，点图标回到窗口，右键托盘退出；关窗后暂停播放，不按「切走窗口时」处理", func() {
 			ui.Switch(c.Key("closeToTray"), &a.closeToTray).Label(tl("关闭窗口时缩到托盘"))
 		})
-		s.row("最小化窗口时缩到托盘", "最小化时也收进托盘；在托盘里不再按「切走窗口时」处理", func() {
+		s.row("最小化窗口时缩到托盘", "最小化时也收进托盘，仍按「切走窗口时」处理：自动暂停的回到窗口接着播，自动小窗则开小窗", func() {
 			ui.Switch(c.Key("minimizeToTray"), &a.minimizeToTray).Label(tl("最小化窗口时缩到托盘"))
 		})
 		s.row("托盘图标常驻", "启动后始终在系统托盘显示图标，关闭或恢复窗口后仍保持常驻", func() {
@@ -2545,7 +2593,7 @@ func (a *app) settingsLookBody(s *settingsUI) {
 				a.setAlwaysShowTray(on)
 			}
 		})
-		s.row("缩到托盘时继续播放", "关闭或最小化到托盘后不暂停，适合听音乐", func() {
+		s.row("缩到托盘时继续播放", "关闭或最小化到托盘后都不暂停、不开小窗，优先于「切走窗口时」，适合听音乐", func() {
 			ui.Switch(c.Key("trayKeepsPlaying"), &a.trayKeepsPlaying).Label(tl("缩到托盘时继续播放"))
 		})
 		s.row("小窗方向", "自动跟随视频横竖；固定后换视频不再翻转窗口，画面加黑边完整显示，小窗底栏也能切换", func() {
@@ -2783,7 +2831,7 @@ func (a *app) dmNotificationRows(s *settingsUI) {
 	c, p := s.c, &a.dmPrefs
 	s.row("抖音私信桌面通知", "未在前台查看该会话时，显示新消息预览和托盘未读提示", func() {
 		if ui.Switch(c.Key("dmNotifications"), &p.Enabled).Label(tl("抖音私信桌面通知开关")).Changed() {
-			a.syncDMWatch()
+			a.syncTray()
 		}
 	})
 	if !p.Enabled {

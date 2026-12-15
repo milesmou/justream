@@ -885,7 +885,7 @@ func (l *Live) Frame() (ui.VideoFrame, error) {
 	vp := l.unlockPinned()
 	defer l.unpin()
 	if err := vp.Err(); err != nil && !split {
-		if fallback != nil && sourceReaderRejection(err) { // Sync starts the retry
+		if fallback != nil && readerRecovers(err) { // Sync starts the retry
 			return ui.VideoFrame{Duration: time.Second / 30}, nil
 		}
 		return ui.VideoFrame{}, err

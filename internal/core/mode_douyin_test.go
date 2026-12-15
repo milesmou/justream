@@ -233,6 +233,8 @@ func TestShortCommentImages(t *testing.T) {
 }
 
 type fakeDYAPI struct {
+	chats           []dy.Chat
+	chatsCalls      int
 	recommend       []dy.Video
 	picksPages      map[int][][]dy.Video
 	picksErr        error
@@ -410,6 +412,11 @@ func (f *fakeDYAPI) SetFollowed(uid, secUID string, on bool) (int, error) {
 		return 1, nil
 	}
 	return 0, nil
+}
+
+func (f *fakeDYAPI) Chats() ([]dy.Chat, error) {
+	f.chatsCalls++
+	return f.chats, nil
 }
 
 func (f *fakeDYAPI) PublishComment(req dy.PublishCommentReq) (dy.Comment, error) {
@@ -838,6 +845,7 @@ func (f *tracingDYAPI) SetFollowed(string, string, bool) (int, error) {
 func (f *tracingDYAPI) PublishComment(dy.PublishCommentReq) (dy.Comment, error) {
 	return dy.Comment{}, errors.New("unused")
 }
+func (f *tracingDYAPI) Chats() ([]dy.Chat, error) { return nil, errors.New("unused") }
 
 // #459: SearchMulti serializes video -> users -> live instead of fanning out
 // simultaneous signed requests, puts throttled aux endpoints on cooldown when
@@ -1595,59 +1603,60 @@ func TestPlayVODFallsBackToBackupCDNURLs(t *testing.T) {
 	}
 }
 
-func TestDouyinChannelsIncludePicksByDefaultAndRespectHideDouyinPicks(t *testing.T) {
+// 抖音's top tabs show all by default and leave out those hidden, never all
+// of them; 隐藏抖音热搜 empties 热搜 (#753). A file from before keeps 精选
+// hidden through hideDouyinPicks.
+func TestDouyinHiddenChannelsAndHotSearch(t *testing.T) {
 	m := newTestDYMode(t, &fakeDYAPI{}, false)
-
-	channelIDs := func(chs []ChannelTab) []string {
-		ids := make([]string, len(chs))
-		for i, ch := range chs {
-			ids[i] = ch.ID
+	ids := func() []string {
+		t.Helper()
+		chs, err := m.Channels(t.Context())
+		if err != nil {
+			t.Fatal(err)
 		}
-		return ids
+		out := make([]string, len(chs))
+		for i, ch := range chs {
+			out[i] = ch.ID
+		}
+		return out
+	}
+	all := []string{"recommend", "picks", "follow", "follow_live", "live", "history", "mine"}
+	if got := ids(); !slices.Equal(got, all) {
+		t.Fatalf("default channels = %v, want %v", got, all)
 	}
 
-	chs, err := m.Channels(t.Context())
-	if err != nil {
-		t.Fatalf("Channels default: %v", err)
+	if _, _, err := m.e.settings.Patch([]byte(`{"hiddenDouyinChannels":["live","picks","live"],"hideDouyinHot":true}`)); err != nil {
+		t.Fatal(err)
 	}
-	wantWithPicks := []string{"recommend", "picks", "follow", "follow_live", "live", "history", "mine"}
-	if got := channelIDs(chs); !slices.Equal(got, wantWithPicks) {
-		t.Fatalf("default channels = %v, want %v", got, wantWithPicks)
+	reopened := openSettings(m.e.settings.path).Get()
+	if !slices.Equal(reopened.HiddenDouyinChannels, []string{"picks", "live"}) || !reopened.HideDouyinHot {
+		t.Fatalf("reopened hidden=%v hot=%v", reopened.HiddenDouyinChannels, reopened.HideDouyinHot)
 	}
-	if chs[1] != (ChannelTab{ID: "picks", Title: "精选", Kind: "grid"}) {
-		t.Fatalf("picks tab = %+v", chs[1])
+	if got, want := ids(), []string{"recommend", "follow", "follow_live", "history", "mine"}; !slices.Equal(got, want) {
+		t.Fatalf("channels with picks and live hidden = %v, want %v", got, want)
 	}
-	if chs[len(chs)-1] != (ChannelTab{ID: "mine", Title: "我的", Kind: "mine"}) {
-		t.Fatalf("mine tab = %+v", chs[len(chs)-1])
-	}
-
-	if _, _, err := m.e.settings.Patch([]byte(`{"hideDouyinPicks":true}`)); err != nil {
-		t.Fatalf("Patch hideDouyinPicks=true: %v", err)
-	}
-	if !openSettings(m.e.settings.path).Get().HideDouyinPicks {
-		t.Fatal("reopened HideDouyinPicks = false, want true")
-	}
-	chsHidden, err := m.Channels(t.Context())
-	if err != nil {
-		t.Fatalf("Channels hidden: %v", err)
-	}
-	wantWithoutPicks := []string{"recommend", "follow", "follow_live", "live", "history", "mine"}
-	if got := channelIDs(chsHidden); !slices.Equal(got, wantWithoutPicks) {
-		t.Fatalf("hidden channels = %v, want %v", got, wantWithoutPicks)
+	if hot, err := m.Hot(t.Context()); err != nil || hot != nil {
+		t.Fatalf("Hot with 热搜 hidden = %v, %v; want none", hot, err)
 	}
 
-	if _, _, err := m.e.settings.Patch([]byte(`{"hideDouyinPicks":false}`)); err != nil {
-		t.Fatalf("Patch hideDouyinPicks=false: %v", err)
+	for _, patch := range []string{
+		`{"hiddenDouyinChannels":["bogus"]}`,
+		`{"hiddenDouyinChannels":["recommend","picks","follow","follow_live","live","history","mine"]}`,
+	} {
+		if _, _, err := m.e.settings.Patch([]byte(patch)); err == nil {
+			t.Fatalf("Patch %s saved", patch)
+		}
 	}
-	if openSettings(m.e.settings.path).Get().HideDouyinPicks {
-		t.Fatal("reopened HideDouyinPicks = true, want false")
+	if got := m.e.settings.Get().HiddenDouyinChannels; !slices.Equal(got, []string{"picks", "live"}) {
+		t.Fatalf("a refused patch changed hidden to %v", got)
 	}
-	chsRestored, err := m.Channels(t.Context())
-	if err != nil {
-		t.Fatalf("Channels restored: %v", err)
+
+	legacy := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(legacy, []byte(`{"hideDouyinPicks":true}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if got := channelIDs(chsRestored); !slices.Equal(got, wantWithPicks) {
-		t.Fatalf("restored channels = %v, want %v", got, wantWithPicks)
+	if got := openSettings(legacy).Get().HiddenDouyinChannels; !slices.Equal(got, []string{"picks"}) {
+		t.Fatalf("hideDouyinPicks file opened with hidden %v, want [picks]", got)
 	}
 }
 

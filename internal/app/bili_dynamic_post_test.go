@@ -111,6 +111,41 @@ func TestBiliDynamicArticleView(t *testing.T) {
 	waitUntil(t, a, tt, "failed detail keeps summary", func() bool { return svc.failed.Load() && tt.HasText("仍可阅读的摘要") })
 }
 
+func TestBiliDynamicLargePicture(t *testing.T) {
+	const original = "https://i0.hdslb.com/bfs/new_dyn/post.jpg"
+	large := pngBytes(3508, 5796)
+	fit, err := solidPNG(color.RGBA{R: 37, G: 159, B: 173, A: 255})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &biliPostService{stubBiliService: &stubBiliService{fetchImageFn: func(u string) ([]byte, error) {
+		switch u {
+		case original:
+			return large, nil
+		case original + "@3840w_3840h.jpg":
+			return fit, nil
+		}
+		return nil, fmt.Errorf("unexpected image %s", u)
+	}}}
+	a, tt, _ := newBiliTestApp(t, svc)
+	tt.SetSize(1120, 850)
+	a.switchMode(modeBili)
+	a.biliOpenDynamicPost(bili.Video{Dynamic: &bili.DynamicPost{ID: "31", Kind: "draw", Text: "分享图片", Pictures: []string{original}}})
+	tt.Frame()
+	waitUntil(t, a, tt, "large photo", func() bool {
+		pic, ok := tt.Access("查看原图 1")
+		pixel := tt.Image().RGBAAt(int(pic.Bounds.X+15), int(pic.Bounds.Y+15))
+		return ok && pixel.R < 70 && pixel.G > 130 && pixel.B > 140
+	})
+	if err := tt.Click("查看原图 1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.picViewer.open || a.picViewer.pics[0].Origin != original {
+		t.Fatal("preview lost the original download URL")
+	}
+}
+
 func TestBiliDynamicPostView(t *testing.T) {
 	const body = "第一行完整正文\n第二行保留换行"
 	pics := []string{"https://i0.hdslb.com/a.jpg", "https://i0.hdslb.com/b.jpg"}

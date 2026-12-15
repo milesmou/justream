@@ -111,7 +111,7 @@ func (a *app) tvRequestDanmaku(tp *tvPlayer, source string, episode *tvbox.Danma
 				return
 			}
 			d.bullets, d.field, d.selected = bullets, dmField{}, *episode
-			a.dmOff = false
+			a.setDanmakuHidden(modeTVBox, false)
 			d.open = false
 		})
 	}()
@@ -119,7 +119,7 @@ func (a *app) tvRequestDanmaku(tp *tvPlayer, source string, episode *tvbox.Danma
 
 func (a *app) tvDanmakuMenu(c *ui.Context, tp *tvPlayer, inline bool) {
 	d := &tp.dm
-	btn := chip(c.Key("tv-danmaku"), "弹幕", len(d.bullets) > 0 && !a.dmOff).Label(tl("选择弹幕"))
+	btn := chip(c.Key("tv-danmaku"), "弹幕", len(d.bullets) > 0 && !a.dmHidden(modeTVBox)).Label(tl("选择弹幕"))
 	if !inline {
 		// Mirror the skip control above the timeline when the bar is full.
 		btn.Absolute().Left(12).Bottom(66).Background(ui.RGBA(0, 0, 0, onOff(btn.Hovered(), float32(0.8), 0.55)))
@@ -135,8 +135,8 @@ func (a *app) tvDanmakuMenu(c *ui.Context, tp *tvPlayer, inline bool) {
 	barMenu(c, "tv-danmaku-picker", btn, &d.open, 360, func() {
 		source := a.tv.state.DanmakuSource
 		ui.Row(c).Gap(6).Padding(4).AlignItems(ui.Center).Children(func() {
-			if chip(c.Key("toggle"), onOff(a.dmOff, "开启弹幕", "关闭弹幕"), true).Clicked() {
-				a.dmOff = !a.dmOff
+			if chip(c.Key("toggle"), onOff(a.dmHidden(modeTVBox), "开启弹幕", "关闭弹幕"), true).Clicked() {
+				a.toggleDanmaku(modeTVBox)
 				d.field = dmField{}
 			}
 			ui.Box(c).Grow(1)
@@ -190,7 +190,7 @@ func (a *app) tvDanmakuMenu(c *ui.Context, tp *tvPlayer, inline bool) {
 }
 
 func (a *app) tvDanmakuLayer(c *ui.Context, tp *tvPlayer, bounds ui.Rect, overBar bool) {
-	if tp.live || tp.pl.vp == nil || len(tp.dm.bullets) == 0 || a.clear {
+	if tp.live || tp.pl.vp == nil || len(tp.dm.bullets) == 0 || a.clear || a.dmHidden(modeTVBox) {
 		return
 	}
 	top, h := a.danmakuBand(tp.pl.vp, bounds)

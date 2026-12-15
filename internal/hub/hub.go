@@ -154,6 +154,19 @@ func (i Item) Unfinished() bool {
 	return !i.Live && i.Progress > 0 && !i.Finished()
 }
 
+// minResume is how far a video must have played for opening it again to go
+// on from there rather than from the start.
+const minResume = 3 * time.Second
+
+// ResumeAt is where opening the item again goes on from: where it stopped,
+// or 0 when it was barely started or watched through.
+func (i Item) ResumeAt() time.Duration {
+	if !i.Unfinished() || i.Progress < minResume {
+		return 0
+	}
+	return i.Progress
+}
+
 // Provider is one mode's way in: its search and, when signed in, its history.
 // A mode with neither (or not ready) returns nil, nil from both.
 type Provider interface {

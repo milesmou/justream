@@ -2,6 +2,7 @@ package dev.margbug.mydouyin.tv.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +20,8 @@ import dev.margbug.mydouyin.tv.core.AddSourceRequest
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
+import dev.margbug.mydouyin.tv.core.ErrorAction
+import dev.margbug.mydouyin.tv.core.ErrorDetail
 import dev.margbug.mydouyin.tv.core.TvSettings
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.mockwebserver.Dispatcher
@@ -83,7 +86,7 @@ class SourcesPaneUaTest {
         server.shutdown()
     }
 
-    private fun showSources(): AppViewModel {
+    private fun showSources(content: @Composable (AppViewModel) -> Unit = { SourcesPane(it) }): AppViewModel {
         val app = RuntimeEnvironment.getApplication()
         if (app.applicationInfo.nativeLibraryDir == null) {
             app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
@@ -109,7 +112,7 @@ class SourcesPaneUaTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides false) {
                 Box(Modifier.size(960.dp, 540.dp)) {
-                    SourcesPane(vm)
+                    content(vm)
                 }
             }
         }
@@ -137,6 +140,22 @@ class SourcesPaneUaTest {
             savedSettings.size == 2 && vm.sources.valueOrNull?.localType3?.isEmpty() == true
         }
         composeRule.onNodeWithText("已跳过 1 个安卓源", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun typeThreeErrorTurnsOnLocalT3AndRetries() {
+        var retried = 0
+        val error = ErrorDetail(code = NEED_LOCAL_T3, message = "该片源需要电脑端伴侣的安卓源引擎", action = ErrorAction.COMPANION)
+        val vm = showSources { ErrorPane(it, error) { retried++ } }
+        composeRule.onNodeWithText(LOCAL_T3_OFFER, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("连接桌面伴侣").assertIsDisplayed()
+        composeRule.onNodeWithText("本机解析 T3").performClick()
+        composeRule.waitUntil(5_000) {
+            ShadowLooper.idleMainLooper()
+            retried == 1
+        }
+        assertTrue(savedSettings.single().tvboxLocalT3)
+        assertTrue(vm.settings.tvboxLocalT3)
     }
 
     @Test

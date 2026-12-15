@@ -134,7 +134,7 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 ### 播放恢复与诊断
 
-基线已有播放恢复与诊断。合并时保留本地队列、重试计数和分享范围。点播网络故障时最多等待 60 秒并从原进度继续。可尝试备用线路，每集最多自动恢复两次，之后可由确定键或点击重试。直播单独用 `player/LiveStallTracker.kt` 判断连续缓冲或短时间反复卡顿，并在触发后冷却。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。在「设置 → 通用与播放 → 播放恢复与诊断」可分别开启默认关闭的自动降画质和诊断浮层。分享只导出最近采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
+在 `player/PlaybackController.kt` 中，红果解码失败仍走本地会话刷新和预加载恢复，其他点播重建播放器后再次解码失败时调用 `ui/AppViewModel.kt` 的上游降档逻辑。核对连续解码失败后能否从原进度切换画质，并检查红果下一集预加载。合并时保留本地队列、重试计数和分享范围。点播网络故障时最多等待 60 秒并从原进度继续。可尝试备用线路，每集最多自动恢复两次，之后可由确定键或点击重试。直播单独用 `player/LiveStallTracker.kt` 判断连续缓冲或短时间反复卡顿，并在触发后冷却。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。在「设置 → 通用与播放 → 播放恢复与诊断」可分别开启默认关闭的自动降画质和诊断浮层。分享只导出最近采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
 
 主要文件有 `player/VodRecovery.kt`、`player/PlaybackController.kt`、`player/PlaybackDiagnostics.kt`、`player/Danmaku.kt`、`ui/AppViewModel.kt`、`ui/AppRoot.kt`、`player/VodRecoveryTest.kt`。
 
@@ -185,8 +185,10 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 
 合并测试时保留以下环境差异。
 
+- `internal/app/split.go` 不接入已移除的 YouTube 播放列表切换，`internal/app/settings_backup.go` 经本地无代理的伴侣接口恢复 WebDAV 账号。运行 `go test -short ./internal/app -run "NowPlaying|WebDAV"` 核对媒体控制和账号恢复。
+
 - `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
-- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。
+- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。同样处理 `danmaku_mode_771_test.go`、`reveal_on_switch_765_test.go` 和 `dy_hot_753_test.go`，隐藏推荐后首个可见页为精选。`plugin_test.go` 检查懂片帝独立弹幕开关。`TvNavigationAndModalTest.kt` 通过焦点区分手动配对与 WebDAV 输入框。
 - `internal/app/mode_search_test.go` 按本地频道分组快捷键映射测试 `Cmd+2`（B 站）与 `Cmd+4`（抖音）。
 - `internal/app/dy_693_crop_test.go` 在缩放按钮点击后推进测试时钟清除底部居中 Toast，避免固定窄栏布局下遮挡「左」平移按钮。
 - `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试，跳过已下线的 YouTube/TikTok 用例；`internal/core/mode_renren_test.go` 跳过已下线的 `TestYouTubeDetailMetaAndCommentReplies`；Android `ui/YouTube758Test.kt` 跳过 `YouTube758UiTest` 仅保留通用纯单元测试，`ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示。

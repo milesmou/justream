@@ -165,7 +165,7 @@ func (a *app) searchControls(c *ui.Context, s *slot) {
 			if iconButton(c.Key("play"), onOff(a.paused, iconPlay, iconPause), 15, white, onOff(a.paused, "播放", "暂停")).Clicked() {
 				a.toggle()
 			}
-			ui.Text(c, tl(clock(at)+" / "+clock(s.v.Duration))).FontSize(12).TextColor(white).Grow(1)
+			ui.Text(c, tl(playerTime(clock(at), clock(s.v.Duration)))).FontSize(12).FontFeatures("tnum").TextColor(white).Grow(1)
 			a.speakerButton(c)
 		})
 		if !a.paused {

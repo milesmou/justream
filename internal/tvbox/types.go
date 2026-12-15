@@ -144,6 +144,7 @@ type LoadDiagnostics struct {
 	SupportedSites int
 	EnabledType3   int
 	SkippedType3   int
+	SkippedDex     int // of SkippedType3, the DEX JAR spiders an Android engine could run
 	SkippedNames   []string
 	HasAlistPG     bool
 	Hint           string

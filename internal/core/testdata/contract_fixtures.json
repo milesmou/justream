@@ -95,6 +95,23 @@
     }
   },
   "channelsResponse": {
+    "all": [
+      {
+        "id": "discover",
+        "title": "发现",
+        "kind": "shelves"
+      },
+      {
+        "id": "picks",
+        "title": "精选",
+        "kind": "grid"
+      },
+      {
+        "id": "live",
+        "title": "直播",
+        "kind": "live"
+      }
+    ],
     "channels": [
       {
         "id": "discover",
@@ -286,7 +303,8 @@
             "ref": 1001,
             "durationSec": 2700,
             "url": "",
-            "extra": {}
+            "extra": {},
+            "watched": true
           }
         ]
       }
@@ -319,6 +337,82 @@
         "path": "/a.mp4",
         "size": 1024,
         "url": ""
+      }
+    ]
+  },
+  "dmInbox": {
+    "conversations": [
+      {
+        "id": "0:1:111:222",
+        "name": "小明",
+        "avatar": "http://127.0.0.1:43210/api/v1/image?source=douyin\u0026url=a",
+        "lastText": "看这个",
+        "lastAt": 1765764000000,
+        "unread": 2
+      },
+      {
+        "id": "group-1",
+        "name": "家人群",
+        "avatar": "",
+        "group": true,
+        "lastText": "妈妈：吃饭了",
+        "lastAt": 1765763000000,
+        "unread": 0
+      }
+    ]
+  },
+  "dmThread": {
+    "conversation": {
+      "id": "0:1:111:222",
+      "name": "小明",
+      "avatar": "",
+      "lastText": "看这个",
+      "lastAt": 1765764000000,
+      "unread": 0
+    },
+    "messages": [
+      {
+        "kind": "text",
+        "text": "在吗",
+        "at": 1765763900000
+      },
+      {
+        "kind": "text",
+        "mine": true,
+        "text": "在",
+        "at": 1765763950000
+      },
+      {
+        "kind": "share",
+        "text": "看这个",
+        "share": {
+          "source": "douyin",
+          "id": "v42",
+          "title": "猫猫视频",
+          "subtitle": "",
+          "author": "",
+          "authorId": "",
+          "cover": "",
+          "coverFormat": "",
+          "aspect": "9:16",
+          "badge": "",
+          "score": "",
+          "durationSec": 0,
+          "progressSec": 0,
+          "episode": 0,
+          "totalEpisodes": 0,
+          "ref": 0,
+          "isLive": false,
+          "isVertical": true,
+          "watchedAt": null,
+          "extra": null
+        },
+        "at": 1765764000000
+      },
+      {
+        "kind": "tip",
+        "text": "对方回复或关注你之前，只能发送一条文字消息",
+        "at": 1765764001000
       }
     ]
   },
@@ -850,7 +944,6 @@
     "tvboxLocalT3": false,
     "skipLive": false,
     "allowAdSources": true,
-    "hideDouyinPicks": true,
     "autoNext": true,
     "danmaku": true,
     "danmakuDensity": 1,
@@ -889,6 +982,10 @@
       "fanqie",
       "ximalaya"
     ],
+    "hiddenDouyinChannels": [
+      "picks"
+    ],
+    "hideDouyinHot": true,
     "tapToPause": "single",
     "backgroundPlayback": true
   },
@@ -965,5 +1062,19 @@
       }
     ],
     "tmdbKey": ""
+  },
+  "webdavPatch": {
+    "url": "https://dav.jianguoyun.com/dav/MyDouyin/",
+    "passphrase": "correct horse"
+  },
+  "webdavResult": {
+    "logins": 3
+  },
+  "webdavView": {
+    "url": "https://dav.jianguoyun.com/dav/MyDouyin/",
+    "dir": "home",
+    "user": "me@example.com",
+    "passwordSet": true,
+    "passphraseSet": true
   }
 }

@@ -68,6 +68,8 @@ import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.ManualAddressResult
 import dev.margbug.mydouyin.tv.ui.Page
 import dev.margbug.mydouyin.tv.ui.PairUi
+import dev.margbug.mydouyin.tv.ui.WebDavColors
+import dev.margbug.mydouyin.tv.ui.WebDavSyncSection
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneCard
@@ -405,6 +407,16 @@ internal fun PhoneCompanionScreen(vm: AppViewModel) {
                         height = 42.dp,
                     )
                 }
+            }
+        }
+
+        // WebDAV 登录同步 (#779)
+        PhoneSectionGroup(title = "WebDAV 登录同步") {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                WebDavSyncSection(
+                    vm,
+                    WebDavColors(text = tokens.textPrimary, dim = tokens.textSecondary, faint = tokens.textTertiary, field = tokens.surfaceElevated, accent = accent),
+                ) { label, onClick -> PhoneSecondaryButton(label = label, onClick = onClick) }
             }
         }
     }

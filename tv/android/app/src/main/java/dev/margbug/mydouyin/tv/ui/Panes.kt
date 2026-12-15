@@ -178,7 +178,7 @@ fun SearchPane(vm: AppViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 6.dp, horizontal = 8.dp),
             ) {
-                item { Text(if (s.text.isEmpty()) "热搜与最近" else "猜你想搜", style = MaterialTheme.typography.labelMedium, color = TvColors.textDim) }
+                item { Text(if (s.text.isNotEmpty()) "猜你想搜" else if (s.suggest.hot.isEmpty()) "最近搜索" else "热搜与最近", style = MaterialTheme.typography.labelMedium, color = TvColors.textDim) }
                 itemsIndexed(candidates, key = { i, word -> "$word:$i" }) { _, word ->
                     val recent = word in s.suggest.recent
                     PillButton(
@@ -369,6 +369,8 @@ private fun LazyListScope.searchResultItems(
                             PillButton("连接桌面伴侣", { vm.showPage(Page.COMPANION) })
                         } else if (section.errorCode == "need_login") {
                             PillButton("登录", { vm.startLogin(section.source, preferWeb = !isTv) })
+                        } else if (section.errorCode == NEED_LOCAL_T3) {
+                            PillButton("本机解析 T3", { vm.enableLocalT3(vm::retrySearch) })
                         }
                         if (loadingMore) {
                             Text("正在加载更多…", color = TvColors.textDim)
@@ -712,7 +714,7 @@ internal enum class SettingsCategory(val title: String) {
 internal data class PlatformSettingsVisibility(
     val showShortVideoQuality: Boolean,
     val showShortVideoSkipLive: Boolean,
-    val showDouyinPicks: Boolean,
+    val showDouyinOptions: Boolean,
     val showTikTokRegion: Boolean,
     val accountModes: List<Mode>,
 )
@@ -727,7 +729,7 @@ internal fun platformSettingsVisibility(
     return PlatformSettingsVisibility(
         showShortVideoQuality = shortVideoVisible,
         showShortVideoSkipLive = shortVideoVisible,
-        showDouyinPicks = douyinVisible,
+        showDouyinOptions = douyinVisible,
         showTikTokRegion = tiktokVisible,
         accountModes = accountSettingsModes(hiddenModes, modeInfos),
     )
@@ -971,7 +973,7 @@ private fun LazyListScope.platformAccountSettingsItems(
     set: ((TvSettings) -> TvSettings) -> Unit,
 ) {
     val vis = platformSettingsVisibility(hidden, vm.modes)
-    if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinPicks || vis.showTikTokRegion) {
+    if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinOptions || vis.showTikTokRegion) {
         item { SettingsHeader(shortVideoSettingsHeader(hidden)) }
         if (vis.showShortVideoQuality) {
             item {
@@ -983,10 +985,16 @@ private fun LazyListScope.platformAccountSettingsItems(
         if (vis.showShortVideoSkipLive) {
             item { SettingRow("刷视频时跳过直播", onOff(s.skipLive)) { set { it.copy(skipLive = !it.skipLive) } } }
         }
-        if (vis.showDouyinPicks) {
+        if (vis.showDouyinOptions) {
             item {
-                SettingRow("抖音「精选」栏目", onOff(!s.hideDouyinPicks)) {
-                    set { it.copy(hideDouyinPicks = !it.hideDouyinPicks) }
+                LaunchedEffect(Unit) { vm.loadDouyinChannelCatalog() }
+                SettingRow("抖音热搜榜", onOff(!s.hideDouyinHot)) {
+                    set { it.copy(hideDouyinHot = !it.hideDouyinHot) }
+                }
+            }
+            items(vm.douyinChannelCatalog, key = { "douyin-tab:${it.id}" }) { tab ->
+                SettingRow("抖音「${tab.title}」栏目", onOff(tab.id !in s.hiddenDouyinChannels)) {
+                    vm.toggleDouyinChannel(tab.id)
                 }
             }
         }
@@ -1374,6 +1382,11 @@ fun CompanionPane(vm: AppViewModel) {
                 }
             }
         }
+        SectionTitle("WebDAV 登录同步")
+        WebDavSyncSection(
+            vm,
+            WebDavColors(text = TvColors.text, dim = TvColors.textDim, faint = TvColors.textFaint, field = TvColors.ground, accent = accent),
+        ) { label, onClick -> PillButton(label, onClick) }
     }
 }
 

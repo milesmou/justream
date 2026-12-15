@@ -35,7 +35,7 @@ func TestLiveRoomCommentsGiftsAndControls(t *testing.T) {
 	if !tt.HasText("荣誉 18 粉丝团 5 阿文：晚上好") || !tt.HasText("阿华 送出 小心心 ×3") {
 		t.Fatalf("interaction panel: %v", tt.Texts())
 	}
-	if err := tt.Click("弹幕"); err != nil || !a.dmOff || len(s.danmaku) != 0 {
+	if err := tt.Click("弹幕"); err != nil || !a.dmHidden(modeDouyin) || len(s.danmaku) != 0 {
 		t.Fatalf("disabling danmaku: %v", err)
 	}
 	a.addLiveMessages(chat, s, []dy.LiveMessage{{ID: 12, Text: "仍然可读"}}, now)

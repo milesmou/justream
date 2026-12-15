@@ -44,6 +44,7 @@ import dev.margbug.mydouyin.tv.ui.androidBugModeLabel
 import dev.margbug.mydouyin.tv.ui.androidBugVersion
 import dev.margbug.mydouyin.tv.ui.buildAndroidFeedbackIssueUrl
 import dev.margbug.mydouyin.tv.ui.diagnosticsRemoteUrl
+import dev.margbug.mydouyin.tv.ui.lowerResolutionQuality
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -78,6 +79,7 @@ class PlaybackStabilityAndDiagnosticsTest {
     private val server = MockWebServer()
     private val plays = CopyOnWriteArrayList<String>()
     private val closed = CopyOnWriteArrayList<String>()
+    private val requestedQualities = CopyOnWriteArrayList<String>()
     private val uploadedDiagnostics = CopyOnWriteArrayList<DiagnosticsSnapshot>()
     private var mockRemoteWebUrl: String = ""
     private val releaseB = CountDownLatch(1)
@@ -102,8 +104,13 @@ class PlaybackStabilityAndDiagnosticsTest {
                 if (path != "/api/v1/play") return MockResponse().setResponseCode(404)
                 val req = CoreJson.decodeFromString<PlayRequest>(request.body.readUtf8())
                 plays += req.id
+                requestedQualities += req.quality
                 if (req.id == "B") releaseB.await(5, TimeUnit.SECONDS)
-                val session = PlaySession("sid-${req.id}", req.source, req.id, streamUrl = server.url("/video").toString())
+                val active = req.quality.ifEmpty { "80" }
+                val qualities = if (req.source != Mode.BILI) emptyList() else
+                    listOf("80" to "高清 1080P", "64" to "高清 720P", "32" to "清晰 480P").map { (id, label) -> QualityOption(id, label, id == active) }
+                val sid = if (req.source == Mode.BILI) "sid-${req.id}-$active" else "sid-${req.id}"
+                val session = PlaySession(sid, req.source, req.id, streamUrl = server.url("/video").toString(), qualities = qualities)
                 return MockResponse().setBody(CoreJson.encodeToString(session))
             }
         }
@@ -223,6 +230,36 @@ class PlaybackStabilityAndDiagnosticsTest {
         val report = pb.diagnostics.report(RuntimeEnvironment.getApplication())
         assertEquals(1, report.lines().count { "codec_recovery" in it })
         assertTrue(report.contains("codec_recovery ERROR_CODE_DECODING_FAILED @31234ms"))
+    }
+
+    @Test fun decoderFailureAfterRebuildStepsDownAndKeepsTheQualityForTheSource() {
+        vm.play(PlayRequest(Mode.BILI, "BV1"), live = false)
+        waitFor { vm.playback.session?.sessionId == "sid-BV1-80" }
+        val pb = vm.playback
+        val failure = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+        pb.handlePlayerError(failure)
+        ShadowLooper.idleMainLooper()
+        pb.handlePlayerError(failure)
+        waitFor { pb.session?.sessionId == "sid-BV1-64" }
+        assertNull(pb.error)
+        assertEquals("当前画质无法解码，已切换至高清 720P", vm.toast?.message)
+        val report = pb.diagnostics.report(RuntimeEnvironment.getApplication())
+        assertTrue("quality_fallback ERROR_CODE_DECODER_INIT_FAILED" in report)
+        vm.play(PlayRequest(Mode.BILI, "BV2"), live = false)
+        waitFor { pb.session?.id == "BV2" }
+        vm.play(PlayRequest(Mode.DOUYIN, "dy"), live = false)
+        waitFor { pb.session?.id == "dy" }
+        assertEquals(listOf("", "64", "64", ""), requestedQualities.toList())
+    }
+
+    @Test fun stepDownPicksTheFinestLowerResolutionInAnySourceOrder() {
+        fun q(vararg labels: String, active: String) = labels.map { QualityOption(it, it, it == active) }
+        val bili = q("超清 4K", "高清 1080P60", "高清 1080P", "高清 720P", "清晰 480P", active = "高清 1080P")
+        assertEquals("高清 720P", lowerResolutionQuality(bili)?.id)
+        assertEquals("高清 1080P60", lowerResolutionQuality(q("超清 4K", "高清 1080P60", active = "超清 4K"))?.id)
+        assertEquals("normal_720_0", lowerResolutionQuality(q("智能", "normal_540_0", "normal_720_0", "adapt_1080_1", active = "adapt_1080_1"))?.id)
+        assertNull(lowerResolutionQuality(q("智能", "normal_540_0", active = "智能")))
+        assertNull(lowerResolutionQuality(q("高清 720P", "清晰 480P", active = "清晰 480P")))
     }
 
     @Test fun playOnAFailedStreamRebuildsAndPlaysFromWhereItStopped() {

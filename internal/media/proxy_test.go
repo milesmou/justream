@@ -1082,7 +1082,7 @@ func TestMFServerNotFoundLogIncludesURLAndListenAddr(t *testing.T) {
 		"MF server not found:",
 		"url=" + pu,
 		"listen=" + localProxy.listenAddr(),
-		"requests=0",
+		"requests=0 media_requests=0",
 		"system_proxy=(",
 		"locator_calls=",
 		"self_probe=(ok)",

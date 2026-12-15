@@ -86,3 +86,46 @@ func TestVideoControlBounds(t *testing.T) {
 		})
 	}
 }
+
+// The bar's time keeps its width as its digits tick, so the controls after
+// it hold still (#782). A drag sets the time shown.
+func TestVideoClockHoldsItsWidth(t *testing.T) {
+	for _, tc := range []struct {
+		dur      time.Duration
+		at, then time.Duration
+		want     [2]string
+	}{
+		{311 * time.Second, 71 * time.Second, 528 * time.Second, [2]string{"01:11 / 05:11", "08:48 / 05:11"}},
+		{95 * time.Minute, 754 * time.Second, 71*time.Minute + 11*time.Second, [2]string{"0:12:34 / 1:35:00", "1:11:11 / 1:35:00"}},
+	} {
+		p := stub("推荐", 1)
+		s := p.list[0]
+		s.v.Duration = tc.dur
+		a := withRoots(&app{pages: []*page{p}, volume: 1})
+		a.ext.scanned = true
+		tt := newTesterSized(a, 960, 620)
+		layout := func(at time.Duration, clock string) map[string]ui.Rect {
+			a.dragging, a.dragAt = true, float32(float64(at)/float64(tc.dur))
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			out := map[string]ui.Rect{}
+			for _, label := range []string{clock, "弹幕", "连播", "倍速：倍速", "全屏"} {
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("missing %s in %q", label, tt.Texts())
+				}
+				out[label] = r
+			}
+			out["clock"] = out[clock]
+			delete(out, clock)
+			return out
+		}
+		before, after := layout(tc.at, tc.want[0]), layout(tc.then, tc.want[1])
+		for label, r := range before {
+			if after[label] != r {
+				t.Errorf("%s moved from %+v to %+v as the time went %s → %s", label, r, after[label], tc.want[0], tc.want[1])
+			}
+		}
+	}
+}

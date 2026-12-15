@@ -875,6 +875,14 @@ fun ErrorPane(vm: AppViewModel, error: dev.margbug.mydouyin.tv.core.ErrorDetail,
         )
         return
     }
+    if (error.code == NEED_LOCAL_T3) {
+        StatusMessage(
+            error.message + "\n" + LOCAL_T3_OFFER, Modifier.fillMaxWidth().height(240.dp),
+            "本机解析 T3", { vm.enableLocalT3(retry) }, autoFocus,
+            secondLabel = "连接桌面伴侣", onSecond = { vm.showPage(Page.COMPANION) },
+        )
+        return
+    }
     val isTv = LocalIsTv.current
     val webLogin = !isTv && WebLoginSite.forMode(vm.mode) != null
     val loginLabel = when {

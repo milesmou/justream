@@ -2183,7 +2183,7 @@ func TestPluginFastFirstPageStartupSeamlessLineSwitchAndLineMenu(t *testing.T) {
 	if err := env.tt.Click("关闭弹幕"); err != nil {
 		t.Fatal(err)
 	}
-	if !env.a.dmOff {
+	if !env.a.dmHidden(pluginMode("dongpian")) {
 		t.Fatal("expected the danmaku button in the compact control bar to turn danmaku off")
 	}
 	env.openLineMenu(t)

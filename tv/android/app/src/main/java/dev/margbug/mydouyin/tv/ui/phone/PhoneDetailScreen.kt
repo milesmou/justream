@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,7 @@ import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
 import dev.margbug.mydouyin.tv.ui.MediaCardView
 import dev.margbug.mydouyin.tv.ui.StatusMessage
+import dev.margbug.mydouyin.tv.ui.WATCHED_LABEL
 import dev.margbug.mydouyin.tv.ui.buildDetailEpisodeGroups
 import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.reservationOnly
@@ -840,8 +842,17 @@ private fun PhoneEpisodeTile(
     val tokens = MyDouyinColors.current
     val accent = LocalAccent.current
     val shape = RoundedCornerShape(MyDouyinRadius.tile)
-    val bg = if (active) accent.copy(alpha = 0.24f) else Color(0x16FFFFFF)
-    val border = if (active) accent.copy(alpha = 0.72f) else Color(0x1EFFFFFF)
+    val watched = episode.watched && !active
+    val bg = when {
+        active -> accent.copy(alpha = 0.24f)
+        watched -> accent.copy(alpha = 0.10f)
+        else -> Color(0x16FFFFFF)
+    }
+    val border = when {
+        active -> accent.copy(alpha = 0.72f)
+        watched -> accent.copy(alpha = 0.32f)
+        else -> Color(0x1EFFFFFF)
+    }
     val fullTitle = episode.title.ifEmpty { "第${episode.index + 1}集" }
     val compactLabel = compactEpisodeTileLabel(episode)
     Box(
@@ -853,6 +864,7 @@ private fun PhoneEpisodeTile(
             .semantics {
                 contentDescription = fullTitle
                 selected = active
+                if (episode.watched) stateDescription = WATCHED_LABEL
             }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp),
@@ -865,7 +877,7 @@ private fun PhoneEpisodeTile(
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                 fontFeatureSettings = "tnum",
             ),
-            color = if (active) accent else tokens.textPrimary,
+            color = if (active || watched) accent else tokens.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

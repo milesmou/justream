@@ -1707,7 +1707,7 @@ func (a *app) rrDanmakuFooterBar(c *ui.Context, r *rrApp, rp *rrPlayer) {
 
 		ui.Box(c).Width(1).Height(16).Background(pal.hairline)
 
-		on := !a.dmOff
+		on := !a.dmHidden(modeRenren)
 		dmToggle := ui.ButtonBase(c.Key("rr-bar-dm-toggle")).Height(26).PaddingX(8).Radius(6).Center().FocusRing(false).Label(tl("弹幕开关"))
 		if on {
 			dmToggle.Background(pal.accent.Alpha(0.14)).Border(1, pal.accent.Alpha(0.35))
@@ -1719,8 +1719,8 @@ func (a *app) rrDanmakuFooterBar(c *ui.Context, r *rrApp, rp *rrPlayer) {
 				TextColor(onOff(on, pal.accent, pal.muted)).SingleLine()
 		})
 		if dmToggle.Clicked() {
-			a.dmOff = !a.dmOff
-			if !a.dmOff && !rp.dmLoaded && !rp.dmLoading {
+			a.toggleDanmaku(modeRenren)
+			if !a.dmHidden(modeRenren) && !rp.dmLoaded && !rp.dmLoading {
 				if sid := rp.currentEpisodeSID(); sid != "" {
 					a.rrLoadDanmaku(rp, sid)
 				}
@@ -1886,7 +1886,7 @@ func (a *app) rrStage(c *ui.Context, r *rrApp, rp *rrPlayer, attachFooter bool) 
 		dur := rp.duration()
 		a.rrTick(rp, at, dur)
 
-		if !a.clear && !rp.playingTrailer {
+		if !a.clear && !rp.playingTrailer && !a.dmHidden(modeRenren) {
 			top, height := a.danmakuBand(rp.pl.vp, bounds)
 			ui.Box(c.Key("rr-danmaku-band")).Absolute().Top(top).Left(0).Right(0).Height(height).PassThrough().Children(func() {
 				a.danmakuLayer(c, "rr-danmaku-layer", !rp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
@@ -2089,11 +2089,10 @@ func (a *app) rrControls(c *ui.Context, r *rrApp, rp *rrPlayer, at, dur time.Dur
 			if rp.dragging {
 				shown = time.Duration(float64(dur) * float64(rp.dragAt))
 			}
-			ui.Text(c, tl(biliClock(shown)+" / "+biliClock(dur))).FontSize(12).FontWeight(500).
-				TextColor(ui.RGBA(255, 255, 255, 0.85)).Margin(0, 6, 0, 4).SingleLine()
+			playerClock(c, biliClock(shown), biliClock(dur)).Margin(0, 6, 0, 4)
 
-			if !rp.playingTrailer && show[rrPlayerBarDanmaku] && chip(c.Key("rr-dm"), "弹", !a.dmOff).Label(tl(onOff(a.dmOff, "开启弹幕", "关闭弹幕"))).Clicked() {
-				a.dmOff = !a.dmOff
+			if !rp.playingTrailer && show[rrPlayerBarDanmaku] && chip(c.Key("rr-dm"), "弹", !a.dmHidden(modeRenren)).Label(tl(onOff(a.dmHidden(modeRenren), "开启弹幕", "关闭弹幕"))).Clicked() {
+				a.toggleDanmaku(modeRenren)
 				a.rrEnsureDanmaku(rp)
 			}
 			if !rp.playingTrailer && show[rrPlayerBarDanmakuSet] {
@@ -2283,7 +2282,7 @@ func (a *app) rrFly(rp *rrPlayer, w, h float32, late time.Duration, pt dmPointer
 // rrEnsureDanmaku loads rp's bullet comments once they are on and not
 // loaded yet.
 func (a *app) rrEnsureDanmaku(rp *rrPlayer) {
-	if a.dmOff || rp.dmLoaded || rp.dmLoading {
+	if a.dmHidden(modeRenren) || rp.dmLoaded || rp.dmLoading {
 		return
 	}
 	if sid := rp.currentEpisodeSID(); sid != "" {

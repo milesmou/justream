@@ -475,7 +475,10 @@ func (l *Live) SetMuted(m bool) {
 	}
 }
 
-// SetVolume sets the stream's sound, from 0 to 1.
+// SetVolume sets the stream's sound, from 0 to MaxVolumeGain. AVPlayer's
+// volume does up to 1; a proxied live stream's sound takes the rest on its
+// way to the segments (live_boost_darwin.go), as soon as they reach the
+// player. Anything else stops at 1.
 func (l *Live) SetVolume(v float64) {
 	if math.IsNaN(v) {
 		return
@@ -483,7 +486,7 @@ func (l *Live) SetVolume(v float64) {
 	defer autorelease()()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.userVol = clamp(v, 0, 1)
+	l.userVol = clamp(v, 0, MaxVolumeGain)
 	if !l.closed {
 		l.applyVolumeLocked()
 	}
@@ -539,7 +542,10 @@ func (l *Live) setLoudness(opts StreamOptions, hls bool) {
 // leveler unless the tap levels the audio itself.
 func (l *Live) applyVolumeLocked() {
 	l.tapApplied = l.tap != nil && l.tap.active.Load()
-	l.player.Send(sel("setVolume:"), float32(l.leveler.EffectiveVolume(l.userVol, l.normEnabled && !l.tapApplied)))
+	l.player.Send(sel("setVolume:"), float32(l.leveler.EffectiveVolume(min(l.userVol, 1), l.normEnabled && !l.tapApplied)))
+	if l.route != nil && l.route.flv != nil && l.route.flv.live {
+		l.route.flv.setBoost(max(l.userVol, 1))
+	}
 }
 
 // levelLocked attaches the tap once the item is ready, and gives the user's

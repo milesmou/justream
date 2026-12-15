@@ -170,10 +170,15 @@ func TestDMNotificationSessionAndBackoff(t *testing.T) {
 	if len(*notices) != 1 || (*notices)[0].ID != "dy-dm:B:chat" {
 		t.Fatalf("new account: %+v", *notices)
 	}
+	// Desktop notifications off keeps the watch, 私信's badge, and takes the tray's mark (#764).
 	a.dmPrefs.Enabled = false
 	a.syncDMWatch()
-	if a.dmWatch != nil || a.dmUnread() != 0 {
-		t.Fatal("disabled watch left active")
+	if a.dmWatch == nil || a.dmWatch.account != "B" || a.trayDMUnread() != 0 {
+		t.Fatal("notifications off stopped the inbox watch or kept the tray's mark")
+	}
+	a.resetAccount()
+	if a.dmWatch != nil {
+		t.Fatal("logout left the inbox watched")
 	}
 }
 
@@ -324,5 +329,44 @@ func TestDMNotificationSettings(t *testing.T) {
 	p.normalize()
 	if p.Start != "23:00" || p.End != "08:00" {
 		t.Fatalf("malformed times: %+v", p)
+	}
+}
+
+// #764: with desktop notifications off, as they are by default, signing in
+// still watches the inbox: a friend's new messages put their count on 私信
+// while the user browses, without opening Messages first. There is no
+// desktop notification and no tray mark, which that setting promises, and
+// opening Messages clears the count.
+func TestDMUnreadBadgeWithoutDesktopNotifications(t *testing.T) {
+	a, notices := dmTestApp(t)
+	a.dmPrefs.Enabled = false
+	tr := &fakeTray{}
+	a.newTray = func() (trayHandle, error) { return tr, nil }
+	a.setAlwaysShowTray(true)
+	tt := newTester(a)
+	chat := dy.Chat{ID: "x", Peer: dy.User{Name: "Li"}, Msgs: []dy.Message{{Text: "old", Time: a.clockNow().Add(-time.Hour)}}}
+	pollTestDMs(t, a, chat) // the login's first look: what is there already is no news
+	if a.dmWatch == nil {
+		t.Fatal("signed in, nothing watches the inbox")
+	}
+	chat.Msgs = append(chat.Msgs, dy.Message{Text: "在吗", Time: a.clockNow().Add(time.Minute)}, dy.Message{Text: "看这个", Time: a.clockNow().Add(2 * time.Minute)})
+	pollTestDMs(t, a, chat)
+	tt.Frame()
+	btn, ok := tt.Access("私信")
+	if !ok {
+		t.Fatalf("no 私信 button: %q", tt.Texts())
+	}
+	badge, ok := tt.Find("2")
+	if !ok || badge.X < btn.Bounds.X || badge.X > btn.Bounds.X+btn.Bounds.W || badge.Y > btn.Bounds.Y+btn.Bounds.H {
+		t.Fatalf("no unread count on 私信 (%+v): badge %+v %v", btn.Bounds, badge, ok)
+	}
+	if len(*notices) != 0 || strings.Contains(tr.tip, "未读") || tr.icon != nil && !bytes.Equal(tr.icon, trayPNG) {
+		t.Fatalf("notifications off, yet notices %v, tray tip %q", *notices, tr.tip)
+	}
+	click(t, tt, "私信")
+	drain(t, a, func() bool { return !a.dmFetching })
+	tt.Frame()
+	if a.dmUnread() != 0 {
+		t.Fatalf("opening Messages left %d unread", a.dmUnread())
 	}
 }

@@ -1968,15 +1968,34 @@ func (a *app) danmakuTextSized(text string, size float32) *dmShaped {
 	return sh
 }
 
-func (a *app) danmakuLayer(c *ui.Context, key string, moving bool, fly func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration)) {
-	if a.dmOff {
-		a.clearDanmakuCanvases()
-		return
+// dmHidden reports whether m's bullet comments are off: its own 弹 once
+// toggled there, else the one 弹 all modes shared before (#771).
+func (a *app) dmHidden(m appMode) bool {
+	if off, ok := a.dmOffBy[m.String()]; ok {
+		return off
 	}
-	a.paintDanmakuLayer(c, key, moving, fly)
+	return a.dmOff
 }
 
-// paintDanmakuLayer paints over the video the bullet comments fly gives for the
+// setDanmakuHidden sets m's 弹 alone. Turning it off drops the cached
+// canvases, which a pane still showing its own re-bakes once.
+func (a *app) setDanmakuHidden(m appMode, off bool) {
+	if off && !a.dmHidden(m) {
+		a.clearDanmakuCanvases()
+	}
+	if a.dmOffBy == nil {
+		a.dmOffBy = map[string]bool{}
+	}
+	a.dmOffBy[m.String()] = off
+}
+
+func (a *app) toggleDanmaku(m appMode) { a.setDanmakuHidden(m, !a.dmHidden(m)) }
+
+// shortMode is the mode whose videos the short-video surface holds:
+// TikTok's while it shows, else Douyin's (swapVideoState).
+func (a *app) shortMode() appMode { return onOff(a.mode == modeTikTok, modeTikTok, modeDouyin) }
+
+// danmakuLayer paints over the video the bullet comments fly gives for the
 // layer's size and, while they move, where the pointer is over it, the one it
 // holds still on a dark pill. They move in repaint-only frames at the
 // display's native refresh rate: each comment is pre-composited into its own
@@ -1990,7 +2009,7 @@ func (a *app) danmakuLayer(c *ui.Context, key string, moving bool, fly func(w, h
 // frame's own time and they move evenly, not by how late their layer painted.
 // During a pending seek, fly skips layout because the player clock can still
 // report the old position and fill the lanes that the seek just reset.
-func (a *app) paintDanmakuLayer(c *ui.Context, key string, moving bool, fly func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration)) {
+func (a *app) danmakuLayer(c *ui.Context, key string, moving bool, fly func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration)) {
 	st := a.danmakuStyle()
 	var tint ui.Color
 	if st.Opacity < 0.999 {

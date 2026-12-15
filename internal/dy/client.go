@@ -154,10 +154,19 @@ type Video struct {
 
 	Mentions []Mention // the @某人 in Desc that Douyin names, each with their sec_uid
 
+	CoCreators []CoCreator // the 共创 Douyin names beside the author, in its order; nil for most videos
+
 	Chapters []Chapter     // the 章节 Douyin marks on the progress bar, by time; nil for most videos
 	Thumbs   *media.Frames // the frames shown over the progress bar where the pointer is, if Douyin gave them (big_thumbs)
 
 	Loudness media.LoudnessMeta // the integrated loudness and peak the service measured, if it gave them
+}
+
+// CoCreator is a 共创 of a video: someone besides its author that Douyin
+// names as making it, with their part in it (出镜, 后期…).
+type CoCreator struct {
+	User
+	Role string
 }
 
 // Chapter is one 章节 of a video, as chapter_list gives it: where it starts
@@ -313,7 +322,7 @@ func (c *Client) cookies() login {
 }
 
 func (c *Client) requestCookies() login {
-	c.ensureAnonymous()
+	c.ensureAnonymous(context.Background())
 	return c.cookies()
 }
 
@@ -899,7 +908,7 @@ func (c *Client) loadCachedDevice() bool {
 
 // ensureAnonymous lazily registers a device cookie (ttwid) on the first
 // request when startup had neither cookies.json nor a cached device.json.
-func (c *Client) ensureAnonymous() {
+func (c *Client) ensureAnonymous(ctx context.Context) {
 	if !c.needAnon.Load() || c.http == nil {
 		return
 	}
@@ -912,7 +921,7 @@ func (c *Client) ensureAnonymous() {
 	if c.loadCachedDevice() {
 		return
 	}
-	c.registerAnonymous(nil)
+	c.registerAnonymous(ctx, nil)
 }
 
 // refreshAnonymous shares a single registration across requests refused on the same device.
@@ -923,11 +932,11 @@ func (c *Client) refreshAnonymous(stale login) {
 	if previous != nil && previous.cookie != stale.cookie {
 		return
 	}
-	c.registerAnonymous(previous)
+	c.registerAnonymous(context.Background(), previous)
 }
 
-func (c *Client) registerAnonymous(previous *login) {
-	ctx, cancel := context.WithTimeout(context.Background(), anonRegisterTimeout)
+func (c *Client) registerAnonymous(parent context.Context, previous *login) {
+	ctx, cancel := context.WithTimeout(parent, anonRegisterTimeout)
 	defer cancel()
 	body := `{"region":"cn","aid":1768,"needFid":false,"service":"www.ixigua.com","migrate_info":{"ticket":"","source":"node"},"cbUrlProtocol":"https","union":true}`
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ttwidRegister, strings.NewReader(body))
@@ -987,7 +996,17 @@ func (c *Client) call(method, path, extra, body string, more ...http.Header) ([]
 	return c.callWithLogin(c.requestCookies(), method, path, extra, body, more...)
 }
 
+func (c *Client) callJSONContext(ctx context.Context, method, path, extra, body string, v interface{ code() int }) error {
+	c.ensureAnonymous(ctx)
+	b, err := c.callWithLoginContext(ctx, c.cookies(), method, path, extra, body)
+	return decodeReply(path, b, err, v)
+}
+
 func (c *Client) callWithLogin(l login, method, path, extra, body string, more ...http.Header) ([]byte, error) {
+	return c.callWithLoginContext(context.Background(), l, method, path, extra, body, more...)
+}
+
+func (c *Client) callWithLoginContext(ctx context.Context, l login, method, path, extra, body string, more ...http.Header) ([]byte, error) {
 	q := baseQuery
 	// The IM sticker and strategy catalogs use the Douyin app ID. Trending GIFs use the web ID.
 	if path == "/aweme/v1/web/im/strategy/config" || path == "/aweme/v1/web/im/resource/list/aggregation/" {
@@ -1010,7 +1029,7 @@ func (c *Client) callWithLogin(l login, method, path, extra, body string, more .
 	}
 	q += "&msToken=" + url.QueryEscape(ms)
 	q += "&a_bogus=" + url.QueryEscape(c.signer.Sign(q, body))
-	req, err := http.NewRequest(method, "https://www.douyin.com"+path+"?"+q, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, "https://www.douyin.com"+path+"?"+q, strings.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -1308,6 +1327,35 @@ type aweme struct {
 		Desc      string `json:"desc"`
 		Timestamp int64  `json:"timestamp"` // ms from the start
 	} `json:"chapter_list"` // null on a video without chapters (2026-12-07)
+
+	Cooperation struct { // read 2026-12-15 from the feed: the author is not among them
+		CoCreators []struct {
+			UID          string `json:"uid"`
+			SecUID       string `json:"sec_uid"`
+			Nickname     string
+			Avatar       addr   `json:"avatar_thumb"`
+			Role         string `json:"role_title"`
+			FollowStatus int    `json:"follow_status"`
+		} `json:"co_creators"`
+	} `json:"cooperation_info"`
+}
+
+// coCreators are a's 共创 with an account to open, each once, the author
+// left out should Douyin name them too.
+func (a aweme) coCreators() []CoCreator {
+	var out []CoCreator
+	seen := map[string]bool{a.Author.SecUID: true}
+	for _, x := range a.Cooperation.CoCreators {
+		if x.SecUID == "" || seen[x.SecUID] {
+			continue
+		}
+		seen[x.SecUID] = true
+		out = append(out, CoCreator{
+			User: User{ID: x.SecUID, UID: x.UID, Name: x.Nickname, Avatar: x.Avatar.first(), FollowStatus: x.FollowStatus},
+			Role: strings.TrimSpace(x.Role),
+		})
+	}
+	return out
 }
 
 // chapters is a's chapter_list in order of time, the untitled left out.
@@ -1408,7 +1456,7 @@ func videos(list []aweme) []Video {
 			Cover: a.Video.Cover.first(), Poster: firstNonEmpty(a.Video.Origin.first(), a.Video.Cover.first()), WideCover: a.Video.Wide.first(),
 			Avatar: a.Author.Avatar.first(), Created: time.Unix(a.Created, 0),
 			Liked: a.Digged == 1, Saved: a.Saved == 1, Recommended: a.Recommended == 2, Pinned: a.Top == 1, CommentSearch: a.commentSearchPrompt(),
-			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs)}
+			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs), CoCreators: a.coCreators()}
 		if album := a.album(); album != nil {
 			first := album.Photos[0]
 			v.Album, v.W, v.H = album, first.W, first.H
@@ -2719,12 +2767,23 @@ func (c *Client) Danmaku(videoID string, length, from, to time.Duration) ([]Danm
 // replied or followed. Text is what they wrote, or what they liked.
 type Notice struct {
 	ID      string
+	Kind    NoticeKind
 	User    User
+	Others  []User // a like's other likers, as Douyin folds them into one notice
 	Action  string // as Douyin words it: 赞了你的作品, 关注了你…
 	Text    string
 	VideoID string
 	Time    time.Time
 }
+
+// NoticeKind is what a notification is about, by Douyin's notice type.
+type NoticeKind uint8
+
+const (
+	NoticeComment NoticeKind = iota + 1 // a comment on a work or a reply to a comment (type 31)
+	NoticeLike                          // a like of a work or a comment (type 41)
+	NoticeFollow                        // a new follower (type 33)
+)
 
 type noticeUser struct {
 	SecUID   string `json:"sec_uid"`
@@ -2792,21 +2851,27 @@ func (c *Client) notices(markRead bool) Pager[Notice] {
 			n := Notice{ID: id, VideoID: x.VideoID, Time: time.Unix(x.Time, 0)}
 			switch x.Type {
 			case 41:
-				if len(x.Digg.From) > 0 {
-					n.User = x.Digg.From[0].user()
+				n.Kind = NoticeLike
+				for i, u := range x.Digg.From {
+					if i == 0 {
+						n.User = u.user()
+					} else {
+						n.Others = append(n.Others, u.user())
+					}
 				}
 				n.Action, n.Text = "赞了你的作品", x.Digg.Aweme.Desc
 				if x.Digg.Type == 3 {
 					n.Action, n.Text = "赞了你的评论", x.Digg.Comment.Text
 				}
 			case 31:
+				n.Kind = NoticeComment
 				n.User, n.Text = x.Comment.Comment.User.user(), x.Comment.Comment.Text
 				n.Action = "评论了你的作品"
 				if x.Comment.Type == 2 {
 					n.Action = "回复了你的评论"
 				}
 			case 33:
-				n.User, n.Action = x.Follow.From.user(), "关注了你"
+				n.Kind, n.User, n.Action = NoticeFollow, x.Follow.From.user(), "关注了你"
 			default: // others (mentions, system notices) wait until a client shows them
 				continue
 			}
@@ -3549,6 +3614,10 @@ func resolveLiveShareWithClient(ctx context.Context, baseHC *http.Client, rawInp
 
 // FollowLive returns the live room previews shown above the followed feed.
 func (c *Client) FollowLive() ([]Video, error) {
+	return c.FollowLiveContext(context.Background())
+}
+
+func (c *Client) FollowLiveContext(ctx context.Context) ([]Video, error) {
 	var r struct {
 		status
 		Data []struct {
@@ -3557,7 +3626,7 @@ func (c *Client) FollowLive() ([]Video, error) {
 		}
 	}
 	const body = "follow_session_id=0&need_pinned_info=0&enter_source=homepage_pc_followtop&source_key=web_homepage_follow_top&need_map=1"
-	if err := c.callJSON("POST", "/webcast/feed/follow_top/", "webcast_sdk_version=170400&webcast_version_code=170400", body, &r); err != nil {
+	if err := c.callJSONContext(ctx, "POST", "/webcast/feed/follow_top/", "webcast_sdk_version=170400&webcast_version_code=170400", body, &r); err != nil {
 		return nil, err
 	}
 	var rooms []Video
@@ -3586,6 +3655,10 @@ func (c *Client) FollowLive() ([]Video, error) {
 // (measured 2026-12-03), so a page of repeats does not end the list: three
 // in a row do.
 func (c *Client) LiveRooms() Pager[Video] {
+	return c.LiveRoomsContext(context.Background())
+}
+
+func (c *Client) LiveRoomsContext(ctx context.Context) Pager[Video] {
 	seen := map[string]bool{}
 	stale := 0
 	return pager(func() ([]Video, bool, error) {
@@ -3599,7 +3672,7 @@ func (c *Client) LiveRooms() Pager[Video] {
 		}
 		q := "app_name=douyin_web&live_id=1&request_tag_from=web&need_map=1&liveid=1&is_draw=1&inner_from_drawer=0&custom_count=30" +
 			"&action=load_more&action_type=loadmore&enter_source=web_homepage_hot_web_live_card&source_key=web_homepage_hot_web_live_card&maxtime=0"
-		if err := c.getJSON("/webcast/feed/", q, &r); err != nil {
+		if err := c.callJSONContext(ctx, "GET", "/webcast/feed/", q, "", &r); err != nil {
 			return nil, false, err
 		}
 		var out []Video

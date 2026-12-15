@@ -242,6 +242,7 @@ type Live struct {
 	vod           bool
 	paused        bool
 	closed        bool
+	readySynced   bool
 	speed         float64
 	muted         bool
 	pendingSeek   time.Duration
@@ -376,7 +377,9 @@ func openVideoURL(pu string) (*ui.VideoPlayer, error) {
 	if err != nil {
 		return nil, err
 	}
-	vp.SetMuted(true)
+	// Keep the pipeline paused until Live.Play instead of muting it during
+	// preroll: GStreamer playbin + pulsesink/pipewire-pulse can latch the
+	// initial muted state across rapid episode switches until pause/resume.
 	vp.Pause()
 	return vp, nil
 }
@@ -386,7 +389,6 @@ func openVideoFile(path string) (*ui.VideoPlayer, error) {
 	if err != nil {
 		return nil, err
 	}
-	vp.SetMuted(true)
 	vp.Pause()
 	return vp, nil
 }
@@ -406,6 +408,11 @@ func (l *Live) Sync() {
 	defer l.mu.Unlock()
 	if l.closed || l.vp == nil {
 		return
+	}
+	if !l.readySynced && l.vp.Ready() {
+		l.readySynced = true
+		l.vp.SetMuted(l.muted)
+		l.applyVolumeLocked()
 	}
 	if l.hasPending && (l.vp.Ready() || l.vp.Duration() > 0) {
 		at := l.pendingSeek

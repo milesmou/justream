@@ -54,6 +54,22 @@ func TestSourceReaderFallback(t *testing.T) {
 			t.Errorf("%v: want rejection=%v", tc.err, tc.want)
 		}
 	}
+	// #772: a system proxy kept Media Engine from the loopback proxy; the
+	// Source Reader plays a file Go downloaded and opens no URL.
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{errors.New("video: Media Foundation could not play the video (error 4, 0xc00d0035)"), true},
+		{errors.New("video: Media Foundation could not play the video (error 4, 0xc00d5212)"), true},
+		{errors.New("0xc00d00350"), false},
+		{errors.New("video: Media Foundation could not play the video (error 2, 0xc00d0005)"), false},
+		{nil, false},
+	} {
+		if readerRecovers(tc.err) != tc.want {
+			t.Errorf("%v: want reader retry=%v", tc.err, tc.want)
+		}
+	}
 }
 
 type sourceClip struct {

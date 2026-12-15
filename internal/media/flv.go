@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -596,6 +597,11 @@ type flvPlan struct {
 	// reader reads the source again, once a live stream broke.
 	reader func(io.Reader) (frameReader, error)
 
+	// boost is the volume over 1 a live stream's sound takes on its way to
+	// the segments, where the player's stops at 1 (live_boost_darwin.go):
+	// float64 bits, 0 for none.
+	boost atomic.Uint64
+
 	mu       sync.Mutex
 	remux    *tsFMP4Plan
 	segs     []flvSeg
@@ -792,6 +798,10 @@ func (p *flvPlan) scan(d *flvReader, pending []flvFrame, body io.ReadCloser) {
 	}
 }
 
+func (p *flvPlan) setBoost(g float64) { p.boost.Store(math.Float64bits(g)) }
+
+func (p *flvPlan) boostGain() float64 { return math.Float64frombits(p.boost.Load()) }
+
 func (p *flvPlan) addFileSeg(start, end, dur int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -850,6 +860,11 @@ func (t *tsCutter) broke() {
 // follow reads a stream on, cut makes it segments. A live stream that
 // breaks is opened again; anything else ends where its body does.
 func (p *flvPlan) follow(cut liveCutter, d frameReader, pending []flvFrame, body io.ReadCloser, live bool) {
+	if live {
+		var done func()
+		cut, done = boostLive(p, cut)
+		defer done()
+	}
 	fails := 0
 	var err error
 	feed := func(f flvFrame) bool {

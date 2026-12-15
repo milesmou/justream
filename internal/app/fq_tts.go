@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/fq"
@@ -161,8 +160,6 @@ type fqTTSState struct {
 	autoStartSource  string
 	autoStartBook    string
 	autoStartItem    string
-	nowPlayingOwned  bool
-	nowPlayingOff    func()
 }
 
 func (a *app) applyFQTTSSettings(s *fqTTSSettingsJSON) {
@@ -598,12 +595,12 @@ func (a *app) fqTTSHandleState(f *fqApp, st tts.State) {
 			a.fqOpenChapterAt(rd.sourceID, rd.bookID, nb.nextID, nb.nextOrder, 0, false, false)
 			return
 		}
-		a.fqTTSClearNowPlaying(f)
+		a.syncNowPlaying()
 		a.toast = "本章已朗读完毕"
 		return
 	}
 
-	a.fqTTSSyncNowPlaying(f)
+	a.syncNowPlaying()
 }
 
 // --- Playback actions & reader lifecycle hooks ---
@@ -692,7 +689,7 @@ func (a *app) fqTTSStop() {
 		a.fq.tts.engine.Stop()
 	}
 	a.fq.tts.state = tts.State{Speed: a.fqTTSSpeedValue()}
-	a.fqTTSClearNowPlaying(a.fq)
+	a.syncNowPlaying()
 }
 
 func (a *app) fqTTSStepParagraph(delta int) {
@@ -726,7 +723,7 @@ func (a *app) fqTTSSetSpeed(speed float64) {
 	if a.fq != nil && a.fq.tts.engine != nil {
 		a.fq.tts.engine.SetSpeed(s)
 		a.fq.tts.state.Speed = s
-		a.fqTTSSyncNowPlaying(a.fq)
+		a.syncNowPlaying()
 	}
 }
 
@@ -750,7 +747,7 @@ func (a *app) fqTTSOnChapterChanging(sourceID, bookID, itemID string) {
 		a.fq.tts.autoStartSource = ""
 		a.fq.tts.autoStartBook = ""
 		a.fq.tts.autoStartItem = ""
-		a.fqTTSClearNowPlaying(a.fq)
+		a.syncNowPlaying()
 	}
 }
 
@@ -769,12 +766,12 @@ func (a *app) fqTTSOnChapterLoaded(f *fqApp, rd *fqReaderState) {
 	f.tts.autoStartBook = ""
 	f.tts.autoStartItem = ""
 	if rd.chapter.Locked {
-		a.fqTTSClearNowPlaying(f)
+		a.syncNowPlaying()
 		a.toast = "下一章未解锁，已停止听书"
 		return
 	}
 	if !fqTTSHasSpeakable(rd.chapter.Paragraphs) {
-		a.fqTTSClearNowPlaying(f)
+		a.syncNowPlaying()
 		return
 	}
 	a.fqTTSStartFromReader(0)
@@ -788,7 +785,7 @@ func (a *app) fqTTSOnChapterLoadError() {
 		a.fq.tts.autoStartSource = ""
 		a.fq.tts.autoStartBook = ""
 		a.fq.tts.autoStartItem = ""
-		a.fqTTSClearNowPlaying(a.fq)
+		a.syncNowPlaying()
 	}
 }
 
@@ -846,82 +843,50 @@ func fqTTSNeighborSpeakable(paras []string, cur int) (hasPrev, hasNext bool) {
 	return hasPrev, hasNext
 }
 
-// --- System NowPlaying integration (only when main pane is modeFanqie) ---
+// --- System media controls (#786): 番茄听书 read in MyFanqie ---
 
-func (a *app) fqTTSSyncNowPlaying(f *fqApp) {
-	if f == nil {
-		return
+// fqTTSMediaSession is 番茄听书 as the system's media controls show it,
+// while MyFanqie shows: what it reads, or the next chapter it goes on to.
+// Next and previous go a paragraph on or back, then to the chapter beside.
+func (a *app) fqTTSMediaSession() (mediaSession, bool) {
+	f := a.fq
+	if f == nil || a.mode != modeFanqie {
+		return mediaSession{}, false
 	}
 	st := f.tts.state
-	if !st.Active || a.mode != modeFanqie {
-		a.fqTTSClearNowPlaying(f)
-		return
+	if !(st.Active && !st.ChapterDone || f.tts.autoStartItem != "") {
+		return mediaSession{}, false
 	}
-	if !f.tts.nowPlayingOwned {
-		f.tts.nowPlayingOff = mygo.NowPlaying.OnCommand(func(cmd mygo.MediaCommand, _ time.Duration) {
-			a.post(func() {
-				if a.fq != f || !f.tts.state.Active || a.mode != modeFanqie {
-					return
-				}
-				switch cmd {
-				case mygo.MediaPlay:
-					a.fqTTSResume()
-				case mygo.MediaPause:
-					a.fqTTSPause()
-				case mygo.MediaStop:
-					a.fqTTSStop()
-				case mygo.MediaNext:
-					_, hasNext := fqTTSNeighborSpeakable(f.reader.trimmedParas, f.tts.state.ParaIdx)
-					if hasNext {
-						a.fqTTSStepParagraph(1)
-					} else if nb := fqReaderNeighbors(f, &f.reader); nb.nextID != "" {
-						a.fqTTSStepChapter(nb.nextID, nb.nextOrder)
-					}
-				case mygo.MediaPrevious:
-					hasPrev, _ := fqTTSNeighborSpeakable(f.reader.trimmedParas, f.tts.state.ParaIdx)
-					if hasPrev {
-						a.fqTTSStepParagraph(-1)
-					} else if nb := fqReaderNeighbors(f, &f.reader); nb.prevID != "" {
-						a.fqTTSStepChapter(nb.prevID, nb.prevOrder)
-					}
-				}
-			})
-		})
-		f.tts.nowPlayingOwned = true
-	}
-	title := tl("阅读")
-	artist := tl("番茄小说")
+	title, artist := tl("阅读"), tl("番茄小说")
 	if ch := f.reader.chapter; ch != nil {
-		if strings.TrimSpace(ch.Title) != "" {
-			title = ch.Title
-		}
-		if strings.TrimSpace(ch.BookName) != "" {
-			artist = ch.BookName
-		}
+		title = firstNonEmptyStr(strings.TrimSpace(ch.Title), title)
+		artist = firstNonEmptyStr(strings.TrimSpace(ch.BookName), artist)
 	}
-	pbState := mygo.PlaybackPlaying
-	if st.Paused {
-		pbState = mygo.PlaybackPaused
-	}
-	mygo.NowPlaying.Set(mygo.NowPlayingInfo{
-		Title:    rawStr(title),
-		Artist:   artist,
-		Rate:     tts.ClampSpeed(st.Speed),
-		State:    pbState,
-		Commands: mygo.MediaPlay | mygo.MediaPause | mygo.MediaStop | mygo.MediaNext | mygo.MediaPrevious,
-	})
-}
-
-func (a *app) fqTTSClearNowPlaying(f *fqApp) {
-	if f == nil || !f.tts.nowPlayingOwned {
-		return
-	}
-	if f.tts.nowPlayingOff != nil {
-		f.tts.nowPlayingOff()
-		f.tts.nowPlayingOff = nil
-	}
-	f.tts.nowPlayingOwned = false
-	mygo.NowPlaying.Clear()
+	hasPrev, hasNext := fqTTSNeighborSpeakable(f.reader.trimmedParas, st.ParaIdx)
+	nb := fqReaderNeighbors(f, &f.reader)
+	playing := !st.Paused
+	return mediaSession{
+		title: title, artist: artist, rate: tts.ClampSpeed(st.Speed), playing: playing,
+		toggle: func() {
+			if playing {
+				a.fqTTSPause()
+			} else {
+				a.fqTTSResume()
+			}
+		},
+		stop: a.fqTTSStop,
+		step: func(d int) {
+			switch {
+			case d > 0 && hasNext, d < 0 && hasPrev:
+				a.fqTTSStepParagraph(d)
+			case d > 0:
+				a.fqTTSStepChapter(nb.nextID, nb.nextOrder)
+			default:
+				a.fqTTSStepChapter(nb.prevID, nb.prevOrder)
+			}
+		},
+		canPrev: hasPrev || nb.prevID != "", canNext: hasNext || nb.nextID != "",
+	}, true
 }
 
 // --- Reader toolbar button & floating bottom TTS bar ---
@@ -940,9 +905,6 @@ func (a *app) fqTTSBarButton(c *ui.Context, f *fqApp, rd *fqReaderState, rp fqRe
 func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fqReaderPalette, nb fqNeighborInfo, winW float32) {
 	if f == nil || rd == nil {
 		return
-	}
-	if f.tts.nowPlayingOwned && a.mode != modeFanqie {
-		a.fqTTSClearNowPlaying(f)
 	}
 	if !a.fqTTSActiveForReader(f, rd) {
 		return

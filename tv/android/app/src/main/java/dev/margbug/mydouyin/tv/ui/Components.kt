@@ -63,8 +63,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
@@ -505,14 +511,16 @@ fun MediaCardView(
                 )
             }
         }
-        val titleStyle = MaterialTheme.typography.titleSmall
+        val titleStyle = MaterialTheme.typography.titleSmall.let { if (focused) it.copy(fontWeight = FontWeight.Bold) else it }
         val marquee = isTv && focused
         val titleLines = if (isTv) 1 else 2
+        val measurer = rememberTextMeasurer()
+        val title = if (marquee) remember(card.title, titleStyle, measurer) { marqueeText(card.title, titleStyle, measurer) } else card.title
         Text(
-            card.title,
+            title,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp)
                 .then(if (marquee) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = TvDims.MARQUEE_DELAY_MS) else Modifier),
-            style = if (focused) titleStyle.copy(fontWeight = FontWeight.Bold) else titleStyle,
+            style = titleStyle,
             color = if (focused) TvColors.focusText else TvColors.text,
             minLines = titleLines,
             maxLines = titleLines,
@@ -523,6 +531,21 @@ fun MediaCardView(
             Text(meta, style = MaterialTheme.typography.bodySmall, color = TvColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
         }
     }
+}
+
+/**
+ * Widest line [Modifier.basicMarquee] may scroll. It draws the whole line into one offscreen layer,
+ * and old TV GPUs refuse a layer past their texture limit (4096 px, 2048 px on some boxes): a long
+ * Douyin caption crashed with "Layer exceeds max. dimensions (4136x38)" (#770).
+ */
+internal const val MAX_MARQUEE_WIDTH_PX = 2048
+
+/** [text] cut to fit [MAX_MARQUEE_WIDTH_PX] on one line in [style], ending in "…" when cut. */
+internal fun marqueeText(text: String, style: TextStyle, measurer: TextMeasurer): String {
+    if (measurer.measure(text, style, softWrap = false, maxLines = 1).size.width <= MAX_MARQUEE_WIDTH_PX) return text
+    val room = MAX_MARQUEE_WIDTH_PX - measurer.measure("…", style).size.width
+    val fit = measurer.measure(text, style, maxLines = 1, constraints = Constraints(maxWidth = room))
+    return text.take(fit.getLineEnd(0, visibleEnd = true)).trimEnd() + "…"
 }
 
 /** The badge (duration, 直播), score and watch progress drawn over a card's cover. */
@@ -554,6 +577,9 @@ private fun BoxScope.CardCoverOverlays(card: MediaCard) {
     }
 }
 
+/** What an episode played through reads as, beside its title (#773). */
+internal const val WATCHED_LABEL = "已看"
+
 /** Pill-shaped text button; [selected] keeps the accent fill when not focused (tabs, toggles). */
 @Composable
 fun PillButton(
@@ -563,15 +589,21 @@ fun PillButton(
     selected: Boolean = false,
     leading: String? = null,
     onFocus: ((Boolean) -> Unit)? = null,
+    /** An episode played through: tinted and lettered in the accent, as desktop's 选集 (#773). */
+    watched: Boolean = false,
 ) {
     val accent = LocalAccent.current
     var focused by remember { mutableStateOf(false) }
     val labelStyle = MaterialTheme.typography.labelLarge
     TvSurface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = if (watched) modifier.semantics { stateDescription = WATCHED_LABEL } else modifier,
         shape = RoundedCornerShape(50),
-        container = if (selected) accent.copy(alpha = 0.28f) else TvColors.surface,
+        container = when {
+            selected -> accent.copy(alpha = 0.28f)
+            watched -> accent.copy(alpha = 0.12f)
+            else -> TvColors.surface
+        },
         focusedContainer = TvColors.focusPillFill,
         onFocus = {
             focused = it
@@ -581,7 +613,11 @@ fun PillButton(
         Text(
             listOfNotNull(leading, text).joinToString(" "),
             style = if (focused) labelStyle.copy(fontWeight = FontWeight.Bold) else labelStyle,
-            color = if (focused) TvColors.focusPillText else TvColors.text,
+            color = when {
+                focused -> TvColors.focusPillText
+                watched && !selected -> accent
+                else -> TvColors.text
+            },
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
         )

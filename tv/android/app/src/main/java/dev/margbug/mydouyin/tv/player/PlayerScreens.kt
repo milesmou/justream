@@ -121,6 +121,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextLayoutResult
@@ -174,6 +175,7 @@ import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.PillButton
 import dev.margbug.mydouyin.tv.ui.ReplyThread
 import dev.margbug.mydouyin.tv.ui.VideoDownload
+import dev.margbug.mydouyin.tv.ui.WATCHED_LABEL
 import dev.margbug.mydouyin.tv.ui.replyThreadKey
 import dev.margbug.mydouyin.tv.ui.ShortDrawerTab
 import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
@@ -1215,6 +1217,7 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                         },
                         modifier = if (isTv && pos == currentEpPos) Modifier.focusRequester(currentEpisodeFocus) else Modifier,
                         selected = pos == list.current,
+                        watched = ep.watched,
                     )
                 }
             }
@@ -2291,6 +2294,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                             EpisodeCell(
                                 ep.index + 1,
                                 ep.index == s.currentEpisodeIndex,
+                                ep.watched,
                                 if (isTv && ep == focused) Modifier.focusRequester(first) else Modifier,
                             ) { vm.playEpisode(ep.index); vm.intent(UiIntent.PickedFromList) }
                         }
@@ -2306,6 +2310,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                             EpisodeCell(
                                 ep.index + 1,
                                 ep.index == s.currentEpisodeIndex,
+                                ep.watched,
                                 if (isTv && ep == focused) Modifier.focusRequester(first) else Modifier,
                             ) { vm.playEpisode(ep.index); vm.intent(UiIntent.PickedFromList) }
                         }
@@ -2393,15 +2398,24 @@ private fun RelatedWorkRow(card: MediaCard, modifier: Modifier, onClick: () -> U
 }
 
 @Composable
-private fun EpisodeCell(number: Int, current: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun EpisodeCell(number: Int, current: Boolean, watched: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val accent = LocalAccent.current
     dev.margbug.mydouyin.tv.ui.TvSurface(
         onClick = onClick,
-        modifier = modifier.height(40.dp),
+        modifier = (if (watched) modifier.semantics { stateDescription = WATCHED_LABEL } else modifier).height(40.dp),
         shape = RoundedCornerShape(10.dp),
-        container = if (current) accent.copy(alpha = 0.3f) else TvColors.surfaceHigh,
+        container = when {
+            current -> accent.copy(alpha = 0.3f)
+            watched -> accent.copy(alpha = 0.12f)
+            else -> TvColors.surfaceHigh
+        },
     ) {
-        Text("$number", style = MaterialTheme.typography.labelLarge, color = TvColors.text, modifier = Modifier.align(Alignment.Center))
+        Text(
+            "$number",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (watched && !current) accent else TvColors.text,
+            modifier = Modifier.align(Alignment.Center),
+        )
     }
 }
 

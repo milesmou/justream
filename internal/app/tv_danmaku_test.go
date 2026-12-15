@@ -162,7 +162,7 @@ func TestTVDanmakuPlayer(t *testing.T) {
 	}
 	click("选择弹幕")
 	click("关闭弹幕")
-	if !a.dmOff || green() != 0 {
+	if !a.dmHidden(modeTVBox) || green() != 0 {
 		t.Fatal("toggle did not hide bullets")
 	}
 	click("开启弹幕")

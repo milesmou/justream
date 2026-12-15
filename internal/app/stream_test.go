@@ -332,6 +332,46 @@ func TestStreamStallLogOncePerEpisode(t *testing.T) {
 	}
 }
 
+type failedEngine struct {
+	*ui.VideoPlayer
+	err error
+}
+
+func (e failedEngine) Err() error  { return e.err }
+func (e failedEngine) Ready() bool { return false }
+
+// #772: Media Foundation failed the last DASH candidate with 0xc00d0035 and
+// showed that error; 20 s later the stall timer logged "player stall" and
+// replaced it with "no picture for 20 s".
+func TestStreamWatchLeavesAFailedEngineError(t *testing.T) {
+	vp, err := ui.NewVideoPlayer(still{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vp.Close()
+	vp.SetMuted(false)
+	vp.Play()
+	var buf bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&buf)
+	mfErr := errors.New("video: Media Foundation could not play the video (error 4, 0xc00d0035)")
+	p := &streamPlayer{
+		engine:      failedEngine{VideoPlayer: vp, err: mfErr},
+		stallDiagFn: func(string) (string, string) { return "url=<test>", "" },
+	}
+	tt := ui.NewTester(p.watch, 4, 4)
+	for range 50 {
+		tt.Frame()
+		tt.Advance(500 * time.Millisecond)
+	}
+	if err := p.Err(); err != mfErr {
+		t.Fatalf("error after 25 s = %v, want the engine's", err)
+	}
+	if strings.Contains(buf.String(), "player stall:") {
+		t.Fatalf("logged a stall for a failed engine: %q", buf.String())
+	}
+}
+
 // #121: an on-demand stream that stops sending on a reused connection
 // waits out timeouts past the 20 s before 重新加载 shows. The feed opens it
 // again on its own after 10 s with no picture, once: a reopened stream

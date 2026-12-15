@@ -27,12 +27,12 @@ func openWithReaderFallback(ctx context.Context, source, proxyURL string, releas
 		return l, err
 	}
 	open := func(ctx context.Context) (*Live, error) {
-		log.Print("Media Engine rejected video, trying Source Reader")
+		log.Print("Media Engine could not play the video, trying Source Reader")
 		return openSourceReaderStream(ctx, source, opts)
 	}
 	if err == nil {
 		l.fallback = &readerFallback{open: open}
-	} else if ctx.Err() == nil && sourceReaderRejection(err) {
+	} else if ctx.Err() == nil && readerRecovers(err) {
 		return open(ctx)
 	}
 	return l, err
@@ -57,7 +57,7 @@ func (r *readerFallback) close() {
 }
 
 func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
-	if !sourceReaderRejection(cause) {
+	if !readerRecovers(cause) {
 		return false
 	}
 	l.mu.Lock()
@@ -67,6 +67,11 @@ func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
 		return false
 	}
 	if r.cancel == nil {
+		// Sync logs a failure only when nothing retries it.
+		if route := l.diagRoute; route != nil {
+			l.diagRoute = nil
+			defer route.logMFPlaybackFailure(cause.Error()) // after l.mu
+		}
 		// The opening context expires as soon as OpenVideo returns. Live.Close
 		// owns this operation, including shutdown while the download runs.
 		ctx, cancel := context.WithCancel(context.Background())

@@ -72,6 +72,19 @@ object PhoneIcons {
         }
     }
 
+    /** A paper plane: 抖音私信 (#703). */
+    val Message: ImageVector by lazy {
+        strokeIcon("Message") {
+            moveTo(21.5f, 2.5f)
+            lineTo(10.5f, 13.5f)
+            moveTo(21.5f, 2.5f)
+            lineTo(14.5f, 21.5f)
+            lineTo(10.5f, 13.5f)
+            lineTo(2.5f, 9.5f)
+            close()
+        }
+    }
+
     val Library: ImageVector by lazy {
         strokeIcon("Library") {
             moveTo(4f, 5f)

@@ -265,7 +265,7 @@ func (it *rawDynamicItem) card(includeText bool) (Video, bool) {
 			v.Cover = NormalizeImageURL(arc.Cover)
 			v.Desc = strings.TrimSpace(arc.Desc)
 			v.Duration = parseClockDuration(arc.DurationText)
-			v.Stat = Stat{View: parseCNCount(string(arc.Stat.Play)), Danmaku: parseCNCount(string(arc.Stat.Danmaku))}
+			v.Stat = Stat{View: ParseCount(string(arc.Stat.Play)), Danmaku: ParseCount(string(arc.Stat.Danmaku))}
 			return v, true
 		}
 	}
@@ -1094,8 +1094,8 @@ func (c *Client) SearchUsers(ctx context.Context, keyword string, page int) ([]S
 	return out, len(out) > 0 && (payload.NumPages == 0 || page < int(payload.NumPages)), nil
 }
 
-// parseCNCount converts Bilibili dynamic stat strings like "12.3万" or "456" to int64.
-func parseCNCount(s string) int64 {
+// ParseCount converts Bilibili count words like "12.3万" or "456" to int64.
+func ParseCount(s string) int64 {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "-" {
 		return 0

@@ -65,8 +65,18 @@ class ContractJsonTest {
         assertEquals(CoverFormat.AUTO, card.coverFormat)
         assertEquals(145, card.progressSec)
 
-        val channels: List<ChannelTab> = fixture("channelsResponse", ChannelsResponse.serializer()).channels
+        val channelsResponse = fixture("channelsResponse", ChannelsResponse.serializer())
+        val channels: List<ChannelTab> = channelsResponse.channels
         assertEquals(listOf(ChannelKind.SHELVES, ChannelKind.LIVE), channels.map { it.kind })
+        assertEquals(listOf("discover", "picks", "live"), channelsResponse.all.map { it.id })
+
+        val inbox = fixture("dmInbox", DmInbox.serializer()).conversations
+        assertEquals(listOf(2, 0), inbox.map { it.unread })
+        assertTrue(inbox[1].group)
+        val thread = fixture("dmThread", DmThread.serializer())
+        assertEquals(listOf(DmKind.TEXT, DmKind.TEXT, DmKind.SHARE, DmKind.TIP), thread.messages.map { it.kind })
+        assertTrue(thread.messages[1].mine)
+        assertEquals("v42", thread.messages[2].share?.id)
 
         val feed = fixture("feedPage", FeedPage.serializer())
         assertNull(feed.hero)
@@ -76,6 +86,7 @@ class ContractJsonTest {
         val detail = fixture("detail", Detail.serializer())
         assertEquals("BV1xx411c7mD", detail.card!!.id)
         assertEquals(2700, detail.routes.single().episodes.single().durationSec)
+        assertTrue(detail.routes.single().episodes.single().watched)
         assertTrue(detail.canCollect)
         assertNull(detail.postBody)
         val article = fixture("dynamicDetail", Detail.serializer()).postBody!!
@@ -237,6 +248,20 @@ class ContractJsonTest {
     }
 
     @Test
+    fun webdavLogins() {
+        val view = fixture("webdavView", WebDavView.serializer())
+        assertEquals("home", view.dir)
+        assertTrue(view.passwordSet && view.passphraseSet)
+        val patch = fixture("webdavPatch", WebDavPatch.serializer())
+        assertEquals("correct horse", patch.passphrase)
+        assertNull(patch.password)
+        // A field left null stays off the wire, so PUT leaves it as it is.
+        val reencoded = CoreJson.parseToJsonElement(CoreJson.encodeToString(WebDavPatch.serializer(), patch)) as JsonObject
+        assertEquals(fixtures["webdavPatch"]!!.jsonObject, reencoded)
+        assertEquals(3, fixture("webdavResult", WebDavResult.serializer()).logins)
+    }
+
+    @Test
     fun eventsAndBridgeFrames() {
         assertEquals(CoreEvent.RemoteSearch("三体", "all"), CoreEvent.parse(raw("eventRemoteSearch")))
         val req = fixture("bridgeRequest", BridgeRequest.serializer())
@@ -316,7 +341,8 @@ class ContractJsonTest {
         assertFalse(CoreJson.decodeFromString(TvSettings.serializer(), "{}").tvboxLocalT3)
         // Settings saved before #748 keep filling the danmaku area.
         assertEquals(0, CoreJson.decodeFromString(TvSettings.serializer(), "{}").danmakuLines)
-        assertTrue(s.hideDouyinPicks)
+        assertEquals(listOf("picks"), s.hiddenDouyinChannels)
+        assertTrue(s.hideDouyinHot)
         assertEquals("1080P", s.preferredQuality)
         assertEquals("flac", s.biliAudioQuality)
         assertEquals(1440, s.youtubeQuality)
@@ -346,7 +372,8 @@ class ContractJsonTest {
         val legacy = CoreJson.decodeFromString(TvSettings.serializer(), """{"theme":"dark","defaultMode":"bili"}""")
         assertEquals(Mode.BILI, legacy.defaultMode)
         assertEquals(VideoScaleMode.FIT_CENTER, legacy.shortVideoScale)
-        assertFalse(legacy.hideDouyinPicks)
+        assertTrue(legacy.hiddenDouyinChannels.isEmpty())
+        assertFalse(legacy.hideDouyinHot)
         assertTrue(legacy.hiddenModes.isEmpty())
         assertFalse(legacy.newModesDisabled)
         assertTrue(legacy.knownModes.isEmpty())

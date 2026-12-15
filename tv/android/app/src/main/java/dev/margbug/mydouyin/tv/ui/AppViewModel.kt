@@ -31,6 +31,8 @@ import dev.margbug.mydouyin.tv.core.CoreException
 import dev.margbug.mydouyin.tv.core.CoreRuntime
 import dev.margbug.mydouyin.tv.core.CoreStart
 import dev.margbug.mydouyin.tv.core.Detail
+import dev.margbug.mydouyin.tv.core.DmConversation
+import dev.margbug.mydouyin.tv.core.DmThread
 import dev.margbug.mydouyin.tv.core.DiagnosticsSnapshot
 import dev.margbug.mydouyin.tv.core.DiskEntry
 import dev.margbug.mydouyin.tv.core.Episode
@@ -62,6 +64,8 @@ import dev.margbug.mydouyin.tv.core.SuggestResponse
 import dev.margbug.mydouyin.tv.core.ToastLevel
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.TvboxSources
+import dev.margbug.mydouyin.tv.core.WebDavPatch
+import dev.margbug.mydouyin.tv.core.WebDavView
 import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
 import dev.margbug.mydouyin.tv.core.creatorAuthorId
@@ -79,6 +83,8 @@ import dev.margbug.mydouyin.tv.player.sessionShareUrl
 import dev.margbug.mydouyin.tv.player.shareIntent
 import dev.margbug.mydouyin.tv.player.videoDownloadRefusal
 import dev.margbug.mydouyin.tv.player.videoFileName
+import dev.margbug.mydouyin.tv.player.watchedEpisodeIds
+import dev.margbug.mydouyin.tv.player.withWatched
 import dev.margbug.mydouyin.tv.remote.Effect
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
@@ -184,6 +190,19 @@ data class CommentsState(
     val load: Load<CommentPage> = Load.Loading,
     val loadingMore: Boolean = false,
     val loadMoreError: String? = null,
+)
+
+/** 抖音私信 (#703): the inbox, and the conversation open over it. */
+data class DmUi(
+    val inbox: Load<List<DmConversation>> = Load.Loading,
+    val refreshing: Boolean = false,
+    val thread: DmThreadUi? = null,
+)
+
+data class DmThreadUi(
+    val conversation: DmConversation,
+    val load: Load<DmThread> = Load.Loading,
+    val refreshing: Boolean = false,
 )
 
 /** The one video download running (#742): the session it came from, and how far, 0..1 or -1 while the size is unknown. */
@@ -621,6 +640,11 @@ const val NEED_SOURCE = "need_source"
 
 internal const val BUILTIN_CINEFLOW_URL = "builtin://cineflow"
 internal const val BUILTIN_CINEFLOW_NAME = "CineFlow 内置源"
+/** need_companion for type-3 JAR sites this device could run once 本机解析 T3 is on (#747). */
+const val NEED_LOCAL_T3 = "need_local_t3"
+
+/** What turning 本机解析 T3 on costs, said wherever the app offers it. */
+const val LOCAL_T3_OFFER = "也可以让这台设备自己解析其中含 classes.dex 的 JAR 源（实验）：会下载并运行订阅里的代码，请只对可信订阅开启。Python / JS 源仍要桌面伴侣。"
 
 /** [AppViewModel.restoreFocusKey] value asking the page's first card to take focus once it exists. */
 const val FOCUS_FIRST = "\u0000first"
@@ -673,6 +697,16 @@ internal fun toggleModeVisibility(
     )
 }
 
+/**
+ * [hidden] with tab [id] shown again, or hidden; null when [id] is the last of [all] still shown,
+ * which stays (#753).
+ */
+internal fun toggleHiddenChannel(hidden: List<String>, all: List<String>, id: String): List<String>? = when {
+    id in hidden -> hidden - id
+    all.count { it !in hidden && it != id } == 0 -> null
+    else -> hidden + id
+}
+
 /** Builds a D-pad channel switcher list, grouping Mode.LIVE rooms by their subscription group when >1 group exists. */
 internal fun liveListFor(card: MediaCard, list: List<MediaCard>): LiveList {
     val lives = list.filter { it.isLive || it.source == Mode.LIVE }
@@ -700,6 +734,30 @@ internal fun nextLowerLiveQuality(qualities: List<QualityOption>): QualityOption
     if (qualities.size < 2) return null
     val activeIdx = qualities.indexOfFirst { it.active }
     return if (activeIdx >= 0) qualities.getOrNull(activeIdx + 1) else qualities.getOrNull(1)
+}
+
+private val qualityLines = Regex("""(?<!\d)(\d{3,4})(?!\d)""")
+
+/** The lines a quality label names ("高清 1080P", "720p60", "normal_540_0", "4K 超清"), or null. */
+private fun qualityLinesOf(label: String): Int? {
+    qualityLines.find(label)?.let { return it.groupValues[1].toInt() }
+    val upper = label.uppercase()
+    return when {
+        "8K" in upper -> 4320
+        "4K" in upper -> 2160
+        else -> null
+    }
+}
+
+/**
+ * The finest of an on-demand title's [qualities] with fewer lines than the active one, or null when
+ * none is known to be lower. VOD lists come in each source's own order (Douyin puts 智能 first).
+ */
+internal fun lowerResolutionQuality(qualities: List<QualityOption>): QualityOption? {
+    val active = qualities.firstOrNull { it.active }?.let { qualityLinesOf(it.label) } ?: return null
+    return qualities
+        .mapNotNull { q -> qualityLinesOf(q.label)?.takeIf { it < active }?.let { q to it } }
+        .maxByOrNull { it.second }?.first
 }
 
 class AppViewModel internal constructor(
@@ -904,6 +962,7 @@ class AppViewModel internal constructor(
         ::onLivePlayerStall,
         onVodRecovery = ::recoverVod,
         onSkip = ::skipFromNotification,
+        onVodDecodeFailure = ::onVodDecodeFailure,
     )
     val sleepTimer = SleepTimerController(sleepScope ?: viewModelScope, sleepClockMs, ::onSleepTimerExpired)
     var playbackQueue by mutableStateOf<PlaybackQueue?>(null)
@@ -911,6 +970,8 @@ class AppViewModel internal constructor(
     var liveList by mutableStateOf<LiveList?>(null)
         private set
     private val livePreferredQualityBySource = HashMap<Mode, String>()
+    /** The on-demand quality a source plays at, this run, after a finer one failed to decode (#763). */
+    private val decodableQualityBySource = HashMap<Mode, String>()
     private var liveRecoveryRoomKey = ""
     private var liveAutoDowngradeCount = 0
     private var liveFreshReconnectAttempted = false
@@ -1198,6 +1259,7 @@ class AppViewModel internal constructor(
                 cancelEpisodePrefetch()
                 recoveryPosition = null
                 interruptedOpen = null
+                playback.session?.let(::syncDetailWatched)
                 playback.close()
                 playbackQueue = null
                 liveList = null
@@ -1320,7 +1382,7 @@ class AppViewModel internal constructor(
         val detail = (e as? CoreException)?.detail
         val hint = when (detail?.action) {
             ErrorAction.LOGIN -> "（到 设置 → 平台与账号 扫码登录）"
-            ErrorAction.COMPANION -> "（需要桌面伴侣在线）"
+            ErrorAction.COMPANION -> if (detail.code == NEED_LOCAL_T3) "（需要桌面伴侣，或在设置开启本机解析 T3）" else "（需要桌面伴侣在线）"
             else -> if (detail?.code == NEED_SOURCE) "（MyTV → 片源，或用手机扫码助手粘贴订阅）" else ""
         }
         showToast((detail?.message ?: e.message ?: "出错了") + hint, ToastLevel.ERROR)
@@ -1961,6 +2023,17 @@ class AppViewModel internal constructor(
         }
     }
 
+    /** Marks in the detail page's 选集 the episodes [s] saw played through (#773). */
+    private fun syncDetailWatched(s: PlaySession) {
+        val d = detail ?: return
+        val det = d.load.valueOrNull ?: return
+        val card = det.card ?: d.card
+        if (card.source != s.source || card.id != s.id) return
+        val ids = s.watchedEpisodeIds
+        if (ids.isEmpty()) return
+        detail = d.copy(load = Load.Ready(det.copy(routes = det.routes.map { it.copy(episodes = it.episodes.withWatched(ids)) })))
+    }
+
     private fun prefetchHongguoDetail(det: Detail, fallbackCard: MediaCard) {
         if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) return
         startPreload(hongguoDetailPreloadRequest(det, fallbackCard) ?: return)
@@ -2039,7 +2112,23 @@ class AppViewModel internal constructor(
     fun play(request: PlayRequest, live: Boolean, startAtSec: Int? = null) {
         audioPlayerMinimized = false
         if (remote !is RemoteState.LongPlayer) intent(UiIntent.PlayLong(live))
-        resolve(request, startAtSec)
+        resolve(if (live) request else request.withDecodableQuality(), startAtSec)
+    }
+
+    private fun PlayRequest.withDecodableQuality(): PlayRequest =
+        if (quality.isNotEmpty()) this else copy(quality = decodableQualityBySource[source].orEmpty())
+
+    /** Plays the title on at a lower resolution after its stream failed to decode twice (#763). */
+    internal fun onVodDecodeFailure(): Boolean {
+        val s = playback.session ?: return false
+        val r = playback.request ?: return false
+        val next = lowerResolutionQuality(s.qualities) ?: return false
+        decodableQualityBySource[s.source] = next.id
+        val resumeSec = (playback.positionMs() / 1000).toInt()
+        showToast("当前画质无法解码，已切换至${next.label}")
+        playback.prepareSwitch(playOrigin)
+        resolve(r.copy(quality = next.id), resumeSec)
+        return true
     }
 
     private fun resolve(request: PlayRequest, startAtSec: Int? = null, recovering: Boolean = false, beforeOpen: (() -> Unit)? = null) {
@@ -2373,7 +2462,9 @@ class AppViewModel internal constructor(
     /** A quality picked while playing a queue carries to the next card from the same source. */
     private fun queuedRequestFor(card: MediaCard): PlayRequest {
         val now = playback.request
-        return requestFor(card).copy(quality = now?.quality?.takeIf { now.source == card.source }.orEmpty())
+        val carried = now?.quality?.takeIf { now.source == card.source }.orEmpty()
+        val request = requestFor(card).copy(quality = carried)
+        return if (card.isLive) request else request.withDecodableQuality()
     }
 
     /** ↑/↓ in the vertical stage: a drama steps episodes, a feed steps videos. */
@@ -3427,7 +3518,10 @@ class AppViewModel internal constructor(
 
     // ---------------------------------------------------------------- settings & accounts
 
-    fun updateSettings(transform: (TvSettings) -> TvSettings) {
+    fun updateSettings(transform: (TvSettings) -> TvSettings) = saveSettings(transform) {}
+
+    /** [then] runs once the core has the new settings. */
+    private fun saveSettings(transform: (TvSettings) -> TvSettings, then: () -> Unit) {
         val c = client ?: return
         val prev = settings
         val next = transform(prev)
@@ -3435,13 +3529,16 @@ class AppViewModel internal constructor(
         syncSeamlessAutoAdvance()
         viewModelScope.launch {
             runCatching { c.saveSettings(next) }
-                .onSuccess { applySavedSettings(prev, it) }
+                .onSuccess { applySavedSettings(prev, it); then() }
                 .onFailure {
                     if (settings == next) settings = prev
                     showError(it)
                 }
         }
     }
+
+    /** One tap from a type-3 error to the device's own DEX engine, then [retry] what failed (#747). */
+    fun enableLocalT3(retry: () -> Unit) = saveSettings({ it.copy(tvboxLocalT3 = true) }, retry)
 
     private fun applySavedSettings(prev: TvSettings, saved: TvSettings) {
         settings = saved
@@ -3450,18 +3547,106 @@ class AppViewModel internal constructor(
             invalidateMode(Mode.TVBOX)
             refreshSources()
         }
-        if (prev.hideDouyinPicks != saved.hideDouyinPicks) {
-            if (saved.hideDouyinPicks) {
-                feeds.remove(feedKey(Mode.DOUYIN, "picks"))
-            }
-            if (mode == Mode.DOUYIN) {
-                if (saved.hideDouyinPicks && channelId == "picks") {
-                    val fallback = channels.valueOrNull?.firstOrNull { it.id == "recommend" }
-                    if (fallback != null) selectChannel(fallback, showFeed = false) else channelId = "recommend"
-                }
-                loadChannels(Mode.DOUYIN)
-            }
+        if (prev.hiddenDouyinChannels != saved.hiddenDouyinChannels) {
+            saved.hiddenDouyinChannels.forEach { feeds.remove(feedKey(Mode.DOUYIN, it)) }
+            // Reloading moves off a tab just hidden, to the first one shown.
+            if (mode == Mode.DOUYIN) loadChannels(Mode.DOUYIN)
         }
+    }
+
+    /** 抖音私信, null while closed (#703). */
+    var dm by mutableStateOf<DmUi?>(null)
+        private set
+    private var dmInboxJob: Job? = null
+    private var dmThreadJob: Job? = null
+
+    fun openDms() {
+        dm = DmUi()
+        loadDmInbox(refresh = false)
+    }
+
+    fun refreshDms() = loadDmInbox(refresh = true)
+
+    fun closeDms() {
+        dmInboxJob?.cancel()
+        dmThreadJob?.cancel()
+        dm = null
+    }
+
+    /** Reads the inbox; a failed refresh keeps the list on screen and says why. */
+    private fun loadDmInbox(refresh: Boolean) {
+        val c = client ?: return
+        dm = dm?.copy(refreshing = refresh) ?: return
+        dmInboxJob?.cancel()
+        dmInboxJob = viewModelScope.launch {
+            val r = runCatching { c.dmInbox(refresh) }
+            val cur = dm ?: return@launch
+            val shown = cur.inbox as? Load.Ready
+            dm = cur.copy(
+                inbox = r.fold({ Load.Ready(it.conversations) }, { shown ?: Load.Failed(errorOf(it)) }),
+                refreshing = false,
+            )
+            if (shown != null) r.exceptionOrNull()?.let(::showError)
+        }
+    }
+
+    fun openDmThread(conversation: DmConversation) {
+        val cur = dm ?: return
+        val inbox = (cur.inbox as? Load.Ready)?.let { ready ->
+            Load.Ready(ready.value.map { if (it.id == conversation.id) it.copy(unread = 0) else it })
+        } ?: cur.inbox
+        dm = cur.copy(inbox = inbox, thread = DmThreadUi(conversation))
+        loadDmThread(refresh = false)
+    }
+
+    fun refreshDmThread() = loadDmThread(refresh = true)
+
+    /** Back to the inbox, which reads what the conversation left (core keeps the last read for a while). */
+    fun closeDmThread() {
+        dmThreadJob?.cancel()
+        dm = dm?.copy(thread = null) ?: return
+        loadDmInbox(refresh = false)
+    }
+
+    private fun loadDmThread(refresh: Boolean) {
+        val c = client ?: return
+        val t = dm?.thread ?: return
+        dm = dm?.copy(thread = t.copy(refreshing = refresh))
+        dmThreadJob?.cancel()
+        dmThreadJob = viewModelScope.launch {
+            val r = runCatching { c.dmThread(t.conversation.id, refresh) }
+            val cur = dm ?: return@launch
+            val th = cur.thread?.takeIf { it.conversation.id == t.conversation.id } ?: return@launch
+            val shown = th.load as? Load.Ready
+            dm = cur.copy(
+                thread = th.copy(
+                    load = r.fold({ Load.Ready(it) }, { shown ?: Load.Failed(errorOf(it)) }),
+                    refreshing = false,
+                ),
+            )
+            if (shown != null) r.exceptionOrNull()?.let(::showError)
+        }
+    }
+
+    /** 抖音's tabs, hidden ones too, for 设置 to show or hide (#753). */
+    var douyinChannelCatalog by mutableStateOf<List<ChannelTab>>(emptyList())
+        private set
+
+    fun loadDouyinChannelCatalog() {
+        val c = client ?: return
+        if (douyinChannelCatalog.isNotEmpty()) return
+        viewModelScope.launch {
+            runCatching { c.allChannels(Mode.DOUYIN) }.onSuccess { douyinChannelCatalog = it }
+        }
+    }
+
+    fun toggleDouyinChannel(id: String) {
+        val next = toggleHiddenChannel(settings.hiddenDouyinChannels, douyinChannelCatalog.map { it.id }, id)
+        if (next == null) {
+            showToast("至少保留一个抖音栏目", ToastLevel.WARN)
+            return
+        }
+        updateSettings { it.copy(hiddenDouyinChannels = next) }
     }
 
     fun toggleModeVisibility(target: Mode) {
@@ -3759,6 +3944,42 @@ class AppViewModel internal constructor(
                 val prevSettings = settings
                 runCatching { c.settings() }.onSuccess { applySavedSettings(prevSettings, it) }
             }.onFailure(::showError)
+        }
+    }
+
+    var webdav by mutableStateOf(WebDavView())
+        private set
+
+    /** The WebDAV action running: "test", "upload" or "restore"; "" for none. */
+    var webdavBusy by mutableStateOf("")
+        private set
+
+    fun loadWebDav() {
+        val c = client ?: return
+        viewModelScope.launch { runCatching { c.webdav() }.onSuccess { webdav = it } }
+    }
+
+    /** Saves [patch], then runs [action] on the WebDAV folder (#779). */
+    fun runWebDav(action: String, patch: WebDavPatch) {
+        val c = client ?: return
+        if (webdavBusy.isNotEmpty()) return
+        webdavBusy = action
+        viewModelScope.launch {
+            runCatching {
+                webdav = c.saveWebDav(patch)
+                when (action) {
+                    "test" -> c.webdavTest().let { "WebDAV 连接正常" }
+                    "upload" -> "已加密上传登录账号到 WebDAV（云端共 ${c.webdavUpload().logins} 个登录文件）"
+                    else -> {
+                        val n = c.webdavRestore().logins
+                        refreshAuth()
+                        loadModes()
+                        invalidateAllModes()
+                        "已从 WebDAV 恢复 $n 个登录文件"
+                    }
+                }
+            }.onSuccess { showToast(it) }.onFailure(::showError)
+            webdavBusy = ""
         }
     }
 

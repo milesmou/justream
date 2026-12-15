@@ -709,7 +709,7 @@ func (a *app) hubOpenShort(it hub.Item, fetch func(string) (dy.Video, error)) {
 				p.idx = len(p.list)
 			}
 			v := dy.Video{ID: row.ID, Desc: row.Title, Author: row.Author, Cover: row.Cover, Duration: row.Duration}
-			p.list = append(p.list, &slot{v: v, resolve: fetch})
+			p.list = append(p.list, &slot{v: v, resolve: fetch, resume: row.ResumeAt()})
 		}
 		if p.idx >= 0 {
 			a.open(p)

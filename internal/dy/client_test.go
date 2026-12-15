@@ -1332,6 +1332,39 @@ func feedJSON(n int, withSuggest, withMeta bool) []byte {
 	return []byte(`{"status_code":0,"aweme_list":[` + strings.Join(items, ",") + `]}`)
 }
 
+// #760: a video's 共创 come from cooperation_info as the feed gave them on
+// 2026-12-15, each once with their role, the author and accountless ones
+// left out; a video without any has none.
+func TestVideosCoCreators(t *testing.T) {
+	const play = `"video":{"duration":15000,"play_addr":{"width":1080,"height":1920,"url_list":["https://www.douyin.com/aweme/v1/play/?video_id=v"]}}`
+	body := `{"status_code":0,"aweme_list":[
+		{"aweme_id":"1","author":{"nickname":"主作者","sec_uid":"sec-author"},` + play + `,"cooperation_info":{"co_creators":[
+			{"avatar_thumb":{"url_list":["https://p3.douyinpic.com/a.jpeg"]},"follow_status":1,"index":0,"invite_status":1,"nickname":"出镜者","role_id":13,"role_title":"出镜","sec_uid":"sec-a","uid":"11"},
+			{"nickname":"主作者","role_title":"策划","sec_uid":"sec-author","uid":"10"},
+			{"nickname":"后期者","role_title":" 后期 ","sec_uid":"sec-b","uid":"12"},
+			{"nickname":"出镜者","role_title":"出镜","sec_uid":"sec-a","uid":"11"},
+			{"nickname":"无账号","role_title":"出镜"}
+		],"extra":"{\"is_cooperation\":1}","tag":""}},
+		{"aweme_id":"2","author":{"nickname":"独立作者","sec_uid":"sec-solo"},` + play + `}
+	]}`
+	var r awemeList
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	vs := videos(r.List)
+	if len(vs) != 2 {
+		t.Fatalf("videos: %+v", vs)
+	}
+	cs := vs[0].CoCreators
+	if len(cs) != 2 || cs[0].ID != "sec-a" || cs[0].Name != "出镜者" || cs[0].Role != "出镜" || cs[0].UID != "11" ||
+		cs[0].Avatar != "https://p3.douyinpic.com/a.jpeg" || cs[0].FollowStatus != 1 || cs[1].ID != "sec-b" || cs[1].Role != "后期" {
+		t.Fatalf("co-creators: %+v", cs)
+	}
+	if vs[1].CoCreators != nil {
+		t.Fatalf("a solo video has co-creators: %+v", vs[1].CoCreators)
+	}
+}
+
 // Feed's work after the reply arrives: decoding a 20-video page and videos().
 func BenchmarkParseFeed(b *testing.B) {
 	for _, tc := range []struct{ suggest, meta bool }{{false, false}, {true, false}, {true, true}} {
@@ -1611,6 +1644,33 @@ func TestNoticesReadMarksFirstPageOnlyAndDecodesID(t *testing.T) {
 	}
 	if len(*reqs) != 2 || (*reqs)[0].URL.Query().Get("is_mark_read") != "1" || (*reqs)[1].URL.Query().Get("is_mark_read") != "0" {
 		t.Fatalf("NoticesRead flags: p1=%q p2=%q", (*reqs)[0].URL.Query().Get("is_mark_read"), (*reqs)[1].URL.Query().Get("is_mark_read"))
+	}
+}
+
+// #766: each notice carries its kind by Douyin's type, and a like folding
+// several likers keeps them all.
+func TestNoticesKindAndLikers(t *testing.T) {
+	c, _ := fakeDouyin(func(*http.Request) string {
+		return `{"status_code":0,"has_more":0,"max_time":1,"notice_list_v2":[
+			{"nid_str":"c","type":31,"create_time":5,"aweme_id":"v1","comment":{"comment_type":2,"comment":{"text":"回复内容","user":{"sec_uid":"u1","nickname":"甲"}}}},
+			{"nid_str":"l","type":41,"create_time":4,"aweme_id":"v1","digg":{"digg_type":3,"from_user":[{"sec_uid":"u2","nickname":"乙"},{"sec_uid":"u3","nickname":"丙"},{"sec_uid":"u4","nickname":"丁"}],"comment":{"text":"我的评论"}}},
+			{"nid_str":"f","type":33,"create_time":3,"follow":{"from_user":{"sec_uid":"u5","nickname":"戊"}}},
+			{"nid_str":"x","type":45,"create_time":2}
+		]}`
+	})
+	c.login.Store(&login{cookie: "sessionid=s"})
+	ns, err := c.Notices()()
+	if err != nil || len(ns) != 3 {
+		t.Fatalf("Notices: %+v, %v", ns, err)
+	}
+	if ns[0].Kind != NoticeComment || ns[0].Action != "回复了你的评论" || ns[0].User.Name != "甲" {
+		t.Fatalf("reply: %+v", ns[0])
+	}
+	if l := ns[1]; l.Kind != NoticeLike || l.Action != "赞了你的评论" || l.User.Name != "乙" || len(l.Others) != 2 || l.Others[0].ID != "u3" || l.Others[1].Name != "丁" {
+		t.Fatalf("like: %+v", l)
+	}
+	if ns[2].Kind != NoticeFollow || ns[2].User.ID != "u5" {
+		t.Fatalf("follow: %+v", ns[2])
 	}
 }
 

@@ -49,7 +49,8 @@ func contractFixtures() map[string]any {
 	settings.AllowAdSources = true
 	settings.YouTubeQuality = 1440
 	settings.DefaultSpeed = 2.5
-	settings.HideDouyinPicks = true
+	settings.HiddenDouyinChannels = []string{"picks"}
+	settings.HideDouyinHot = true
 	settings.HiddenModes = []Mode{ModeTikTok}
 	settings.NewModesDisabled = true
 	settings.KnownModes = append([]Mode(nil), AllModes...)
@@ -112,6 +113,24 @@ func contractFixtures() map[string]any {
 				{ID: "discover", Title: "发现", Kind: "shelves"},
 				{ID: "live", Title: "直播", Kind: "live"},
 			},
+			"all": []ChannelTab{
+				{ID: "discover", Title: "发现", Kind: "shelves"},
+				{ID: "picks", Title: "精选", Kind: "grid"},
+				{ID: "live", Title: "直播", Kind: "live"},
+			},
+		},
+		"dmInbox": DMInbox{Conversations: []DMConversation{
+			{ID: "0:1:111:222", Name: "小明", Avatar: "http://127.0.0.1:43210/api/v1/image?source=douyin&url=a", LastText: "看这个", LastAt: 1765764000000, Unread: 2},
+			{ID: "group-1", Name: "家人群", Group: true, LastText: "妈妈：吃饭了", LastAt: 1765763000000},
+		}},
+		"dmThread": DMThread{
+			Conversation: DMConversation{ID: "0:1:111:222", Name: "小明", LastText: "看这个", LastAt: 1765764000000},
+			Messages: []DMMessage{
+				{Kind: "text", Text: "在吗", At: 1765763900000},
+				{Kind: "text", Mine: true, Text: "在", At: 1765763950000},
+				{Kind: "share", Text: "看这个", At: 1765764000000, Share: &MediaCard{Source: ModeDouyin, ID: "v42", Title: "猫猫视频", Aspect: Aspect9x16, IsVertical: true}},
+				{Kind: "tip", Text: "对方回复或关注你之前，只能发送一条文字消息", At: 1765764001000},
+			},
 		},
 		"feedPage": FeedPage{
 			Hero: nil,
@@ -156,7 +175,7 @@ func contractFixtures() map[string]any {
 					ID:   "route-0",
 					Name: "主线路",
 					Episodes: []Episode{
-						{Index: 0, ID: "ep1", Title: "第1集", Ref: 1001, DurationSec: 2700, URL: "", Extra: map[string]any{}},
+						{Index: 0, ID: "ep1", Title: "第1集", Ref: 1001, DurationSec: 2700, URL: "", Extra: map[string]any{}, Watched: true},
 					},
 				},
 			},
@@ -473,6 +492,18 @@ func contractFixtures() map[string]any {
 			AppliedSnapshot: true,
 			LastSyncAt:      "2026-12-02T10:00:00Z",
 		},
+		"webdavView": WebDAVView{
+			URL:           "https://dav.jianguoyun.com/dav/MyDouyin/",
+			Dir:           "home",
+			User:          "me@example.com",
+			PasswordSet:   true,
+			PassphraseSet: true,
+		},
+		"webdavPatch": WebDAVPatch{
+			URL:        new("https://dav.jianguoyun.com/dav/MyDouyin/"),
+			Passphrase: new("correct horse"),
+		},
+		"webdavResult": WebDAVResult{Logins: 3},
 		"diagnosticsSnapshot": DiagnosticsSnapshot{
 			Report:    "MyDouyin 0.3.12-tv (312)\n设备  Dangbei B3\nAndroid 9  SDK=28",
 			Version:   "0.3.12",

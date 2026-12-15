@@ -202,11 +202,56 @@ enum class ChannelKind {
     @SerialName("disk") DISK,
 }
 
+/** A 抖音私信 conversation as its list shows it (#703); [lastAt] is Unix ms. */
+@Serializable
+data class DmConversation(
+    val id: String,
+    val name: String = "",
+    val avatar: String = "",
+    val group: Boolean = false,
+    val lastText: String = "",
+    val lastAt: Long = 0,
+    val unread: Int = 0,
+)
+
+@Serializable
+enum class DmKind {
+    @SerialName("text") TEXT,
+    @SerialName("tip") TIP,
+    @SerialName("sticker") STICKER,
+    @SerialName("share") SHARE,
+    @SerialName("picture") PICTURE,
+}
+
+/** One 私信: [image] a sticker's, [share] the work a share opens (#703). */
+@Serializable
+data class DmMessage(
+    val kind: DmKind = DmKind.TEXT,
+    val mine: Boolean = false,
+    val sender: String = "",
+    val senderAvatar: String = "",
+    val text: String = "",
+    val image: String = "",
+    val share: MediaCard? = null,
+    val at: Long = 0,
+)
+
+@Serializable
+data class DmInbox(val conversations: List<DmConversation> = emptyList())
+
+/** A conversation's messages, oldest first. */
+@Serializable
+data class DmThread(val conversation: DmConversation, val messages: List<DmMessage> = emptyList())
+
 @Serializable
 data class ChannelTab(val id: String, val title: String, val kind: ChannelKind = ChannelKind.SHELVES)
 
 @Serializable
-data class ChannelsResponse(val channels: List<ChannelTab> = emptyList())
+data class ChannelsResponse(
+    val channels: List<ChannelTab> = emptyList(),
+    /** Every tab, hidden ones too, for 设置 to offer; only 抖音 sends it (#753). */
+    val all: List<ChannelTab> = emptyList(),
+)
 
 @Serializable
 data class FilterOption(val value: String, val label: String)
@@ -243,6 +288,8 @@ data class Episode(
     val durationSec: Int = 0,
     val url: String = "",
     val extra: JsonObject = EmptyExtra,
+    /** Played through (红果 only, #773). */
+    val watched: Boolean = false,
 )
 
 @Serializable
@@ -743,7 +790,10 @@ data class TvSettings(
     val tvboxLocalT3: Boolean = false,
     val skipLive: Boolean = false,
     val allowAdSources: Boolean = false,
-    val hideDouyinPicks: Boolean = false,
+    /** 抖音 tabs, by channel id, left out of its top bar; one always stays (#753). */
+    val hiddenDouyinChannels: List<String> = emptyList(),
+    /** 抖音's search shows no 热搜 (#753). */
+    val hideDouyinHot: Boolean = false,
     @SerialName("autoNext") val autoplayNext: Boolean = true,
     @SerialName("danmaku") val danmakuEnabled: Boolean = true,
     val danmakuDensity: Float = 0.6f,
@@ -866,6 +916,30 @@ data class ActivateCompanionResult(
     val appliedSnapshot: Boolean = false,
     val lastSyncAt: String = "",
 )
+
+/** `GET/PUT /api/v1/webdav`: the WebDAV folder logins trade through (#779), secrets told only as set. */
+@Serializable
+data class WebDavView(
+    val url: String = "",
+    val dir: String = "",
+    val user: String = "",
+    val passwordSet: Boolean = false,
+    val passphraseSet: Boolean = false,
+)
+
+/** `PUT /api/v1/webdav`: the fields to change; null leaves one as it is. */
+@Serializable
+data class WebDavPatch(
+    val url: String? = null,
+    val dir: String? = null,
+    val user: String? = null,
+    val password: String? = null,
+    val passphrase: String? = null,
+)
+
+/** `POST /api/v1/webdav/upload` and `/restore`: the login files the folder holds, or this device took in. */
+@Serializable
+data class WebDavResult(val logins: Int = 0)
 
 @Serializable
 data class ErrorDetail(val code: String = "", val message: String = "", val action: ErrorAction = ErrorAction.NONE)

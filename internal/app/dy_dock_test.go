@@ -143,6 +143,8 @@ func TestDouyinDockCustomizationAndPersistence(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
 	a := fullDouyinDockApp(t, true)
+	// At 本地, the page left shown below, hiding the others moves no page (#753).
+	a.pages = []*page{a.lv.page}
 	a.loadSettings(file)
 	if s := a.current(); s.DockOrder != nil || s.HiddenDock != nil {
 		t.Fatalf("first launch saved DockOrder=%v HiddenDock=%v", s.DockOrder, s.HiddenDock)

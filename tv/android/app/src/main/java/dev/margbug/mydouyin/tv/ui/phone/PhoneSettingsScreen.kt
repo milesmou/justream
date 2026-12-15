@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -625,15 +626,26 @@ internal fun PhoneSettingsScreen(vm: AppViewModel) {
                         onCheckedChange = { checked -> set { it.copy(skipLive = checked) } },
                     )
                 }
-                if (vis.showDouyinPicks) {
+                if (vis.showDouyinOptions) {
+                    LaunchedEffect(Unit) { vm.loadDouyinChannelCatalog() }
                     PhoneHairlineDivider()
                     SettingsSwitchRow(
-                        icon = PhoneIcons.Star,
+                        icon = PhoneIcons.Search,
                         iconTint = Color(0xFFFE2C55),
-                        title = "抖音「精选」栏目",
-                        checked = !s.hideDouyinPicks,
-                        onCheckedChange = { enabled -> set { it.copy(hideDouyinPicks = !enabled) } },
+                        title = "隐藏抖音热搜",
+                        checked = s.hideDouyinHot,
+                        onCheckedChange = { hide -> set { it.copy(hideDouyinHot = hide) } },
                     )
+                    vm.douyinChannelCatalog.forEach { tab ->
+                        PhoneHairlineDivider()
+                        SettingsSwitchRow(
+                            icon = PhoneIcons.Star,
+                            iconTint = Color(0xFFFE2C55),
+                            title = "抖音「${tab.title}」栏目",
+                            checked = tab.id !in s.hiddenDouyinChannels,
+                            onCheckedChange = { vm.toggleDouyinChannel(tab.id) },
+                        )
+                    }
                 }
                 if (vis.showTikTokRegion) {
                     PhoneHairlineDivider()

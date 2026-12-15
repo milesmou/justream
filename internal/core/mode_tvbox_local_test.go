@@ -115,16 +115,21 @@ func TestTVBoxLocalT3ToggleAndMixedSites(t *testing.T) {
 			t.Fatal("not persisted")
 		}
 	}
-	requireDesktop := func() {
+	// need_local_t3 is need_companion plus: this device could run them (#747).
+	requireEngine := func(code string) {
 		t.Helper()
-		_, err := a.Search(ctx, "电影", "")
-		var e *Error
-		if !errors.As(err, &e) || e.Code != "need_companion" {
-			t.Fatalf("expected companion: %v", err)
+		_, libraryErr := a.Feed(ctx, FeedQuery{Channel: "library"})
+		_, searchErr := a.Search(ctx, "电影", "")
+		for _, err := range []error{libraryErr, searchErr} {
+			var e *Error
+			if !errors.As(err, &e) || e.Code != code || e.Action != ActionCompanion {
+				t.Fatalf("expected %s: %v", code, err)
+			}
 		}
 	}
+	requireDesktop := func() { t.Helper(); requireEngine("need_companion") }
 	add("/mixed")
-	requireDesktop()
+	requireEngine("need_local_t3")
 	if bad.Load()+good.Load()+resets.Load() != 0 {
 		t.Fatal("native RPC while off")
 	}
@@ -152,12 +157,14 @@ func TestTVBoxLocalT3ToggleAndMixedSites(t *testing.T) {
 		t.Fatalf("sources %+v", sources)
 	}
 	toggle(false)
-	requireDesktop()
+	requireEngine("need_local_t3")
 	if resets.Load() != 1 || good.Load() != 2 || bad.Load() != 1 {
 		t.Fatal("off did not reset and disable native engine")
 	}
-	toggle(true)
+	// Scripts only: turning the local engine on would not help.
 	add("/python")
+	requireDesktop()
+	toggle(true)
 	_, libraryErr := a.Feed(ctx, FeedQuery{Channel: "library"})
 	_, searchErr := a.Search(ctx, "电影", "")
 	_, titleErr := a.(*tvboxMode).find(ctx, "电影")

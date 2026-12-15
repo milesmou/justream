@@ -798,7 +798,7 @@ func (a *app) xmSuspendKeepAudio(keepAudio bool) {
 		a.xmCheckpoint(true)
 		if !keepAudio {
 			a.xmSuspendAudio()
-			a.xmClearNowPlaying(a.xm)
+			a.syncNowPlaying()
 		}
 		if a.xm.img != nil {
 			a.xm.img.clear()
@@ -910,6 +910,7 @@ func (a *app) applyMode(next appMode) {
 	}
 	a.saveSettings()
 	a.scheduleHeapTrim()
+	a.syncNowPlaying() // the media keys go to what the new mode plays (#786)
 	a.redraw()
 }
 

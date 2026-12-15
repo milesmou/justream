@@ -130,8 +130,9 @@ type Server struct {
 	accounts    *accountManager
 	comp        *companion.Server
 
-	adminLn  net.Listener
-	adminSrv *http.Server
+	television *iptv
+	adminLn    net.Listener
+	adminSrv   *http.Server
 
 	pairMu        sync.Mutex
 	pairCode      string
@@ -171,6 +172,10 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 
+	tv, err := newIPTV(dataDir)
+	if err != nil {
+		return nil, err
+	}
 	settingsPath := filepath.Join(dataDir, "Douyin", "settings.json")
 	settings, err := openSettingsStore(settingsPath, defName)
 	if err != nil {
@@ -206,7 +211,9 @@ func New(cfg Config) (*Server, error) {
 	tvb := newTVBoxManager(dataDir)
 	accts := newAccountManagerWithPlugins(dataDir, outboundHTTP, cfg.endpoints, reg)
 
+	tv.ctx, tv.cancel = context.WithCancel(context.Background())
 	s := &Server{
+		television:     tv,
 		cfg:            cfg,
 		dataDir:        dataDir,
 		version:        ver,
@@ -364,6 +371,9 @@ func pickFreeTCPPort() (int, error) {
 // Close shuts down the Admin HTTP server, Companion server, TVBox JVM engine,
 // and flushes the watch history log to disk.
 func (s *Server) Close() error {
+	if s.television != nil {
+		s.television.close()
+	}
 	var firstErr error
 	if s.adminSrv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

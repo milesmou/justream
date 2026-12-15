@@ -99,6 +99,8 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/fanqie/progress", c.fqProgress)
 	mode("DELETE /api/v1/hongguo/reservations", c.hgDeleteReservation)
 	mode("POST /api/v1/hongguo/sync", c.hgSync)
+	mode("GET /api/v1/douyin/dms", c.dyDMInbox)
+	mode("GET /api/v1/douyin/dms/{id}", c.dyDMThread)
 	mode("GET /api/v1/auth/status", c.authStatus)
 	mode("POST /api/v1/auth/{mode}/qr/start", c.qrStart)
 	mode("GET /api/v1/auth/{mode}/qr/poll", c.qrPoll)
@@ -116,6 +118,11 @@ func (c *Core) routes() http.Handler {
 	h("POST /api/v1/companion/sync", c.compSync)
 	h("POST /api/v1/companion/activate", c.compActivate)
 	h("DELETE /api/v1/companion/saved/{id}", c.compRemoveSaved)
+	h("GET /api/v1/webdav", c.getWebDAV)
+	h("PUT /api/v1/webdav", c.putWebDAV)
+	h("POST /api/v1/webdav/test", c.webdavTest)
+	h("POST /api/v1/webdav/upload", c.webdavUpload)
+	h("POST /api/v1/webdav/restore", c.webdavRestore)
 	mux.HandleFunc("GET /api/v1/events", c.ws(c.env.events.serve))
 	mux.HandleFunc("GET /api/v1/native/bridge", c.ws(c.env.bridge.serve))
 	return c.auth(mux)
@@ -210,13 +217,17 @@ func (c *Core) listModes(r *http.Request) (any, error) {
 }
 
 func (c *Core) channels(r *http.Request) (any, error) {
-	_, a, err := c.pathMode(r)
+	m, a, err := c.pathMode(r)
 	if err != nil {
 		return nil, err
 	}
 	chs, err := a.Channels(r.Context())
 	if err != nil {
 		return nil, err
+	}
+	if m == ModeDouyin {
+		// Every tab, hidden ones too, for 设置 to offer (#753).
+		return map[string]any{"channels": chs, "all": dyChannels}, nil
 	}
 	return map[string]any{"channels": chs}, nil
 }

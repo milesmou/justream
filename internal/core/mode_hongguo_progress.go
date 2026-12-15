@@ -159,6 +159,9 @@ func (h *hongguoMode) report(ctx context.Context, r ProgressReport, queued bool)
 		err = h.hist.RecordFinishedSeries(s, ep)
 	} else {
 		err = h.hist.RecordProgress(s, ep, uploadPos)
+		if err == nil && r.Finished {
+			err = h.hist.FinishEpisode(s.ID, ep)
+		}
 	}
 	if err != nil {
 		return err

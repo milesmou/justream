@@ -3,6 +3,7 @@ package tvbox
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 )
@@ -23,6 +24,14 @@ type androidSpider struct {
 type androidResult struct {
 	ok    bool
 	until time.Time
+}
+
+// DexSpider reports whether a type-3 site names a Java spider class in a
+// JAR, the only kind an Android DEX engine runs; a script path or URL api
+// (drpy .js, .py) needs the desktop engine.
+func DexSpider(api, jar string) bool {
+	api = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(api), "csp_"), "com.github.catvod.spider.")
+	return strings.TrimSpace(jar) != "" && api != "" && !strings.ContainsAny(api, "./:?#")
 }
 
 func androidKey(s Site) [4]string { return [4]string{s.Jar, s.API, s.Key, s.Ext} }

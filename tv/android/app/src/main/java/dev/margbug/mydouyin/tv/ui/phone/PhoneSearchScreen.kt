@@ -54,6 +54,7 @@ import dev.margbug.mydouyin.tv.core.SearchResponse
 import dev.margbug.mydouyin.tv.core.SearchSection
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.NEED_LOCAL_T3
 import dev.margbug.mydouyin.tv.ui.Cover
 import dev.margbug.mydouyin.tv.ui.ErrorPane
 import dev.margbug.mydouyin.tv.ui.Load
@@ -979,6 +980,12 @@ private fun PhoneSectionErrorCard(
                     PhonePrimaryButton(
                         label = "登录",
                         onClick = { vm.startLogin(section.source, preferWeb = true) },
+                        height = 34.dp,
+                    )
+                } else if (section.errorCode == NEED_LOCAL_T3) {
+                    PhonePrimaryButton(
+                        label = "本机解析 T3",
+                        onClick = { vm.enableLocalT3(vm::retrySearch) },
                         height = 34.dp,
                     )
                 }

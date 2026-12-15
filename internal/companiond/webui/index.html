@@ -1067,6 +1067,27 @@ dialog[open] {
       </div>
 
       <div class="card">
+        <div class="card-head"><h2 class="card-title">Xtream Server</h2><span id="xtStatus" class="badge">读取中</span></div>
+        <p class="card-desc">在播放器选择 Xtream Codes，输出格式选 MPEG-TS。仅限可信网络，播放链接含密码，请勿公开。</p>
+        <div id="xtInfo" hidden>
+          <label>服务器地址<input style="width:100%" type="text" readonly id="xtServer" onclick="this.select()"></label>
+          <label>用户名<input style="width:100%" type="text" readonly id="xtUsername" onclick="this.select()"></label>
+          <label>播放密码<input style="width:100%" type="password" autocomplete="off" readonly id="xtPassword" onclick="this.select()"></label>
+          <button class="btn" id="xtShow" type="button">显示密码</button>
+          <button class="btn" id="xtReset" type="button">重置密码</button>
+        </div>
+        <button class="btn" id="xtToggle" type="button" disabled>启用 Xtream</button>
+      </div>
+      <div class="card">
+        <h2 class="card-title">IPTV 直播订阅</h2>
+        <p class="card-desc">将链接添加到支持 M3U 的播放器，刷新订阅即可更新频道。链接含播放权限，请勿公开。</p>
+        <select id="iptvList"><option value="all.m3u">全部直播</option><option value="follow.m3u">自选与关注</option><option value="douyin.m3u">抖音直播</option><option value="bilibili.m3u">哔哩哔哩直播</option><option value="huya.m3u">虎牙直播</option><option value="douyu.m3u">斗鱼直播</option></select>
+        <input id="iptvURL" type="text" readonly style="width:100%" onclick="this.select()">
+        <p class="card-desc">自选频道每行填写平台、房间号、名称。支持 douyin、bilibili、huya、douyu。全部直播包含四个平台的推荐，以及已登录的抖音和哔哩哔哩账号的在播关注。</p>
+        <textarea id="iptvRooms" rows="4" style="width:100%" placeholder="douyin 123456 主播名称"></textarea>
+        <button class="btn" id="iptvSave" type="button">保存自选频道</button>
+      </div>
+      <div class="card">
         <div class="card-head">
           <div>
             <h2 class="card-title">添加 TVBox 订阅源</h2>
@@ -1514,6 +1535,7 @@ dialog[open] {
     stopQrPoll();
     closeOpenDialogs();
     $('appView').hidden = true;
+    $('xtPassword').value='';
     $('hdrActions').hidden = true;
     $('loginView').hidden = false;
     $('loginError').hidden = true;
@@ -2080,7 +2102,44 @@ dialog[open] {
     }
   }
 
+  function renderIPTV(data) {
+    $('iptvRooms').value = data.rooms;
+    $('iptvList').onchange = function() {
+      $('iptvURL').value = new URL(data.paths[$('iptvList').value], location.origin).href;
+    };
+    $('iptvList').onchange();
+  }
+  $('iptvSave').onclick = function() {
+    api('PUT', '/admin/api/iptv', {rooms:$('iptvRooms').value}).then(function(data){
+      renderIPTV(data);
+      toast('已保存，请在播放器刷新订阅');
+    }).catch(function(e){toast(e.message,true);});
+  };
+  function renderXtream(a) {
+    $('xtStatus').textContent=a.enabled?'已启用':'已关闭';
+    $('xtInfo').hidden=!a.enabled;
+    $('xtServer').value=location.origin;
+    $('xtUsername').value=a.username;
+    $('xtPassword').type='password';
+    $('xtPassword').value=a.password;
+    $('xtShow').textContent='显示密码';
+    $('xtToggle').disabled=false;
+    $('xtToggle').textContent=a.enabled?'关闭 Xtream':'启用 Xtream';
+    function update(enabled,reset){
+      if (a.enabled && !confirm('旧的播放密码将失效，确定继续？')) return;
+      api('PUT','/admin/api/xtream',{enabled:enabled,reset:reset}).then(renderXtream).catch(function(e){toast(e.message,true);});
+    }
+    $('xtToggle').onclick=function(){update(!a.enabled,false);};
+    $('xtReset').onclick=function(){update(true,true);};
+  }
+  $('xtShow').onclick=function(){
+    var hidden=$('xtPassword').type==='password';
+    $('xtPassword').type=hidden?'text':'password';
+    this.textContent=hidden?'隐藏密码':'显示密码';
+  };
   function loadTvbox() {
+    api('GET','/admin/api/xtream').then(renderXtream).catch(function(e){toast(e.message,true);});
+    api('GET', '/admin/api/iptv').then(renderIPTV).catch(function(e){toast(e.message,true);});
     return api('GET', '/admin/api/tvbox').then(renderTvbox).catch(function(err) {
       toast(err.message || '读取订阅源状态失败', true);
     });

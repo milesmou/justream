@@ -360,6 +360,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                                 ep.title.ifEmpty { "第${ep.index + 1}集" },
                                 { vm.playFromDetail(ep.index, resume = here) },
                                 selected = here,
+                                watched = ep.watched,
                             )
                         }
                     }

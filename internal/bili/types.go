@@ -49,7 +49,7 @@ func (f *flexInt64) UnmarshalJSON(data []byte) error {
 			*f = flexInt64(v)
 			return nil
 		}
-		*f = flexInt64(parseCNCount(s))
+		*f = flexInt64(ParseCount(s))
 		return nil
 	}
 	if n, err := strconv.ParseInt(string(b), 10, 64); err == nil {
@@ -870,9 +870,10 @@ type Service interface {
 	CheckAndRefreshCookie(ctx context.Context) (bool, error)
 	Logout(ctx context.Context) error
 
-	// Subtitles & chapters
+	// Subtitles, chapters & 正在看
 	PlayerInfo(ctx context.Context, bvid string, cid int64) (PlayerInfo, error)
 	FetchSubtitle(ctx context.Context, rawURL string) ([]SubtitleCue, error)
+	OnlineTotal(ctx context.Context, bvid string, cid int64) (string, error)
 
 	// Interactions & watch history
 	VideoRelation(ctx context.Context, bvid string) (VideoRelation, error)

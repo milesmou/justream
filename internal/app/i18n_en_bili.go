@@ -121,6 +121,7 @@ var enTextBili = map[string]string{
 	"★ %s分":      "★ %s",
 	"弹幕 %d":      "Danmaku %d",
 	"弹幕 %s":      "Danmaku %s",
+	"%s 人正在看":    "%s watching now",
 	"已装填 %d 条弹幕": "Loaded %d danmaku",
 	"正在装填弹幕…":    "Loading danmaku…",
 	"弹幕开关":       "Danmaku toggle",

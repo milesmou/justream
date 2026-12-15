@@ -364,7 +364,9 @@ func (p *streamPlayer) watchState(now time.Time, ready, buffering, mustAdvance b
 		p.noteByteProgress(now)
 	}
 	p.lastUpdate = now
-	if wait := p.noPictureWait(now); p.err == nil && wait >= timeout {
+	// An engine that reported an error failed rather than stalled: its error
+	// stays the one shown, not errNoPicture 20 s later (#772).
+	if wait := p.noPictureWait(now); p.err == nil && wait >= timeout && (p.engine == nil || p.engine.Err() == nil) {
 		p.failWithStall(stall, wait, ready, buffering, pos, pictures)
 	}
 }

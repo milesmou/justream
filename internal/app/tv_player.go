@@ -2605,8 +2605,7 @@ func (a *app) tvControls(c *ui.Context, tp *tvPlayer, at, dur time.Duration, w, 
 				if tp.dragging {
 					shown = time.Duration(float64(dur) * float64(tp.dragAt))
 				}
-				ui.Text(c, tl(biliClock(shown)+" / "+biliClock(dur))).FontSize(12).FontWeight(500).
-					TextColor(ui.RGBA(255, 255, 255, 0.85)).Margin(0, 6, 0, 4).SingleLine()
+				playerClock(c, biliClock(shown), biliClock(dur)).Margin(0, 6, 0, 4)
 			}
 			ui.Box(c).Grow(1)
 			if show[tvBarExt] && chip(c.Key("tv-ext"), a.tvHandoffLabel(), true).Clicked() {

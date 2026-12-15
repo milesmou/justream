@@ -833,14 +833,22 @@ func (h *hongguoMode) seriesAndEpisodes(ctx context.Context, id string) (hg.Seri
 	return s, eps, eerr
 }
 
-func hgEpisodes(eps []hg.Episode) []Episode {
+// hgEpisodes lists eps, marking those hist counts as played through (#773).
+func hgEpisodes(eps []hg.Episode, hist hg.WatchEntry) []Episode {
 	out := make([]Episode, 0, len(eps))
 	for i, ep := range eps {
+		num := ep.Index
+		if num <= 0 {
+			num = i + 1
+		}
 		title := ep.Title
 		if title == "" {
 			title = "第" + strconv.Itoa(max(ep.Index, i+1)) + "集"
 		}
-		out = append(out, Episode{Index: i, ID: ep.ID, Title: title, DurationSec: int(ep.Duration.Seconds())})
+		out = append(out, Episode{
+			Index: i, ID: ep.ID, Title: title, DurationSec: int(ep.Duration.Seconds()),
+			Watched: hist.HasWatched(ep.ID, num),
+		})
 	}
 	return out
 }
@@ -868,9 +876,10 @@ func (h *hongguoMode) Detail(ctx context.Context, q DetailQuery) (Detail, error)
 	if err != nil {
 		return Detail{}, err
 	}
+	hist, _ := h.hist.Get(s.ID)
 	d := Detail{
 		Card: h.card(s), Description: s.Abstract, Tags: s.Tags, Actors: s.Actors,
-		Routes:        []Route{{ID: hgRoute, Name: "选集", Episodes: hgEpisodes(eps)}},
+		Routes:        []Route{{ID: hgRoute, Name: "选集", Episodes: hgEpisodes(eps, hist)}},
 		ResumeRouteID: hgRoute, CanCollect: true, Collected: h.isFavorited(s.ID),
 	}
 	if !s.PublishAt.IsZero() {
@@ -1126,12 +1135,13 @@ func (h *hongguoMode) Play(ctx context.Context, scope *PlayScope, req PlayReques
 			return PlaySession{}, ErrUpstream(err)
 		}
 	}
+	hist, _ := h.hist.Get(s.ID)
 	out := PlaySession{
 		ID: s.ID, Title: s.Title, Author: strings.Join(s.Actors, " "),
 		Cover: h.e.ImageURL(ModeHongguo, s.CoverURL), IsVertical: true, AspectRatio: 9.0 / 16,
 		DurationSec: int(adaptFirstDur(pb.Duration, ep.Duration).Seconds()),
 		Routes:      []RouteRef{{ID: hgRoute, Name: "选集", Active: true}},
-		Episodes:    hgEpisodes(eps), CurrentEpisodeIndex: idx,
+		Episodes:    hgEpisodes(eps, hist), CurrentEpisodeIndex: idx,
 		Danmaku: DanmakuInfo{Supported: true, Mode: "vod",
 			Endpoint: "/api/v1/danmaku?" + url.Values{"source": {string(ModeHongguo)}, "id": {s.ID}, "ep": {strconv.Itoa(idx)}}.Encode()},
 		Actions: PlayActions{CanCollect: true, Collected: h.isFavorited(s.ID), FavoriteCount: s.FollowCount},

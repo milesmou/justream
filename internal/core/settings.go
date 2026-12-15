@@ -52,7 +52,6 @@ type Settings struct {
 	TVBoxLocalT3      bool     `json:"tvboxLocalT3"`
 	SkipLive          bool     `json:"skipLive"`
 	AllowAdSources    bool     `json:"allowAdSources,omitempty"`
-	HideDouyinPicks   bool     `json:"hideDouyinPicks,omitempty"`
 	AutoNext          bool     `json:"autoNext"`
 	Danmaku           bool     `json:"danmaku"`
 	DanmakuDensity    float64  `json:"danmakuDensity"` // 0..1 share of comments shown
@@ -88,6 +87,11 @@ type Settings struct {
 	NewModesDisabled bool `json:"newModesDisabled,omitempty"`
 	// KnownModes tracks which modes this installation has already seen.
 	KnownModes []Mode `json:"knownModes,omitempty"`
+	// HiddenDouyinChannels are the 抖音 tabs, by dyChannels ID, left out of
+	// its top bar; one always stays (#753). It took over hideDouyinPicks.
+	HiddenDouyinChannels []string `json:"hiddenDouyinChannels,omitempty"`
+	// HideDouyinHot leaves 热搜 out of 抖音's search (#753).
+	HideDouyinHot bool `json:"hideDouyinHot,omitempty"`
 	// TapToPause is the phone player's pause tap: double | single.
 	TapToPause string `json:"tapToPause"`
 	// BackgroundPlayback keeps a phone video's sound playing after the app
@@ -115,7 +119,14 @@ func openSettings(path string) *settingsStore {
 	st := &settingsStore{path: path, s: defaultSettings, all: append([]Mode(nil), AllModes...)}
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &st.s) // a damaged file leaves the defaults
+		var legacy struct {
+			HideDouyinPicks bool `json:"hideDouyinPicks"`
+		}
+		if json.Unmarshal(b, &legacy) == nil && legacy.HideDouyinPicks {
+			st.s.HiddenDouyinChannels = append(st.s.HiddenDouyinChannels, "picks")
+		}
 	}
+	st.s.HiddenDouyinChannels, _ = dyHiddenChannels(st.s.HiddenDouyinChannels)
 	if st.s.TikTokRegion == "" { // saved empty before it had a default
 		st.s.TikTokRegion = defaultSettings.TikTokRegion
 	}
@@ -213,6 +224,7 @@ func cloneSettings(s Settings) Settings {
 	s.DanmakuBlock = append([]string(nil), s.DanmakuBlock...)
 	s.HiddenModes = append([]Mode(nil), s.HiddenModes...)
 	s.KnownModes = append([]Mode(nil), s.KnownModes...)
+	s.HiddenDouyinChannels = append([]string(nil), s.HiddenDouyinChannels...)
 	return s
 }
 
@@ -273,6 +285,11 @@ func (st *settingsStore) Patch(patch []byte) (old, cur Settings, err error) {
 	} else if !validTapToPause(next.TapToPause) {
 		return old, old, errBadRequest("未知暂停手势：" + next.TapToPause)
 	}
+	hiddenDY, err := dyHiddenChannels(next.HiddenDouyinChannels)
+	if err != nil {
+		return old, old, err
+	}
+	next.HiddenDouyinChannels = hiddenDY
 	if len(next.HiddenModes) > 0 {
 		dedup := make([]Mode, 0, len(next.HiddenModes))
 		for _, m := range next.HiddenModes {

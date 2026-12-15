@@ -262,12 +262,26 @@ func sourceReaderCandidate(vod bool, proxyURL string, opts StreamOptions) bool {
 	return codec == "" || strings.HasPrefix(codec, "avc1") || strings.HasPrefix(codec, "avc3")
 }
 
+// sourceReaderRejection reports a codec Media Foundation rejected.
 func sourceReaderRejection(err error) bool {
+	return hasHRESULT(err, "0xc00d5212", "0xc00d36b4")
+}
+
+// readerRecovers reports a Media Engine failure the Source Reader recovers
+// from by playing a file Go downloaded, which opens no URL: a rejected codec,
+// or a loopback proxy Media Foundation's network source never reached
+// (0xc00d0035, NS_E_SERVER_NOT_FOUND), as behind a system proxy that the
+// engine's no-proxy locator does not keep it from (#258, #772).
+func readerRecovers(err error) bool {
+	return sourceReaderRejection(err) || hasHRESULT(err, "0xc00d0035")
+}
+
+func hasHRESULT(err error, codes ...string) bool {
 	if err == nil {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
-	for _, code := range []string{"0xc00d5212", "0xc00d36b4"} {
+	for _, code := range codes {
 		if _, rest, ok := strings.Cut(msg, code); ok && (rest == "" || !strings.ContainsRune("0123456789abcdef", rune(rest[0]))) {
 			return true
 		}

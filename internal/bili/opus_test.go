@@ -84,6 +84,31 @@ func TestDynamicDrawOpusBody(t *testing.T) {
 	}
 }
 
+func TestDynamicTopAlbum(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/x/frontend/finger/spi" {
+			w.Write([]byte(`{"code":0,"data":{"b_3":"B3","b_4":"B4"}}`))
+			return
+		}
+		w.Write([]byte(`{"code":0,"data":{"item":{"modules":[
+			{"module_top":{"display":{"album":{"pics":[
+				{"url":"http://i0.hdslb.com/a.jpg","width":3508,"height":5796},
+				{"url":"//i0.hdslb.com/b.jpg","width":800,"height":400}]}}}},
+			{"module_content":{"paragraphs":[{"text":{"nodes":[{"word":{"words":"分享图片"}}]}}]}}
+		]}}}`))
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL, HTTPClient: srv.Client()})
+	body, err := c.PostBody(t.Context(), PostRef{OpusID: "1243471252141637635"})
+	want := PostBody{Images: []string{"https://i0.hdslb.com/a.jpg", "https://i0.hdslb.com/b.jpg"}, Blocks: []PostBlock{
+		{Kind: "paragraph", Runs: []PostRun{{Text: "分享图片"}}},
+		{Kind: "image", Ratio: float32(3508) / 5796}, {Kind: "image", ImageIndex: 1, Ratio: 2},
+	}}
+	if err != nil || !reflect.DeepEqual(body, want) {
+		t.Fatalf("album: %+v %v", body, err)
+	}
+}
+
 func TestDynamicForwardOpusBody(t *testing.T) {
 	const original = "1278163794697125911"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

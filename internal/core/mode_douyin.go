@@ -54,6 +54,7 @@ type dyAPI interface {
 	Posts(secUID string) dy.Pager[dy.Video]
 	SetFollowed(uid, secUID string, on bool) (int, error)
 	PublishComment(req dy.PublishCommentReq) (dy.Comment, error)
+	Chats() ([]dy.Chat, error)
 }
 
 type dyQRStage int
@@ -112,6 +113,7 @@ type dyMode struct {
 	cookieSignedIn bool
 	qr             dyQRSession
 	disliked       []string // newest first, replaced only after a successful write
+	dm             dyDMState
 
 	usersVerifyUntil atomic.Int64
 	liveVerifyUntil  atomic.Int64
@@ -231,17 +233,41 @@ var dyChannels = []ChannelTab{
 	{ID: "mine", Title: "我的", Kind: "mine"},
 }
 
-func (m *dyMode) Channels(context.Context) ([]ChannelTab, error) {
-	if m.e != nil && m.e.settings != nil && m.e.settings.Get().HideDouyinPicks {
-		out := make([]ChannelTab, 0, len(dyChannels)-1)
-		for _, ch := range dyChannels {
-			if ch.ID != "picks" {
-				out = append(out, ch)
-			}
+// dyHiddenChannels is hidden as dyChannels IDs, once each, in their order. It
+// fails on an ID dyChannels lacks or on hiding them all (#753).
+func dyHiddenChannels(hidden []string) ([]string, error) {
+	var out []string
+	for _, ch := range dyChannels {
+		if slices.Contains(hidden, ch.ID) {
+			out = append(out, ch.ID)
 		}
-		return out, nil
 	}
-	return append([]ChannelTab(nil), dyChannels...), nil
+	var err error
+	for _, id := range hidden {
+		if !slices.ContainsFunc(dyChannels, func(ch ChannelTab) bool { return ch.ID == id }) {
+			err = errBadRequest("未知抖音栏目：" + id)
+			break
+		}
+	}
+	if len(out) == len(dyChannels) {
+		out = out[1:]
+		if err == nil {
+			err = errBadRequest("至少保留一个抖音栏目")
+		}
+	}
+	return out, err
+}
+
+func (m *dyMode) settings() Settings {
+	if m.e == nil || m.e.settings == nil {
+		return defaultSettings
+	}
+	return m.e.settings.Get()
+}
+
+func (m *dyMode) Channels(context.Context) ([]ChannelTab, error) {
+	hidden := m.settings().HiddenDouyinChannels
+	return slices.DeleteFunc(slices.Clone(dyChannels), func(ch ChannelTab) bool { return slices.Contains(hidden, ch.ID) }), nil
 }
 
 func dyPicksFilter() FilterGroup {
@@ -908,6 +934,9 @@ func (m *dyMode) authorFeed(ctx context.Context, secUID, cursor string) (FeedPag
 func (m *dyMode) Suggest(_ context.Context, q string) ([]string, error) { return m.c.Suggest(q) }
 
 func (m *dyMode) Hot(context.Context) ([]string, error) {
+	if m.settings().HideDouyinHot {
+		return nil, nil
+	}
 	hs, err := m.c.HotSearch()
 	if err != nil {
 		return nil, err
@@ -1199,6 +1228,7 @@ func (m *dyMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest) (P
 		// Let short-feed viewers opt in without fetching an entire series on every swipe.
 		s.Routes = []RouteRef{{ID: "mix:" + v.Mix.ID, Name: adaptFirst(v.Mix.Name, "合集")}}
 	}
+	resumeShort(m.e, ModeDouyin, &s)
 	s.Danmaku = DanmakuInfo{Supported: true, Mode: "vod", Endpoint: "/api/v1/danmaku?source=douyin&id=" + v.ID}
 	return s, nil
 }
@@ -2172,6 +2202,17 @@ func shortComment(e *env, mode Mode, c dy.Comment) Comment {
 		ID: c.ID, Author: c.Author, Avatar: e.ImageURL(mode, c.Avatar), Text: c.Text, Images: images,
 		TimeText: when, Location: c.Place, ReplyTo: c.ReplyTo, LikeCount: int64(c.Likes), ReplyCount: int64(c.Replies),
 	}
+}
+
+// resumeShort has a short video go on where the hub says it stopped: the
+// sites keep no position, so one swiped back to or opened again from 观看历史
+// would start over (#783). A 合集 resumes only the episode it stopped in.
+func resumeShort(e *env, mode Mode, s *PlaySession) {
+	it, ok := e.hub.Get(hubSource(mode), s.ID)
+	if !ok || len(s.Episodes) > 0 && it.Episode != s.CurrentEpisodeIndex+1 {
+		return
+	}
+	s.ResumePositionSec = int(it.ResumeAt().Seconds())
 }
 
 func shortSession(e *env, mode Mode, v dy.Video, signed bool) PlaySession {

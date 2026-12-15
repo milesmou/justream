@@ -84,6 +84,18 @@ func SeedMarketItems() []MarketItem {
 			}
 		}
 	}
+	var cctvPNG []byte
+	var cctvCaps []string
+	cctvVer := "0.1.0"
+	if sub, err := fs.Sub(builtinFS, "builtin/cctv"); err == nil {
+		if m, merr := readManifestFromFS(sub, true, ""); merr == nil {
+			cctvPNG = m.PNGBytes
+			cctvCaps = slices.Clone(m.Capabilities)
+			if strings.TrimSpace(m.Version) != "" {
+				cctvVer = strings.TrimSpace(m.Version)
+			}
+		}
+	}
 	return []MarketItem{
 		{
 			ID:            "dongpian",
@@ -120,6 +132,24 @@ func SeedMarketItems() []MarketItem {
 			DownloadURL:   "https://raw.githubusercontent.com/margbug01/mydouyin-plugins/main/dist/radio-" + radioVer + ".mdp",
 			Official:      true,
 			IconPNG:       radioPNG,
+		},
+		{
+			ID:            "cctv",
+			Name:          "MyCCTV",
+			Label:         "央视直播",
+			LabelEn:       "CCTV Live",
+			Version:       cctvVer,
+			Author:        "MyDouyin Official",
+			Description:   "21 路央视官方电视直播（CCTV-1 至 CCTV-17、中文国际欧美版与 CCTV-4K），含 EPG 节目单、正在播出提示、多云 CDN 多线路多码率切换与纯伴音线路",
+			DescriptionEn: "21 official CCTV live TV channels with EPG program guide, multi-CDN redundant lines, bitrate variants, and audio-only companion streams",
+			Group:         GroupLiveHub,
+			AccentColor:   "#C8281E",
+			Capabilities:  cctvCaps,
+			Tags:          []string{"官方精选", "电视直播", "央视", "EPG 节目单", "高清直播"},
+			TagsEn:        []string{"Official", "Live TV", "CCTV", "EPG Guide", "HD Streams"},
+			DownloadURL:   "https://raw.githubusercontent.com/margbug01/mydouyin-plugins/main/dist/cctv-" + cctvVer + ".mdp",
+			Official:      true,
+			IconPNG:       cctvPNG,
 		},
 	}
 }

@@ -314,6 +314,21 @@ func (a *app) dyDockAvailablePages() []string {
 	return pages
 }
 
+// leaveHiddenDockPage takes 抖音 to the sidebar's first page still shown
+// when id, the page it is at, was just hidden (#753).
+func (a *app) leaveHiddenDockPage(id string) {
+	avail := a.dyDockAvailablePages()
+	if p := a.dyDockPage(id); p == nil || len(a.pages) == 0 || a.pages[0] != p || !a.dyDock.isHidden(id, avail) {
+		return
+	}
+	for _, next := range avail {
+		if p := a.dyDockPage(next); p != nil && !a.dyDock.isHidden(next, avail) {
+			a.root(p)
+			return
+		}
+	}
+}
+
 func (a *app) openDyMineFromDock(tab, signedOutToast string) {
 	if a.mine != nil && a.mine[tab] != nil {
 		a.showMine(tab)
@@ -437,6 +452,9 @@ func (a *app) dyDockSettings(c *ui.Context, s *settingsUI) {
 					sw := ui.Switch(c.Key("dy-dock-shown:"+id), &shown).Label(tl("显示 " + sp.label)).Disabled(disabled)
 					if sw.Changed() {
 						a.dyDock.hide(id, !shown, availPages)
+						if !shown {
+							a.leaveHiddenDockPage(id)
+						}
 					}
 				})
 			})

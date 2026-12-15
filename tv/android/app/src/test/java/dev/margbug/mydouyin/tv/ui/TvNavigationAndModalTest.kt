@@ -306,7 +306,7 @@ class TvNavigationAndModalTest {
         pumpFrames()
         assertTrue(vm.companionManualOpen)
         composeRule.onNodeWithText("手动输入电脑地址").assertExists()
-        composeRule.onNode(hasSetTextAction()).assertIsFocused().performTextInput("192.168.31.88:54321")
+        composeRule.onNode(hasSetTextAction() and isFocused()).assertIsFocused().performTextInput("192.168.31.88:54321")
         composeRule.onNodeWithText("192.168.31.88:54321").assertExists()
 
         // First Back closes the manual input pad while staying inside CompanionPane.

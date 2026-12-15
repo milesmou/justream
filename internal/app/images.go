@@ -215,6 +215,22 @@ func (im *images) picture(key, url string, maxEdge int, motion, across bool, lan
 	return p
 }
 
+const maxPicturePixels = 16 << 20
+
+// Bilibili can fit an oversized original inside a box without cropping it.
+// Copy and save still use fetch directly to get the original file.
+func (im *images) fetchForDisplay(raw string) ([]byte, error) {
+	data, err := im.fetch(raw)
+	if err != nil || !strings.Contains(raw, ".hdslb.com/bfs/") || strings.ContainsAny(raw, "@?#") {
+		return data, err
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err == nil && int64(cfg.Width)*int64(cfg.Height) > maxPicturePixels {
+		return im.fetch(raw + "@3840w_3840h.jpg")
+	}
+	return data, nil
+}
+
 // failedAt reports whether the picture asked for by key failed to load.
 func (im *images) failedAt(key string) bool {
 	if im == nil {
@@ -238,7 +254,7 @@ func (im *images) load(key, url string, p *picture, maxEdge int, motion, across 
 	}
 	if bmp == nil {
 		var raw []byte
-		raw, err = im.fetch(url)
+		raw, err = im.fetchForDisplay(url)
 		if err == nil {
 			im.decoding <- struct{}{}
 			bmp, encoded, err = decodePictureBytes(raw, maxEdge, across)
@@ -392,7 +408,7 @@ func decodePictureBytes(data []byte, maxEdge int, across bool) (*ui.Bitmap, []by
 		}
 		return ui.NewBitmap(rgba), nil, nil
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 16<<20 {
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPicturePixels {
 		return nil, nil, fmt.Errorf("cover dimensions exceed limit: %dx%d", cfg.Width, cfg.Height)
 	}
 	w, h := fitPicture(cfg.Width, cfg.Height, maxEdge, across)

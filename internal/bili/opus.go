@@ -52,6 +52,9 @@ func (c *Client) PostBody(ctx context.Context, ref PostRef) (PostBody, error) {
 		var reply struct {
 			Item struct {
 				Modules []struct {
+					Top struct {
+						Display struct{ Album opusAlbum }
+					} `json:"module_top"`
 					Title   struct{ Text string }                `json:"module_title"`
 					Content struct{ Paragraphs []opusParagraph } `json:"module_content"`
 				}
@@ -72,6 +75,10 @@ func (c *Client) PostBody(ctx context.Context, ref PostRef) (PostBody, error) {
 			for _, m := range reply.Item.Modules {
 				body.Title = cmp.Or(body.Title, m.Title.Text)
 				body.paragraphs(m.Content.Paragraphs, "paragraph")
+			}
+			// Short posts put their photos in the top album, separate from the caption.
+			for _, m := range reply.Item.Modules {
+				body.album(m.Top.Display.Album)
 			}
 			if len(body.Blocks) > 0 {
 				return body, nil
@@ -127,6 +134,22 @@ type opusNode struct {
 	}
 }
 
+type opusAlbum struct {
+	Pics []struct {
+		URL, Comment  string
+		Width, Height int
+	}
+}
+
+func (b *PostBody) album(album opusAlbum) {
+	for _, pic := range album.Pics {
+		b.image(pic.URL, pic.Width, pic.Height)
+		if pic.Comment != "" {
+			b.text("quote", []PostRun{{Text: pic.Comment}})
+		}
+	}
+}
+
 type opusParagraph struct {
 	Text, Heading struct{ Nodes []opusNode }
 	Format        struct {
@@ -136,12 +159,7 @@ type opusParagraph struct {
 		Children []opusParagraph
 		Nodes    []opusNode
 	}
-	Pic struct {
-		Pics []struct {
-			URL, Comment  string
-			Width, Height int
-		}
-	}
+	Pic  opusAlbum
 	List struct {
 		Items    []struct{ Nodes []opusNode }
 		Children []struct{ Children []opusParagraph }
@@ -161,12 +179,7 @@ func (b *PostBody) paragraphs(ps []opusParagraph, kind string) {
 		b.nodes(style, nodes)
 		b.nodes("quote", p.Blockquote.Nodes)
 		b.paragraphs(p.Blockquote.Children, "quote")
-		for _, pic := range p.Pic.Pics {
-			b.image(pic.URL, pic.Width, pic.Height)
-			if pic.Comment != "" {
-				b.text("quote", []PostRun{{Text: pic.Comment}})
-			}
-		}
+		b.album(p.Pic)
 		for _, item := range p.List.Items {
 			b.nodes(kind, item.Nodes)
 		}
