@@ -2241,15 +2241,6 @@ func (a *app) tvWatchHeader(c *ui.Context, tp *tvPlayer) {
 				a.tvToggleFavorite(tp)
 			}
 		}
-		ext := ui.ButtonBase(c.Key("tv-ext-head")).Height(32).PaddingX(12).Gap(6).Radius(16).AlignItems(ui.Center).
-			FocusRing(false).Label(tl(a.tvHandoffLabel()))
-		ext.Background(onOff(ext.Hovered(), pal.pillHoverBg, pal.pillBg)).Border(1, pal.pillBorder).Children(func() {
-			ui.Icon(c, iconShare).Size(14, 14).TextColor(pal.text)
-			ui.Text(c, tl(a.tvHandoffLabel())).FontSize(12.5).FontWeight(500).TextColor(pal.text).SingleLine()
-		})
-		if ext.Clicked() {
-			a.tvHandoff(tp, false)
-		}
 		if !tp.drawerOpen && iconButton(c.Key("tv-drawer-open"), iconLayers, 16, pal.muted, "展开侧栏").Clicked() {
 			tp.drawerOpen = true
 		}
@@ -2536,7 +2527,6 @@ const (
 	tvBarDanmaku
 	tvBarSkip
 	tvBarSplit // 分屏 (#166)
-	tvBarExt
 	tvBarRotate
 )
 
@@ -2563,7 +2553,6 @@ func (a *app) tvControls(c *ui.Context, tp *tvPlayer, at, dur time.Duration, w, 
 		tvBarCast:    onOff(tp.cast != nil, float32(62), 49),
 		tvBarDanmaku: onOff(!tp.live, onOff(uiEnglish.Load(), float32(95), 52), 0),
 		tvBarSkip:    onOff(!tp.live, dramaSkipWidth(), 0),
-		tvBarExt:     110,
 		tvBarRotate:  onOff(a.canShowRotateButton(), float32(rotationButtonSize+4), 0),
 	})
 	col := ui.Column(c.Key("tv-controls")).Absolute().Left(0).Right(0).Bottom(0).
@@ -2608,9 +2597,6 @@ func (a *app) tvControls(c *ui.Context, tp *tvPlayer, at, dur time.Duration, w, 
 				playerClock(c, biliClock(shown), biliClock(dur)).Margin(0, 6, 0, 4)
 			}
 			ui.Box(c).Grow(1)
-			if show[tvBarExt] && chip(c.Key("tv-ext"), a.tvHandoffLabel(), true).Clicked() {
-				a.tvHandoff(tp, false)
-			}
 			if show[tvBarCast] {
 				a.tvCastMenu(c, tp)
 			}

@@ -80,7 +80,11 @@ MyTV 在 `internal/tvbox/merge.go` 将「第4季」与「第四季」归为同�
 
 第三方直连源按实测结果分级处理：移除不可用源（`jinying`、`jszy`、`uku`、`liangzi`、`dbzy`、`wujin`）；桌面端与 Android TV 统一提供「允许含水印广告的源」（`allowAdSources`，默认关闭），关闭时隐藏硬编码博彩水印/片头赞助文字源（`hhzy`、`hongniu`、`subo`、`xinlang`、`ikun`、`mdzy`、`suoni`、`maotai`），开启时作为最末兜底；播放排序上官方线路优先，第三方源按「纯净源（`mgzy`）→ 未知源 → 可移除断点的插播源（`bfzy`、`iqiyi`、`zy360`、`yyzy1080` 等）→ 水印源」递减。MyTV 内置源（`internal/tvbox/builtin.go`）移除不可用的 `wujin`、`lzi`、`ruyi`，保留 8 个无硬编码水印的可用站。
 
-懂片帝内置插件版本升至 `0.1.4`，并通过 `internal/tvbox/plugin_site.go` 与 `internal/plugin/tvbox_bridge.go` 以 `SitePlugin`（「内置」协议）作为全局内置站点注入到所有 MyTV 订阅（含无订阅状态）；同时 MyTV 首次启动默认启用内置 `CineFlow 内置源`（`Store.EnsureDefaultBuiltinSubscription`）。桌面端和 Android TV 共用 Go 层的线路规则（`internal/plugin/dongpian_lines.go`）。`internal/plugin/runtime.go` 对内置和商店安装的懂片帝插件统一检查剧集线路、单条解析结果和最终播放地址。按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。桌面端关闭开关时清理当前菜单和线路缓存，保留正在播放的流。开启时水印线路不参加并行测速。
+桌面端 MyTV 在 `internal/app/tv_player.go` 移除标题栏与控制栏的外部播放按钮。打开点播或直播并展开控制栏，确认两处均无「用 PotPlayer 打开」等入口。解码失败提示和通用播放器设置保留。
+
+TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go` 恢复旧版已初始化但订阅为空的 CineFlow 配置。原选中项失效时优先选回已有的 CineFlow，保留有效的自选源。旧版无法区分主动删除与配置丢失，升级时可能恢复一次。新版通过 `builtinRemoved` 记录主动删除。运行 `go test -short ./internal/core -run CineFlow` 核对。
+
+懂片帝内置插件版本升至 `0.1.4`，并通过 `internal/tvbox/plugin_site.go` 与 `internal/plugin/tvbox_bridge.go` 以 `SitePlugin`（「内置」协议）作为全局内置站点注入到所有 MyTV 订阅（含无订阅状态）；同时 MyTV 首次启动默认启用内置 `CineFlow 内置源`（桌面端 `Store.EnsureDefaultBuiltinSubscription`，TV 端 `Store.EnsureTVBuiltinSubscription`）。桌面端和 Android TV 共用 Go 层的线路规则（`internal/plugin/dongpian_lines.go`）。`internal/plugin/runtime.go` 对内置和商店安装的懂片帝插件统一检查剧集线路、单条解析结果和最终播放地址。按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。桌面端关闭开关时清理当前菜单和线路缓存，保留正在播放的流。开启时水印线路不参加并行测速。
 
 核对时运行 `go test -short ./internal/tvbox ./internal/plugin ./internal/app -run 'TestDongpian|TestJuStreamPolicy'`。`internal/plugin/tvbox_bridge_test.go` 核对懂片帝站点在 MyTV 中的首页、分类、搜索、详情与播放桥接；`internal/plugin/dongpian_lines_test.go` 模拟安装忽略开关的高版本插件，检查自动选线、历史偏好、单线解析和仅剩广告源的情况。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
 

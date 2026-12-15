@@ -108,6 +108,71 @@ func (a apiClient) do(method, path string, in, out any) {
 	}
 }
 
+func TestTVBoxCineFlowUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		name, active, want string
+		subs               []tvbox.Subscription
+	}{
+		{"empty legacy profile", "lost", "builtin", nil},
+		{"lost selection", "lost", "builtin", []tvbox.Subscription{{ID: "custom", URL: "https://example.org"}, {ID: "builtin", URL: tvbox.BuiltinCineFlowURL}}},
+		{"custom selection", "custom", "custom", []tvbox.Subscription{{ID: "custom", URL: "https://example.org"}, {ID: "builtin", URL: tvbox.BuiltinCineFlowURL}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			store := tvbox.NewStore(dir)
+			if err := store.SaveState(tvbox.State{BuiltinInitialized: true, ActiveSubID: tc.active, Subscriptions: tc.subs}); err != nil {
+				t.Fatal(err)
+			}
+			tvbox.NewStore(dir).EnsureTVBuiltinSubscription()
+			st := tvbox.NewStore(dir).LoadState()
+			sub, ok := activeSubscription(st)
+			if !ok || sub.ID != st.ActiveSubID || len(st.Subscriptions) != max(1, len(tc.subs)) ||
+				(tc.want == "builtin" && sub.URL != tvbox.BuiltinCineFlowURL) || (tc.want == "custom" && sub.ID != tc.want) {
+				t.Fatalf("unexpected upgraded state: %+v", st)
+			}
+		})
+	}
+}
+
+func TestTVBoxDefaultCineFlow(t *testing.T) {
+	data, cache := t.TempDir(), t.TempDir()
+	cfg := Config{ConfigDir: t.TempDir()}
+	start := func() (*tvboxMode, func()) {
+		t.Helper()
+		c, err := Start(data, cache, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := c.mode(ModeTVBox)
+		if err != nil {
+			c.Stop()
+			t.Fatal(err)
+		}
+		return a.(*tvboxMode), func() { c.Stop() }
+	}
+	func() {
+		m, stop := start()
+		defer stop()
+		st := m.store.LoadState()
+		sub, ok := activeSubscription(st)
+		if !ok || sub.ID == "" || st.ActiveSubID != sub.ID || sub.URL != tvbox.BuiltinCineFlowURL {
+			t.Fatalf("expected active CineFlow subscription, got %+v", st)
+		}
+		loaded, err := m.config(context.Background())
+		if err != nil || loaded == nil || loaded.SourceURL != sub.URL || len(loaded.Sites) == 0 {
+			t.Fatalf("loading CineFlow: %+v, %v", loaded, err)
+		}
+		if _, err := m.store.RemoveSubscription(sub.ID); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	m, stop := start()
+	defer stop()
+	if st := m.store.LoadState(); len(st.Subscriptions) != 0 {
+		t.Fatalf("removed subscription restored: %+v", st.Subscriptions)
+	}
+}
+
 func TestTVBoxLazyDiscover(t *testing.T) {
 	swap(t, &enableTVBoxBuiltinDefaults, false)
 	c, err := Start(t.TempDir(), t.TempDir(), Config{ConfigDir: t.TempDir()})

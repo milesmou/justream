@@ -111,7 +111,7 @@ func newTVBoxMode(e *env) (adapter, error) {
 	}
 	store := tvbox.NewStore(dir)
 	if enableTVBoxBuiltinDefaults && e.profileDir != "" {
-		store.EnsureDefaultBuiltinSubscription()
+		store.EnsureTVBuiltinSubscription()
 	}
 	t := &tvboxMode{
 		e:           e,

@@ -63,11 +63,34 @@ func (s *Store) SaveState(st State) error {
 // EnsureDefaultBuiltinSubscription seeds BuiltinCineFlowURL once when a store
 // starts with no subscriptions, so MyTV has working built-in sources out of the box.
 func (s *Store) EnsureDefaultBuiltinSubscription() State {
+	return s.ensureBuiltin(false)
+}
+
+// EnsureTVBuiltinSubscription repairs legacy TV profiles with a missing selection.
+func (s *Store) EnsureTVBuiltinSubscription() State {
+	return s.ensureBuiltin(true)
+}
+
+func (s *Store) ensureBuiltin(repairTV bool) State {
 	s.mu.Lock()
-	if len(s.state.Subscriptions) > 0 || s.state.BuiltinInitialized {
-		st := cloneState(s.state)
-		s.mu.Unlock()
-		return st
+	defer s.mu.Unlock()
+	if repairTV {
+		for _, sub := range s.state.Subscriptions {
+			if sub.ID != "" && sub.ID == s.state.ActiveSubID {
+				return cloneState(s.state)
+			}
+		}
+		for _, sub := range s.state.Subscriptions {
+			if sub.ID != "" && IsBuiltinCineFlowURL(sub.URL) {
+				s.state.ActiveSubID = sub.ID
+				s.state.ActiveDepotURL, s.state.ActiveSiteKey = "", ""
+				_ = s.write(stateFile, s.state)
+				return cloneState(s.state)
+			}
+		}
+	}
+	if len(s.state.Subscriptions) > 0 || s.state.BuiltinRemoved || (!repairTV && s.state.BuiltinInitialized) {
+		return cloneState(s.state)
 	}
 	now := time.Now()
 	sub := Subscription{
@@ -79,11 +102,10 @@ func (s *Store) EnsureDefaultBuiltinSubscription() State {
 	}
 	s.state.Subscriptions = []Subscription{sub}
 	s.state.ActiveSubID = sub.ID
+	s.state.ActiveDepotURL, s.state.ActiveSiteKey = "", ""
 	s.state.BuiltinInitialized = true
-	st := cloneState(s.state)
 	_ = s.write(stateFile, s.state)
-	s.mu.Unlock()
-	return st
+	return cloneState(s.state)
 }
 
 // AddSubscription adds rawURL (or renames/refreshes it when already present)
@@ -111,6 +133,9 @@ func (s *Store) addSubscription(name, rawURL, userAgent string, setUA bool) (Sub
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var sub Subscription
+	if IsBuiltinCineFlowURL(rawURL) {
+		s.state.BuiltinRemoved = false
+	}
 	found := false
 	for i := range s.state.Subscriptions {
 		if s.state.Subscriptions[i].URL == rawURL {
@@ -168,6 +193,8 @@ func (s *Store) RemoveSubscription(id string) (State, error) {
 	for _, sub := range s.state.Subscriptions {
 		if sub.ID != id {
 			subs = append(subs, sub)
+		} else if IsBuiltinCineFlowURL(sub.URL) {
+			s.state.BuiltinRemoved = true
 		}
 	}
 	s.state.Subscriptions = subs

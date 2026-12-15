@@ -368,6 +368,8 @@ type State struct {
 	// BuiltinInitialized marks that the default built-in CineFlow subscription
 	// has been seeded once, so manually removing all subscriptions stays empty.
 	BuiltinInitialized bool `json:"builtinInitialized,omitempty"`
+	// BuiltinRemoved distinguishes explicit removal from an empty legacy state.
+	BuiltinRemoved bool `json:"builtinRemoved,omitempty"`
 }
 
 // AdsFiltered reports whether VOD HLS ad-segment filtering is enabled (default true).
