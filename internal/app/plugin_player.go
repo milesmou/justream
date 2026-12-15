@@ -996,7 +996,7 @@ func (a *app) pluginTogglePlayFor(p *pluginApp) {
 	}
 	if pl.finished {
 		pl.finished = false
-		a.pluginSeek(pl, 0)
+		a.pluginSeek(p, pl, 0)
 		pl.paused = false
 		pl.playMedia(a.sound(p.mode()))
 		return
@@ -1011,11 +1011,17 @@ func (a *app) pluginTogglePlayFor(p *pluginApp) {
 	}
 }
 
-func (a *app) pluginSeek(pl *pluginPlayer, target time.Duration) {
+func (a *app) pluginSeek(p *pluginApp, pl *pluginPlayer, target time.Duration) {
 	if pl == nil || pl.pl.vp == nil || pl.isLive() {
 		return
 	}
 	dur := pl.duration()
+	if p != nil && seekRunsOut(pl.paused, pl.currentPos(), target, dur) {
+		if !pl.finished {
+			a.pluginFinish(p, pl)
+		}
+		return
+	}
 	if dur > time.Second {
 		target = max(0, min(target, dur-time.Second))
 	} else {
@@ -1031,7 +1037,7 @@ func (a *app) pluginSeekRelative(d time.Duration) {
 	if p == nil || p.player == nil || p.player.pl.vp == nil || p.player.isLive() {
 		return
 	}
-	a.pluginSeek(p.player, p.player.currentPos()+d)
+	a.pluginSeek(p, p.player, p.player.currentPos()+d)
 }
 
 func (a *app) pluginStepEpisode(delta int) {
@@ -2148,36 +2154,43 @@ func (a *app) pluginTick(p *pluginApp, pl *pluginPlayer, at, dur time.Duration) 
 		if skipOutro {
 			a.toast = "已跳过片尾，播放下一集"
 		}
-		pl.finished = true
-		a.pluginCheckpointFor(p, true)
-		if len(pl.episodes) > 1 && pl.epIdx >= 0 && pl.epIdx+1 < len(pl.episodes) {
-			nextIdx := pl.epIdx + 1
-			a.post(func() {
-				if a.pluginAlive(p) && p.player == pl && pl.epIdx+1 == nextIdx {
-					a.pluginPlayEpisodeFor(p, nextIdx)
-				}
-			})
-		} else if len(pl.episodes) == 0 && strings.TrimSpace(pl.stream.NextEpisodeToken) != "" {
-			nextTok := strings.TrimSpace(pl.stream.NextEpisodeToken)
-			a.post(func() {
-				if a.pluginAlive(p) && p.player == pl {
-					pl.wantEpID = ""
-					pl.wantEpToken = nextTok
-					pl.wantEpNum++
-					pl.resetEpisodeLinesState()
-					pl.dmLoaded, pl.dmLoading, pl.danmaku, pl.dm = false, false, nil, dmField{}
-					a.pluginResolveAndPlay(p, pl, nextTok, pl.wantProviderID, 0)
-				}
-			})
-		} else {
-			pl.paused = true
-			pl.pauseMedia()
-		}
+		a.pluginFinish(p, pl)
 		return
 	}
 	pl.lastAt = at
 	pl.resume = at
 	a.pluginCheckpointFor(p, false)
+}
+
+// pluginFinish ends the episode playing: the next one plays, or it stops at
+// the end. Playback reaching the end calls it, and so does a seek that runs
+// into the end (#739).
+func (a *app) pluginFinish(p *pluginApp, pl *pluginPlayer) {
+	pl.finished = true
+	a.pluginCheckpointFor(p, true)
+	if len(pl.episodes) > 1 && pl.epIdx >= 0 && pl.epIdx+1 < len(pl.episodes) {
+		nextIdx := pl.epIdx + 1
+		a.post(func() {
+			if a.pluginAlive(p) && p.player == pl && pl.epIdx+1 == nextIdx {
+				a.pluginPlayEpisodeFor(p, nextIdx)
+			}
+		})
+	} else if len(pl.episodes) == 0 && strings.TrimSpace(pl.stream.NextEpisodeToken) != "" {
+		nextTok := strings.TrimSpace(pl.stream.NextEpisodeToken)
+		a.post(func() {
+			if a.pluginAlive(p) && p.player == pl {
+				pl.wantEpID = ""
+				pl.wantEpToken = nextTok
+				pl.wantEpNum++
+				pl.resetEpisodeLinesState()
+				pl.dmLoaded, pl.dmLoading, pl.danmaku, pl.dm = false, false, nil, dmField{}
+				a.pluginResolveAndPlay(p, pl, nextTok, pl.wantProviderID, 0)
+			}
+		})
+	} else {
+		pl.paused = true
+		pl.pauseMedia()
+	}
 }
 
 func (a *app) pluginHandoffFor(p *pluginApp) {
@@ -3178,7 +3191,7 @@ func (a *app) pluginProgress(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 		case ev.Kind == ui.InputPointerUp && pl.dragging:
 			pl.dragging = false
 			if !ev.Canceled {
-				a.pluginSeek(pl, time.Duration(float64(dur)*float64(frac(ev.X))))
+				a.pluginSeek(p, pl, time.Duration(float64(dur)*float64(frac(ev.X))))
 			}
 			return true
 		}

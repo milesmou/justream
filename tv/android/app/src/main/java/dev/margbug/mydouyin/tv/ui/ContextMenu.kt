@@ -245,6 +245,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextM
                     val label = when {
                         book -> if (det.collected) "移出书架" else "加入书架"
                         card.source == Mode.XIMALAYA -> if (det.collected) "取消订阅" else "订阅"
+                        card.source == Mode.YOUTUBE -> if (det.collected) "从稍后观看移除" else "稍后观看"
                         else -> if (det.collected) "取消收藏" else "收藏"
                     }
                     add(
@@ -364,6 +365,14 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextM
                     ) {
                         vm.closeModal()
                         vm.deleteHongguoReservation(card)
+                    },
+                )
+            }
+            if (card.source == Mode.YOUTUBE && returnTo == RemoteState.BrowseContent && vm.isYouTubeWatchLater(focusedCard.list)) {
+                add(
+                    ContextMenuAction(id = "remove_watch_later", label = "从稍后观看移除", destructive = true) {
+                        vm.closeModal()
+                        vm.removeFromWatchLater(card)
                     },
                 )
             }

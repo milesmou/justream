@@ -28,7 +28,7 @@ internal fun AppViewModel.downloadCover(url: String) {
     }
     viewModelScope.launch {
         val location = try {
-            withContext(Dispatchers.IO) { saveCover(getApplication<Application>(), core, url) }
+            withContext(Dispatchers.IO) { saveImage(getApplication<Application>(), core, url) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -36,6 +36,45 @@ internal fun AppViewModel.downloadCover(url: String) {
             return@launch
         }
         showToast("已保存封面：$location")
+    }
+}
+
+/** What a batch save tells the user: everything, part, or none of [total] pictures landed. */
+internal fun imageSaveSummary(saved: Int, total: Int): Pair<String, ToastLevel> = when {
+    saved == 0 -> "保存图片失败，请检查网络和存储空间后重试" to ToastLevel.ERROR
+    saved == total -> "已保存 $saved/$total 张图片到相册" to ToastLevel.INFO
+    else -> "已保存 $saved/$total 张图片，${total - saved} 张失败" to ToastLevel.WARN
+}
+
+/**
+ * Saves the pictures of a post (#737) one after another, in order, numbered under one name so they sort as
+ * they were posted; one that fails does not stop the rest.
+ */
+internal fun AppViewModel.downloadImages(urls: List<String>) {
+    val core = client
+    val wanted = urls.filter { it.isNotBlank() }
+    if (core == null || wanted.isEmpty()) {
+        showToast("图片暂不可用，请刷新后重试", ToastLevel.ERROR)
+        return
+    }
+    if (wanted.size > 1) showToast("正在保存 ${wanted.size} 张图片…")
+    viewModelScope.launch {
+        val stamp = System.currentTimeMillis()
+        val app = getApplication<Application>()
+        var saved = 0
+        wanted.forEachIndexed { i, url ->
+            val ok = try {
+                withContext(Dispatchers.IO) { saveImage(app, core, url, "MyDouyin_${stamp}_${i + 1}") }
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (ok) saved++
+        }
+        val (message, level) = imageSaveSummary(saved, wanted.size)
+        showToast(message, level)
     }
 }
 
@@ -48,7 +87,7 @@ internal fun CoreClient.resolveCoverUrl(url: String): HttpUrl {
 
 private const val MAX_COVER_BYTES = 12L * 1024 * 1024
 
-internal fun saveCover(context: Context, core: CoreClient, url: String): String {
+internal fun saveImage(context: Context, core: CoreClient, url: String, name: String = "MyDouyin_${System.currentTimeMillis()}"): String {
     val request = Request.Builder().url(core.resolveCoverUrl(url))
         .header("Accept", "image/webp,image/jpeg,image/png")
         .build()
@@ -63,7 +102,6 @@ internal fun saveCover(context: Context, core: CoreClient, url: String): String 
         }
         check(!source.request(MAX_COVER_BYTES + 1))
         val ext = if (mime == "image/jpeg") "jpg" else mime.substringAfter('/')
-        val name = "MyDouyin_${System.currentTimeMillis()}"
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
             val file = File.createTempFile("${name}_", ".$ext", dir)

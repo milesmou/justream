@@ -36,8 +36,9 @@ type PostBlock struct {
 }
 
 type PostRun struct {
-	Text string `json:"text"`
-	URL  string `json:"url,omitempty"`
+	Text     string `json:"text"`
+	URL      string `json:"url,omitempty"`
+	EmoteURL string `json:"emoteUrl,omitempty"`
 }
 
 var errEmptyPost = errors.New("bili: no readable post content")
@@ -120,6 +121,9 @@ type opusNode struct {
 		Text     string
 		Original string `json:"orig_text"`
 		URL      string `json:"jump_url"`
+		Emoji    *struct {
+			IconURL string `json:"icon_url"`
+		} `json:"emoji"`
 	}
 }
 
@@ -180,7 +184,11 @@ func (b *PostBody) nodes(kind string, nodes []opusNode) {
 	for _, n := range nodes {
 		text := cmp.Or(n.Word.Words, n.Rich.Text, n.Rich.Original, n.Link.Text, n.Link.URL, n.Emote.Text)
 		if text != "" {
-			runs = append(runs, PostRun{Text: text, URL: postURL(cmp.Or(n.Rich.URL, n.Link.URL))})
+			emote := ""
+			if n.Rich.Emoji != nil {
+				emote = postURL(NormalizeImageURL(n.Rich.Emoji.IconURL))
+			}
+			runs = append(runs, PostRun{Text: text, URL: postURL(cmp.Or(n.Rich.URL, n.Link.URL)), EmoteURL: emote})
 		}
 	}
 	b.text(kind, runs)

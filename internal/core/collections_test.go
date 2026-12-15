@@ -134,6 +134,15 @@ func TestBiliSwitchToSeasonKeepsCurrentVideo(t *testing.T) {
 	if s.CurrentEpisodeIndex != 0 || body != "FAKE-VIDEO:/ok/bili-21.mp4" {
 		t.Fatalf("explicit episode one: %s, index %d", body, s.CurrentEpisodeIndex)
 	}
+	// The inactive route carries its list: the playing video's 分P while 合集 plays...
+	if parts := s.Routes[0].Episodes; len(parts) != 1 || parts[0].Ref != 21 || s.Routes[1].Episodes != nil {
+		t.Fatalf("season active: routes %+v", s.Routes)
+	}
+	// ...and the 合集 while 选集 plays.
+	s, _ = playAndFetch(t, c, PlayRequest{Source: ModeBili, ID: fakeBV})
+	if season := s.Routes[1].Episodes; len(season) != 3 || season[2].ID != fakeBV || s.Routes[0].Episodes != nil || !s.Routes[0].Active {
+		t.Fatalf("parts active: routes %+v", s.Routes)
+	}
 }
 
 func TestBiliMineCollectionPlayback(t *testing.T) {

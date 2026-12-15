@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -354,6 +356,23 @@ fun ModeIcon(
     }
 }
 
+/**
+ * A card's byline: its author (a YouTube channel, a UP主) and its subtitle (views · time), naming the author
+ * once (#758). A subtitle that already names the author, or an author that is the card's title, stays as it was.
+ */
+internal fun cardMeta(card: MediaCard): String {
+    val author = card.author.trim()
+    val subtitle = card.subtitle.trim()
+    return when {
+        author.isEmpty() || author == card.title.trim() || subtitle.contains(author) -> subtitle.ifEmpty { author }
+        subtitle.isEmpty() -> author
+        else -> "$author · $subtitle"
+    }
+}
+
+/** Width from which a list row puts its cover beside the text rather than above it. */
+internal val ListRowSideBySideWidth = 560.dp
+
 /** Card widths that give 4 landscape or 6 portrait cards per row inside the safe area. */
 fun cardWidth(aspect: Aspect): Dp = when (aspect) {
     Aspect.LANDSCAPE -> 180.dp
@@ -373,6 +392,8 @@ fun MediaCardView(
     /** Null fills the parent (grid cells). */
     width: Dp? = cardWidth(aspect),
     compactRow: Boolean = false,
+    /** YouTube's list view (#758): a full-width row with a large cover and the whole title. */
+    listRow: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onFocused: (() -> Unit)? = null,
     restoreFocus: Boolean = false,
@@ -409,11 +430,53 @@ fun MediaCardView(
                     val color = if (focused) TvColors.focusText else TvColors.text
                     Text(card.title, style = MaterialTheme.typography.titleSmall, color = color,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val details = listOf(card.badge, card.subtitle.ifEmpty { card.author }, card.score)
+                    val details = listOf(card.badge, cardMeta(card), card.score)
                         .filter { it.isNotBlank() }.joinToString(" · ")
                     if (details.isNotEmpty()) {
                         Text(details, style = MaterialTheme.typography.bodySmall, color = if (focused) color else TvColors.textDim,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        return
+    }
+    if (listRow) {
+        TvSurface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.fillMaxWidth().focusRequester(requester),
+            onFocus = onFocus,
+            focusScale = 1.02f,
+        ) {
+            BoxWithConstraints {
+                val sideBySide = maxWidth >= ListRowSideBySideWidth
+                val sideCoverWidth = (maxWidth * 0.4f).coerceAtMost(360.dp)
+                val cover: @Composable (Modifier) -> Unit = { m ->
+                    Box(m.aspectRatio(aspect.ratio).clip(RoundedCornerShape(10.dp))) {
+                        Cover(coverUrl, Modifier.fillMaxSize())
+                        CardCoverOverlays(card)
+                    }
+                }
+                val text: @Composable (Modifier) -> Unit = { m ->
+                    Column(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(card.title, style = MaterialTheme.typography.titleMedium, color = if (focused) TvColors.focusText else TvColors.text,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        val meta = cardMeta(card)
+                        if (meta.isNotEmpty()) {
+                            Text(meta, style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                if (sideBySide) {
+                    Row {
+                        cover(Modifier.width(sideCoverWidth))
+                        text(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                } else {
+                    Column {
+                        cover(Modifier.fillMaxWidth())
+                        text(Modifier.padding(horizontal = 4.dp, vertical = 10.dp))
                     }
                 }
             }
@@ -432,30 +495,7 @@ fun MediaCardView(
             } else {
                 Cover(coverUrl, Modifier.fillMaxSize())
             }
-            if (card.badge.isNotEmpty() || card.isLive) {
-                Text(
-                    if (card.isLive) "● 直播" else card.badge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
-                        .background(if (card.isLive) TvColors.danger else Color(0xAA000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            if (card.score.isNotEmpty()) {
-                Text(
-                    card.score,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFFFC53D),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
-                )
-            }
-            val progress = card.progressSec.toFloat() / card.durationSec.coerceAtLeast(1)
-            if (card.progressSec > 0 && card.durationSec > 0) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
-                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(LocalAccent.current))
-                }
-            }
+            CardCoverOverlays(card)
             if (focused) {
                 Box(
                     Modifier
@@ -478,9 +518,38 @@ fun MediaCardView(
             maxLines = titleLines,
             overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
-        val meta = card.subtitle.ifEmpty { card.author }
+        val meta = cardMeta(card)
         if (meta.isNotEmpty()) {
             Text(meta, style = MaterialTheme.typography.bodySmall, color = TvColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
+        }
+    }
+}
+
+/** The badge (duration, 直播), score and watch progress drawn over a card's cover. */
+@Composable
+private fun BoxScope.CardCoverOverlays(card: MediaCard) {
+    if (card.badge.isNotEmpty() || card.isLive) {
+        Text(
+            if (card.isLive) "● 直播" else card.badge,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                .background(if (card.isLive) TvColors.danger else Color(0xAA000000), RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+    if (card.score.isNotEmpty()) {
+        Text(
+            card.score,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color(0xFFFFC53D),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+        )
+    }
+    val progress = card.progressSec.toFloat() / card.durationSec.coerceAtLeast(1)
+    if (card.progressSec > 0 && card.durationSec > 0) {
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
+            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(LocalAccent.current))
         }
     }
 }

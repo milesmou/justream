@@ -1,68 +1,125 @@
 package hg
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
 
+// An episode counts as watched once it played through, to its end or
+// within EpisodeTail of it; one opened and left midway keeps its resume
+// position and stays unwatched, as Bilibili's and Renren's do (#745).
 func TestHistoryStoreWatchedEpisodes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
 	s, err := NewHistoryStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Flush() })
 	series := Series{ID: "series", EpisodeCount: 8}
-	if _, err := s.ToggleFavorite(series); err != nil {
-		t.Fatal(err)
-	}
-	for _, ep := range []Episode{{ID: "first", Index: 1}, {ID: "last", Index: 8}, {ID: "middle", Index: 4}} {
-		if err := s.RecordProgress(series, ep, 10*time.Second); err != nil {
+	ep := func(i int) Episode { return Episode{ID: fmt.Sprintf("e%d", i), Index: i, Duration: 90 * time.Second} }
+	record := func(e Episode, pos time.Duration) {
+		t.Helper()
+		if err := s.RecordProgress(series, e, pos); err != nil {
 			t.Fatal(err)
 		}
-		if ep.Index == 1 {
-			s.ClearEpisodePositionAsync(series.ID, ep.ID)
-		}
-		if ep.Index == 8 {
-			s.FinishSeriesAsync(series.ID, ep.ID)
-		}
 	}
-	s.MergeCloudHistory([]CloudProgress{{Series: series, EpisodeIndex: 6, UpdatedAt: time.Now().Add(time.Hour)}, {Series: Series{ID: "phone"}, EpisodeIndex: 5}})
+	record(ep(1), 40*time.Second) // played on to its end
+	s.FinishEpisodeAsync(series.ID, ep(1))
+	record(ep(2), 86*time.Second) // left 4 s before the end
+	record(ep(3), 84*time.Second) // left 6 s before it
+	record(ep(6), 3*time.Second)  // a peek, past the 4th and 5th
+	s.MergeCloudHistory([]CloudProgress{{Series: series, EpisodeID: "e7", EpisodeIndex: 7, Position: 20 * time.Second, Duration: 90 * time.Second, UpdatedAt: time.Now().Add(time.Hour)}})
+	s.MergeCloudHistory([]CloudProgress{{Series: Series{ID: "phone"}, EpisodeID: "p5", EpisodeIndex: 5, Position: 20 * time.Second, Duration: 90 * time.Second}})
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = NewHistoryStore(path)
-	if err != nil {
+	if s, err = NewHistoryStore(path); err != nil {
 		t.Fatal(err)
 	}
-	e, _ := s.Get(series.ID)
-	for i := 1; i <= 8; i++ {
-		if e.HasWatched("", i) != (i == 1 || i == 4 || i == 6 || i == 8) {
-			t.Fatalf("episode %d: %+v", i, e)
+	watched := func(id string) (out []int) {
+		e, _ := s.Get(id)
+		for i := 1; i <= 8; i++ {
+			if e.HasWatched(fmt.Sprintf("%c%d", id[0], i), i) {
+				out = append(out, i)
+			}
 		}
+		return out
 	}
-	if e.Positions["first"] != 0 || e.Positions["last"] != 0 {
-		t.Fatal("completed episodes still resume")
+	if got := watched(series.ID); !slices.Equal(got, []int{1, 2}) {
+		t.Fatalf("watched %v, want [1 2]", got)
 	}
-	e.Watched[3] = true
-	if stored, _ := s.Get(series.ID); stored.HasWatched("", 3) {
-		t.Fatal("shared watch map")
+	if e, _ := s.Get(series.ID); e.Positions["e6"] != 3*time.Second || e.Positions["e3"] != 84*time.Second {
+		t.Fatalf("resume positions of those left midway: %v", e.Positions)
 	}
+	// The account's record is all a series watched elsewhere has: the
+	// episodes before its latest, and that one once played through.
+	if got := watched("phone"); !slices.Equal(got, []int{1, 2, 3, 4}) {
+		t.Fatalf("phone watched %v, want [1 2 3 4]", got)
+	}
+	s.MergeCloudHistory([]CloudProgress{{Series: series, EpisodeID: "e7", EpisodeIndex: 7, Position: 88 * time.Second, Duration: 90 * time.Second, UpdatedAt: time.Now().Add(2 * time.Hour)}})
+	if got := watched(series.ID); !slices.Equal(got, []int{1, 2, 7}) {
+		t.Fatalf("after the account played 7 through: %v, want [1 2 7]", got)
+	}
+
 	if err := s.RemoveHistory(series.ID); err != nil {
 		t.Fatal(err)
 	}
-	if e, ok := s.Get(series.ID); !ok || !e.Favorited || e.HasWatched("first", 1) {
-		t.Fatalf("removed history: %+v", e)
+	if got := watched(series.ID); len(got) != 0 {
+		t.Fatalf("removed history still watched %v", got)
 	}
-	phone, _ := s.Get("phone")
-	for _, old := range []WatchEntry{phone, {EpisodeIndex: 5, Positions: map[string]time.Duration{"later": time.Second}}} {
-		if !old.HasWatched("", 4) || old.HasWatched("", 6) {
-			t.Fatalf("resume fallback: %+v", old)
+}
+
+// A history file written before Done loads as it was: a record from before
+// episodes were kept one by one counts those before its episode, and of the
+// episodes opened one by one those whose end cleared their resume position
+// (#745).
+func TestHistoryStoreLegacyWatched(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	legacy := `{"entries":[
+		{"series_id":"old","episode_id":"o5","episode_index":5,"position":10000000000,"duration":90000000000},
+		{"series_id":"visits","episode_id":"v3","episode_index":3,"position":30000000000,
+		 "positions":{"v2":12000000000,"v3":30000000000},"watched":{"1":true,"2":true,"3":true}}
+	]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewHistoryStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watched := func(id string) (out []int) {
+		e, _ := s.Get(id)
+		for i := 1; i <= 6; i++ {
+			if e.HasWatched(fmt.Sprintf("%c%d", id[0], i), i) {
+				out = append(out, i)
+			}
 		}
-		old.MarkWatched(9, false)
-		if !old.HasWatched("", 5) || old.HasWatched("", 7) || !old.HasWatched("", 9) {
-			t.Fatalf("after jump: %+v", old)
+		return out
+	}
+	if got := watched("old"); !slices.Equal(got, []int{1, 2, 3, 4}) {
+		t.Fatalf("old record watched %v, want [1 2 3 4]", got)
+	}
+	if got := watched("visits"); !slices.Equal(got, []int{1}) {
+		t.Fatalf("visits watched %v, want [1]", got)
+	}
+	// Opened again and left midway, the episodes keep what they were.
+	for _, r := range []struct {
+		id string
+		ep Episode
+	}{{"old", Episode{ID: "o6", Index: 6}}, {"visits", Episode{ID: "v1", Index: 1}}} {
+		if err := s.RecordProgress(Series{ID: r.id}, r.ep, 2*time.Second); err != nil {
+			t.Fatal(err)
 		}
+	}
+	if got := watched("old"); !slices.Equal(got, []int{1, 2, 3, 4}) {
+		t.Fatalf("old record after opening 6: %v, want [1 2 3 4]", got)
+	}
+	if got := watched("visits"); !slices.Equal(got, []int{1}) {
+		t.Fatalf("visits after opening 1 again: %v, want [1]", got)
 	}
 }
 

@@ -47,8 +47,11 @@ func TestControlsAutoHideAndHoverReveal(t *testing.T) {
 		if _, ok := tt.Find("进度"); ok {
 			t.Fatalf("%s: controls bar should be hidden", ctx)
 		}
-		if _, author := tt.Find("@作者"); author != !a.clear || tt.HasText(desc) != !a.clear {
-			t.Fatalf("%s: idle caption %q should only disappear in clear mode", ctx, desc)
+		if _, ok := tt.Find("@作者"); ok {
+			t.Fatalf("%s: author caption should be hidden", ctx)
+		}
+		if tt.HasText(desc) {
+			t.Fatalf("%s: description %q should be hidden", ctx, desc)
 		}
 		if _, ok := tt.Find("听抖音"); ok {
 			t.Fatalf("%s: rail should be hidden", ctx)
@@ -68,7 +71,7 @@ func TestControlsAutoHideAndHoverReveal(t *testing.T) {
 	}
 	assertVisible("initial load", "第一条测试视频")
 
-	// Idle playback keeps the caption by the mini progress bar.
+	// Idle while playing with pointer stationary over the video hides all overlays and cursor.
 	videoX, videoY := bar.X+bar.W/2, bar.Y-200
 	tt.Move(videoX, videoY)
 	settle(controlsHideAfter + 300*time.Millisecond)
@@ -114,7 +117,7 @@ func TestControlsAutoHideAndHoverReveal(t *testing.T) {
 	a.shareOpen = false
 	tt.Frame()
 
-	// Moving off the stage hides the controls and keeps the cursor visible.
+	// Moving pointer off the stage hides overlays and keeps cursor visible.
 	tt.Move(10, 10)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
@@ -375,7 +378,7 @@ func TestClearScreenPurePictureAndSetting(t *testing.T) {
 }
 
 // #544: in 沉浸播放 (keepOverlay == false), manually switching videos via wheel
-// or keyboard and auto-next must not wake the bottom bar, right rail,
+// or keyboard and auto-next must not wake the bottom bar, caption, right rail,
 // or cursor once idle; pointer movement or pinning still wakes them, and
 // non-immersive mode keeps overlays visible across switches.
 func TestImmersiveVideoSwitchKeepsHUDHidden(t *testing.T) {
@@ -397,13 +400,13 @@ func TestImmersiveVideoSwitchKeepsHUDHidden(t *testing.T) {
 	}
 	assertHidden := func(ctx, desc string) {
 		t.Helper()
-		for _, name := range []string{"进度", "听抖音"} {
+		for _, name := range []string{"进度", "@作者", "听抖音"} {
 			if _, ok := tt.Find(name); ok {
 				t.Fatalf("%s: %s should stay hidden", ctx, name)
 			}
 		}
-		if _, author := tt.Find("@作者"); !author || !tt.HasText(desc) {
-			t.Fatalf("%s: idle caption did not follow the current video %q", ctx, desc)
+		if tt.HasText(desc) {
+			t.Fatalf("%s: description %q should stay hidden", ctx, desc)
 		}
 		if got := tt.Cursor(); got != ui.CursorNone {
 			t.Fatalf("%s: cursor should stay hidden (CursorNone), got %v", ctx, got)
@@ -490,7 +493,7 @@ func TestImmersiveVideoSwitchKeepsHUDHidden(t *testing.T) {
 	settle(100 * time.Millisecond)
 	assertHidden("settled after auto-next", descs[3])
 
-	// Moving the pointer wakes controls, rail, and cursor.
+	// Moving pointer wakes controls, caption, rail, and cursor.
 	tt.Move(videoX+20, videoY)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()

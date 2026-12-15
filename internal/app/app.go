@@ -76,6 +76,7 @@ type slot struct {
 	dmTo      time.Duration // how far into the video they are loaded
 	dmLoading bool
 	lastAt    time.Duration // where the view last saw it, which a loop goes back from
+	ranOut    bool          // a seek ran into the end and looped it: watch takes it for the loop (#739)
 	reported  bool          // queued to tell Douyin it was watched (watched.go)
 	comments  *sheet        // its comments, fetched ahead once it played a moment
 
@@ -604,6 +605,9 @@ type app struct {
 	// softwareRender opts Windows into MYGO_GPU=0 (CPU + GDI) on launch when
 	// D3D11 flip-model swapchains clash with HDR/OSD hooks (#457).
 	softwareRender bool
+	// fullScreenMaximized has Windows full screen keep the window maximized,
+	// so that tools at the screen's top edge still show over it (#757).
+	fullScreenMaximized bool
 
 	stageHUD stageHUD // Stage HUD (controls, caption, rail, cursor) auto-hide state (ui.go).
 
@@ -1853,11 +1857,26 @@ func (a *app) shareTo(v dy.Video, u dy.Sharee) {
 	}()
 }
 
+// seekRunsOut reports whether a seek from at to target, while a video dur long
+// plays, runs into its last second. It ends the video, as playing on to the
+// end does, rather than landing there: Media Foundation may never confirm a
+// seek that close to the end and keeps reporting its target, short of every
+// end check, while the picture loops the last frames (#739).
+func seekRunsOut(paused bool, at, target, dur time.Duration) bool {
+	return !paused && dur > 2*time.Second && target > at && target >= dur-time.Second
+}
+
 // seek has s's video go on from t: its picture a few frames on, its sound
-// at once, its bullet comments loaded again from there.
+// at once, its bullet comments loaded again from there. A seek that runs into
+// the end loops it to the start, as the looping player does, and watch takes
+// that for the end: 连播 goes on to the next video.
 func (a *app) seek(s *slot, t time.Duration) {
 	if s.dec == nil && (s.live == nil || s.v.Live != nil) {
 		return
+	}
+	s.ranOut = seekRunsOut(a.paused, s.at(), t, s.v.Duration)
+	if s.ranOut {
+		t = 0
 	}
 	t = max(0, min(t, s.v.Duration-time.Second))
 	if s.live != nil {
@@ -2734,6 +2753,13 @@ func (a *app) showSheetTab(sh *sheet, t sheetTab) {
 		}
 	} else if f := sh.feed(t); len(f.items) == 0 && f.page == nil {
 		a.moreFeed(sh, t)
+	}
+	// TA的作品 shown beside the video finds it there at once, as 正在播放
+	// would, so the player's up and down go through the author's videos
+	// rather than the feed, as on Douyin's own apps (#738). A list the user
+	// sorted by 最热 keeps its order.
+	if f := sh.author; t == sheetTabAuthor && !f.located && !f.seeking && !f.order.hot() {
+		f.seeking, f.seekPages = true, 0
 	}
 }
 
@@ -5468,7 +5494,9 @@ func (a *app) watch(s *slot, at time.Duration) bool {
 			a.preloadNextVideo(a.cur())
 		}
 	}
-	if s.seeking {
+	looped := s.ranOut
+	s.ranOut = false
+	if s.seeking && !looped {
 		// AVPlayer seeks asynchronously; the old position is not a loop.
 		if s.live != nil {
 			if s.live.Seeking() {
@@ -5489,7 +5517,7 @@ func (a *app) watch(s *slot, at time.Duration) bool {
 		s.reported = true
 		a.markWatched(s.v)
 	}
-	looped := at+time.Second < s.lastAt
+	looped = looped || at+time.Second < s.lastAt
 	if looped {
 		s.clearDanmaku()
 		s.dmFrom, s.dmTo, s.dmLoading = 0, 0, false

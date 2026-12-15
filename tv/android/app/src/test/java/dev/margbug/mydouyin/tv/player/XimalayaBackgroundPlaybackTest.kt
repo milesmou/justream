@@ -2,6 +2,7 @@ package dev.margbug.mydouyin.tv.player
 
 import android.app.Notification
 import android.content.Intent
+import androidx.media3.common.C
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -178,6 +179,47 @@ class XimalayaBackgroundPlaybackTest {
     }
 
     @Test
+    fun backgroundPlaybackKeepsAPlayingVideoAsSoundOnlyWithSkipControls() {
+        val app = RuntimeEnvironment.getApplication()
+        val shadowApp = Shadows.shadowOf(app)
+        val skips = mutableListOf<Int>()
+        val pb = PlaybackController(app, scope, { core }, { TvSettings(backgroundPlayback = true) }, {}, onSkip = skips::add)
+        fun videoDisabled() = C.TRACK_TYPE_VIDEO in pb.player!!.trackSelectionParameters.disabledTrackTypes
+        try {
+            val s = videoSession(source = Mode.DOUYIN, sessionId = "dy-bg-1").copy(author = "抖音作者")
+            pb.open(s, PlayRequest(Mode.DOUYIN, s.id))
+            assertNull("On screen, a video starts no notification", shadowApp.nextStartedService)
+            val player = pb.player
+
+            pb.suspend()
+            assertSame("后台播放 keeps the same player across onStop", player, pb.player)
+            assertTrue("Off screen the video track is off", videoDisabled())
+            assertNull(pb.reopenRequestAfterSuspend())
+            assertFalse(waitForDelete("dy-bg-1", timeoutMs = 150L))
+            val started = shadowApp.nextStartedService
+            assertEquals("测试视频", started.getStringExtra(AudioPlaybackService.EXTRA_TITLE))
+            assertEquals("抖音作者", started.getStringExtra(AudioPlaybackService.EXTRA_SUBTITLE))
+            assertTrue(started.getBooleanExtra(AudioPlaybackService.EXTRA_CAN_SKIP, false))
+
+            val service = Robolectric.buildService(AudioPlaybackService::class.java).create().get()
+            service.onStartCommand(Intent(service, AudioPlaybackService::class.java).setAction(AudioPlaybackService.ACTION_NEXT), 0, 1)
+            service.onStartCommand(Intent(service, AudioPlaybackService::class.java).setAction(AudioPlaybackService.ACTION_PREVIOUS), 0, 2)
+            assertEquals(listOf(1, -1), skips)
+
+            pb.resume()
+            assertSame(player, pb.player)
+            assertFalse("Back on screen the video track returns", videoDisabled())
+            assertNotNull("Back on screen the notification goes", shadowApp.nextStoppedService)
+
+            pb.playWhenReady(false)
+            pb.suspend()
+            assertNull("A paused video still frees its decoders on onStop", pb.player)
+        } finally {
+            pb.close()
+        }
+    }
+
+    @Test
     fun pauseSleepSwitchAndCloseStopForegroundServiceAndCleanup() {
         val app = RuntimeEnvironment.getApplication()
         val shadowApp = Shadows.shadowOf(app)
@@ -299,6 +341,7 @@ class XimalayaBackgroundPlaybackTest {
             override fun stopFromNotification() {
                 stopped++
             }
+            override fun skip(step: Int) = Unit
         }
         AudioPlaybackService.attach(bridge)
         try {
@@ -324,6 +367,8 @@ class XimalayaBackgroundPlaybackTest {
             assertEquals(2, notif.actions.size)
             assertEquals("暂停", notif.actions[0].title.toString())
             assertEquals("停止", notif.actions[1].title.toString())
+            val video = service.buildNotification("视频", "作者", isPlaying = true, canSkip = true)
+            assertEquals(listOf("上一个", "暂停", "下一个"), video.actions.map { it.title.toString() })
 
             service.onStartCommand(
                 Intent(service, AudioPlaybackService::class.java).setAction(AudioPlaybackService.ACTION_TOGGLE_PLAY_PAUSE),

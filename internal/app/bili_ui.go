@@ -1360,7 +1360,11 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 			coverBtn.Children(func() {
 				if textPost {
 					ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(biliPostPadding).Justify(ui.Center).Children(func() {
-						ui.Text(c, rawStr(biliFirstNonEmpty(v.Dynamic.ForwardText, v.Dynamic.Text, displayTitle))).FontSize(14).LineHeight(1.48).TextColor(pal.text).MaxLines(4)
+						if biliDynamicHasEmote(v.Dynamic.TextSegments) {
+							a.biliDynamicEmoteText(c, b, v.Dynamic.TextSegments, 14, 4).LineHeight(1.48).TextColor(pal.text)
+						} else {
+							ui.Text(c, rawStr(biliFirstNonEmpty(v.Dynamic.ForwardText, v.Dynamic.Text, displayTitle))).FontSize(14).LineHeight(1.48).TextColor(pal.text).MaxLines(4)
+						}
 					})
 					return
 				}
@@ -1458,7 +1462,11 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 		}
 		titleBtn.Children(func() {
 			ui.Box(c).MinHeight(onOff(spec.wide, float32(44), 40)).Children(func() {
-				ui.Text(c, tl(displayTitle)).FontSize(spec.titleSize).FontWeight(600).LineHeight(1.42).TextColor(titleColor).MaxLines(2)
+				if !textPost && v.Dynamic != nil && v.Dynamic.Title == "" && biliDynamicHasEmote(v.Dynamic.TextSegments) {
+					a.biliDynamicEmoteText(c, b, v.Dynamic.TextSegments, spec.titleSize, 2).FontWeight(600).LineHeight(1.42).TextColor(titleColor)
+				} else {
+					ui.Text(c, tl(displayTitle)).FontSize(spec.titleSize).FontWeight(600).LineHeight(1.42).TextColor(titleColor).MaxLines(2)
+				}
 			})
 		})
 		if titleBtn.Clicked() {

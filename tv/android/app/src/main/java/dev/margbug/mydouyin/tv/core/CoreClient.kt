@@ -31,8 +31,12 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
+// Pre-N TV decoders fall behind on 1080p HEVC whatever the SoC (Amlogic #734, HiSilicon #735).
+internal val legacyHevcDecoder: Boolean
+    get() = Build.VERSION.SDK_INT <= Build.VERSION_CODES.M
+
 internal val legacyAmlogic: Boolean
-    get() = Build.VERSION.SDK_INT <= Build.VERSION_CODES.M && Build.HARDWARE.equals("amlogic", ignoreCase = true)
+    get() = legacyHevcDecoder && Build.HARDWARE.equals("amlogic", ignoreCase = true)
 
 /** A non-2xx reply from the core, carrying the contract's error body (§4). */
 class CoreException(val status: Int, val detail: ErrorDetail) :
@@ -119,6 +123,13 @@ class CoreClient(
     suspend fun comments(mode: Mode, id: String, cursor: String = ""): CommentPage =
         get(v1("modes", mode.id, "comments").addQueryParameter("id", id).addQueryParameter("cursor", cursor))
 
+    /** One page of second-level replies under [replyId]; items carry replyTo when they answer a sub-reply. */
+    suspend fun commentReplies(mode: Mode, id: String, replyId: String, cursor: String = ""): CommentPage =
+        get(
+            v1("modes", mode.id, "comments").addQueryParameter("id", id)
+                .addQueryParameter("replyId", replyId).addQueryParameter("cursor", cursor),
+        )
+
     // --- search ---
 
     suspend fun search(query: String, mode: Mode?, cursor: String = ""): SearchResponse =
@@ -139,7 +150,7 @@ class CoreClient(
     // --- playback ---
 
     suspend fun play(request: PlayRequest, activeSession: String? = null): PlaySession {
-        val body = if (request.source == Mode.HONGGUO && legacyAmlogic) {
+        val body = if (request.source == Mode.HONGGUO && legacyHevcDecoder) {
             request.copy(extra = JsonObject(request.extra + ("legacyHevc" to JsonPrimitive(true))))
         } else request
         return post(v1("play").apply {
@@ -218,6 +229,12 @@ class CoreClient(
     }
 
     suspend fun logout(mode: Mode) { post<Map<String, String>, Unit>(v1("auth", mode.id, "logout"), emptyMap()) }
+
+    suspend fun accounts(mode: Mode): List<SavedAccount> = get<AccountsResponse>(v1("auth", mode.id, "accounts")).accounts
+    suspend fun switchAccount(mode: Mode, id: String): List<SavedAccount> =
+        post<Map<String, String>, AccountsResponse>(v1("auth", mode.id, "accounts", id, "switch"), emptyMap()).accounts
+    suspend fun removeAccount(mode: Mode, id: String): List<SavedAccount> =
+        send<AccountsResponse>("DELETE", v1("auth", mode.id, "accounts", id)).accounts
 
     // --- settings & native ---
 

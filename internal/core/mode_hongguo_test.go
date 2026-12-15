@@ -18,11 +18,62 @@ import (
 type hgCommentsService struct{ hg.Service }
 
 func (hgCommentsService) ListSeriesComments(_ context.Context, series, cursor string) (hg.CommentPage, error) {
-	return hg.CommentPage{Items: []hg.Comment{{Text: series + " 剧评 " + cursor}}}, nil
+	return hg.CommentPage{
+		Total:   1080,
+		Cursor:  "c2",
+		HasMore: true,
+		Items: []hg.Comment{{
+			ID:         "sr-1",
+			Author:     "剧迷甲",
+			AvatarURL:  "https://example.com/a.jpg",
+			Text:       series + " 剧评 " + cursor,
+			Score:      "10",
+			Likes:      88,
+			ReplyCount: 3,
+		}},
+	}, nil
 }
 
 func (hgCommentsService) ListEpisodeComments(_ context.Context, series, episode, cursor string) (hg.CommentPage, error) {
-	return hg.CommentPage{Items: []hg.Comment{{Text: series + " 本集 " + episode + " " + cursor}}}, nil
+	return hg.CommentPage{
+		Total: 326,
+		Items: []hg.Comment{{
+			ID:         "ep-1",
+			Author:     "追剧乙",
+			Text:       series + " 本集 " + episode + " " + cursor,
+			Likes:      42,
+			ReplyCount: 2,
+		}},
+	}, nil
+}
+
+func (hgCommentsService) ListSeriesReplies(_ context.Context, series, commentID, cursor string) (hg.CommentPage, error) {
+	return hg.CommentPage{
+		Total:   3,
+		Cursor:  "10",
+		HasMore: true,
+		Items: []hg.Comment{{
+			ID:        "srep-1",
+			Author:    "回复甲",
+			AvatarURL: "https://example.com/r.jpg",
+			ReplyTo:   "剧迷甲",
+			Text:      series + " 剧评回复 " + commentID + " " + cursor,
+			Likes:     12,
+		}},
+	}, nil
+}
+
+func (hgCommentsService) ListEpisodeReplies(_ context.Context, series, episode, commentID, cursor string) (hg.CommentPage, error) {
+	return hg.CommentPage{
+		Total: 2,
+		Items: []hg.Comment{{
+			ID:      "erep-1",
+			Author:  "回复乙",
+			ReplyTo: "追剧乙",
+			Text:    series + " 本集回复 " + episode + " " + commentID + " " + cursor,
+			Likes:   9,
+		}},
+	}, nil
 }
 
 func TestHongguoCommentsFollowEpisode(t *testing.T) {
@@ -36,6 +87,80 @@ func TestHongguoCommentsFollowEpisode(t *testing.T) {
 		if err != nil || len(page.Items) != 1 || page.Items[0].Text != want {
 			t.Errorf("Comments(%q) = %+v, %v, want %q", id, page, err, want)
 		}
+		if id == "series1" && (page.Total != 1080 || page.Items[0].Score != "10") {
+			t.Errorf("series comment metadata = %+v, want total=1080 score=10", page)
+		}
+		if strings.Contains(id, ":") && page.Total != 326 {
+			t.Errorf("episode comment total = %d, want 326", page.Total)
+		}
+	}
+}
+
+func TestHongguoCommentRepliesRouteSeriesAndEpisode(t *testing.T) {
+	swap(t, &newHGService, func(hg.Config) (hg.Service, error) { return hgCommentsService{}, nil })
+	c := startCore(t, Config{})
+
+	var seriesReplies CommentPage
+	if code := call(t, c, "GET", "/api/v1/modes/hongguo/comments?id=series1&replyId=sr-1&cursor=0", nil, &seriesReplies); code != http.StatusOK {
+		t.Fatalf("series replies HTTP %d", code)
+	}
+	if seriesReplies.Total != 3 || !seriesReplies.HasMore || seriesReplies.NextCursor != "10" || len(seriesReplies.Items) != 1 {
+		t.Fatalf("series replies = %+v", seriesReplies)
+	}
+	if seriesReplies.Items[0].ReplyTo != "剧迷甲" || seriesReplies.Items[0].Text != "series1 剧评回复 sr-1 0" {
+		t.Fatalf("series reply item = %+v", seriesReplies.Items[0])
+	}
+	if !strings.Contains(seriesReplies.Items[0].Avatar, "/api/v1/image?") {
+		t.Fatalf("series reply avatar should be proxied, got %q", seriesReplies.Items[0].Avatar)
+	}
+
+	var epReplies CommentPage
+	if code := call(t, c, "GET", "/api/v1/modes/hongguo/comments?id=series1:ep1&replyId=ep-1", nil, &epReplies); code != http.StatusOK {
+		t.Fatalf("episode replies HTTP %d", code)
+	}
+	if epReplies.Total != 2 || len(epReplies.Items) != 1 || epReplies.Items[0].ReplyTo != "追剧乙" || epReplies.Items[0].Text != "series1 本集回复 ep1 ep-1 " {
+		t.Fatalf("episode replies = %+v", epReplies)
+	}
+}
+
+func TestHongguoCardAndPlayCarryFollowCountAndSynopsis(t *testing.T) {
+	cdn := fakeCDN(t)
+	svc := &fakeHGMultiSeasonService{
+		cdn: cdn.URL,
+		seriesByID: map[string]hg.Series{
+			"1001": {
+				ID:           "1001",
+				Title:        "荒岛我为王",
+				Abstract:     "流落荒岛的逆袭故事。",
+				Score:        "4512.8万热度",
+				Category:     "都市",
+				Tags:         []string{"都市", "逆袭"},
+				ContentType:  hg.ContentTypeShortSeries,
+				EpisodeCount: 106,
+				FollowCount:  135000,
+			},
+		},
+		episodesByID: map[string][]hg.Episode{
+			"1001": {{ID: "ep-1", Index: 1, Title: "第1集", Duration: 90 * time.Second}},
+		},
+	}
+	swap(t, &newHGService, func(hg.Config) (hg.Service, error) { return svc, nil })
+	c := startCore(t, Config{})
+
+	var d Detail
+	if code := call(t, c, "GET", "/api/v1/modes/hongguo/detail?id=1001", nil, &d); code != http.StatusOK {
+		t.Fatalf("detail HTTP %d", code)
+	}
+	if d.Card.Extra["abstract"] != "流落荒岛的逆袭故事。" || d.Card.Extra["contentTypeLabel"] != "真人剧" {
+		t.Fatalf("card extra = %+v", d.Card.Extra)
+	}
+	if fc, ok := d.Card.Extra["followCount"].(float64); !ok || int64(fc) != 135000 {
+		t.Fatalf("card followCount = %#v, want 135000", d.Card.Extra["followCount"])
+	}
+
+	session, _ := playAndFetch(t, c, PlayRequest{Source: ModeHongguo, ID: "1001"})
+	if session.Actions.FavoriteCount != 135000 || !session.Actions.CanCollect {
+		t.Fatalf("play actions = %+v, want favoriteCount=135000", session.Actions)
 	}
 }
 

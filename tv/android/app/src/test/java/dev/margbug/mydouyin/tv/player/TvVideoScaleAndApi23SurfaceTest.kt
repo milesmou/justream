@@ -147,6 +147,29 @@ class TvVideoScaleAndApi23SurfaceTest {
     }
 
     @Test
+    @Config(sdk = [Config.OLDEST_SDK, 26])
+    fun hisiliconAsksForLegacyHevcAndKeepsItsTextureOutput() {
+        ShadowBuild.setHardware("hi3751")
+        val drama = MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""
+                {"sessionId":"ep1","source":"hongguo","id":"series","streamUrl":"","videoCodec":"bytevc1"}
+            """))
+            val client = CoreClient(CoreEndpoint(apiBaseUrl = server.url("/").toString()))
+            val session = runBlocking { client.play(PlayRequest(Mode.HONGGUO, "series")) }
+            val sent = CoreJson.decodeFromString(PlayRequest.serializer(), server.takeRequest().body.readUtf8())
+            assertEquals(Build.VERSION.SDK_INT <= 23, sent.extra["legacyHevc"].toString() == "true")
+            session
+        }
+        val pb = controller()
+        compose.setContent { PlayerSurface(pb, Modifier.size(320.dp, 180.dp)) }
+        compose.runOnIdle { pb.applyOpenedState(drama, PlayRequest(drama.source, drama.id)) }
+        val output = compose.runOnIdle {
+            compose.activity.window.decorView.allViews.single { it is SurfaceView || it is TextureView }
+        }
+        assertEquals(Build.VERSION.SDK_INT <= 23, output is TextureView)
+    }
+
+    @Test
     fun alternativeHevcDecoderComesFirstAndSoleDecoderRemainsAvailable() {
         val mime = MimeTypes.VIDEO_H265
         fun decoder(name: String) = MediaCodecInfo.newInstance(name, mime, mime, null, false, false, false, false, false)

@@ -58,6 +58,8 @@ type Client struct {
 	transCache      map[string]string
 	transCooldown   [3]time.Time
 	owners          map[string]owner // by author name, see FillOwners
+	accounts        []SavedAccount   // the logins kept, see accounts.go
+	activeID        string           // the saved account the session is
 
 	nowFn func() time.Time
 }
@@ -88,6 +90,7 @@ func New(cfg Config) *Client {
 		c.mediaHTTP = &http.Client{Transport: tr}
 	}
 	c.loadSavedSession()
+	c.loadSavedAccounts()
 	return c
 }
 
@@ -1075,7 +1078,29 @@ func (c *Client) AddToWatchLater(ctx context.Context, videoID string) error {
 	return err
 }
 
+// RemoveFromWatchLater takes videoID off 稍后观看 (#758).
+func (c *Client) RemoveFromWatchLater(ctx context.Context, videoID string) error {
+	if !c.HasSession() {
+		return ErrNeedLogin
+	}
+	_, err := c.postAuthInnerTube(ctx, "browse/edit_playlist", map[string]any{
+		"playlistId": "WL",
+		"actions": []map[string]any{
+			{"removedVideoId": videoID, "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID"},
+		},
+	})
+	return err
+}
+
+// Logout signs the active account out and forgets it; another saved
+// account, if any, takes its place.
 func (c *Client) Logout() error {
+	c.mu.RLock()
+	id := c.activeID
+	c.mu.RUnlock()
+	if id != "" {
+		return c.RemoveAccount(id)
+	}
 	c.mu.Lock()
 	c.replaceSessionLocked(persistedSession{})
 	c.mu.Unlock()

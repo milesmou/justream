@@ -165,6 +165,26 @@ func TestSettingsPatch(t *testing.T) {
 	}
 }
 
+// Danmaku can be held to a few rows on a big TV screen (#748).
+func TestSettingsDanmakuLines(t *testing.T) {
+	c := startCore(t, Config{})
+	var s Settings
+	call(t, c, "GET", "/api/v1/settings", nil, &s)
+	if s.DanmakuLines != 0 {
+		t.Fatalf("default danmakuLines = %d, want 0 (fill the area)", s.DanmakuLines)
+	}
+	call(t, c, "PUT", "/api/v1/settings", map[string]any{"danmakuLines": 2}, &s)
+	for _, bad := range []int{-1, 99} {
+		if st := call(t, c, "PUT", "/api/v1/settings", map[string]any{"danmakuLines": bad}, nil); st != 400 {
+			t.Fatalf("danmakuLines %d: HTTP %d, want 400", bad, st)
+		}
+	}
+	call(t, c, "GET", "/api/v1/settings", nil, &s)
+	if s.DanmakuLines != 2 {
+		t.Fatalf("danmakuLines = %d, want 2", s.DanmakuLines)
+	}
+}
+
 func TestPickLANIP(t *testing.T) {
 	type lanIface = companion.LANInterface
 	const up = net.FlagUp | net.FlagBroadcast

@@ -997,7 +997,7 @@ func TestPluginDongpianSkipIntroOutro(t *testing.T) {
 	if got := env.lastVideo().Position(); got != time.Minute {
 		t.Fatalf("reopened at %v, want 1m", got)
 	}
-	a.pluginSeek(p.player, 10*time.Second)
+	a.pluginSeek(p, p.player, 10*time.Second)
 	tt.Frame()
 	tt.Frame()
 	if got := env.lastVideo().Position(); got != 10*time.Second {
@@ -2648,7 +2648,7 @@ func TestPluginPlayerLiveAudioRadioStageAndTransportBar(t *testing.T) {
 
 	// Seeking is a no-op for live streams.
 	seekBefore := fakeAudio.Position()
-	a.pluginSeek(pl, 5*time.Minute)
+	a.pluginSeek(p, pl, 5*time.Minute)
 	if fakeAudio.Position() != seekBefore {
 		t.Fatalf("pluginSeek mutated live stream position: got %v, want %v", fakeAudio.Position(), seekBefore)
 	}

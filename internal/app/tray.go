@@ -256,7 +256,7 @@ func (a *app) leftApp() {
 	a.blurClick.reset()
 	switch a.blurAction {
 	case blurPause:
-		if a.blurResume == nil && (!a.isShortVideo() || a.cur().plays()) {
+		if a.blurResume == nil && (!a.isShortVideo() || a.shortPlays()) {
 			a.blurResume = a.pausePlayback()
 		}
 	case blurPip:
@@ -267,6 +267,13 @@ func (a *app) leftApp() {
 		}
 	}
 	a.syncFollowAway()
+}
+
+// shortPlays reports whether the Douyin surface shows a video to play or
+// pause: the stage, or a search result playing in the single-column list
+// (#744), both of which a.toggle pauses.
+func (a *app) shortPlays() bool {
+	return len(a.pages) > 0 && a.cur().plays() || a.searchInline != nil
 }
 
 // cameBack undoes leftApp as the main window has the keyboard again: what
@@ -290,7 +297,7 @@ func (a *app) cameBack() {
 func (a *app) pauseOnScreenLock() {
 	a.screenLocked = true
 	a.screenLocks++
-	if !a.isShortVideo() || a.cur().plays() {
+	if !a.isShortVideo() || a.shortPlays() {
 		a.pausePlayback()
 	}
 	if sp, ok := a.sidePlayback(); ok && !sp.paused && sp.vp != nil && sp.vp.Playing() {

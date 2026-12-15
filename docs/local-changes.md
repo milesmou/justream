@@ -45,7 +45,7 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 共享核心插件市场在 `internal/core/plugin_market.go` 中使用空代理地址创建客户端。运行 `go test -short ./internal/core -run Market` 核对市场列表、安装接口及重装懂片帝后仍隐藏独立频道。
 
-Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频道（懂片帝已整合为 MyTV 全订阅通用内置站点），默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 不接入 `proxyUrl`、`tvboxUseProxy` 和 `NativeReverseBridge.kt` 的代理转发。保留 GitHub Releases 更新镜像与本地媒体流转发。
+Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频道（懂片帝已整合为 MyTV 全订阅通用内置站点），默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、手机端设置（`ui/phone/PhoneSettingsScreen.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
@@ -60,7 +60,7 @@ Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频
 
 ### 桌面播放布局与选季
 
-红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。红果播放页和详情页的已看集与未看集样式一致，保留当前播放高亮、下载状态和续播记录。核对 `internal/app/hg_player.go` 和 `internal/app/hg_ui.go`，用 `TestHGPlayerSeasonPreview` 确认切季预览不显示已看标记。
+红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。红果播放页和详情页的已看集与未看集样式一致，保留当前播放高亮、下载状态和续播记录。核对 `internal/app/hg_player.go` 和 `internal/app/hg_ui.go`，用 `TestHGPlayerSeasonPreview` 与 `TestHGEpisodeDrawerMarksPlayedThrough` 确认不显示已看标记但保留底层已看与续播记录。
 
 主要文件有 `internal/app/ui.go`、`internal/app/bili_ui.go`、`internal/app/hg_player.go`、`internal/app/hg_ui.go`、`internal/app/plugin_player.go`、`internal/app/tv_ui.go`、`internal/app/bili_watch_layout_test.go`、`internal/app/hg_player_test.go`。
 
@@ -104,7 +104,7 @@ MyTV 在 `internal/tvbox/merge.go` 将「第4季」与「第四季」归为同�
 
 ### 红果预缓冲、会话与进度
 
-红果详情在 `internal/core/mode_hongguo.go` 中使用顶层 `SeasonLabel` 和 `Seasons`，不重复生成 `Card.Extra["seasons"]`。核对 Android 多季抽屉的当前季与待上线标记。`CoreClient.kt` 传递旧款电视的 HEVC 标记时仍携带 `activeSession`，连续切集时检查会话复用。
+红果详情在 `internal/core/mode_hongguo.go` 中使用顶层 `SeasonLabel` 和 `Seasons`，不重复生成 `Card.Extra["seasons"]`。核对 Android 多季抽屉的当前季与待上线标记。`CoreClient.kt` 使用上游 `legacyHevcDecoder`（覆盖全部 Android 7 以下旧款电视）传递 HEVC 标记时仍携带 `activeSession`，连续切集时检查会话复用。
 
 桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。观看历史按顺序落盘，云端异步上传同剧集最新进度。在账号首页合并云端历史时，`internal/app/hub_providers.go` 仍过滤本地已删除的记录。删除历史后刷新并检查该剧不会重新出现。
 
@@ -150,7 +150,7 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 触屏短屏允许整栏滚动，电视仍只滚动频道列表。为给固定侧栏留出空间，`ui/BrowsePanes.kt` 在触屏内容区宽度达到 600dp 时把红果海报最小宽度调为 88dp。用 `CompactTouchLayoutAndGridTest` 核对 800dp 横屏七列、短屏滚动到设置和遥控器切换列表。
 
-侧栏固定窄栏。通用菜单用图标加文字，各频道栏目直接显示大字。修复触屏设备通过遥控器或方向键操作时的焦点显示。模式切换面板按本地频道顺序用独立卡片展示，不合并分组，移除顶部标题并居中排列。TVBox 可一键添加内置 CineFlow 源。
+侧栏固定窄栏。通用菜单用图标加文字，各频道栏目直接显示大字。修复触屏设备通过遥控器或方向键操作时的焦点显示。电视与宽屏（`>= 600dp`）模式切换面板（`AppRoot.kt` 中的 `WideModePickerOverlay`）按本地频道顺序用独立卡片展示，不合并分组，移除顶部标题并居中排列；手机窄屏（`< 600dp`）采用上游 `PhoneShell` 与 `PhoneModeDeckSheet`。TVBox 可一键添加内置 CineFlow 源。
 
 主要文件有 `ui/Rail.kt`、`ui/Panes.kt`、`ui/ModeGroups.kt`、`ui/AppRoot.kt`、`ui/TvboxPanes.kt`、`ui/ModePickerTest.kt`、`ui/TvNavigationAndModalTest.kt`。
 
@@ -189,7 +189,7 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。
 - `internal/app/mode_search_test.go` 按本地频道分组快捷键映射测试 `Cmd+2`（B 站）与 `Cmd+4`（抖音）。
 - `internal/app/dy_693_crop_test.go` 在缩放按钮点击后推进测试时钟清除底部居中 Toast，避免固定窄栏布局下遮挡「左」平移按钮。
-- `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试，跳过已下线的 YouTube/TikTok 用例。
+- `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试，跳过已下线的 YouTube/TikTok 用例；`internal/core/mode_renren_test.go` 跳过已下线的 `TestYouTubeDetailMetaAndCommentReplies`；Android `ui/YouTube758Test.kt` 跳过 `YouTube758UiTest` 仅保留通用纯单元测试，`ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示。
 - `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗英文界面下「Pop Out Window」与订阅栏开关按钮重叠。
 - `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
 

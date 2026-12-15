@@ -862,6 +862,7 @@ func TestControlBar(t *testing.T) {
 	a := withRoots(&app{pages: []*page{p}})
 	a.setSpeed(a.mode, 1)
 	tt := newTester(a)
+	tt.Frame() // the bar learns the widths of its groups in its first frame
 	for _, name := range []string{"弹幕", "连播", "清屏"} {
 		if err := tt.Click(name); err != nil {
 			t.Fatal(name, err)

@@ -36,6 +36,20 @@ type picViewer struct {
 	saveTitle  string // OS save dialog title; defaults to "保存评论图片"
 	saveBase   string // default save filename stem; defaults to "comment"
 	fullEdge   int    // decode edge for full image; defaults to commentFullEdge
+	readable   bool   // the full image as getReadable decodes it, for posts read at full width
+	// topped: a long picture (picLong) was put with its top showing, as it
+	// opens; the wheel scrolls it from there.
+	topped bool
+}
+
+// picReadWidth is the widest a long picture opens, in points: a column
+// read down, as a long post's on Bilibili's own viewer.
+const picReadWidth = 900
+
+// picLong reports whether a bw×bh picture is long for a stageW×stageH
+// stage: fitted whole, it would be under 40% of the width it reads at.
+func picLong(bw, bh, stageW, stageH float32) bool {
+	return bw > 0 && bh > 0 && bw*stageH/bh < 0.4*min(stageW, picReadWidth)
 }
 
 func (a *app) openPicViewer(img *images, pics []dy.CommentPic, idx int) {
@@ -92,7 +106,7 @@ func (v *picViewer) step(delta int) {
 		next += len(v.pics)
 	}
 	v.idx = next
-	v.zoom, v.panX, v.panY = 1, 0, 0
+	v.zoom, v.panX, v.panY, v.topped = 1, 0, 0, false
 }
 
 func (v *picViewer) setZoom(z float32) {
@@ -124,9 +138,12 @@ func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Windo
 	fullURL := pic.Full()
 	var bmp *ui.Bitmap
 	var player *ui.VideoPlayer // a GIF's or an animated WebP's frames, playing (#230)
-	if v.fullEdge > 0 && fullURL != "" {
+	switch {
+	case v.readable && fullURL != "":
+		bmp = v.img.getReadable(fullURL)
+	case v.fullEdge > 0 && fullURL != "":
 		bmp = v.img.getKeyed("@full:"+fullURL, fullURL, v.fullEdge)
-	} else {
+	default:
 		bmp, player = v.img.getFull(fullURL)
 	}
 	if bmp == nil && pic.Thumb != "" {
@@ -224,12 +241,18 @@ func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Windo
 			}
 
 			drawW, drawH := float32(320), float32(320)
+			long := false
 			if bmp != nil {
 				bw, bh := float32(0), float32(0)
 				iw, ih := bmp.Size()
 				bw, bh = float32(iw), float32(ih)
 				if bw > 0 && bh > 0 {
 					fit := min(stageW/bw, stageH/bh)
+					// A long picture opens at a width to read it by, its top
+					// first, rather than squeezed to the stage's height (#740).
+					if long = picLong(bw, bh, stageW, stageH); long {
+						fit = min(stageW, picReadWidth) / bw
+					}
 					if fit > 1 && !pic.Sticker {
 						fit = min(fit, 2)
 					}
@@ -244,6 +267,13 @@ func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Windo
 				oldZoom := v.zoom
 				switch ev.Kind {
 				case ui.InputScroll:
+					// The wheel scrolls a long picture; with Cmd held, or a
+					// pinch, it zooms, as it zooms any other.
+					if long && ev.Mods&ui.Cmd == 0 {
+						v.panX -= ev.DX
+						v.panY -= ev.DY
+						return true
+					}
 					if ev.DY == 0 || ev.Momentum {
 						return true
 					}
@@ -267,6 +297,9 @@ func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Windo
 				v.panY += dy
 			}
 			limitX, limitY := max(0, (drawW-boxW)/2), max(0, (drawH-boxH)/2)
+			if long && !v.topped {
+				v.panY, v.topped = limitY, true
+			}
 			v.panX = max(-limitX, min(v.panX, limitX))
 			v.panY = max(-limitY, min(v.panY, limitY))
 			canvas.Children(func() {

@@ -329,6 +329,7 @@ class BiliDynamicPostUiTest {
     @Test
     fun touchReadsArticleAndReturnsFromSecondInlineImage() {
         val vm = openArticle(tv = false)
+        composeRule.onNodeWithText("保存全部 2 张图片", substring = true).assertIsDisplayed()
         val second = hasContentDescription("正文图片 2/2")
         composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("最后一段链接"))
         composeRule.onNodeWithText("最后一段链接").assertIsDisplayed()

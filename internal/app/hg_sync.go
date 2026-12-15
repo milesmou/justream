@@ -546,7 +546,7 @@ func hgApplyCloudProgress(local hg.WatchEntry, cloud hg.CloudProgress) hg.WatchE
 	if e.EpisodeCount == 0 {
 		e.EpisodeCount = cloud.EpisodeCount
 	}
-	e.MarkWatched(cloud.EpisodeIndex, true)
+	e.MarkCloudProgress(cloud.EpisodeIndex, cloud.Position, cloud.Duration)
 	e.EpisodeID, e.EpisodeIndex, e.Position = cloud.EpisodeID, cloud.EpisodeIndex, cloud.Position
 	if !cloud.UpdatedAt.IsZero() {
 		e.UpdatedAt = cloud.UpdatedAt
@@ -648,10 +648,6 @@ func hgFilterFavoritesBySource(entries []hgTrackEntry, sourceFilter int) []hgTra
 	}
 }
 
-// hgFinishTail is how near the end of a known duration a single episode's
-// position must be for a record without Finished to count as watched.
-const hgFinishTail = 5 * time.Second
-
 // hgSeriesDone tells whether e's whole series is watched (#343). A series of
 // several episodes is done once its record is at the last episode, however
 // far into it, so replaying that episode from its start keeps it done and
@@ -663,7 +659,7 @@ func hgSeriesDone(e hg.WatchEntry) bool {
 	if e.EpisodeCount <= 0 || e.EpisodeIndex < e.EpisodeCount {
 		return false
 	}
-	return e.EpisodeCount > 1 || e.Finished || e.Duration > 0 && e.Position >= e.Duration-hgFinishTail
+	return e.EpisodeCount > 1 || e.Finished || hg.PlayedThrough(e.Position, e.Duration)
 }
 
 // hgSplit is items under each pill of a 全部 / A / B row, in their order:

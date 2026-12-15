@@ -1756,3 +1756,39 @@ func TestDouyinPicksFeedCategoriesPaginationAndLandscapeCards(t *testing.T) {
 		t.Fatalf("picksCalls = %v, want %v", api.picksCalls, wantCalls)
 	}
 }
+
+func TestDouyinShortMetadataFields(t *testing.T) {
+	e := &env{}
+	created := time.Date(2026, 12, 13, 10, 52, 0, 0, time.UTC)
+	v := dy.Video{
+		ID:            "v1",
+		Desc:          "测试标题",
+		Author:        "行者",
+		AuthorID:      "sec-1",
+		Likes:         69000,
+		Comments:      2072,
+		Collects:      41000,
+		Shares:        19000,
+		Pinned:        true,
+		Created:       created,
+		CommentSearch: dy.SearchPrompt{Hint: "大家都在搜", Word: "行者书单"},
+	}
+	card := shortCard(e, ModeDouyin, v)
+	if card.Extra["collects"] != 41000 || card.Extra["shares"] != 19000 || card.Extra["pinned"] != true || card.Extra["pubTime"] != "2026-12-13" || card.Extra["commentSearch"] != "行者书单" {
+		t.Fatalf("shortCard extra = %+v", card.Extra)
+	}
+	act := shortActions(v, true)
+	if act.FavoriteCount != 41000 || act.ShareCount != 19000 || act.LikeCount != 69000 || act.CommentCount != 2072 {
+		t.Fatalf("shortActions = %+v", act)
+	}
+	cm := shortComment(e, ModeDouyin, dy.Comment{
+		ID: "c1", Author: "朝天椒", Text: "哈哈", Place: "陕西", ReplyTo: "没有老实气儿", Likes: 47, Replies: 3, Time: created,
+	})
+	if cm.TimeText != "2026-12-13 10:52" || cm.Location != "陕西" || cm.ReplyTo != "没有老实气儿" {
+		t.Fatalf("shortComment = %+v", cm)
+	}
+	liveSess := shortSession(e, ModeDouyin, dy.Video{ID: "l1", Author: "刚子", Live: &dy.Live{WebRID: "123", Viewers: "1019"}}, true)
+	if !liveSess.IsLive || liveSess.Subtitle != "1019 在看" {
+		t.Fatalf("live shortSession = %+v", liveSess)
+	}
+}

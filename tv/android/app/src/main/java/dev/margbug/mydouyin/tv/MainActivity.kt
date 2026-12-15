@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyWindowAppearance(appDark: Boolean, systemBarsDark: Boolean, hideSystemBars: Boolean) {
-        window.decorView.setBackgroundColor(if (appDark) Color.BLACK else 0xFFF4F5F7.toInt())
+        window.decorView.setBackgroundColor(if (appDark) Color.BLACK else 0xFFF5F7FB.toInt())
         if (!isTv) {
             applyTouchSystemBars(
                 controller = WindowCompat.getInsetsController(window, window.decorView),

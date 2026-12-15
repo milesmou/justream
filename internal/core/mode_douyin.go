@@ -1084,7 +1084,18 @@ func (m *dyMode) Comments(ctx context.Context, id, cursor string) (CommentPage, 
 	}
 	out := shortComments(m.e, ModeDouyin, cs, next)
 	out.CanPost = true
+	if v, ok := m.videos.get(id); ok && v.Comments > 0 {
+		out.Total = int64(v.Comments)
+	}
 	return out, nil
+}
+
+func (m *dyMode) CommentReplies(ctx context.Context, id, replyID, cursor string) (CommentPage, error) {
+	cs, next, err := m.notes.page(ctx, "replies:"+id+":"+replyID, cursor, func() dy.Pager[dy.Comment] { return m.c.Replies(id, replyID) })
+	if err != nil {
+		return CommentPage{}, dyErr(err)
+	}
+	return shortComments(m.e, ModeDouyin, cs, next), nil
 }
 
 func (m *dyMode) PostComment(_ context.Context, req CommentPostRequest) (Comment, error) {
@@ -1263,7 +1274,11 @@ func (m *dyMode) LiveDanmaku(ctx context.Context, roomID string, connected func(
 		}
 		for _, msg := range msgs {
 			if msg.GiftCount == 0 && strings.TrimSpace(msg.Text) != "" {
-				send(DanmakuItem{Text: msg.Text, Color: "#FFFFFF", Mode: 1, Size: 25})
+				badge := ""
+				if len(msg.Badges) > 0 {
+					badge = msg.Badges[0].Label
+				}
+				send(DanmakuItem{Text: msg.Text, Color: "#FFFFFF", Mode: 1, Size: 25, User: msg.User, Badge: badge})
 			}
 		}
 		select {
@@ -2074,6 +2089,21 @@ func shortCards(e *env, mode Mode, cache *videoCache, vs []dy.Video, skipLive bo
 
 func shortCard(e *env, mode Mode, v dy.Video) MediaCard {
 	extra := map[string]any{"likes": v.Likes, "comments": v.Comments}
+	if v.Collects > 0 {
+		extra["collects"] = v.Collects
+	}
+	if v.Shares > 0 {
+		extra["shares"] = v.Shares
+	}
+	if v.Pinned {
+		extra["pinned"] = true
+	}
+	if !v.Created.IsZero() {
+		extra["pubTime"] = v.Created.Format("2006-01-02")
+	}
+	if v.CommentSearch.Word != "" {
+		extra["commentSearch"] = v.CommentSearch.Word
+	}
 	if v.Avatar != "" {
 		extra["authorAvatar"] = e.ImageURL(mode, v.Avatar)
 	}
@@ -2090,6 +2120,8 @@ func shortCard(e *env, mode Mode, v dy.Video) MediaCard {
 		c.IsLive, c.Badge, c.Subtitle = true, "直播", joinNonEmpty(" ", v.Live.Viewers, "在看")
 		if v.Live.Viewers == "" {
 			c.Subtitle = ""
+		} else {
+			extra["viewCount"] = v.Live.Viewers
 		}
 	} else if v.Duration > 0 {
 		c.Badge = fmt.Sprintf("%d:%02d", int(v.Duration.Minutes()), int(v.Duration.Seconds())%60)
@@ -2102,7 +2134,7 @@ func shortActions(v dy.Video, signed bool) PlayActions {
 	return PlayActions{
 		CanLike: signed && !live, Liked: v.Liked, CanCollect: signed && !live, Collected: v.Saved,
 		CanFollow: signed && (v.AuthorID != "" || v.AuthorUID != ""), Followed: v.AuthorFollow > 0,
-		LikeCount: int64(v.Likes), CommentCount: int64(v.Comments),
+		LikeCount: int64(v.Likes), FavoriteCount: int64(v.Collects), ShareCount: int64(v.Shares), CommentCount: int64(v.Comments),
 	}
 }
 
@@ -2128,7 +2160,7 @@ func shortComments(e *env, mode Mode, cs []dy.Comment, next string) CommentPage 
 func shortComment(e *env, mode Mode, c dy.Comment) Comment {
 	when := ""
 	if !c.Time.IsZero() {
-		when = c.Time.Format("01-02")
+		when = c.Time.Format("2006-01-02 15:04")
 	}
 	var images []string
 	for _, pic := range c.Pics {
@@ -2138,13 +2170,17 @@ func shortComment(e *env, mode Mode, c dy.Comment) Comment {
 	}
 	return Comment{
 		ID: c.ID, Author: c.Author, Avatar: e.ImageURL(mode, c.Avatar), Text: c.Text, Images: images,
-		TimeText: joinNonEmpty(" · ", when, c.Place), LikeCount: int64(c.Likes), ReplyCount: int64(c.Replies),
+		TimeText: when, Location: c.Place, ReplyTo: c.ReplyTo, LikeCount: int64(c.Likes), ReplyCount: int64(c.Replies),
 	}
 }
 
 func shortSession(e *env, mode Mode, v dy.Video, signed bool) PlaySession {
+	subtitle := ""
+	if v.Live != nil && v.Live.Viewers != "" {
+		subtitle = joinNonEmpty(" ", v.Live.Viewers, "在看")
+	}
 	s := PlaySession{
-		ID: cardID(v), Title: v.Desc, Author: v.Author, AuthorID: v.AuthorID, AuthorAvatar: e.ImageURL(mode, v.Avatar),
+		ID: cardID(v), Title: v.Desc, Subtitle: subtitle, Author: v.Author, AuthorID: v.AuthorID, AuthorAvatar: e.ImageURL(mode, v.Avatar),
 		Cover:  e.ImageURL(mode, firstNonEmptyString(v.Poster, v.Cover)),
 		IsLive: v.Live != nil, IsVertical: v.W == 0 || v.H >= v.W, DurationSec: int(v.Duration.Seconds()),
 		Actions: shortActions(v, signed), Qualities: []Quality{}, Routes: []RouteRef{}, Episodes: []Episode{},

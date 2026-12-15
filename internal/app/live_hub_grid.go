@@ -104,6 +104,7 @@ type liveCell struct {
 	chatDraft   string
 	chatBox     ui.Handle
 	chatSending bool
+	echoed      []string // IDs of sent messages already shown, whose push echo is dropped
 	wsCancel    context.CancelFunc
 	wsGen       int
 	wsOnline    bool
@@ -298,6 +299,7 @@ func (cell *liveCell) clearRoom() {
 	cell.chatList = ui.ListState{}
 	cell.chatDraft = ""
 	cell.chatSending = false
+	cell.echoed = nil
 	cell.menuOpen = ""
 }
 
@@ -946,6 +948,7 @@ func (a *app) liveOpenRoomForCell(cell *liveCell, platform livepkg.Platform, roo
 		cell.chatList = ui.ListState{}
 		cell.chatDraft = ""
 		cell.chatSending = false
+		cell.echoed = nil
 	}
 	cell.errMsg = ""
 	cell.paused = false
@@ -1353,6 +1356,12 @@ func (a *app) liveHandleDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
 	if txt == "" {
 		return
 	}
+	if msg.ID != "" {
+		if i := slices.Index(cell.echoed, msg.ID); i >= 0 {
+			cell.echoed = slices.Delete(cell.echoed, i, i+1)
+			return
+		}
+	}
 	cell.msgSeq++
 	kind := liveChatMessage
 	badge := livePlatformLabel(cell.platform)
@@ -1448,8 +1457,9 @@ func (a *app) liveSendDanmakuForCell(cell *liveCell) {
 	plat, rid := cell.platform, cell.roomID
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err := svc.SendDanmaku(ctx, plat, rid, txt)
+		// Douyin may first load its signed-in room page to sign the send.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		sent, err := svc.SendDanmaku(ctx, plat, rid, txt)
 		cancel()
 		a.post(func() {
 			if a.ml != l || cell.platform != plat || cell.roomID != rid {
@@ -1465,13 +1475,15 @@ func (a *app) liveSendDanmakuForCell(cell *liveCell) {
 				return
 			}
 			cell.chatDraft = ""
-			a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{
-				Platform: plat,
-				User:     "我",
-				Text:     txt,
-				Color:    0x10b981,
-				At:       a.clockNow(),
-			})
+			sent.Platform, sent.User, sent.Color, sent.At = plat, firstNonEmptyStr(sent.User, "我"), 0x10b981, a.clockNow()
+			sent.Text = firstNonEmptyStr(sent.Text, txt)
+			a.liveHandleDanmakuForCell(cell, sent)
+			if sent.ID != "" {
+				cell.echoed = append(cell.echoed, sent.ID)
+				if len(cell.echoed) > 16 {
+					cell.echoed = cell.echoed[1:]
+				}
+			}
 		})
 	}()
 }
@@ -1677,6 +1689,9 @@ func (a *app) liveView(c *ui.Context) {
 		root.Background(pal.bg)
 	}
 	root.Children(func() {
+		if wp := l.dyChat; wp != nil && wp.view != nil {
+			ui.WebView(c.Key("mylive-dy-chat-web"), wp.view).Absolute().Top(0).Left(0).Size(4, 4).ZIndex(-3)
+		}
 		if (a.theater || a.fullScreen()) && a.livePlaying() {
 			a.liveStageRow(c, l) // its cells' top bars move the window, as the top bar would
 			return
@@ -1855,13 +1870,14 @@ func (a *app) liveCellChat(c *ui.Context, l *liveApp, cell *liveCell, closeChat 
 	readOnly := "当前未打开直播间"
 	var signIn func()
 	if cell.hasRoom() {
-		if cell.platform == livepkg.PlatformBili {
-			readOnly = "登录 B 站账号后可直接发送弹幕"
-			if !a.livePlatformLoggedIn(l, livepkg.PlatformBili) {
+		switch cell.platform {
+		case livepkg.PlatformBili, livepkg.PlatformDouyin:
+			readOnly = onOff(cell.platform == livepkg.PlatformBili, "登录 B 站账号后可直接发送弹幕", "登录抖音账号后可直接发送弹幕")
+			if !a.livePlatformLoggedIn(l, cell.platform) {
 				signIn = func() { a.liveCellLogin(cell) }
 			}
-		} else {
-			readOnly = "当前平台支持实时接收弹幕"
+		default:
+			readOnly = onOff(cell.platform == livepkg.PlatformHuya, "虎牙直播间暂不支持发送弹幕，可实时接收", "斗鱼直播间暂不支持发送弹幕，可实时接收")
 		}
 	}
 	title := "直播互动"

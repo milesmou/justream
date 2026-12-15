@@ -634,7 +634,14 @@ func (a *app) tvSeek(tp *tvPlayer, target time.Duration) {
 	if tp == nil || tp.live || tp.pl.vp == nil {
 		return
 	}
-	if dur := tp.duration(); dur > time.Second {
+	dur := tp.duration()
+	if a.tv != nil && seekRunsOut(tp.paused, tp.currentPos(), target, dur) {
+		if !tp.finished {
+			a.tvFinish(tp)
+		}
+		return
+	}
+	if dur > time.Second {
 		target = min(target, dur-time.Second)
 	}
 	tp.seekMedia(max(0, target))
@@ -2139,32 +2146,40 @@ func (a *app) tvTick(tp *tvPlayer, at, dur time.Duration) {
 	}
 	skipOutro := tp.skip.inOutro(at, dur) && tp.epIdx+1 < tvbox.MainCount(tp.episodes())
 	if skipOutro || tp.ended(at, dur) {
-		tp.finished = true
-		a.tvCheckpoint(true)
-		if tp.epIdx+1 < tvbox.MainCount(tp.episodes()) {
-			if skipOutro {
-				a.toast = "已跳过片尾，播放下一集"
-			}
-			gen := tp.loadGen
-			a.post(func() {
-				if a.tv != t || t.player != tp || tp.loadGen != gen || !tp.finished {
-					return
-				}
-				if next := tp.epIdx + 1; next < tvbox.MainCount(tp.episodes()) {
-					a.tvPlayEpisode(tp.routeIdx, next, 0)
-				} else {
-					tp.paused = true
-					tp.pauseMedia()
-				}
-			})
-		} else {
-			tp.paused = true
-			tp.pauseMedia()
+		if skipOutro {
+			a.toast = "已跳过片尾，播放下一集"
 		}
+		a.tvFinish(tp)
 		return
 	}
 	tp.lastAt, tp.resume = at, at
 	a.tvCheckpoint(false)
+}
+
+// tvFinish ends the episode playing: the next one plays, or it stops at the
+// end. Playback reaching the end calls it, and so does a seek that runs into
+// the end (#739).
+func (a *app) tvFinish(tp *tvPlayer) {
+	t := a.tv
+	tp.finished = true
+	a.tvCheckpoint(true)
+	if tp.epIdx+1 < tvbox.MainCount(tp.episodes()) {
+		gen := tp.loadGen
+		a.post(func() {
+			if a.tv != t || t.player != tp || tp.loadGen != gen || !tp.finished {
+				return
+			}
+			if next := tp.epIdx + 1; next < tvbox.MainCount(tp.episodes()) {
+				a.tvPlayEpisode(tp.routeIdx, next, 0)
+			} else {
+				tp.paused = true
+				tp.pauseMedia()
+			}
+		})
+	} else {
+		tp.paused = true
+		tp.pauseMedia()
+	}
 }
 
 // --- Views ---

@@ -1959,6 +1959,12 @@ func (a *app) hgSeek(hp *hgPlayer, target time.Duration) {
 		return
 	}
 	dur := hp.duration()
+	if at := hp.currentPos(); a.hg != nil && seekRunsOut(hp.paused, at, target, dur) {
+		if !hp.finished {
+			a.hgFinish(hp, at, dur)
+		}
+		return
+	}
 	if dur > time.Second {
 		target = max(0, min(target, dur-time.Second))
 	} else {
@@ -2142,55 +2148,7 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 
 	// EOF / episode completion detection.
 	if hp.endedAt(at, dur, now) {
-		hp.finished = true
-		hp.endStallSince = time.Time{}
-		if ep, ok := hp.currentEpisode(); ok && h.hist != nil && hp.series.ID != "" {
-			if hp.epIdx+1 < len(hp.episodes) {
-				h.hist.ClearEpisodePositionAsync(hp.series.ID, ep.ID)
-			} else {
-				h.hist.FinishSeriesAsync(hp.series.ID, ep.ID)
-			}
-			h.trackRev++
-		}
-		if hp.epIdx+1 < len(hp.episodes) {
-			nextIdx := hp.epIdx + 1
-			a.post(func() {
-				if a.hg == h && h.player == hp && hp.epIdx+1 == nextIdx {
-					a.hgPlayEpisodeSeamless(nextIdx)
-				}
-			})
-		} else {
-			if ep, ok := hp.currentEpisode(); ok && hp.series.ID != "" {
-				donePos := dur
-				if donePos <= 0 {
-					donePos = at
-				}
-				if donePos > 0 {
-					a.hgRecordWatch(hp.series, ep, donePos, dur)
-					// The account's record of the series ends where the last
-					// episode does, so other devices read it as 已看完 (#343).
-					a.hgSyncProgress(hp.series, ep, donePos, dur, true)
-				}
-			}
-			done := "全剧播放完毕"
-			if next, n, ok := hgNextSeason(hp.seasons, hp.series.ID); ok && !hp.feed && !a.hgNextSeasonOff {
-				label := hgSeasonBaseLabel(next, n)
-				if !next.IsUpcoming() {
-					id := hp.series.ID
-					a.post(func() {
-						if a.hg == h && h.player == hp && hp.series.ID == id {
-							a.hgPlayerSwitchSeason(next, true, nil, 0)
-							a.toast = "已自动连播下一季：" + label
-						}
-					})
-					return
-				}
-				done = "本季播放完毕，" + label + "暂未上线"
-			}
-			hp.paused = true
-			hp.pauseMedia()
-			a.toast = done
-		}
+		a.hgFinish(hp, at, dur)
 		return
 	}
 
@@ -2223,6 +2181,62 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 				}
 			}
 		}
+	}
+}
+
+// hgFinish ends the episode playing, at at of dur: the next one plays, or the
+// series ends. Playback reaching the end calls it, and so does a seek that
+// runs into the end (#739).
+func (a *app) hgFinish(hp *hgPlayer, at, dur time.Duration) {
+	h := a.hg
+	hp.finished = true
+	hp.endStallSince = time.Time{}
+	if ep, ok := hp.currentEpisode(); ok && h.hist != nil && hp.series.ID != "" {
+		if hp.epIdx+1 < len(hp.episodes) {
+			h.hist.FinishEpisodeAsync(hp.series.ID, ep)
+		} else {
+			h.hist.FinishSeriesAsync(hp.series.ID, ep)
+		}
+		h.trackRev++
+	}
+	if hp.epIdx+1 < len(hp.episodes) {
+		nextIdx := hp.epIdx + 1
+		a.post(func() {
+			if a.hg == h && h.player == hp && hp.epIdx+1 == nextIdx {
+				a.hgPlayEpisodeSeamless(nextIdx)
+			}
+		})
+	} else {
+		if ep, ok := hp.currentEpisode(); ok && hp.series.ID != "" {
+			donePos := dur
+			if donePos <= 0 {
+				donePos = at
+			}
+			if donePos > 0 {
+				a.hgRecordWatch(hp.series, ep, donePos, dur)
+				// The account's record of the series ends where the last
+				// episode does, so other devices read it as 已看完 (#343).
+				a.hgSyncProgress(hp.series, ep, donePos, dur, true)
+			}
+		}
+		done := "全剧播放完毕"
+		if next, n, ok := hgNextSeason(hp.seasons, hp.series.ID); ok && !hp.feed && !a.hgNextSeasonOff {
+			label := hgSeasonBaseLabel(next, n)
+			if !next.IsUpcoming() {
+				id := hp.series.ID
+				a.post(func() {
+					if a.hg == h && h.player == hp && hp.series.ID == id {
+						a.hgPlayerSwitchSeason(next, true, nil, 0)
+						a.toast = "已自动连播下一季：" + label
+					}
+				})
+				return
+			}
+			done = "本季播放完毕，" + label + "暂未上线"
+		}
+		hp.paused = true
+		hp.pauseMedia()
+		a.toast = done
 	}
 }
 

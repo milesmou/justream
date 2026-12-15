@@ -103,6 +103,9 @@ func (f *fakeBili) VideoDetail(_ context.Context, bvid string) (bili.VideoDetail
 	}, nil
 }
 func (f *fakeBili) Related(context.Context, string) ([]bili.Video, error) { return nil, nil }
+func (f *fakeBili) SpaceProfile(_ context.Context, mid int64) (bili.SpaceProfile, error) {
+	return bili.SpaceProfile{MID: mid, Name: "UP", Fans: 341000, ArchiveCount: 24}, nil
+}
 func (f *fakeBili) PlayerInfo(_ context.Context, _ string, cid int64) (bili.PlayerInfo, error) {
 	return bili.PlayerInfo{LastPlayTime: 30 * time.Second, Chapters: []bili.Chapter{
 		{Title: "正文", From: 15 * time.Second, To: 90 * time.Second, Image: "//i0.hdslb.com/ch.jpg"},

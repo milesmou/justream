@@ -94,7 +94,7 @@ func PreferredDefinition(pb Playback, limit int, legacyHEVC bool) string {
 		if avc {
 			return ""
 		}
-		// Leave headroom for software HEVC on pre-N Amlogic TVs (#734).
+		// Leave headroom for HEVC on pre-N TVs (#734, #735).
 		limit = 540
 	}
 	var best int

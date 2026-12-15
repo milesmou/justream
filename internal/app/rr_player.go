@@ -616,6 +616,12 @@ func (a *app) rrSeek(rp *rrPlayer, target time.Duration) {
 		return
 	}
 	dur := rp.duration()
+	if a.rr != nil && seekRunsOut(rp.paused, rp.currentPos(), target, dur) {
+		if !rp.finished {
+			a.rrFinish(rp)
+		}
+		return
+	}
 	if dur > time.Second {
 		target = max(0, min(target, dur-time.Second))
 	} else {
@@ -1517,30 +1523,41 @@ func (a *app) rrTick(rp *rrPlayer, at, dur time.Duration) {
 	if rp.paused || rp.finished {
 		return
 	}
-	hasNext := !rp.playingTrailer && rp.epIdx >= 0 && rp.epIdx+1 < len(rp.detail.Episodes)
-	skipOutro := hasNext && rp.skip.inOutro(at, dur)
+	skipOutro := rp.hasNext() && rp.skip.inOutro(at, dur)
 	if skipOutro || rp.ended(at, dur) {
 		if skipOutro {
 			a.toast = "已跳过片尾，播放下一集"
 		}
-		rp.finished = true
-		a.rrCheckpoint(true)
-		if hasNext {
-			nextIdx := rp.epIdx + 1
-			a.post(func() {
-				if a.rr == r && r.player == rp && rp.epIdx+1 == nextIdx {
-					a.rrPlayEpisode(nextIdx)
-				}
-			})
-		} else {
-			rp.paused = true
-			rp.pauseMedia()
-		}
+		a.rrFinish(rp)
 		return
 	}
 	rp.lastAt = at
 	rp.resume = at
 	a.rrCheckpoint(false)
+}
+
+func (rp *rrPlayer) hasNext() bool {
+	return !rp.playingTrailer && rp.epIdx >= 0 && rp.epIdx+1 < len(rp.detail.Episodes)
+}
+
+// rrFinish ends the episode playing: the next one plays, or it stops at the
+// end. Playback reaching the end calls it, and so does a seek that runs into
+// the end (#739).
+func (a *app) rrFinish(rp *rrPlayer) {
+	r := a.rr
+	rp.finished = true
+	a.rrCheckpoint(true)
+	if rp.hasNext() {
+		nextIdx := rp.epIdx + 1
+		a.post(func() {
+			if a.rr == r && r.player == rp && rp.epIdx+1 == nextIdx {
+				a.rrPlayEpisode(nextIdx)
+			}
+		})
+	} else {
+		rp.paused = true
+		rp.pauseMedia()
+	}
 }
 
 // --- 16:9 Widescreen Watch Page View ---

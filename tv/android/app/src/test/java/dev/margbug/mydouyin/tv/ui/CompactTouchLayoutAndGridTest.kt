@@ -216,20 +216,20 @@ class CompactTouchLayoutAndGridTest {
         assertEquals(target, douyinLoginUri(code)?.getQueryParameter("url"))
     }
 
-    @Test fun drawerDismissesOnBackdropAndChannelOrModeSelection() {
+    @Test fun modeDeckBottomSheetDismissesOnBackdropAndSwitchesChannelsAndModes() {
         openBrowse()
-        compose.onNodeWithContentDescription("展开导航").performClick()
-        compose.onRoot().performTouchInput { click(centerRight) }
-        compose.onNodeWithText("模式").assertDoesNotExist()
-        compose.onNodeWithContentDescription("展开导航").performClick()
-        compose.onNodeWithContentDescription("热门").performClick()
-        compose.onNodeWithText("模式").assertDoesNotExist()
+        compose.onNodeWithText("哔哩哔哩").performClick()
+        compose.onNodeWithText("切换平台").assertIsDisplayed()
+        compose.onNodeWithContentDescription("关闭").performClick()
+        compose.onNodeWithText("切换平台").assertDoesNotExist()
+        compose.onNodeWithText("热门").performClick()
         awaitResponse { vm.feeds["bili/hot"]?.load is Load.Ready }
         compose.onNodeWithText("热门第1次").assertIsDisplayed()
-        compose.onNodeWithContentDescription("展开导航").performClick()
-        compose.onNodeWithText("模式").performClick()
-        compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertIsDisplayed()
-        compose.onNodeWithText("模式").assertDoesNotExist()
+        compose.onNodeWithText("哔哩哔哩").performClick()
+        compose.onNodeWithText("切换平台").assertIsDisplayed()
+        compose.onNodeWithText("红果短剧").performClick()
+        compose.onNodeWithText("切换平台").assertDoesNotExist()
+        assertEquals(Mode.HONGGUO, vm.mode)
     }
 
     private val dramas = List(25) { i ->
@@ -312,7 +312,11 @@ class CompactTouchLayoutAndGridTest {
 
     @Test fun phoneUsesFullWidthAndCanSwitchRefreshAndNavigate() {
         openBrowse()
-        compose.onNodeWithContentDescription("设置").assertDoesNotExist()
+        // Option A floating bottom dock exposes 4 primary tabs directly on phones.
+        compose.onNodeWithText("发现").assertIsDisplayed()
+        compose.onNodeWithText("搜索").assertIsDisplayed()
+        compose.onNodeWithText("片库").assertIsDisplayed()
+        compose.onNodeWithText("设置").assertIsDisplayed()
         val first = compose.onNodeWithText(videos[0].title).getUnclippedBoundsInRoot()
         val second = compose.onNodeWithText(videos[1].title).getUnclippedBoundsInRoot()
         val third = compose.onNodeWithText(videos[2].title).getUnclippedBoundsInRoot()
@@ -325,14 +329,13 @@ class CompactTouchLayoutAndGridTest {
         compose.onNodeWithContentDescription("刷新").performClick()
         awaitResponse { popularRequests.get() == 2 && vm.feeds["bili/hot"]?.load is Load.Ready }
         compose.onNodeWithText("热门第2次").assertIsDisplayed()
-        compose.onNodeWithContentDescription("展开导航").performClick()
         compose.onNodeWithText("设置").performClick()
-        compose.onNodeWithText("模式").assertDoesNotExist()
         assertEquals(Page.SETTINGS, vm.page)
-        compose.onNodeWithContentDescription("返回浏览").performClick()
+        compose.onNodeWithText("发现").performClick()
+        assertEquals(Page.FEED, vm.page)
         compose.onNodeWithText("热门第2次").assertIsDisplayed()
         compose.onNodeWithText("哔哩哔哩").performClick()
-        compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertIsDisplayed()
+        compose.onNodeWithText("切换平台").assertIsDisplayed()
     }
 
     @Test fun phoneSearchAlignsPosterWithLandscapeVideosAndBackDismissesDrawerFirst() {
@@ -352,10 +355,13 @@ class CompactTouchLayoutAndGridTest {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(videos[0].title).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(2, layouts.single().lineCount)
-        compose.onNodeWithContentDescription("展开导航").performClick()
+        compose.onNodeWithText("发现").performClick()
+        assertEquals(Page.FEED, vm.page)
+        compose.onNodeWithText("哔哩哔哩").performClick()
+        compose.onNodeWithText("切换平台").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("模式").assertDoesNotExist()
-        assertEquals(Page.SEARCH, vm.page)
+        compose.onNodeWithText("切换平台").assertDoesNotExist()
+        assertEquals(Page.FEED, vm.page)
     }
 
     @Test @Config(qualifiers = "w800dp-h260dp-land-xhdpi")

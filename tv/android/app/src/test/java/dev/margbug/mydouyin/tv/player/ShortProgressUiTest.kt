@@ -48,6 +48,7 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
+import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
@@ -405,6 +406,40 @@ class ShortProgressUiTest {
     }
 
     @Test
+    fun tapToPauseSettingPicksWhichTapPausesAndWhichTogglesControls() {
+        val vm = createReadyVm()
+        val player = FakePlayerState(0L, 180_000L, playing = true)
+        val pb = vm.playback
+        val mode = mutableStateOf(TapToPause.DOUBLE)
+        var controlTaps = 0
+        composeRule.runOnIdle {
+            attachPlayer(pb, player.asExoPlayer())
+            pb.applyOpenedState(douyinSession(), PlayRequest(Mode.DOUYIN, "dy-1"))
+        }
+        composeRule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                TouchStageGestures(pb, shortFeed = true, live = false, tapToPause = mode.value, onTap = { controlTaps++ }, onStep = {})
+            }
+        }
+        val stage = composeRule.onRoot()
+        fun tap() {
+            stage.performTouchInput { click(center) }
+            composeRule.mainClock.advanceTimeBy(500L)
+        }
+
+        tap()
+        composeRule.runOnIdle { assertEquals(1, controlTaps); assertTrue(player.playing) }
+        stage.performTouchInput { doubleClick(center) }
+        composeRule.runOnIdle { assertEquals(1, controlTaps); assertFalse(player.playing) }
+
+        composeRule.runOnIdle { mode.value = TapToPause.SINGLE }
+        tap()
+        composeRule.runOnIdle { assertEquals(1, controlTaps); assertTrue(player.playing) }
+        stage.performTouchInput { doubleClick(center) }
+        composeRule.runOnIdle { assertEquals(2, controlTaps); assertTrue(player.playing) }
+    }
+
+    @Test
     fun firstAxisWinsEvenWhenTheFingerTurnsAndLiveCannotSeek() {
         val vm = createReadyVm()
         val steps = mutableListOf<Int>()
@@ -413,7 +448,7 @@ class ShortProgressUiTest {
         composeRule.runOnIdle { pb.applyOpenedState(douyinSession(), PlayRequest(Mode.DOUYIN, "dy-1")) }
         composeRule.setContent {
             Box(Modifier.fillMaxSize()) {
-                TouchStageGestures(pb, shortFeed = true, live = pb.session!!.isLive,
+                TouchStageGestures(pb, shortFeed = true, live = pb.session!!.isLive, tapToPause = TapToPause.DOUBLE,
                     onTap = { error("drag must not tap") }, onStep = steps::add, onSeek = seeks::add)
             }
         }
@@ -529,6 +564,7 @@ class ShortProgressUiTest {
 
         // Tap upper stage to hide controls -> ambient hairline appears with current progress.
         composeRule.onNodeWithText("加载中…").performTouchInput { click(center) }
+        composeRule.mainClock.advanceTimeBy(500L) // past the double-tap window that pauses
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
@@ -536,6 +572,7 @@ class ShortProgressUiTest {
 
         // Tap again to show controls, then enter clean-screen mode -> both indicators hide.
         composeRule.onNodeWithText("加载中…").performTouchInput { click(center) }
+        composeRule.mainClock.advanceTimeBy(500L) // past the double-tap window that pauses
         composeRule.waitForIdle()
         composeRule.onNodeWithText("清屏").performClick()
         composeRule.waitForIdle()

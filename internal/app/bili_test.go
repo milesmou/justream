@@ -523,6 +523,10 @@ func (s *stubBiliService) LikeComment(ctx context.Context, aid, rpid int64, like
 	return nil
 }
 
+func (s *stubBiliService) EmotePanel(context.Context) ([]bili.EmotePackage, error) {
+	return nil, nil
+}
+
 func (s *stubBiliService) SendDanmaku(ctx context.Context, aid, cid int64, at time.Duration, text string, color uint32, mode int) (int64, error) {
 	s.mu.Lock()
 	fn := s.sendDanmakuFn

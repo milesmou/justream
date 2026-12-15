@@ -74,6 +74,7 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.Chapter
+import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.ui.PillButton
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
@@ -522,6 +523,8 @@ internal fun TouchStageGestures(
     pb: PlaybackController,
     shortFeed: Boolean,
     live: Boolean,
+    /** With [onTap], which tap pauses; the other one runs [onTap]. */
+    tapToPause: TapToPause,
     onTap: (() -> Unit)? = null,
     onStep: (Int) -> Unit,
     onSeek: (Long) -> Unit = pb::seekTo,
@@ -569,11 +572,12 @@ internal fun TouchStageGestures(
             }
         }
     }
-    val taps = if (onTap == null) Modifier else Modifier.pointerInput(pb, sessionId) {
+    val taps = if (onTap == null) Modifier else Modifier.pointerInput(pb, sessionId, tapToPause) {
         var boosted = false
+        val singlePauses = tapToPause == TapToPause.SINGLE
         detectTapGestures(
-            onTap = { tap?.invoke() },
-            onDoubleTap = if (shortFeed) null else ({ pb.togglePlayPause() }),
+            onTap = { if (singlePauses) pb.togglePlayPause() else tap?.invoke() },
+            onDoubleTap = { if (singlePauses) tap?.invoke() else pb.togglePlayPause() },
             onLongPress = if (shortFeed && sessionId != null) {
                 {
                     boosted = true

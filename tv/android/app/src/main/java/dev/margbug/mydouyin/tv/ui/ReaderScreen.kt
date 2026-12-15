@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,9 +61,15 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.ReadChapter
+import dev.margbug.mydouyin.tv.remote.KeyInput
+import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.ReaderOverlay
+import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
+import dev.margbug.mydouyin.tv.ui.designsystem.ReaderPaperTheme
+import dev.margbug.mydouyin.tv.ui.phone.PhoneReaderHudOverlay
+import dev.margbug.mydouyin.tv.ui.theme.LocalTvPalette
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -95,24 +102,53 @@ internal fun readerFooterHint(
 fun ReaderScreen(vm: AppViewModel, state: RemoteState.Reader) {
     val r = vm.reader ?: return
     val isTv = LocalIsTv.current
-    Box(Modifier.fillMaxSize().background(TvColors.readerPaper)) {
-        when (val load = r.chapter) {
-            Load.Loading -> Hint("正在打开 ${r.book.title}…")
-            is Load.Failed -> Hint(
-                text = if (isTv) "没打开：${load.error.message}\n按 OK 重试，返回键退出"
-                else "没打开：${load.error.message}\n点击重试，返回退出",
-                onTap = if (isTv) null else ({ vm.turnPage(0) }),
-            )
-            is Load.Ready -> ChapterReader(vm, r, load.value, overlayOpen = state.overlay != ReaderOverlay.NONE)
-        }
-        when (state.overlay) {
-            ReaderOverlay.MENU -> ReaderMenu(vm, r.chapter.valueOrNull)
-            ReaderOverlay.TOC -> ReaderTocSheet(
-                vm = vm,
-                bookTitle = r.book.title.ifEmpty { r.chapter.valueOrNull?.bookTitle.orEmpty() },
-                ch = r.chapter.valueOrNull,
-            )
-            ReaderOverlay.NONE -> Unit
+    val basePalette = LocalTvPalette.current
+    val paperTheme = vm.readerPaperTheme ?: ReaderPaperTheme.defaultForAppDark(basePalette.isDark)
+    val readerPalette = basePalette.copy(
+        readerPaper = paperTheme.background,
+        readerInk = paperTheme.ink,
+        readerInkDim = paperTheme.inkDim,
+        readerNotice = paperTheme.notice,
+    )
+    CompositionLocalProvider(LocalTvPalette provides readerPalette) {
+        Box(Modifier.fillMaxSize().background(paperTheme.background)) {
+            when (val load = r.chapter) {
+                Load.Loading -> Hint("正在打开 ${r.book.title}…")
+                is Load.Failed -> Hint(
+                    text = if (isTv) "没打开：${load.error.message}\n按 OK 重试，返回键退出"
+                    else "没打开：${load.error.message}\n点击重试，返回退出",
+                    onTap = if (isTv) null else ({ vm.turnPage(0) }),
+                )
+                is Load.Ready -> ChapterReader(vm, r, load.value, overlayOpen = state.overlay != ReaderOverlay.NONE)
+            }
+            when (state.overlay) {
+                ReaderOverlay.MENU -> {
+                    if (!isTv) {
+                        val ch = r.chapter.valueOrNull
+                        PhoneReaderHudOverlay(
+                            vm = vm,
+                            bookTitle = r.book.title.ifEmpty { ch?.bookTitle.orEmpty() },
+                            chapterTitle = ch?.title.orEmpty(),
+                            pageLabel = if (ch != null) "第 ${ch.index + 1} / ${ch.total} 章" else "",
+                            paperTheme = paperTheme,
+                            onBack = {
+                                vm.intent(UiIntent.CloseReaderMenu)
+                                vm.intent(UiIntent.CloseReader)
+                            },
+                            onOpenToc = { vm.openReaderToc() },
+                            onDismissHud = { vm.intent(UiIntent.CloseReaderMenu) },
+                        )
+                    } else {
+                        ReaderMenu(vm, r.chapter.valueOrNull)
+                    }
+                }
+                ReaderOverlay.TOC -> ReaderTocSheet(
+                    vm = vm,
+                    bookTitle = r.book.title.ifEmpty { r.chapter.valueOrNull?.bookTitle.orEmpty() },
+                    ch = r.chapter.valueOrNull,
+                )
+                ReaderOverlay.NONE -> Unit
+            }
         }
     }
 }

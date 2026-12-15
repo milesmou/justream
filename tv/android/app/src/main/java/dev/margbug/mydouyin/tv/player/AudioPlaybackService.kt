@@ -17,14 +17,15 @@ import dev.margbug.mydouyin.tv.R
 import java.lang.ref.WeakReference
 
 /**
- * Lightweight foreground service keeping pure-audio Ximalaya playback alive when the screen turns
- * off or the user switches away from [MainActivity] (#463).
+ * Lightweight foreground service keeping pure-audio Ximalaya playback (#463), or a phone video under
+ * 后台播放 (#752), alive when the screen turns off or the user switches away from [MainActivity].
  */
 class AudioPlaybackService : Service() {
 
     internal interface ControlBridge {
         fun togglePlayPause()
         fun stopFromNotification()
+        fun skip(step: Int)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -41,12 +42,17 @@ class AudioPlaybackService : Service() {
                 activeBridge?.get()?.togglePlayPause()
                 return START_NOT_STICKY
             }
+            ACTION_PREVIOUS, ACTION_NEXT -> {
+                activeBridge?.get()?.skip(if (intent.action == ACTION_NEXT) 1 else -1)
+                return START_NOT_STICKY
+            }
             else -> {
                 ensureChannel()
                 val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { DEFAULT_TITLE }
                 val subtitle = intent?.getStringExtra(EXTRA_SUBTITLE).orEmpty().ifBlank { DEFAULT_SUBTITLE }
                 val isPlaying = intent?.getBooleanExtra(EXTRA_IS_PLAYING, true) ?: true
-                val notification = buildNotification(title, subtitle, isPlaying)
+                val canSkip = intent?.getBooleanExtra(EXTRA_CAN_SKIP, false) ?: false
+                val notification = buildNotification(title, subtitle, isPlaying, canSkip)
                 startForegroundCompat(notification)
                 return START_NOT_STICKY
             }
@@ -61,7 +67,7 @@ class AudioPlaybackService : Service() {
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        // Re-creating an existing channel only renames it, which carries installs past the Ximalaya-only name.
         val channel = NotificationChannel(
             CHANNEL_ID,
             CHANNEL_NAME,
@@ -74,7 +80,8 @@ class AudioPlaybackService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    internal fun buildNotification(title: String, subtitle: String, isPlaying: Boolean): Notification {
+    /** [canSkip] trades 停止 for 上一个 and 下一个: a standard notification shows three actions at most. */
+    internal fun buildNotification(title: String, subtitle: String, isPlaying: Boolean, canSkip: Boolean): Notification {
         val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
 
@@ -90,15 +97,15 @@ class AudioPlaybackService : Service() {
         val stopPending = PendingIntent.getService(this, REQ_STOP, stopIntent, piFlags)
 
         // API 22 SystemUI cannot reliably inflate vector drawables as status bar small icons.
-        val smallIcon = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            R.drawable.mode_ximalaya
-        } else {
-            R.mipmap.ic_launcher
+        val smallIcon = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.N -> R.mipmap.ic_launcher
+            canSkip -> android.R.drawable.ic_media_play
+            else -> R.drawable.mode_ximalaya
         }
         val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         val playPauseLabel = if (isPlaying) "暂停" else "播放"
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(smallIcon)
             .setContentTitle(title)
             .setContentText(subtitle)
@@ -108,9 +115,19 @@ class AudioPlaybackService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(playPauseIcon, playPauseLabel, togglePending)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止", stopPending)
-            .build()
+        if (canSkip) {
+            fun skipPending(action: String, req: Int) =
+                PendingIntent.getService(this, req, Intent(this, AudioPlaybackService::class.java).setAction(action), piFlags)
+            builder
+                .addAction(android.R.drawable.ic_media_previous, "上一个", skipPending(ACTION_PREVIOUS, REQ_PREVIOUS))
+                .addAction(playPauseIcon, playPauseLabel, togglePending)
+                .addAction(android.R.drawable.ic_media_next, "下一个", skipPending(ACTION_NEXT, REQ_NEXT))
+        } else {
+            builder
+                .addAction(playPauseIcon, playPauseLabel, togglePending)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止", stopPending)
+        }
+        return builder.build()
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -132,22 +149,27 @@ class AudioPlaybackService : Service() {
 
     companion object {
         const val CHANNEL_ID = "ximalaya_audio_playback"
-        const val CHANNEL_NAME = "喜马拉雅后台播放"
+        const val CHANNEL_NAME = "后台播放"
         const val NOTIFICATION_ID = 46301
 
         const val ACTION_UPDATE = "dev.margbug.mydouyin.tv.action.AUDIO_UPDATE"
         const val ACTION_TOGGLE_PLAY_PAUSE = "dev.margbug.mydouyin.tv.action.AUDIO_TOGGLE"
         const val ACTION_STOP = "dev.margbug.mydouyin.tv.action.AUDIO_STOP"
+        const val ACTION_PREVIOUS = "dev.margbug.mydouyin.tv.action.AUDIO_PREVIOUS"
+        const val ACTION_NEXT = "dev.margbug.mydouyin.tv.action.AUDIO_NEXT"
 
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_SUBTITLE = "extra_subtitle"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
+        const val EXTRA_CAN_SKIP = "extra_can_skip"
 
         private const val DEFAULT_TITLE = "喜马拉雅"
         private const val DEFAULT_SUBTITLE = "正在后台播放"
         private const val REQ_CONTENT = 1
         private const val REQ_TOGGLE = 2
         private const val REQ_STOP = 3
+        private const val REQ_PREVIOUS = 4
+        private const val REQ_NEXT = 5
 
         @Volatile
         private var activeBridge: WeakReference<ControlBridge>? = null
@@ -162,12 +184,13 @@ class AudioPlaybackService : Service() {
             }
         }
 
-        internal fun startOrUpdate(context: Context, title: String, subtitle: String, isPlaying: Boolean): Boolean {
+        internal fun startOrUpdate(context: Context, title: String, subtitle: String, isPlaying: Boolean, canSkip: Boolean): Boolean {
             val intent = Intent(context, AudioPlaybackService::class.java).apply {
                 action = ACTION_UPDATE
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_SUBTITLE, subtitle)
                 putExtra(EXTRA_IS_PLAYING, isPlaying)
+                putExtra(EXTRA_CAN_SKIP, canSkip)
             }
             return runCatching {
                 ContextCompat.startForegroundService(context, intent)

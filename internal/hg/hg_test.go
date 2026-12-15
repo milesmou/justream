@@ -658,8 +658,8 @@ func TestHistoryStorePersistenceFavoritesAndPruning(t *testing.T) {
 		t.Fatalf("Positions = %v, want e1=45s e2=90s", got.Positions)
 	}
 
-	if err := store.ClearEpisodePosition("s1", "e2"); err != nil {
-		t.Fatalf("ClearEpisodePosition error = %v", err)
+	if err := store.FinishEpisode("s1", ep2); err != nil {
+		t.Fatalf("FinishEpisode error = %v", err)
 	}
 	got, _ = store.Get("s1")
 	if got.Position != 0 {
@@ -1290,7 +1290,7 @@ func TestHistoryFinishedSeries(t *testing.T) {
 	if err := store.RecordProgress(s, last, 50*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	store.FinishSeriesAsync("s1", "e2")
+	store.FinishSeriesAsync("s1", last)
 	if err := store.Flush(); err != nil {
 		t.Fatal(err)
 	}

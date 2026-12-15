@@ -73,7 +73,7 @@ func TestLiveWindowIndependentPlaybackAndChat(t *testing.T) {
 	env := newMyLiveTestEnv(t)
 	a, b := env.a, env.backend
 	a.now = nil // Use the tester's time base for flying messages.
-	b.canSendBili = true
+	b.canSend[livepkg.PlatformBili] = true
 	b.dmFeeds["bilibili:6"] = []livepkg.DanmakuMsg{{Text: "干杯", User: "观众", SuperChat: true, Price: 50, Color: 0xff00ff}}
 	a.switchMode(modeLive)
 	a.liveOpenRoomInSlot(0, livepkg.PlatformBili, "6", "", "", "", "")

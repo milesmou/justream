@@ -37,6 +37,22 @@
       }
     ]
   },
+  "authAccounts": {
+    "accounts": [
+      {
+        "id": "dev-a",
+        "name": "Alice",
+        "handle": "@alice",
+        "avatar": "http://127.0.0.1:43210/api/v1/image?url=a",
+        "active": true
+      },
+      {
+        "id": "dev-b",
+        "name": "Bob",
+        "active": false
+      }
+    ]
+  },
   "authStatus": {
     "modes": {
       "bili": {
@@ -50,6 +66,13 @@
         "account": "",
         "canQr": false,
         "canImport": true
+      },
+      "youtube": {
+        "signedIn": true,
+        "account": "Alice",
+        "canQr": true,
+        "canImport": false,
+        "multiAccount": true
       }
     }
   },
@@ -93,24 +116,59 @@
         "avatar": "",
         "text": "不错",
         "timeText": "刚刚",
+        "location": "广东",
+        "replyTo": "作者",
         "likeCount": 3,
+        "liked": true,
         "replyCount": 1,
+        "pinned": true,
+        "level": 6,
+        "vip": true,
+        "isAuthor": true,
         "images": [
           "https://example.com/comment.jpg"
         ],
         "replies": [
           {
+            "id": "r1",
             "author": "作者",
-            "text": "",
+            "avatar": "https://example.com/avatar.jpg",
+            "replyTo": "观众",
+            "text": "谢谢",
+            "timeText": "刚刚",
+            "location": "浙江",
+            "likeCount": 2,
             "images": [
               "https://example.com/reply.jpg"
+            ],
+            "segments": [
+              {
+                "kind": "mention",
+                "text": "@观众"
+              },
+              {
+                "kind": "text",
+                "text": " 谢谢"
+              }
             ]
+          }
+        ],
+        "segments": [
+          {
+            "kind": "text",
+            "text": "不错"
+          },
+          {
+            "kind": "emote",
+            "text": "[doge]",
+            "url": "https://example.com/doge.png"
           }
         ]
       }
     ],
     "nextCursor": "p2",
-    "hasMore": true
+    "hasMore": true,
+    "total": 26000
   },
   "companionPeers": {
     "peers": [
@@ -177,7 +235,9 @@
         "text": "前方高能",
         "color": "#ff0000",
         "mode": 5,
-        "size": 25
+        "size": 25,
+        "user": "观众A",
+        "badge": "荣誉 8"
       }
     ]
   },
@@ -328,6 +388,31 @@
     "collected": false,
     "canFollow": false,
     "followed": false
+  },
+  "emotePanel": {
+    "packages": [
+      {
+        "id": "1",
+        "title": "小黄脸",
+        "icon": "https://example.com/icon.png",
+        "emotes": [
+          {
+            "text": "[doge]",
+            "url": "https://example.com/doge.png"
+          }
+        ]
+      },
+      {
+        "id": "4",
+        "title": "颜文字",
+        "text": true,
+        "emotes": [
+          {
+            "text": "_(:з」∠)_"
+          }
+        ]
+      }
+    ]
   },
   "errorBody": {
     "error": {
@@ -502,6 +587,7 @@
     "episodeId": "",
     "quality": "",
     "audioQuality": "30280",
+    "audioTrack": "ja.3",
     "extra": {}
   },
   "playSession": {
@@ -545,11 +631,39 @@
         "active": true
       }
     ],
+    "audioTracks": [
+      {
+        "id": "ja.3",
+        "label": "日本語（原声）",
+        "active": true
+      },
+      {
+        "id": "en.4",
+        "label": "English",
+        "active": false
+      }
+    ],
     "routes": [
       {
         "id": "route-0",
         "name": "主线路",
         "active": true
+      },
+      {
+        "id": "season",
+        "name": "合集",
+        "active": false,
+        "episodes": [
+          {
+            "index": 0,
+            "id": "BV1",
+            "title": "合集第一个",
+            "ref": 0,
+            "durationSec": 0,
+            "url": "",
+            "extra": null
+          }
+        ]
       }
     ],
     "episodes": [],
@@ -586,6 +700,9 @@
       "canFollow": true,
       "followed": false,
       "likeCount": 1234,
+      "coinCount": 321,
+      "favoriteCount": 456,
+      "shareCount": 78,
       "commentCount": 56
     },
     "nextCard": null
@@ -740,6 +857,7 @@
     "danmakuSize": 1,
     "danmakuOpacity": 0.85,
     "danmakuArea": 0.35,
+    "danmakuLines": 0,
     "danmakuBlock": [
       "剧透"
     ],
@@ -750,11 +868,12 @@
     "shortVideoScale": "fit_center",
     "skipIntroOutro": true,
     "loudnessNorm": true,
-    "defaultSpeed": 1,
+    "defaultSpeed": 2.5,
     "tiktokRegion": "US",
     "defaultMode": "hongguo",
     "preferredQuality": "1080P",
     "hongguoResolution": 0,
+    "youtubeQuality": 1440,
     "biliAudioQuality": "flac",
     "hiddenModes": [
       "tiktok"
@@ -769,7 +888,9 @@
       "live",
       "fanqie",
       "ximalaya"
-    ]
+    ],
+    "tapToPause": "single",
+    "backgroundPlayback": true
   },
   "startCoreConfig": {
     "deviceId": "android-tv-uuid",

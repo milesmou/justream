@@ -4,16 +4,16 @@
 
 # 聚合视频 · JuStream
 
-![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.15-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
+![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.16-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
 
 </div>
 
 ## 上游基线
 
 - **上游仓库**：[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin)
-- **对齐基线版本**：`v0.3.15`（commit [`5ef750e`](https://github.com/margbug01/MyDouyin/commit/5ef750e56e9aa433dbd40a0c94952d18a9a697d0)，2026-12-14，选择性合入）
-- **最近同步**：合入 [MyDouyin v0.3.15](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.15) 的抖音单列搜索播放、评论表情与封面复用、私信修复、按模式隔离搜索历史、桌面控制栏折行与简介定位、Windows 隐身和全屏修复、B 站动态全文、MyTV 自定义弹幕源与 T3 冷启动重试、共享核心插件市场接口及相关翻译和测试。Android 合入遥控与触屏切换、红果偏好分辨率和旧款 Amlogic 电视 HEVC 兼容修复。
-- **同步范围**：仅发布 Windows x64、macOS arm64 与 Android TV arm64-v8a。跳过 iOS / Mac Catalyst 客户端和图标脚本。固定窄栏与左上角频道菜单沿用本地交互，跳过左缘频道浮窗及其测试。红果多季沿用本地结构化字段，不重复写入卡片扩展数据。保留本地品牌、版本、发布更新配置、直连网络、频道顺序、播放布局、懂片帝过滤、MyTV 选站与选期、TV 按键和测试监听限制，未恢复 TikTok 和 YouTube 入口。
+- **对齐基线版本**：`v0.3.16`（commit [`698cdfe`](https://github.com/margbug01/MyDouyin/commit/698cdfe9d3f4ac3f98bcb3f9ef21999c84c95554)，2026-12-15，选择性合入）
+- **最近同步**：合入 [MyDouyin v0.3.16](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.16) 的桌面端空闲简介/窄控制栏修复、弹幕动态车道、快进至末秒自动切集、红果已看尾差判定、Windows 失焦/最小化暂停与 Alt 滚轮修复及可选最大化全屏（升级 `mygo`）、B 站动态高清长图与富文本表情、抖音「TA的作品」连刷与 MyLive 抖音直播间发弹幕；Android 端合入手机触屏重设计、评论头像与二级回复分页、下拉刷新与横滑切栏、暂停手势与后台播放、B 站合集独立分页、图片/视频保存与分享、旧款 Android 7 以下电视 HEVC 降档与卡顿恢复、B 站账号同步防覆盖、弹幕最多行数及 2.5x/3.0x 倍速与音轨切换。
+- **同步范围**：仅发布 Windows x64、macOS arm64 与 Android TV arm64-v8a。跳过 iOS / Mac Catalyst 客户端和图标脚本。桌面端固定窄栏与左上角频道菜单、TV 及宽屏模式切换沿用本地交互（手机窄屏采用上游 `PhoneShell` / `PhoneModeDeckSheet`），跳过桌面左缘频道浮窗及其测试。红果多季沿用本地结构化字段，不重复写入卡片扩展数据。保留本地品牌、版本、发布更新配置、直连网络、频道顺序、播放布局、懂片帝过滤、MyTV 选站与选期、TV 按键和测试监听限制，未恢复 TikTok、YouTube 入口及相关代理/YouTube UI。
 - **合并对照**：[本仓库改动记录](docs/local-changes.md) 按模块列出相对基线仍生效的差异、关键文件和核对方法。
 
 ## Android TV 本地构建

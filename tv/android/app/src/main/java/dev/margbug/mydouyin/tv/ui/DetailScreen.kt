@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -60,6 +61,7 @@ import dev.margbug.mydouyin.tv.image.downloadCover
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.RemoteKey
+import dev.margbug.mydouyin.tv.ui.phone.PhoneDetailScreen
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
@@ -101,11 +103,49 @@ internal fun buildDetailEpisodeGroups(
 @Composable
 fun DetailScreen(vm: AppViewModel, blocked: Boolean) {
     val ui = vm.detail ?: return
+    val isTv = LocalIsTv.current
+    var episodesReversed by rememberSaveable(ui.card.source.id, ui.card.id, ui.routeId) { mutableStateOf(false) }
+    if (!isTv) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (maxWidth < CompactTouchWidth) {
+                PhoneDetailScreen(
+                    vm = vm,
+                    ui = ui,
+                    blocked = blocked,
+                    episodesReversed = episodesReversed,
+                    onToggleEpisodeOrder = {
+                        episodesReversed = !episodesReversed
+                        vm.selectEpisodeGroup(0)
+                    },
+                )
+                return@BoxWithConstraints
+            }
+            WideDetailScreen(vm, ui, blocked, isTv = false, episodesReversed) {
+                episodesReversed = !episodesReversed
+                vm.selectEpisodeGroup(0)
+            }
+        }
+        return
+    }
+    WideDetailScreen(vm, ui, blocked, isTv = true, episodesReversed) {
+        episodesReversed = !episodesReversed
+        vm.selectEpisodeGroup(0)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WideDetailScreen(
+    vm: AppViewModel,
+    ui: DetailUi,
+    blocked: Boolean,
+    isTv: Boolean,
+    episodesReversed: Boolean,
+    onToggleEpisodeOrder: () -> Unit,
+) {
     val det = ui.load.valueOrNull
     val card = det?.card ?: ui.card
-    val isTv = LocalIsTv.current
     val play = remember { FocusRequester() }
-    var episodesReversed by rememberSaveable(ui.card.source.id, ui.card.id, ui.routeId) { mutableStateOf(false) }
     val ground = TvColors.ground
     Box(
         Modifier
@@ -157,10 +197,7 @@ fun DetailScreen(vm: AppViewModel, blocked: Boolean) {
                         play = play,
                         isTv = isTv,
                         episodesReversed = episodesReversed,
-                        onToggleEpisodeOrder = {
-                            episodesReversed = !episodesReversed
-                            vm.selectEpisodeGroup(0)
-                        },
+                        onToggleEpisodeOrder = onToggleEpisodeOrder,
                     )
                 }
             }

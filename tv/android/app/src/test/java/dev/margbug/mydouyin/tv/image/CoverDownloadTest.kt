@@ -32,6 +32,9 @@ import dev.margbug.mydouyin.tv.ui.ChannelPane
 import dev.margbug.mydouyin.tv.ui.ContextMenuModal
 import dev.margbug.mydouyin.tv.ui.CoreUi
 import dev.margbug.mydouyin.tv.ui.FeedState
+import dev.margbug.mydouyin.tv.ui.FullscreenImageOverlay
+import dev.margbug.mydouyin.tv.core.ToastLevel
+import androidx.compose.runtime.mutableStateOf
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.buildContextMenu
@@ -170,7 +173,7 @@ class CoverDownloadTest {
                 val uri = ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, index + 1L)
                 resolver.registerOutputStream(uri, output)
                 server.enqueue(MockResponse().setHeader("Content-Type", "application/octet-stream").setBody(Buffer().write(bytes)))
-                val saved = saveCover(app, client, path)
+                val saved = saveImage(app, client, path)
                 val values = resolver.insertStatements.last().contentValues
                 assertEquals("Pictures/MyDouyin", values.getAsString(Media.RELATIVE_PATH))
                 assertEquals(mime, values.getAsString(Media.MIME_TYPE))
@@ -190,17 +193,63 @@ class CoverDownloadTest {
             val resolver = shadowOf(app.contentResolver)
             server.enqueue(MockResponse().setResponseCode(403))
             server.enqueue(MockResponse().setBody("not a cover"))
-            repeat(2) { assertThrows(IllegalStateException::class.java) { saveCover(app, client, path) } }
+            repeat(2) { assertThrows(IllegalStateException::class.java) { saveImage(app, client, path) } }
             assertTrue(resolver.insertStatements.isEmpty())
             resolver.setNextDatabaseIdForInserts(0)
             resolver.registerOutputStream(ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, 1), object : OutputStream() {
                 override fun write(b: Int) = throw IOException("disk full")
             })
             server.enqueue(MockResponse().setBody(Buffer().write(png)))
-            assertThrows(IOException::class.java) { saveCover(app, client, path) }
+            assertThrows(IOException::class.java) { saveImage(app, client, path) }
             assertEquals(1, resolver.deleteStatements.size)
             assertTrue(resolver.updateStatements.isEmpty())
         }
+    }
+
+    @Test
+    fun saveAllKeepsPostOrderAndCountsAPartialFailure() {
+        assertEquals("已保存 5/5 张图片到相册" to ToastLevel.INFO, imageSaveSummary(5, 5))
+        assertEquals("已保存 2/3 张图片，1 张失败" to ToastLevel.WARN, imageSaveSummary(2, 3))
+        assertEquals(ToastLevel.ERROR, imageSaveSummary(0, 3).second)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            val vm = server.viewModel()
+            val resolver = shadowOf(app.contentResolver)
+            resolver.setNextDatabaseIdForInserts(0)
+            listOf(1L, 2L).forEach { resolver.registerOutputStream(ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, it), ByteArrayOutputStream()) }
+            compose.runOnIdle { vm.downloadImages(listOf("one", "two", "three").map { "$path&n=$it" }) }
+            compose.waitUntil(5000) {
+                ShadowLooper.idleMainLooper()
+                vm.toast?.message?.contains("张失败") == true
+            }
+            assertEquals("已保存 2/3 张图片，1 张失败", vm.toast!!.message)
+            val names = resolver.insertStatements.map { it.contentValues.getAsString(Media.DISPLAY_NAME) }
+            assertEquals(2, names.size)
+            assertTrue(names[0].endsWith("_1.png") && names[1].endsWith("_3.png"))
+            assertEquals(listOf("one", "two", "three"), List(3) { server.takeRequest(1, TimeUnit.SECONDS)!!.requestUrl!!.queryParameter("n") })
+        }
+    }
+
+    @Test
+    fun lightboxOffersSaveForTheShownPictureAndSaveAllForSeveral() {
+        val saved = mutableListOf<List<String>>()
+        val images = mutableStateOf(listOf("a"))
+        val tv = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalIsTv provides tv.value) {
+                FullscreenImageOverlay(images.value, "返回", selectedIndex = images.value.size / 2, onSelect = {}, onStep = {}, onClose = {}, onSave = { saved += it })
+            }
+        }
+        compose.onNode(hasText("保存全部")).assertDoesNotExist()
+        compose.onNode(hasText("保存图片", substring = true) and hasClickAction()).performClick()
+        compose.runOnIdle { images.value = listOf("a", "b", "c") }
+        compose.onNode(hasText("保存图片", substring = true) and hasClickAction()).performClick()
+        compose.onNode(hasText("保存全部") and hasClickAction()).performClick()
+        assertEquals(listOf(listOf("a"), listOf("b"), listOf("a", "b", "c")), saved)
+        compose.runOnIdle { tv.value = true }
+        compose.onNode(hasText("保存图片", substring = true)).assertDoesNotExist()
     }
 
     @Test

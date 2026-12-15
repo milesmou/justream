@@ -46,7 +46,8 @@ type rawDynamicItem struct {
 		} `json:"module_author"`
 		Dynamic struct {
 			Desc *struct {
-				Text string `json:"text"`
+				Text          string            `json:"text"`
+				RichTextNodes []rawRichTextNode `json:"rich_text_nodes"`
 			} `json:"desc"` // null for picture posts in the feed
 			Topic *struct {
 				Name string `json:"name"`
@@ -64,7 +65,8 @@ type rawDynamicItem struct {
 				Opus *struct {
 					Title   string `json:"title"`
 					Summary *struct {
-						Text string `json:"text"`
+						Text          string            `json:"text"`
+						RichTextNodes []rawRichTextNode `json:"rich_text_nodes"`
 					} `json:"summary"`
 					Pics []struct {
 						URL string `json:"url"`
@@ -89,6 +91,16 @@ type rawDynamicItem struct {
 		} `json:"module_dynamic"`
 	} `json:"modules"`
 	Orig *rawDynamicItem `json:"orig"`
+}
+
+type rawRichTextNode struct {
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	OrigText string `json:"orig_text"`
+	JumpURL  string `json:"jump_url"`
+	Emoji    *struct {
+		IconURL string `json:"icon_url"`
+	} `json:"emoji"`
 }
 
 func flattenDynamicTitle(s string) string {
@@ -317,13 +329,29 @@ func (it *rawDynamicItem) card(includeText bool) (Video, bool) {
 	v.Title = cmp.Or(flattenDynamicTitle(summary), fallbackTitle)
 	v.Desc = body
 	v.Link = "https://t.bilibili.com/" + idStr
+	var textSegs []CommentSegment
+	var richNodes []rawRichTextNode
+	if major != nil && major.Opus != nil && major.Opus.Summary != nil && len(major.Opus.Summary.RichTextNodes) > 0 {
+		richNodes = major.Opus.Summary.RichTextNodes
+	} else if it.Modules.Dynamic.Desc != nil {
+		richNodes = it.Modules.Dynamic.Desc.RichTextNodes
+	}
+	for _, nd := range richNodes {
+		switch {
+		case nd.Emoji != nil && strings.TrimSpace(nd.Emoji.IconURL) != "":
+			textSegs = append(textSegs, CommentSegment{Kind: SegmentEmote, Text: nd.Text, URL: NormalizeImageURL(nd.Emoji.IconURL)})
+		case nd.Text != "":
+			textSegs = append(textSegs, CommentSegment{Kind: SegmentText, Text: nd.Text})
+		}
+	}
 	v.Dynamic = &DynamicPost{
-		ID:       idStr,
-		Kind:     kind,
-		Title:    opusTitle,
-		Text:     body,
-		Topic:    topic,
-		Pictures: pics,
+		ID:           idStr,
+		Kind:         kind,
+		Title:        opusTitle,
+		Text:         body,
+		Topic:        topic,
+		Pictures:     pics,
+		TextSegments: textSegs,
 	}
 	it.setCommentTarget(v.Dynamic)
 	if kind == "article" || kind == "draw" || (major != nil && major.Opus != nil) {

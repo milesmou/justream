@@ -74,6 +74,7 @@ import coil3.compose.AsyncImage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.PostBlock
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
+import dev.margbug.mydouyin.tv.image.downloadImages
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import kotlinx.serialization.json.JsonArray
@@ -250,6 +251,7 @@ internal fun DynamicPostModal(vm: AppViewModel) {
             onSelect = { vm.selectDynamicPostImage(it, images.size) },
             onStep = { vm.stepDynamicPostImage(it, images.size) },
             onClose = { vm.setDynamicPostFullscreen(false) },
+            onSave = vm::downloadImages,
         )
         return
     }
@@ -297,6 +299,14 @@ internal fun DynamicPostModal(vm: AppViewModel) {
                 )
 
                 Box(Modifier.fillMaxWidth().height(1.dp).background(TvColors.border))
+
+                if (!isTv && images.isNotEmpty()) {
+                    PillButton(
+                        if (images.size > 1) "保存全部 ${images.size} 张图片" else "保存图片",
+                        { vm.downloadImages(images) },
+                        leading = "↓",
+                    )
+                }
 
                 when {
                     body != null -> {
@@ -746,6 +756,8 @@ internal fun FullscreenImageOverlay(
     onSelect: (Int) -> Unit,
     onStep: (Int) -> Unit,
     onClose: () -> Unit,
+    /** Saves the pictures it is handed to the gallery; touch only, the TV keeps its remote-driven bar (#737). */
+    onSave: ((List<String>) -> Unit)? = null,
 ) {
     val isTv = LocalIsTv.current
     val closeFocus = remember { FocusRequester() }
@@ -821,6 +833,15 @@ internal fun FullscreenImageOverlay(
                     Spacer(Modifier.width(16.dp))
                 }
                 PillButton(closeLabel, onClose, Modifier.focusRequester(closeFocus))
+            }
+            if (!isTv && onSave != null) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PillButton("保存图片", { onSave(listOf(images[selectedIndex.coerceIn(images.indices)])) }, leading = "↓")
+                    if (images.size > 1) PillButton("保存全部", { onSave(images) })
+                }
             }
         }
     }

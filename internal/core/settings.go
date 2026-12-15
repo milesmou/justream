@@ -28,8 +28,23 @@ func validShortVideoScale(v string) bool {
 	}
 }
 
+// Which tap pauses touch playback (Settings.TapToPause); the other tap toggles the controls.
+const (
+	TapToPauseDouble = "double"
+	TapToPauseSingle = "single"
+)
+
+func validTapToPause(v string) bool { return v == TapToPauseDouble || v == TapToPauseSingle }
+
 // Keep in sync with PlaybackController.SPEEDS on Android.
-var playbackSpeeds = []float64{0.5, 0.75, 1, 1.25, 1.5, 2}
+var playbackSpeeds = []float64{0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3}
+
+// youtubeQualities are the heights YouTubeQuality takes, 0 for 自动, as the
+// desktop's 固定画质 offers them (#128).
+var youtubeQualities = []int{0, 2160, 1440, 1080, 720, 480, 360, 240, 144}
+
+// maxDanmakuLines bounds Settings.DanmakuLines; the TV offers 2 to 6 (#748).
+const maxDanmakuLines = 12
 
 // Settings are the TV's own (GET/PUT /api/v1/settings).
 type Settings struct {
@@ -43,7 +58,8 @@ type Settings struct {
 	DanmakuDensity    float64  `json:"danmakuDensity"` // 0..1 share of comments shown
 	DanmakuSize       float64  `json:"danmakuSize"`    // scale, 1 standard
 	DanmakuOpacity    float64  `json:"danmakuOpacity"`
-	DanmakuArea       float64  `json:"danmakuArea"` // share of the screen's height from the top
+	DanmakuArea       float64  `json:"danmakuArea"`  // share of the screen's height from the top
+	DanmakuLines      int      `json:"danmakuLines"` // most rows within the area; 0 fills it
 	DanmakuBlock      []string `json:"danmakuBlock"`
 	Subtitles         bool     `json:"subtitles"`
 	SubtitleBilingual bool     `json:"subtitleBilingual"`
@@ -60,7 +76,10 @@ type Settings struct {
 	// TVBox lines, 人人视频 and live rooms have qualities of their own.
 	PreferredQuality  string `json:"preferredQuality"`
 	HongguoResolution int    `json:"hongguoResolution"`
-	BiliAudioQuality  string `json:"biliAudioQuality"`
+	// YouTubeQuality is the height a YouTube video starts at unless picked in
+	// the player, or the highest below it the video has; 0 is 自动 (#758).
+	YouTubeQuality   int    `json:"youtubeQuality"`
+	BiliAudioQuality string `json:"biliAudioQuality"`
 	// HiddenModes lists platforms the user chose to hide; at least one mode in
 	// AllModes always remains visible.
 	HiddenModes []Mode `json:"hiddenModes,omitempty"`
@@ -69,6 +88,11 @@ type Settings struct {
 	NewModesDisabled bool `json:"newModesDisabled,omitempty"`
 	// KnownModes tracks which modes this installation has already seen.
 	KnownModes []Mode `json:"knownModes,omitempty"`
+	// TapToPause is the phone player's pause tap: double | single.
+	TapToPause string `json:"tapToPause"`
+	// BackgroundPlayback keeps a phone video's sound playing after the app
+	// leaves the screen, with a media notification.
+	BackgroundPlayback bool `json:"backgroundPlayback"`
 }
 
 var defaultSettings = Settings{
@@ -76,6 +100,7 @@ var defaultSettings = Settings{
 	DanmakuOpacity: 0.85, DanmakuArea: 0.35, Subtitles: true, SubtitleBilingual: true,
 	SubtitleSize: 1, ShortVideoScale: VideoScaleFitCenter, SkipIntroOutro: true, LoudnessNorm: true,
 	DefaultSpeed: 1, DefaultMode: ModeHongguo, TikTokRegion: "US",
+	TapToPause: TapToPauseDouble,
 }
 
 // settingsStore keeps Settings in a file, written whole on each change.
@@ -103,8 +128,14 @@ func openSettings(path string) *settingsStore {
 	if !validShortVideoScale(st.s.ShortVideoScale) {
 		st.s.ShortVideoScale = defaultSettings.ShortVideoScale
 	}
+	if !validTapToPause(st.s.TapToPause) {
+		st.s.TapToPause = defaultSettings.TapToPause
+	}
 	if !slices.Contains(playbackSpeeds, st.s.DefaultSpeed) {
 		st.s.DefaultSpeed = defaultSettings.DefaultSpeed
+	}
+	if !slices.Contains(youtubeQualities, st.s.YouTubeQuality) {
+		st.s.YouTubeQuality = 0
 	}
 	reconcileModes(&st.s, st.all)
 	return st
@@ -218,6 +249,12 @@ func (st *settingsStore) Patch(patch []byte) (old, cur Settings, err error) {
 	default:
 		return old, old, errBadRequest("未知红果分辨率")
 	}
+	if next.DanmakuLines < 0 || next.DanmakuLines > maxDanmakuLines {
+		return old, old, errBadRequest("弹幕行数超出范围")
+	}
+	if !slices.Contains(youtubeQualities, next.YouTubeQuality) {
+		return old, old, errBadRequest("未知 YouTube 画质")
+	}
 	if !bili.ValidAudioTier(next.BiliAudioQuality) {
 		return old, old, errBadRequest("未知 B 站音质：" + next.BiliAudioQuality)
 	}
@@ -230,6 +267,11 @@ func (st *settingsStore) Patch(patch []byte) (old, cur Settings, err error) {
 		next.ShortVideoScale = defaultSettings.ShortVideoScale
 	} else if !validShortVideoScale(next.ShortVideoScale) {
 		return old, old, errBadRequest("未知画面缩放模式：" + next.ShortVideoScale)
+	}
+	if next.TapToPause == "" {
+		next.TapToPause = defaultSettings.TapToPause
+	} else if !validTapToPause(next.TapToPause) {
+		return old, old, errBadRequest("未知暂停手势：" + next.TapToPause)
 	}
 	if len(next.HiddenModes) > 0 {
 		dedup := make([]Mode, 0, len(next.HiddenModes))

@@ -1495,6 +1495,12 @@ func (a *app) biliSeek(bp *biliPlayer, target time.Duration) {
 		return
 	}
 	dur := bp.duration()
+	if at := bp.currentPos(); a.bili != nil && seekRunsOut(bp.paused, at, target, dur) {
+		if !bp.finished {
+			a.biliFinish(bp, at, dur)
+		}
+		return
+	}
 	if dur > time.Second {
 		target = max(0, min(target, dur-time.Second))
 	} else {

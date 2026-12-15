@@ -225,6 +225,60 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertTrue(report.contains("codec_recovery ERROR_CODE_DECODING_FAILED @31234ms"))
     }
 
+    @Test fun playOnAFailedStreamRebuildsAndPlaysFromWhereItStopped() {
+        openVod()
+        val pb = vm.playback
+        val failure = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        pb.handlePlayerError(failure)
+        ShadowLooper.idleMainLooper()
+        val failed = checkNotNull(pb.player)
+        failed.seekTo(45_000L)
+        failed.pause()
+        pb.handlePlayerError(failure)
+        assertTrue(pb.error != null)
+        pb.togglePlayPause()
+        ShadowLooper.idleMainLooper()
+        val retried = checkNotNull(pb.player)
+        assertNotSame(failed, retried)
+        assertNull(pb.error)
+        assertTrue(retried.playWhenReady)
+        assertEquals(45_000L, retried.currentPosition)
+        assertTrue("manual_retry @45000ms" in pb.diagnostics.report(RuntimeEnvironment.getApplication()))
+        // A next episode that failed to resolve is not replayed from the stopped player.
+        pb.prepareSwitch()
+        pb.failSwitch("播放失败：没有可用的视频流")
+        pb.togglePlayPause()
+        ShadowLooper.idleMainLooper()
+        assertSame(retried, pb.player)
+        assertEquals("播放失败：没有可用的视频流", pb.error)
+    }
+
+    @Test fun bufferingStallNeedsDataAheadWhilePlayingForEightSeconds() {
+        val network = VodStallTracker()
+        repeat(30) { assertFalse(network.observe(it * 1000L, true, 4_000L)) }
+        val decoder = VodStallTracker()
+        repeat(8) { assertFalse(decoder.observe(it * 1000L, true, 33_576L)) }
+        assertFalse(decoder.observe(8_000L, false, 33_576L))
+        repeat(8) { assertFalse(decoder.observe(9_000L + it * 1000L, true, 33_576L)) }
+        assertTrue(decoder.observe(17_000L, true, 33_576L))
+    }
+
+    @Test fun decoderNamesSurviveTheNextItemAndResetWithANewPlayer() {
+        openVod()
+        val pb = vm.playback
+        val event = AnalyticsListener.EventTime(0, Timeline.EMPTY, 0, null, 0, Timeline.EMPTY, 0, null, 0, 0)
+        pb.diagnostics.onVideoDecoderInitialized(event, "OMX.hisi.video.decoder.hevc", 0, 0)
+        val next = checkNotNull(pb.session).copy(sessionId = "next-episode", id = "item-43")
+        pb.prepareSwitch()
+        pb.open(next, PlayRequest(next.source, next.id))
+        ShadowLooper.idleMainLooper()
+        fun report() = pb.diagnostics.report(RuntimeEnvironment.getApplication())
+        assertTrue("item-43" in report() && "OMX.hisi.video.decoder.hevc" in report())
+        pb.suspend()
+        pb.resume()
+        assertFalse("OMX.hisi.video.decoder.hevc" in report())
+    }
+
     @Test fun playerErrorsKeepTheCodeAndReportNestedCausesOnOneLine() {
         val pb = vm.playback
         val code = PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
@@ -283,7 +337,9 @@ class PlaybackStabilityAndDiagnosticsTest {
 
     private fun openDiagnosticsRow() {
         // Scrolling the lazy list removes the header used to identify it.
-        val list = compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("启动与播放")))
+        val list = compose.onNode(
+            hasScrollToNodeAction() and (hasAnyDescendant(hasText("启动与播放")) or hasAnyDescendant(hasText("外观与体验"))),
+        )
         val id = list.fetchSemanticsNode().id
         compose.onNode(SemanticsMatcher("通用设置列表") { it.id == id }).performScrollToNode(hasText("诊断信息"))
         compose.onNodeWithText("诊断信息").performClick()

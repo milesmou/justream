@@ -631,7 +631,7 @@ func (a *app) playback(m appMode) (sidePlay, bool) {
 			dur:       pl.duration(),
 			toggle:    func() { a.pluginTogglePlayFor(p) },
 			step:      func(d int) { a.pluginStepEpisodeFor(p, d) },
-			seek:      func(t time.Duration) { a.pluginSeek(pl, t) },
+			seek:      func(t time.Duration) { a.pluginSeek(p, pl, t) },
 			canPrev:   pl.canPrev(),
 			canNext:   pl.canNext(),
 			tick:      func() { follow(pl.pl.vp); a.pluginTick(p, pl, pl.at(), pl.duration()) },

@@ -14,6 +14,7 @@ import (
 	mygonetproxy "github.com/egoist/mygo/netproxy"
 
 	"douyin/internal/bili"
+	"douyin/internal/dy"
 	"douyin/internal/live"
 )
 
@@ -126,11 +127,66 @@ func TestHubBiliBatchStatusesStreamAndSend(t *testing.T) {
 	if !h.CanSendDanmaku(live.PlatformBili) || h.CanSendDanmaku(live.PlatformHuya) {
 		t.Fatalf("unexpected CanSendDanmaku flags")
 	}
-	if err := h.SendDanmaku(context.Background(), live.PlatformBili, "6", "GG!"); err != nil {
+	if _, err := h.SendDanmaku(context.Background(), live.PlatformBili, "6", "GG!"); err != nil {
 		t.Fatalf("SendDanmaku: %v", err)
 	}
 	if sb.sentRoom != 6 || sb.sentMsg != "GG!" {
 		t.Fatalf("unexpected sent danmaku: room=%d msg=%q", sb.sentRoom, sb.sentMsg)
+	}
+}
+
+func TestHubDouyinDanmakuSendsThroughSignedInRoomPage(t *testing.T) {
+	c, err := dy.NewAt(t.TempDir(), &http.Transport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type call struct{ webRID, text string }
+	var calls []call
+	h, err := New(Config{Douyin: c, DouyinChat: func(_ context.Context, webRID, text string) (dy.LiveMessage, error) {
+		calls = append(calls, call{webRID, text})
+		return dy.LiveMessage{ID: 7301, User: "小明", Text: text}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if h.CanSendDanmaku(live.PlatformDouyin) {
+		t.Fatal("a signed-out Douyin client can send")
+	}
+	if _, err := h.SendDanmaku(t.Context(), live.PlatformDouyin, "656", "你好"); err == nil || err.Error() != "请先登录抖音账号" || len(calls) != 0 {
+		t.Fatalf("signed-out send: err=%v calls=%v", err, calls)
+	}
+
+	if err := c.SaveCookies([]dy.Cookie{{Name: "sessionid", Value: "s", Domain: ".douyin.com", Path: "/"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !h.CanSendDanmaku(live.PlatformDouyin) || h.CanSendDanmaku(live.PlatformHuya) || h.CanSendDanmaku(live.PlatformDouyu) {
+		t.Fatal("only signed-in Douyin should send here")
+	}
+	if _, err := h.SendDanmaku(t.Context(), live.PlatformDouyin, " ", "你好"); err == nil || len(calls) != 0 {
+		t.Fatalf("send without a room: err=%v calls=%v", err, calls)
+	}
+	msg, err := h.SendDanmaku(t.Context(), live.PlatformDouyin, " 656 ", " 你好 ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || calls[0] != (call{"656", "你好"}) {
+		t.Fatalf("calls = %v", calls)
+	}
+	if msg.ID != "7301" || msg.User != "小明" || msg.Text != "你好" || msg.Platform != live.PlatformDouyin {
+		t.Fatalf("sent message = %+v", msg)
+	}
+	if _, err := h.SendDanmaku(t.Context(), live.PlatformHuya, "1", "你好"); err == nil {
+		t.Fatal("Huya send succeeded")
+	}
+
+	// Without the app's room page there is no way to sign a Douyin send.
+	bare, err := New(Config{Douyin: c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bare.CanSendDanmaku(live.PlatformDouyin) {
+		t.Fatal("Douyin can send without a chat sender")
 	}
 }
 

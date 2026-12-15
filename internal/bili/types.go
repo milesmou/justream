@@ -538,6 +538,7 @@ type DynamicPost struct {
 	OrigBVID     string
 	OrigCover    string
 	OrigLink     string
+	TextSegments []CommentSegment
 }
 
 // DynamicQuery picks a page of 关注动态: from Offset on, every post that
@@ -888,6 +889,7 @@ type Service interface {
 	SetAuthorBlocked(ctx context.Context, mid int64, blocked bool) error
 	PostComment(ctx context.Context, aid, rootRPID, parentRPID int64, message string) (Comment, error)
 	LikeComment(ctx context.Context, aid, rpid int64, like bool) error
+	EmotePanel(ctx context.Context) ([]EmotePackage, error)
 	SendDanmaku(ctx context.Context, aid, cid int64, at time.Duration, text string, color uint32, mode int) (int64, error)
 	ReportProgress(ctx context.Context, w WatchProgress) error
 

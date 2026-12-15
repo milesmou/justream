@@ -862,7 +862,7 @@ func (a *app) seekStart(c *ui.Context, pip bool) {
 		if p == nil || p.player == nil || p.player.pl.vp == nil || p.player.isLive() {
 			return
 		}
-		a.pluginSeek(p.player, 0)
+		a.pluginSeek(p, p.player, 0)
 	}
 	a.indicate("回到开头", "00:00")
 	if pip { // The minimized main stage cannot draw the indicator.

@@ -118,7 +118,7 @@ type stubLiveBackend struct {
 	lastRequest   livepkg.StreamRequest
 	dmFeeds       map[string][]livepkg.DanmakuMsg
 	dmActive      map[string]int
-	canSendBili   bool
+	canSend       map[livepkg.Platform]bool
 	sentDanmaku   []string
 	searchResults []livepkg.SearchRoom
 	searchErr     error
@@ -131,6 +131,7 @@ func newStubLiveBackend() *stubLiveBackend {
 		resolveCalls: map[string]int{},
 		dmFeeds:      map[string][]livepkg.DanmakuMsg{},
 		dmActive:     map[string]int{},
+		canSend:      map[livepkg.Platform]bool{},
 	}
 }
 
@@ -257,17 +258,23 @@ func (s *stubLiveBackend) resolveCount(p livepkg.Platform, roomID string) int {
 func (s *stubLiveBackend) CanSendDanmaku(platform livepkg.Platform) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return platform == livepkg.PlatformBili && s.canSendBili
+	return s.canSend[platform]
 }
 
-func (s *stubLiveBackend) SendDanmaku(_ context.Context, platform livepkg.Platform, roomID, text string) error {
+// SendDanmaku answers as livehub does: Douyin's receipt names the sender and
+// carries the ID its room push repeats.
+func (s *stubLiveBackend) SendDanmaku(_ context.Context, platform livepkg.Platform, roomID, text string) (livepkg.DanmakuMsg, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if platform != livepkg.PlatformBili || !s.canSendBili {
-		return errors.New("not logged in")
+	if !s.canSend[platform] {
+		return livepkg.DanmakuMsg{}, errors.New("not logged in")
 	}
 	s.sentDanmaku = append(s.sentDanmaku, roomID+":"+text)
-	return nil
+	msg := livepkg.DanmakuMsg{Platform: platform, Text: text}
+	if platform == livepkg.PlatformDouyin {
+		msg.ID, msg.User = fmt.Sprintf("70%d", len(s.sentDanmaku)), "我的抖音"
+	}
+	return msg, nil
 }
 
 type myLiveTestEnv struct {
@@ -765,7 +772,7 @@ func TestLiveHubCloseWhileNextRoomConnects(t *testing.T) {
 
 func TestMyLiveQuadGridSoloAudioFocusMaximizeAndChat(t *testing.T) {
 	env := newMyLiveTestEnv(t)
-	env.backend.canSendBili = true
+	env.backend.canSend[livepkg.PlatformBili] = true
 	env.backend.dmFeeds["bilibili:6"] = []livepkg.DanmakuMsg{
 		{Platform: livepkg.PlatformBili, User: "观众A", Text: "高能预警", Color: 0x00ff88, Mode: 1},
 		{Platform: livepkg.PlatformBili, User: "观众B", Text: "高能预警", Color: 0xffb020, Mode: 5},
@@ -888,6 +895,50 @@ func TestMyLiveQuadGridSoloAudioFocusMaximizeAndChat(t *testing.T) {
 	env.settle()
 	if len(env.backend.sentDanmaku) != 1 || env.backend.sentDanmaku[0] != "6:干杯 MyLive!" {
 		t.Fatalf("sentDanmaku = %v, want [6:干杯 MyLive!]", env.backend.sentDanmaku)
+	}
+}
+
+func TestMyLiveDouyinChatSendsAndDropsItsPushEcho(t *testing.T) {
+	env := newMyLiveTestEnv(t)
+	env.a.switchMode(modeLive)
+	env.a.liveOpenRoomInSlot(0, livepkg.PlatformDouyin, "656", "", "", "", "")
+	env.settle()
+	cell := env.a.ml.cells[0]
+	env.a.ml.chatOpen = true
+	env.tt.Frame()
+	if !env.tt.HasText("登录抖音账号后可直接发送弹幕") || !env.tt.HasText("去登录") {
+		t.Fatalf("signed-out Douyin chat hint missing: %v", env.tt.Texts())
+	}
+
+	env.backend.mu.Lock()
+	env.backend.canSend[livepkg.PlatformDouyin] = true
+	env.backend.mu.Unlock()
+	cell.chatDraft = "主播晚上好"
+	env.tt.Frame()
+	if err := env.tt.Click("发送"); err != nil {
+		t.Fatalf("click 发送: %v", err)
+	}
+	env.settle()
+	if len(env.backend.sentDanmaku) != 1 || env.backend.sentDanmaku[0] != "656:主播晚上好" || cell.chatDraft != "" {
+		t.Fatalf("sent=%v draft=%q", env.backend.sentDanmaku, cell.chatDraft)
+	}
+	n := len(cell.messages)
+	if n == 0 || cell.messages[n-1].User != "我的抖音" || cell.messages[n-1].Text != "主播晚上好" {
+		t.Fatalf("sent message not shown: %+v", cell.messages)
+	}
+
+	// The room's push repeats the sent message under the receipt's ID.
+	env.a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{ID: "701", Platform: livepkg.PlatformDouyin, User: "我的抖音", Text: "主播晚上好"})
+	env.a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{ID: "88", Platform: livepkg.PlatformDouyin, User: "观众", Text: "主播晚上好"})
+	if len(cell.messages) != n+1 || cell.messages[n].User != "观众" {
+		t.Fatalf("push echo handling: %+v", cell.messages[n-1:])
+	}
+
+	env.a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "102", "", "", "", "")
+	env.settle()
+	env.tt.Frame()
+	if !env.tt.HasText("虎牙直播间暂不支持发送弹幕，可实时接收") || env.tt.HasText("去登录") {
+		t.Fatalf("Huya chat hint: %v", env.tt.Texts())
 	}
 }
 
@@ -1766,7 +1817,7 @@ func TestMyLiveQuadScreenshot(t *testing.T) {
 	env.a.ml.soloSlot = 0
 	env.a.ml.focusedSlot = 2
 	env.a.ml.chatOpen = true
-	env.backend.canSendBili = true
+	env.backend.canSend[livepkg.PlatformBili] = true
 	env.settle()
 
 	// Feed vivid colored flying danmaku bullets across all 4 live cells.

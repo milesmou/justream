@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -652,12 +653,32 @@ func (b *biliMode) videoCard(v bili.Video) MediaCard {
 	if avatar := b.e.ImageURL(ModeBili, bili.NormalizeImageURL(v.Owner.Avatar)); avatar != "" {
 		extra["authorAvatar"] = avatar
 	}
-	// Counts for the card's cover overlay, as the Bilibili app shows them.
+	// Counts for the card's cover overlay and player detail header, as the Bilibili app shows them.
 	if v.Stat.View > 0 {
 		extra["viewCount"] = adaptCount(v.Stat.View)
 	}
 	if v.Stat.Danmaku > 0 {
 		extra["danmakuCount"] = adaptCount(v.Stat.Danmaku)
+	}
+	if !v.PubDate.IsZero() {
+		extra["pubTime"] = v.PubDate.Local().Format("2006年1月2日 15:04")
+	} else if t := strings.TrimSpace(v.PubText); t != "" {
+		extra["pubTime"] = t
+	}
+	if v.Stat.Like > 0 {
+		extra["likeCount"] = v.Stat.Like
+	}
+	if v.Stat.Coin > 0 {
+		extra["coinCount"] = v.Stat.Coin
+	}
+	if v.Stat.Favorite > 0 {
+		extra["favoriteCount"] = v.Stat.Favorite
+	}
+	if v.Stat.Share > 0 {
+		extra["shareCount"] = v.Stat.Share
+	}
+	if v.Stat.Reply > 0 {
+		extra["commentCount"] = v.Stat.Reply
 	}
 	return MediaCard{
 		Source: ModeBili, ID: v.BVID, Title: v.Title, Subtitle: sub,
@@ -887,7 +908,9 @@ func (b *biliMode) Detail(ctx context.Context, q DetailQuery) (Detail, error) {
 		Routes:        []Route{{ID: biliRouteParts, Name: "选集", Episodes: biliPartEpisodes(v)}},
 		ResumeRouteID: biliRouteParts, CanCollect: true, CanFollow: v.Owner.MID > 0,
 	}
-	if v.TName != "" {
+	if len(v.Tags) > 0 {
+		d.Tags = append([]string(nil), v.Tags...)
+	} else if v.TName != "" {
 		d.Tags = []string{v.TName}
 	}
 	if !v.PubDate.IsZero() {
@@ -895,19 +918,64 @@ func (b *biliMode) Detail(ctx context.Context, q DetailQuery) (Detail, error) {
 	}
 	if v.Season != nil && len(v.Season.Episodes) > 1 {
 		d.Routes = append(d.Routes, Route{ID: biliRouteSeason, Name: "合集·" + v.Season.Title, Episodes: biliSeasonEpisodes(v.Season)})
+		if d.Card.Extra == nil {
+			d.Card.Extra = map[string]any{}
+		}
+		d.Card.Extra["seasonTitle"] = v.Season.Title
 	}
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if rel, err := svc.Related(rctx, t.bvid); err == nil {
-		d.Related = b.videoCards(rel)
+	var (
+		wg       sync.WaitGroup
+		rel      []bili.Video
+		relErr   error
+		prof     bili.SpaceProfile
+		profErr  error
+		vidRel   bili.VideoRelation
+		vidRelOK bool
+		followed bool
+	)
+	wg.Add(1)
+	go func() { defer wg.Done(); rel, relErr = svc.Related(rctx, t.bvid) }()
+	if v.Owner.MID > 0 {
+		wg.Add(1)
+		go func() { defer wg.Done(); prof, profErr = svc.SpaceProfile(rctx, v.Owner.MID) }()
 	}
 	if svc.LoggedIn() {
-		if r, err := svc.VideoRelation(rctx, t.bvid); err == nil {
-			d.Collected = r.Favorited
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if r, err := svc.VideoRelation(rctx, t.bvid); err == nil {
+				vidRel, vidRelOK = r, true
+			}
+			if v.Owner.MID > 0 {
+				followed, _ = svc.AuthorRelation(rctx, v.Owner.MID)
+			}
+		}()
+	}
+	wg.Wait()
+	if relErr == nil {
+		d.Related = b.videoCards(rel)
+	}
+	if profErr == nil {
+		if d.Card.Extra == nil {
+			d.Card.Extra = map[string]any{}
 		}
-		if v.Owner.MID > 0 {
-			d.Followed, _ = svc.AuthorRelation(rctx, v.Owner.MID)
+		if s := biliCount(prof.Fans, "粉丝"); s != "" {
+			d.Card.Extra["authorFans"] = s
 		}
+		if s := biliCount(prof.ArchiveCount, "视频"); s != "" {
+			d.Card.Extra["authorVideos"] = s
+		}
+		if prof.VIPLabel != "" {
+			d.Card.Extra["authorVip"] = true
+		}
+	}
+	if vidRelOK {
+		d.Collected = vidRel.Favorited
+	}
+	if followed {
+		d.Followed = true
 	}
 	return d, nil
 }
@@ -920,25 +988,25 @@ func (b *biliMode) commentImages(pictures []bili.CommentPicture) []string {
 	return b.proxyBiliImages(urls)
 }
 
-// commentAID is the aid whose comment thread id (a video, a season or an
-// episode) shows.
-func (b *biliMode) commentAID(ctx context.Context, id string) (int64, error) {
+// commentAID is the aid (and uploader MID, when known) whose comment thread id
+// (a video, a season or an episode) shows.
+func (b *biliMode) commentAID(ctx context.Context, id string) (int64, int64, error) {
 	t, err := parseBiliID(id)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	var aid int64
+	var aid, ownerMID int64
 	switch {
 	case t.bvid != "":
 		d, err := b.detail(ctx, t.bvid)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
-		aid = d.AID
+		aid, ownerMID = d.AID, d.Owner.MID
 	case t.season > 0 || t.ep > 0:
 		s, err := b.season(ctx, t)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if t.ep > 0 {
 			for _, ep := range s.Episodes {
@@ -953,13 +1021,13 @@ func (b *biliMode) commentAID(ctx context.Context, id string) (int64, error) {
 		}
 	}
 	if aid <= 0 {
-		return 0, ErrUnsupported("这里没有评论")
+		return 0, 0, ErrUnsupported("这里没有评论")
 	}
-	return aid, nil
+	return aid, ownerMID, nil
 }
 
 func (b *biliMode) Comments(ctx context.Context, id, cursor string) (CommentPage, error) {
-	aid, err := b.commentAID(ctx, id)
+	aid, ownerMID, err := b.commentAID(ctx, id)
 	if err != nil {
 		return CommentPage{}, err
 	}
@@ -967,24 +1035,116 @@ func (b *biliMode) Comments(ctx context.Context, id, cursor string) (CommentPage
 	if err != nil {
 		return CommentPage{}, err
 	}
-	out := CommentPage{Items: []Comment{}, NextCursor: p.NextOffset, HasMore: p.HasMore && p.NextOffset != "", CanPost: true}
+	out := CommentPage{
+		Items: []Comment{}, NextCursor: p.NextOffset, HasMore: p.HasMore && p.NextOffset != "",
+		CanPost: true, Total: p.Total,
+	}
 	for _, c := range p.Items {
-		out.Items = append(out.Items, b.comment(c))
+		out.Items = append(out.Items, b.comment(c, ownerMID))
 	}
 	return out, nil
 }
 
-func (b *biliMode) comment(c bili.Comment) Comment {
+func (b *biliMode) comment(c bili.Comment, ownerMID int64) Comment {
 	item := Comment{
 		ID: adaptID(c.RPID), Author: c.Author, Avatar: c.Avatar, Text: c.Content, Images: b.commentImages(c.Pictures),
-		TimeText: adaptTimeText(c.Created), LikeCount: c.Likes, ReplyCount: c.ReplyCount,
+		TimeText: adaptTimeText(c.Created), Location: c.Location, LikeCount: c.Likes, Liked: c.Liked, ReplyCount: c.ReplyCount,
+		Pinned: c.Pinned, Level: c.Level, VIP: c.VIP, IsAuthor: ownerMID > 0 && c.MID == ownerMID,
+		ReplyTo: c.ReplyTo, Segments: b.commentSegments(c.Segments),
 	}
 	for _, reply := range c.PreviewReplies {
 		item.Replies = append(item.Replies, CommentReply{
-			Author: reply.Author, Text: reply.Content, Images: b.commentImages(reply.Pictures),
+			ID: adaptID(reply.RPID), Author: reply.Author, Avatar: reply.Avatar, ReplyTo: reply.ReplyTo,
+			Text: reply.Content, TimeText: adaptTimeText(reply.Created), Location: reply.Location,
+			LikeCount: reply.Likes, Liked: reply.Liked, Images: b.commentImages(reply.Pictures),
+			Segments: b.commentSegments(reply.Segments),
 		})
 	}
 	return item
+}
+
+var biliSegmentKinds = map[bili.CommentSegmentKind]string{
+	bili.SegmentText: "text", bili.SegmentEmote: "emote", bili.SegmentMention: "mention",
+	bili.SegmentURL: "url", bili.SegmentSearch: "search",
+}
+
+// commentSegments is nil for plain text, so the wire omits it. An emote's
+// picture goes through the image proxy; a link keeps its own address.
+func (b *biliMode) commentSegments(in []bili.CommentSegment) []CommentSegment {
+	if !slices.ContainsFunc(in, func(s bili.CommentSegment) bool { return s.Kind != bili.SegmentText }) {
+		return nil
+	}
+	out := make([]CommentSegment, 0, len(in))
+	for _, s := range in {
+		seg := CommentSegment{Kind: biliSegmentKinds[s.Kind], Text: s.Text, URL: s.URL}
+		if s.Kind == bili.SegmentEmote {
+			seg.URL = b.e.ImageURL(ModeBili, s.URL)
+		}
+		out = append(out, seg)
+	}
+	return out
+}
+
+// CommentReplies pages the replies under root comment replyID; the cursor is
+// the 1-based page number.
+func (b *biliMode) CommentReplies(ctx context.Context, id, replyID, cursor string) (CommentPage, error) {
+	root, _ := strconv.ParseInt(replyID, 10, 64)
+	if root <= 0 {
+		return CommentPage{}, errBadRequest("replyId 无效")
+	}
+	aid, ownerMID, err := b.commentAID(ctx, id)
+	if err != nil {
+		return CommentPage{}, err
+	}
+	page := max(1, adaptAtoi(cursor))
+	p, err := b.service().Replies(ctx, aid, root, page)
+	if err != nil {
+		return CommentPage{}, err
+	}
+	out := CommentPage{Items: []Comment{}, HasMore: p.HasMore, CanPost: true, Total: p.Total}
+	if p.HasMore {
+		out.NextCursor = strconv.Itoa(page + 1)
+	}
+	for _, c := range p.Items {
+		out.Items = append(out.Items, b.comment(c, ownerMID))
+	}
+	return out, nil
+}
+
+func (b *biliMode) LikeComment(ctx context.Context, req CommentLikeRequest) error {
+	svc := b.service()
+	if !svc.LoggedIn() {
+		return ErrNeedLogin("登录哔哩哔哩后才能给评论点赞")
+	}
+	rpid, _ := strconv.ParseInt(req.CommentID, 10, 64)
+	if rpid <= 0 {
+		return errBadRequest("commentId 无效")
+	}
+	aid, _, err := b.commentAID(ctx, req.ID)
+	if err != nil {
+		return err
+	}
+	return svc.LikeComment(ctx, aid, rpid, req.Like)
+}
+
+func (b *biliMode) Emotes(ctx context.Context) ([]EmotePackage, error) {
+	pkgs, err := b.service().EmotePanel(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EmotePackage, 0, len(pkgs))
+	for _, p := range pkgs {
+		pkg := EmotePackage{ID: strconv.FormatInt(p.ID, 10), Title: p.Title, Icon: b.e.ImageURL(ModeBili, p.Icon), Text: p.Text}
+		for _, e := range p.Emotes {
+			em := Emote{Text: e.Text}
+			if e.URL != "" {
+				em.URL = b.e.ImageURL(ModeBili, e.URL)
+			}
+			pkg.Emotes = append(pkg.Emotes, em)
+		}
+		out = append(out, pkg)
+	}
+	return out, nil
 }
 
 // PostComment comments on the thread id shows; ReplyID is the thread's root
@@ -994,7 +1154,7 @@ func (b *biliMode) PostComment(ctx context.Context, req CommentPostRequest) (Com
 	if !svc.LoggedIn() {
 		return Comment{}, ErrNeedLogin("登录哔哩哔哩后才能发表评论")
 	}
-	aid, err := b.commentAID(ctx, req.ID)
+	aid, ownerMID, err := b.commentAID(ctx, req.ID)
 	if err != nil {
 		return Comment{}, err
 	}
@@ -1007,7 +1167,7 @@ func (b *biliMode) PostComment(ctx context.Context, req CommentPostRequest) (Com
 	if err != nil {
 		return Comment{}, err
 	}
-	return b.comment(c), nil
+	return b.comment(c, ownerMID), nil
 }
 
 func (b *biliMode) Search(ctx context.Context, q, cursor string) (SearchSection, error) {
@@ -1175,7 +1335,9 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 	}
 	wg.Wait()
 
-	s.ID, s.Title, s.Author, s.Cover = req.ID, d.Title, d.Owner.Name, b.e.ImageURL(ModeBili, bili.NormalizeImageURL(d.Cover))
+	s.ID, s.Title, s.Author, s.AuthorID = req.ID, d.Title, d.Owner.Name, adaptID(d.Owner.MID)
+	s.AuthorAvatar = b.e.ImageURL(ModeBili, bili.NormalizeImageURL(d.Owner.Avatar))
+	s.Cover = b.e.ImageURL(ModeBili, bili.NormalizeImageURL(d.Cover))
 	if len(d.Pages) > 1 {
 		s.Subtitle = pg.Part
 	}
@@ -1203,12 +1365,20 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 			b.rememberRef(ep.Ref, d.AID, pg.CID)
 		}
 	} else {
+		// The phone lists 选集 and 合集 side by side, so the inactive one comes along (#699).
+		if hasSeason && inSeason {
+			routes[0].Episodes = biliPartEpisodes(d)
+		} else if hasSeason {
+			routes[1].Episodes = biliSeasonEpisodes(d.Season)
+		}
 		s.Episodes, s.CurrentEpisodeIndex, s.Routes = episodes, cur, routes
 	}
 	s.Danmaku = DanmakuInfo{Supported: true, Mode: "vod", Endpoint: biliDanmakuEndpoint(d.BVID, part)}
 	s.Actions = PlayActions{
 		CanLike: true, Liked: rel.Liked, CanCollect: true, Collected: rel.Favorited,
-		CanFollow: d.Owner.MID > 0, Followed: follow, LikeCount: d.Stat.Like, CommentCount: d.Stat.Reply,
+		CanFollow: d.Owner.MID > 0, Followed: follow, Coined: rel.Coins > 0,
+		LikeCount: d.Stat.Like, CoinCount: d.Stat.Coin, FavoriteCount: d.Stat.Favorite, ShareCount: d.Stat.Share,
+		CommentCount: d.Stat.Reply,
 	}
 	return s, nil
 }
@@ -1614,9 +1784,13 @@ func (b *biliMode) Interact(ctx context.Context, in Interaction) (PlayActions, e
 	if err != nil {
 		return PlayActions{}, err
 	}
-	out := PlayActions{CanLike: true, CanCollect: true, CanFollow: mid > 0, LikeCount: d.Stat.Like, CommentCount: d.Stat.Reply}
+	out := PlayActions{
+		CanLike: true, CanCollect: true, CanFollow: mid > 0,
+		LikeCount: d.Stat.Like, CoinCount: d.Stat.Coin, FavoriteCount: d.Stat.Favorite, ShareCount: d.Stat.Share,
+		CommentCount: d.Stat.Reply,
+	}
 	if rel, err := svc.VideoRelation(ctx, t.bvid); err == nil {
-		out.Liked, out.Collected = rel.Liked, rel.Favorited
+		out.Liked, out.Collected, out.Coined = rel.Liked, rel.Favorited, rel.Coins > 0
 	}
 	if mid > 0 {
 		out.Followed, _ = svc.AuthorRelation(ctx, mid)

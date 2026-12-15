@@ -43,6 +43,7 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.RemoteKey
+import dev.margbug.mydouyin.tv.ui.phone.PhoneCreatorScreen
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
 import kotlinx.serialization.json.booleanOrNull
@@ -56,6 +57,22 @@ import kotlinx.serialization.json.jsonPrimitive
 fun CreatorScreen(vm: AppViewModel, blocked: Boolean) {
     val ui = vm.creator ?: return
     val isTv = LocalIsTv.current
+    if (!isTv) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (maxWidth < CompactTouchWidth) {
+                PhoneCreatorScreen(vm = vm, ui = ui, blocked = blocked)
+                return@BoxWithConstraints
+            }
+            WideCreatorScreen(vm = vm, ui = ui, blocked = blocked, isTv = false)
+        }
+        return
+    }
+    WideCreatorScreen(vm = vm, ui = ui, blocked = blocked, isTv = true)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WideCreatorScreen(vm: AppViewModel, ui: CreatorUi, blocked: Boolean, isTv: Boolean) {
     val key = vm.feedKey(ui.source, ui.channel)
     val state = vm.feeds[key] ?: FeedState(Load.Loading)
     val page = state.load.valueOrNull

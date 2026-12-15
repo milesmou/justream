@@ -68,6 +68,31 @@ type historyRemover interface {
 	RemoveHistory(id string) error
 }
 
+// commentReplier is an optional adapter capability for modes that page through
+// replies under a single comment thread (GET /modes/{mode}/comments?replyId=...).
+type commentReplier interface {
+	CommentReplies(ctx context.Context, id, replyID, cursor string) (CommentPage, error)
+}
+
+// commentLiker likes or unlikes a comment (POST /modes/{mode}/comments/like).
+type commentLiker interface {
+	LikeComment(ctx context.Context, req CommentLikeRequest) error
+}
+
+// accountSwitcher keeps several logins of a mode (/auth/{mode}/accounts);
+// a QR login while signed in adds one. Switching or removing the active one
+// changes the mode's session, as AuthUpdated tells the clients.
+type accountSwitcher interface {
+	Accounts(ctx context.Context) []SavedAccount
+	SwitchAccount(ctx context.Context, id string) error
+	RemoveAccount(ctx context.Context, id string) error
+}
+
+// emoteProvider lists the comment emote panel (GET /modes/{mode}/emotes).
+type emoteProvider interface {
+	Emotes(ctx context.Context) ([]EmotePackage, error)
+}
+
 // FeedQuery is GET /modes/{mode}/feed.
 type FeedQuery struct {
 	Channel string

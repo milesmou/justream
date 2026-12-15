@@ -1602,6 +1602,7 @@ func TestHGPlayerSeasonPreview(t *testing.T) {
 	if err := a.hg.hist.RecordProgress(hg.Series{ID: "b"}, hg.Episode{ID: "b2", Index: 2}, time.Second); err != nil {
 		t.Fatal(err)
 	}
+	a.hg.hist.FinishEpisodeAsync("b", hg.Episode{ID: "b2", Index: 2})
 	a.hgOpenPlayer(hg.Series{ID: "a", Title: "第一季"}, []hg.Episode{{ID: "a1", Index: 1}}, 0)
 	hp := a.hg.player
 	hp.showEpisodes()

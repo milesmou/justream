@@ -223,7 +223,7 @@ type liveService interface {
 	Search(ctx context.Context, keyword string, platform livepkg.Platform) ([]livepkg.SearchRoom, error)
 	ConnectDanmaku(ctx context.Context, platform livepkg.Platform, roomID string, onMsg func(livepkg.DanmakuMsg)) error
 	CanSendDanmaku(platform livepkg.Platform) bool
-	SendDanmaku(ctx context.Context, platform livepkg.Platform, roomID, text string) error
+	SendDanmaku(ctx context.Context, platform livepkg.Platform, roomID, text string) (livepkg.DanmakuMsg, error)
 }
 
 // liveApp holds all runtime state for MyLive (modeLive).
@@ -258,6 +258,7 @@ type liveApp struct {
 	danmakuOn              bool
 	dmSettingsOpen         bool
 	chatOpen               bool
+	dyChat                 *liveWebPage // the signed-in Douyin room page the last send opened
 	pipSlot                int          // the cell 小窗 plays, -1 for none
 	cells                  [4]*liveCell // Moving a room keeps its player and in-flight callbacks together.
 
@@ -514,6 +515,9 @@ func (a *app) ensureLive() *liveApp {
 		DouyinWSSign: func(ctx context.Context, _, _, stub string) (string, error) {
 			return a.signGuestLiveStub(ctx, stub)
 		},
+		DouyinChat: func(ctx context.Context, webRID, text string) (dy.LiveMessage, error) {
+			return a.liveSendDouyinChat(ctx, l, webRID, text)
+		},
 	}
 	newHub := a.newLiveHub
 	if newHub == nil {
@@ -652,6 +656,9 @@ func (a *app) liveClose() {
 		}
 		if a.ml.follows != nil {
 			_ = a.ml.follows.Save()
+		}
+		if a.ml.dyChat != nil {
+			a.ml.dyChat.closeWeb()
 		}
 	}
 	a.ml = nil

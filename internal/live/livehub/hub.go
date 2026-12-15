@@ -23,6 +23,10 @@ type BiliBatchChecker interface {
 
 type DouyinWSSigner func(ctx context.Context, realRoomID, userUniqueID, stub string) (string, error)
 
+// DouyinChatSender posts text to the Douyin room webRID as the signed-in user.
+// Douyin signs the request inside its own room page, so the app supplies it.
+type DouyinChatSender func(ctx context.Context, webRID, text string) (dy.LiveMessage, error)
+
 type Config struct {
 	HTTPClient   *http.Client
 	FollowsPath  string
@@ -31,6 +35,7 @@ type Config struct {
 	Bili         bili.Service
 	Douyin       *dy.Client
 	DouyinWSSign DouyinWSSigner
+	DouyinChat   DouyinChatSender
 }
 
 type Hub struct {
@@ -41,6 +46,7 @@ type Hub struct {
 	bili         bili.Service
 	dy           *dy.Client
 	douyinWSSign DouyinWSSigner
+	douyinChat   DouyinChatSender
 
 	providers map[live.Platform]live.Provider
 }
@@ -69,6 +75,7 @@ func New(cfg Config) (*Hub, error) {
 		bili:         cfg.Bili,
 		dy:           cfg.Douyin,
 		douyinWSSign: cfg.DouyinWSSign,
+		douyinChat:   cfg.DouyinChat,
 	}
 	h.providers = map[live.Platform]live.Provider{
 		live.PlatformHuya:   hyProv,
@@ -124,26 +131,63 @@ func (h *Hub) ConnectDanmaku(ctx context.Context, platform live.Platform, roomID
 	return pr.ConnectDanmaku(ctx, roomID, onMsg)
 }
 
+// CanSendDanmaku reports whether SendDanmaku can post to platform's rooms now:
+// Bilibili and Douyin while signed in. Huya and Douyu only receive.
 func (h *Hub) CanSendDanmaku(platform live.Platform) bool {
-	return platform == live.PlatformBili && h.bili != nil && h.bili.LoggedIn()
+	switch platform {
+	case live.PlatformBili:
+		return h.bili != nil && h.bili.LoggedIn()
+	case live.PlatformDouyin:
+		return h.douyinChat != nil && h.dy.SignedIn()
+	}
+	return false
 }
 
-func (h *Hub) SendDanmaku(ctx context.Context, platform live.Platform, roomID, text string) error {
-	if platform != live.PlatformBili || h.bili == nil {
-		return errors.New("livehub: direct danmaku sending is only supported on Bilibili")
+// SendDanmaku posts text to roomID and returns the message as the room will
+// show it. A non-empty ID is the one the room's own push carries for it.
+func (h *Hub) SendDanmaku(ctx context.Context, platform live.Platform, roomID, text string) (live.DanmakuMsg, error) {
+	roomID, text = strings.TrimSpace(roomID), strings.TrimSpace(text)
+	switch platform {
+	case live.PlatformBili:
+		if h.bili == nil {
+			break
+		}
+		if !h.bili.LoggedIn() {
+			return live.DanmakuMsg{}, errors.New("请先登录 B 站账号")
+		}
+		rid, err := strconv.ParseInt(roomID, 10, 64)
+		if err != nil || rid <= 0 {
+			return live.DanmakuMsg{}, errors.New("livehub: invalid Bilibili room ID")
+		}
+		info, err := h.bili.LiveRoomInfo(ctx, rid)
+		if err == nil && info.RoomID > 0 {
+			rid = info.RoomID
+		}
+		if err := h.bili.SendLiveDanmaku(ctx, rid, text); err != nil {
+			return live.DanmakuMsg{}, err
+		}
+		return live.DanmakuMsg{Platform: platform, Text: text, At: time.Now()}, nil
+	case live.PlatformDouyin:
+		if h.douyinChat == nil {
+			break
+		}
+		if !h.dy.SignedIn() {
+			return live.DanmakuMsg{}, errors.New("请先登录抖音账号")
+		}
+		if roomID == "" {
+			return live.DanmakuMsg{}, errors.New("livehub: missing Douyin room ID")
+		}
+		sent, err := h.douyinChat(ctx, roomID, text)
+		if err != nil {
+			return live.DanmakuMsg{}, err
+		}
+		msg := live.DanmakuMsg{Platform: platform, User: sent.User, Text: firstNonEmpty(sent.Text, text), At: time.Now()}
+		if sent.ID != 0 {
+			msg.ID = strconv.FormatUint(sent.ID, 10)
+		}
+		return msg, nil
 	}
-	if !h.bili.LoggedIn() {
-		return errors.New("请先登录 B 站账号")
-	}
-	rid, err := strconv.ParseInt(strings.TrimSpace(roomID), 10, 64)
-	if err != nil || rid <= 0 {
-		return errors.New("livehub: invalid Bilibili room ID")
-	}
-	info, err := h.bili.LiveRoomInfo(ctx, rid)
-	if err == nil && info.RoomID > 0 {
-		rid = info.RoomID
-	}
-	return h.bili.SendLiveDanmaku(ctx, rid, text)
+	return live.DanmakuMsg{}, fmt.Errorf("livehub: sending danmaku is not supported on %s", platform)
 }
 
 // CheckStatuses polls live status for channels in parallel: Bilibili numeric rooms
