@@ -25,7 +25,7 @@ func TestPipBoost(t *testing.T) {
 			if source == "主窗口" {
 				keys, other = main, pip
 			}
-			keys.KeyDown(ui.KeyRight)
+			keys.KeyDown(ui.KeyD)
 			keys.Frame()
 			other.Frame()
 			keys.Advance(350 * time.Millisecond)
@@ -41,7 +41,7 @@ func TestPipBoost(t *testing.T) {
 			if !pip.HasText("倍速：2.5x") || !pip.HasText(badge) {
 				t.Fatalf("held with controls visible: %q", pip.Texts())
 			}
-			keys.KeyUp(ui.KeyRight)
+			keys.KeyUp(ui.KeyD)
 			keys.Frame()
 			pip.Frame()
 			if !pip.HasText("倍速：1.25x") || pip.HasText(badge) || math.Float64frombits(a.speedBits.Load()) != 1.25 {

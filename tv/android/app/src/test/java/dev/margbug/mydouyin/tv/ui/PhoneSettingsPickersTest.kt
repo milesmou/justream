@@ -27,8 +27,6 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -113,7 +111,6 @@ class PhoneSettingsPickersTest {
         compose.onNodeWithText("海外代理（YouTube / TikTok）").assertDoesNotExist()
 
         pickOption("短视频偏好分辨率", listOf("4K", "2K", "1080P", "720P", "540P"), "1080P") { vm.settings.preferredQuality == "1080P" }
-        compose.onNodeWithText("TikTok 地区").assertDoesNotExist()
         pickOption("红果偏好分辨率", listOf("1080p", "720p", "540p", "480p", "360p"), "720p") { vm.settings.hongguoResolution == 720 }
         pickOption("B 站默认最高音质", listOf("最高（含杜比）", "无损（跳过杜比）", "高音质 192K", "标准 132K", "流畅 64K"), "无损（跳过杜比）") {
             vm.settings.biliAudioQuality == "flac"
@@ -180,6 +177,8 @@ class PhoneSettingsPickersTest {
         val vm = createReadyVm()
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         compose.runOnIdle { vm.showPage(Page.SETTINGS) }
+        compose.waitForIdle()
+        compose.onNodeWithText("更多设置").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertTrue(exists("外观与体验"))
         return vm

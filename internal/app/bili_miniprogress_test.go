@@ -50,6 +50,25 @@ func TestBiliMiniProgressWhenControlsHide(t *testing.T) {
 		shoot(t, tt, filepath.Join(dir, "bili-mini-progress.png"))
 	}
 
+	a.setFullScreen(true)
+	tt.Frame()
+	tt.Move(360, 320)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("播放时钟"); !ok {
+		t.Fatal("no fullscreen clock on pointer movement")
+	}
+	tt.Advance(controlsHideAfter + time.Second)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	for _, label := range []string{"进度", "迷你进度条", "播放时钟"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("%s still visible during idle fullscreen playback", label)
+		}
+	}
+	a.setFullScreen(false)
 	a.clear = true
 	tt.Frame()
 	if _, ok := tt.Find("迷你进度条"); ok {

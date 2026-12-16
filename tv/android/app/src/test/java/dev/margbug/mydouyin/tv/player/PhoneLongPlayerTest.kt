@@ -153,27 +153,23 @@ class PhoneLongPlayerTest {
     private fun session(source: Mode, id: String, vararg episodes: Episode, actions: PlayActions = PlayActions()) =
         PlaySession("s-$id", source, id, title = "标题-$id", author = "作者-$id", authorId = "u-$id", streamUrl = "", episodes = episodes.toList(), actions = actions)
 
-    @Test fun opensInPortraitAndOnlyTheFullscreenButtonTurnsALandscapeVideo() {
+    @Test fun landscapeVideoStartsFullscreenAndCanReturnToOverview() {
         open(session(Mode.BILI, "BV1"))
         render()
         compose.runOnIdle {
-            assertTrue(vm.remote is RemoteState.LongPlayer)
-            // No auto-landscape on entry: the activity keeps the orientation it had.
-            assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+            assertTrue(fills.value)
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
         }
+        compose.onNodeWithTag(OVERVIEW_TAG).assertDoesNotExist()
+        compose.onNodeWithContentDescription("退出全屏").performClick()
         compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
         compose.onNodeWithContentDescription("全屏").performClick()
-        compose.runOnIdle {
-            assertEquals(true, vm.playback.manualLandscape)
-            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
-            assertFalse("a landscape video turns the phone instead of filling in place", fills.value)
-        }
+        compose.runOnIdle { assertEquals(true, vm.playback.manualLandscape) }
     }
 
-    @Test fun verticalVideoFillsTheScreenInPlaceAndBackLeavesFullscreenFirst() {
+    @Test fun verticalVideoStartsFullscreenAndBackReturnsToBrowse() {
         open(session(Mode.BILI, "BVv"), VideoSize(720, 1280))
         render()
-        compose.onNodeWithContentDescription("全屏").performClick()
         compose.runOnIdle {
             assertTrue(fills.value)
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
@@ -182,7 +178,7 @@ class PhoneLongPlayerTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.runOnIdle {
             assertFalse(fills.value)
-            assertTrue("back leaves fullscreen before it closes the player", vm.remote is RemoteState.LongPlayer)
+            assertTrue(vm.remote is RemoteState.Browse)
         }
     }
 
@@ -196,6 +192,7 @@ class PhoneLongPlayerTest {
 
         open(session(Mode.YOUTUBE, "v-youtube"))
         render()
+        compose.onNodeWithContentDescription("退出全屏").performClick()
         for (source in listOf(Mode.YOUTUBE, Mode.RENREN)) {
             if (source != Mode.YOUTUBE) compose.runOnIdle { open(session(source, "v-${source.id}")) }
             compose.onNodeWithText("评论").performClick()
@@ -207,6 +204,7 @@ class PhoneLongPlayerTest {
     @Test fun overviewFollowsTheSite() {
         open(session(Mode.BILI, "BV1", actions = PlayActions(canFollow = true, canLike = true)))
         render()
+        compose.onNodeWithContentDescription("退出全屏").performClick()
         waitFor { compose.onAllNodes(hasText("321")).fetchSemanticsNodes().isNotEmpty() }
         listOf("+ 关注", "8万粉丝", "三连", "点赞").forEach { compose.onNodeWithText(it, substring = true).assertExists() }
         compose.onNodeWithTag(OVERVIEW_TAG).performScrollToNode(hasText("相关视频甲"))
@@ -232,6 +230,7 @@ class PhoneLongPlayerTest {
         vm.updateSettings { it.copy(danmakuEnabled = false) }
         open(live, live = true)
         render()
+        compose.onNodeWithContentDescription("退出全屏").performClick()
         listOf("单屏", "1+2", "2×2", "刷新重连").forEach { compose.onNodeWithText(it).assertExists() }
         compose.runOnIdle { vm.playback.onLiveFrame("s-live", listOf(DanmakuItem(text = "主播好", user = "路人", badge = "粉丝团"))) }
         compose.onNodeWithText("弹幕").performClick()

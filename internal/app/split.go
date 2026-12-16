@@ -22,6 +22,7 @@ import (
 // a video (#341). 抖音 and TikTok share a.pages, a.paused and the live room,
 // which isShortVideo ties to a.mode, so they play in the main pane only.
 type splitState struct {
+	arrows    arrowSeek
 	on        bool
 	side      appMode // the mode beside the main pane; modeNone while nothing is. Set with setSide
 	sideMuted bool    // the side pane's 静音; the main pane's is a.muted

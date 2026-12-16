@@ -219,8 +219,8 @@ internal fun touchPlayerOrientation(
 
 /**
  * Drives the activity's orientation while a touch player shows and gives the user's base back when
- * it leaves. With [autoLandscape] a landscape video turns the phone on entry (the short feed); the
- * phone long player passes false, opening in portrait and turning only for its fullscreen button
+ * it leaves. Fullscreen video can rotate phones automatically unless an explicit orientation
+ * preference or a manual fullscreen action overrides it
  * ([PlaybackController.manualLandscape]).
  */
 @Composable
@@ -306,8 +306,6 @@ internal fun TouchPlayerHeader(
         }
     }
 }
-
-internal const val SHORT_SEEK_STEP_SEC = 10
 
 internal fun shortSeekTarget(positionMs: Long, durationMs: Long, deltaSec: Int): Long =
     (positionMs + deltaSec * 1000L).coerceIn(0L, durationMs.coerceAtLeast(0L))

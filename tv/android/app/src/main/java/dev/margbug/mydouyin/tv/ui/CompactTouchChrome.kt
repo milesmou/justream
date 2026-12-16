@@ -13,7 +13,7 @@ internal val CompactTouchWidth = 600.dp
 /** Material compact-height breakpoint: below it a window is a phone in landscape. */
 private val CompactTouchHeight = 480.dp
 
-/** Touch form factor. A phone stays [Phone] in landscape; only a tablet gets the sidebar shell. */
+/** Touch form factor. A phone keeps its compact detail screens even with a landscape rail. */
 enum class TouchLayout { Phone, Tablet }
 
 /**
@@ -25,6 +25,9 @@ internal fun touchLayoutFor(width: Dp, height: Dp): TouchLayout =
 
 /** The touch form factor of the whole window, provided by [AppRoot] above every layer and overlay. */
 val LocalTouchLayout = compositionLocalOf { TouchLayout.Phone }
+
+/** Navigation follows available width independently of the phone/tablet detail layout. */
+internal val LocalTouchRail = compositionLocalOf { false }
 
 /** True on a touch phone (portrait or landscape): `!isTv && LocalTouchLayout == Phone`. */
 internal val LocalCompactTouch = staticCompositionLocalOf { false }

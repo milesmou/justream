@@ -206,7 +206,7 @@ internal fun phoneLongStageHeight(width: Dp, screenHeight: Dp, videoAspect: Floa
 internal fun phoneLongFullscreenRotates(videoAspect: Float, smallestWidthDp: Int): Boolean =
     videoAspect > 1.05f && smallestWidthDp in 1..599
 
-/** A phone held landscape is always fullscreen; a tablet only when asked. */
+/** A landscape phone stays fullscreen until it turns back to portrait. */
 internal fun phoneLongIsFullscreen(inPlace: Boolean, landscape: Boolean, tablet: Boolean): Boolean =
     inPlace || landscape && !tablet
 
@@ -265,9 +265,7 @@ private enum class MeterKind { BRIGHTNESS, VOLUME }
 // ---------------------------------------------------------------- screen
 
 /**
- * The phone and tablet long-video player (iOS `LongPlayerViewController`): a dark video stage on
- * top, opening in portrait, over a 简介 / 评论 (or live 弹幕) pager in the app's own light or dark
- * theme. Fullscreen turns the phone for landscape video and fills the screen in place otherwise.
+ * Videos open fullscreen. Leaving fullscreen keeps playback above the overview and comments.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -283,11 +281,11 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     val haptics = rememberPhoneHaptics()
     val appDark = vm.themeMode.isDark(isSystemInDarkTheme())
 
-    TouchPlayerOrientation(pb, autoLandscape = false, orientationPref = vm.touchOrientation)
 
     val tablet = config.smallestScreenWidthDp >= 600
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var inPlaceFullscreen by rememberSaveable { mutableStateOf(false) }
+    var inPlaceFullscreen by rememberSaveable { mutableStateOf(true) }
+    TouchPlayerOrientation(pb, autoLandscape = inPlaceFullscreen, orientationPref = vm.touchOrientation)
     val fullscreen = phoneLongIsFullscreen(inPlaceFullscreen, landscape, tablet)
     LaunchedEffect(inPlaceFullscreen) { fills.value = inPlaceFullscreen }
     DisposableEffect(activity, fullscreen, appDark) {
@@ -358,12 +356,12 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
 
     // The detail carries what the play session does not: description, tags, related, the author's profile.
     val card = vm.currentPlayerCard()
-    var detail by remember(session?.source, session?.id) { mutableStateOf<Detail?>(null) }
+    val detailState = remember(session?.source, session?.id) { mutableStateOf<Detail?>(null) }
     LaunchedEffect(session?.source, session?.id) {
         val c = vm.client ?: return@LaunchedEffect
         if (session == null || session.isLive) return@LaunchedEffect
         val target = card?.takeIf { it.source == session.source && it.id == session.id } ?: return@LaunchedEffect
-        detail = try {
+        detailState.value = try {
             withContext(Dispatchers.IO) { c.detail(target) }
         } catch (e: CancellationException) {
             throw e
@@ -372,6 +370,8 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
         }
     }
 
+    // Observe the result here so the nested player panel receives updates after the initial frame.
+    val detail = detailState.value
     val core = vm.client
     val commentTarget = session?.takeIf(::phoneLongCommentsEnabled)?.let { commentTargetFor(it) }
     val comments = remember(commentTarget, core) {
@@ -392,7 +392,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
         inPlaceFullscreen = false
         if (landscape && !tablet) pb.manualLandscape = false
     }
-    BackHandler(enabled = fullscreen && sheet == null) { exitFullscreen() }
+    BackHandler(enabled = fullscreen && sheet == null && !lock.locked) { close() }
 
     if (pip?.inPip == true) {
         Box(Modifier.fillMaxSize().background(Color.Black)) { TouchPlayerSurface(pb, Modifier.fillMaxSize()) }
@@ -477,7 +477,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                             showGridToggle = gridSupported,
                             grid = pool.mode,
                             showPip = pip?.supported == true && !grid && session != null,
-                            onBack = { if (fullscreen) exitFullscreen() else close() },
+                            onBack = ::close,
                             onGrid = { setGrid(LiveGridMode.entries[(pool.mode.ordinal + 1) % LiveGridMode.entries.size]) },
                             onPip = { if (pip?.enter() != true) vm.showToast("当前设备暂不支持画中画") },
                             onMore = { sheet = LongSheet.More },
@@ -863,7 +863,7 @@ private fun StageTopBar(
             .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StageIconButton(PhoneIcons.ArrowLeft, if (fullscreen) "退出全屏" else "返回", onBack)
+        StageIconButton(PhoneIcons.ArrowLeft, "返回", onBack)
         val title = session?.title ?: card?.title.orEmpty()
         PhoneText(
             title, Modifier.weight(1f).padding(horizontal = 4.dp),

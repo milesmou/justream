@@ -2316,6 +2316,9 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 			(inlineDM && (c.Focused(bp.dmInputBox) || bp.dmSending)) ||
 			overBar || overOverlay ||
 			bp.sponsor.menuOpen || bp.sponsor.hovered || bp.accel.menuOpen
+		if (theater || full) && (bw == nil && a.indicator.fresh || bw != nil && bw.indicator.fresh) {
+			bp.hud.activeAt = c.Now()
+		}
 		wantControls, hideIn := bp.hud.want(now, px, py, over, pinned)
 		if bw == nil {
 			a.clearStage = true
@@ -2414,7 +2417,7 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 		}
 
 		a.biliControls(c, bp, at, dur, bounds.W, alpha, wantControls, inlineDM)
-		if !clear && bp.pl.vp != nil { // 清屏 shows no bars (#330)
+		if !(theater || full) && !clear && bp.pl.vp != nil { // 清屏 shows no bars (#330)
 			a.miniProgress(c, "bili-mini-progress", bp.currentPos, dur, !bp.paused, alpha, pal.accent)
 		}
 	})
@@ -2487,6 +2490,7 @@ func (a *app) biliStageTopOverlay(c *ui.Context, bp *biliPlayer, alpha float32, 
 	if bw == nil {
 		padL, padR = a.windowButtonsInset(c, 16)
 	}
+	padR = stageClock(c, padR, alpha)
 	row := ui.Row(c.Key("bili-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
 		AlignItems(ui.Center).Opacity(alpha).
 		Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)

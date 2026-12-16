@@ -2,7 +2,6 @@ package app
 
 import (
 	"log"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -434,18 +433,9 @@ func (a *app) splitWindowView(c *ui.Context) {
 				a.redraw()
 			})
 			if !sp.live && sp.seek != nil {
-				c.OnShortcut(0, ui.KeyLeft, func() {
-					sp.seek(max(0, sp.at-5*time.Second))
-					a.redraw()
-				})
-				c.OnShortcut(0, ui.KeyRight, func() {
-					target := sp.at + 5*time.Second
-					if sp.dur > 0 {
-						target = min(sp.dur, target)
-					}
-					sp.seek(target)
-					a.redraw()
-				})
+				for key, dir := range map[ui.Key]int{ui.KeyLeft: -1, ui.KeyRight: 1} {
+					c.OnShortcut(0, key, func() { a.split.arrows.press(c, key, dir, false, arrowTimeline{sp.vp, sp.at, sp.dur}) })
+				}
 			}
 			if sp.step != nil {
 				c.OnShortcut(0, ui.KeyPageUp, func() {
@@ -464,9 +454,22 @@ func (a *app) splitWindowView(c *ui.Context) {
 		}
 	}
 
+	if h := &a.split.arrows; h.owner != nil {
+		if textFocused || book || picking || !playing || sp.live || sp.seek == nil {
+			*h = arrowSeek{}
+		} else if offset := h.update(c, arrowTimeline{sp.vp, sp.at, sp.dur}); offset != 0 {
+			target := max(0, sp.at+offset)
+			if sp.dur > 0 {
+				target = min(target, sp.dur)
+			}
+			sp.seek(target)
+			a.redraw()
+		}
+	}
 	w, _ := a.sideRoom(c)
 	root.Children(func() {
 		a.sidePane(c, sp, playing, w)
+		a.split.arrows.draw(c)
 	})
 
 	if a.split.search {

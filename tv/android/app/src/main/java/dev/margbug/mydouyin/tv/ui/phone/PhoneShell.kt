@@ -96,7 +96,7 @@ internal val PhoneDockBottomClearance = 104.dp
 internal enum class ShellTab(val label: String, val icon: ImageVector) {
     DISCOVER("发现", PhoneIcons.Discover),
     SEARCH("搜索", PhoneIcons.Search),
-    LIBRARY("片库", PhoneIcons.Library),
+    LIBRARY("续看", PhoneIcons.Library),
     SETTINGS("设置", PhoneIcons.Settings),
 }
 

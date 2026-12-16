@@ -44,6 +44,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.withFrameNanos
@@ -99,12 +100,9 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneAccountSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneSheetHost
 import dev.margbug.mydouyin.tv.ui.phone.PhoneBrowseScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneDockBottomClearance
-import dev.margbug.mydouyin.tv.ui.phone.EmbeddedPhoneShortFeed
-import dev.margbug.mydouyin.tv.ui.phone.PhoneLibraryScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneLoginSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneRemoteSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneModeDeckSheet
-import dev.margbug.mydouyin.tv.ui.phone.PhoneSearchScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneShell
 import dev.margbug.mydouyin.tv.ui.phone.TabletSidebarShell
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
@@ -132,10 +130,12 @@ fun AppRoot(vm: AppViewModel, onExit: () -> Unit = vm::exitForSleep) {
         BoxWithConstraints(Modifier.fillMaxSize().background(TvColors.ground)) {
             val touchLayout = touchLayoutFor(maxWidth, maxHeight)
             val compactTouch = !isTv && touchLayout == TouchLayout.Phone
+            val touchRail = !isTv && maxWidth >= CompactTouchWidth
             CompositionLocalProvider(
                 LocalImageLoader provides vm.imageLoader,
                 LocalCoverUrl provides vm::coverUrl,
                 LocalTouchLayout provides touchLayout,
+                LocalTouchRail provides touchRail,
                 LocalCompactTouch provides compactTouch,
             ) {
                 when (val core = vm.core) {
@@ -149,7 +149,7 @@ fun AppRoot(vm: AppViewModel, onExit: () -> Unit = vm::exitForSleep) {
                     is CoreUi.Crashed -> CoreProblem("内核上次启动时崩溃了", core.report, vm::startCore, log = true)
                     CoreUi.Ready -> ReadyRoot(vm, onExit)
                 }
-                val overDock = compactTouch && vm.remote is RemoteState.Browse && !(vm.immersiveBrowseChrome && vm.page == Page.FEED)
+                val overDock = compactTouch && !touchRail && vm.remote is RemoteState.Browse && !(vm.immersiveBrowseChrome && vm.page == Page.FEED)
                 ToastHost(
                     vm.toast,
                     Modifier.align(Alignment.BottomCenter).then(if (isTv) Modifier else Modifier.safeDrawingPadding()),
@@ -308,9 +308,12 @@ private fun BrowseLayout(vm: AppViewModel, railFocus: FocusRequester, contentFoc
         onEnter = { if (blocked) cancelFocusChange() }
     }.focusGroup()
     if (!LocalIsTv.current) {
-        when (LocalTouchLayout.current) {
-            TouchLayout.Phone -> PhoneShell(vm) { ContentPane(vm) }
-            TouchLayout.Tablet -> TabletSidebarShell(vm) { ContentPane(vm) }
+        // Keep the same scroll states and sheet owners when rotation changes navigation.
+        val pane = remember(vm) { movableContentOf { ContentPane(vm) } }
+        if (LocalTouchRail.current) {
+            TabletSidebarShell(vm, rail = { Rail(vm, railFocus, contentFocus) }, content = pane)
+        } else {
+            PhoneShell(vm, content = pane)
         }
         return
     }
@@ -362,14 +365,9 @@ private fun BrowseLayout(vm: AppViewModel, railFocus: FocusRequester, contentFoc
 @Composable
 private fun ContentPane(vm: AppViewModel) {
     val feedHolder = rememberSaveableStateHolder()
-    // Phones and tablets never fall back to the TV panes.
-    if (!LocalIsTv.current) when (vm.page) {
-        Page.FEED -> return feedHolder.SaveableStateProvider("${vm.mode.id}/${vm.channelId}") {
-            PhoneBrowseScreen(vm, embeddedShortFeed = { mode, cards -> EmbeddedPhoneShortFeed(vm, mode, cards) })
-        }
-        Page.SEARCH -> return PhoneSearchScreen(vm)
-        Page.HISTORY -> return PhoneLibraryScreen(vm)
-        else -> Unit
+    // Touch navigation wraps the shared channel grids.
+    if (!LocalIsTv.current && vm.page == Page.FEED) {
+        return feedHolder.SaveableStateProvider("${vm.mode.id}/${vm.channelId}") { PhoneBrowseScreen(vm) }
     }
     when (vm.page) {
         Page.SEARCH -> SearchPane(vm)
@@ -455,16 +453,15 @@ private fun modeStatusText(info: ModeInfo): String = when {
 
 @Composable
 private fun ModePickerOverlay(vm: AppViewModel) {
-    // Phones and tablets (either orientation) get the mode deck sheet; only TV keeps the focus grid.
-    if (!LocalIsTv.current) {
+    if (!LocalIsTv.current && !LocalTouchRail.current) {
         PhoneModeDeckSheet(vm) { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         return
     }
-    WideModePickerOverlay(vm, true)
+    TvModePickerOverlay(vm)
 }
 
 @Composable
-private fun WideModePickerOverlay(vm: AppViewModel, isTv: Boolean) {
+private fun TvModePickerOverlay(vm: AppViewModel) {
     val inputMode = LocalInputModeManager.current.inputMode
     val modes = modePickerVisibleModes(vm.hiddenModes, vm.modes)
     val requesters = remember(modes) { modes.associateWith { FocusRequester() } }
@@ -473,7 +470,7 @@ private fun WideModePickerOverlay(vm: AppViewModel, isTv: Boolean) {
     val fallbackFocus = modes.firstOrNull()?.let { requesters[it] }
     OverlayFrame(TvColors.ground.copy(alpha = if (TvColors.isDark) 0.90f else 0.95f), { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }) {
         BoxWithConstraints(contentAlignment = Alignment.Center) {
-            val padH = if (isTv) 8.dp else 4.dp
+            val padH = 8.dp
             val rows = modePickerRows(modes, maxWidth - padH * 2)
             Column(
                 modifier = Modifier
@@ -557,7 +554,7 @@ private fun WideModePickerOverlay(vm: AppViewModel, isTv: Boolean) {
             }
         }
     }
-    if (isTv || inputMode == InputMode.Keyboard) LaunchedEffect(targetMode, inputMode) {
+    if (LocalIsTv.current) LaunchedEffect(targetMode, inputMode) {
         if (targetFocus != null) {
             repeat(3) {
                 withFrameNanos { }

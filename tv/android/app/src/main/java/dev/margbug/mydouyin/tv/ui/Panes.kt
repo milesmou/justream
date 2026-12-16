@@ -36,9 +36,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -64,8 +61,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -94,9 +89,11 @@ import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.player.DANMAKU_LINES
 import dev.margbug.mydouyin.tv.player.danmakuLinesLabel
 import dev.margbug.mydouyin.tv.ui.phone.PhoneCompanionScreen
+import dev.margbug.mydouyin.tv.ui.phone.CardMenuTarget
 import dev.margbug.mydouyin.tv.ui.phone.PhoneLibraryScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneSearchScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneSettingsScreen
+import dev.margbug.mydouyin.tv.ui.phone.phoneListBottomPadding
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
@@ -108,7 +105,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SearchPane(vm: AppViewModel) {
     if (!LocalIsTv.current) {
-        if (LocalCompactTouch.current) PhoneSearchScreen(vm) else TouchSearchPane(vm)
+        PhoneSearchScreen(vm)
         return
     }
     val s = vm.search
@@ -248,16 +245,17 @@ internal fun searchGridColumns(availableWidth: Dp, isTv: Boolean, aspect: Aspect
 internal fun nearRowEnd(lastVisible: Int?, total: Int): Boolean =
     lastVisible != null && total > 0 && lastVisible >= total - 3
 
-private fun SearchSection.renderAsGrid(singleMode: Boolean): Boolean =
+internal fun SearchSection.renderAsGrid(singleMode: Boolean): Boolean =
     singleMode && kind != "user" && kind != "live"
 
-private fun LazyListScope.searchResultItems(
+internal fun LazyListScope.searchResultItems(
     vm: AppViewModel,
     submission: SearchSubmission,
     result: SearchResponse,
     availableWidth: Dp,
     isTv: Boolean,
     gridInset: Dp = 4.dp,
+    onLong: ((CardMenuTarget) -> Unit)? = null,
 ) {
     val scope = submission.mode?.let { vm.modeInfo(it).label } ?: "所有来源"
     val singleMode = submission.mode != null
@@ -325,7 +323,7 @@ private fun LazyListScope.searchResultItems(
                             compactRow = list,
                             modifier = Modifier.weight(1f),
                             onClick = { vm.openCard(card, section.items, qKey) },
-                            onLongClick = { vm.openCardMenu(card, focusKey, section.items, qKey) },
+                            onLongClick = { onLong?.invoke(CardMenuTarget(card, section.items, qKey)) ?: vm.openCardMenu(card, focusKey, section.items, qKey) },
                             onFocused = {
                                 vm.onCardFocused(card, focusKey, section.items, qKey)
                                 if (isTv && section.nextCursor.isNotEmpty() && nearGridEnd(flatIndex, section.items.size, columns)) {
@@ -354,7 +352,7 @@ private fun LazyListScope.searchResultItems(
             }
         } else {
             item(key = "sec-row:$secKey") {
-                SearchHorizontalRow(vm, submission.query, section, loadingMore, isTv)
+                SearchHorizontalRow(vm, submission.query, section, loadingMore, isTv, onLong)
             }
         }
         if (section.error.isNotEmpty()) {
@@ -398,6 +396,7 @@ private fun SearchHorizontalRow(
     section: SearchSection,
     loadingMore: Boolean,
     isTv: Boolean,
+    onLong: ((CardMenuTarget) -> Unit)?,
 ) {
     val rowState = rememberLazyListState()
     val qKey = searchQueueFeedKey(query, section.sectionKey)
@@ -431,7 +430,7 @@ private fun SearchHorizontalRow(
                     card = card,
                     aspect = aspect,
                     onClick = { vm.openCard(card, section.items, qKey) },
-                    onLongClick = { vm.openCardMenu(card, focusKey, section.items, qKey) },
+                    onLongClick = { onLong?.invoke(CardMenuTarget(card, section.items, qKey)) ?: vm.openCardMenu(card, focusKey, section.items, qKey) },
                     width = if (aspect == Aspect.LANDSCAPE) 160.dp else 104.dp,
                     onFocused = {
                         vm.onCardFocused(card, focusKey, section.items, qKey)
@@ -497,175 +496,60 @@ private fun UserCardView(card: MediaCard, onClick: () -> Unit, onFocused: (() ->
 }
 
 
-@Composable
-private fun TouchSearchPane(vm: AppViewModel) {
-    val state = vm.search
-    val locked = state.lockedMode
-    val lockedInfo = locked?.let { vm.modeInfo(it) }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
-    val fieldFocus = remember { FocusRequester() }
-    var fieldFocused by remember { mutableStateOf(false) }
-    val accent = LocalAccent.current
-    BackHandler(enabled = locked != null) { vm.exitModeSearch() }
-    LaunchedEffect(locked) {
-        if (locked != null) {
-            withFrameNanos { }
-            runCatching { fieldFocus.requestFocus() }
-        }
-    }
-    fun submit(word: String, allSources: Boolean = false) {
-        if (word.isBlank()) return
-        if (word != state.text) vm.setSearchText(word)
-        vm.submitSearch(word, allSources)
-        keyboard?.hide()
-        focus.clearFocus()
-    }
-    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(if (fieldFocused) TvColors.surfaceHigh else TvColors.surface, RoundedCornerShape(12.dp))
-                .border(TvDims.focusBorder, if (fieldFocused) TvColors.focusRing else Color.Transparent, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (lockedInfo != null && !LocalCompactTouch.current) {
-                PillButton("返回", { vm.exitModeSearch() }, leading = "‹")
-            }
-            BasicTextField(
-                value = state.text,
-                onValueChange = vm::setSearchText,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .focusRequester(fieldFocus)
-                    .onFocusChanged { fieldFocused = it.isFocused },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = TvColors.text),
-                cursorBrush = SolidColor(accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit(state.text) }),
-                decorationBox = { field ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (state.text.isEmpty()) {
-                            Text(
-                                if (lockedInfo != null) "搜索 ${lockedInfo.label}…" else "搜索视频、剧集或作者",
-                                color = TvColors.textDim,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        }
-                        field()
-                    }
-                },
-            )
-            if (state.text.isNotEmpty()) PillButton("清空", vm::clearInput)
-            PillButton("搜索", { submit(state.text) }, selected = true)
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val listWidth = maxWidth
-            val gridInset = if (LocalCompactTouch.current) 0.dp else 4.dp
-            val listState = rememberLazyListState()
-            val submission = state.submission
-            val ready = submission?.load?.valueOrNull
-            val primaryGridSection = remember(submission?.mode, ready) {
-                if (submission?.mode == null) null
-                else ready?.sections?.lastOrNull { it.renderAsGrid(singleMode = true) && it.nextCursor.isNotEmpty() }
-            }
-            if (primaryGridSection != null) {
-                LaunchedEffect(listState, primaryGridSection.sectionKey, primaryGridSection.nextCursor, primaryGridSection.items.size) {
-                    snapshotFlow {
-                        val layout = listState.layoutInfo
-                        val total = layout.totalItemsCount
-                        val last = layout.visibleItemsInfo.lastOrNull()?.index
-                        last != null && total > 0 && last >= total - 3
-                    }.collect { nearEnd ->
-                        if (nearEnd) vm.loadMoreSearch(primaryGridSection)
-                    }
-                }
-            }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                if (state.text.isBlank()) {
-                    if (state.suggest.recent.isNotEmpty()) item {
-                        SearchWords("最近搜索", state.suggest.recent, ::submit)
-                        PillButton("清空最近搜索", { vm.deleteRecent("") })
-                    }
-                    if (state.suggest.hot.isNotEmpty()) item { SearchWords("热搜", state.suggest.hot, ::submit) }
-                } else if (state.suggest.suggestions.isNotEmpty()) {
-                    item { SearchWords("猜你想搜", state.suggest.suggestions, ::submit) }
-                }
-                val query = state.text.trim().ifEmpty { submission?.query.orEmpty() }
-                if (locked == null && query.isNotEmpty()) item { SearchScopeButton(query, submission, ::submit) }
-                if (submission != null) when (val result = submission.load) {
-                    Load.Loading -> item { StatusMessage("正在搜索「${submission.query}」…") }
-                    is Load.Failed -> item { ErrorPane(vm, result.error, retry = vm::retrySearch) }
-                    is Load.Ready -> searchResultItems(vm, submission, result.value, listWidth, isTv = false, gridInset = gridInset)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchWords(title: String, words: List<String>, search: (String) -> Unit) {
-    Text(title, style = MaterialTheme.typography.titleSmall, color = TvColors.textDim)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-        items(words.distinct(), key = { it }) { word -> PillButton(word, { search(word) }) }
-    }
-}
-
 // ------------------------------------------------------------------ history
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HistoryPane(vm: AppViewModel) {
-    if (LocalCompactTouch.current) {
+    if (!LocalIsTv.current) {
         PhoneLibraryScreen(vm)
         return
     }
-    val isTv = LocalIsTv.current
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("继续观看 · 七端同步", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
             Spacer(Modifier.width(16.dp))
-            if (isTv) KeyHint("长按 OK", "删除记录")
-            else Text("长按删除", style = MaterialTheme.typography.labelSmall, color = TvColors.textDim)
+            KeyHint("长按 OK", "删除记录")
         }
-        when (val h = vm.history) {
-            Load.Loading -> StatusMessage("加载中…")
-            is Load.Failed -> ErrorPane(vm, h.error, retry = vm::refreshHistory)
-            is Load.Ready -> if (h.value.isEmpty()) {
-                StatusMessage("还没有观看记录")
-            } else {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val columns = if (isTv) 4 else tabletColumns(maxWidth - 12.dp, cardWidth(Aspect.LANDSCAPE), 16.dp)
-                    CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
-                        LazyVerticalGrid(
-                            GridCells.Fixed(columns),
-                            Modifier.fillMaxSize().focusRestorer(),
-                            contentPadding = PaddingValues(top = 16.dp, bottom = if (isTv) 120.dp else 20.dp, start = 6.dp, end = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
-                        ) {
-                            itemsIndexed(h.value, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
-                                val focusKey = "history/${card.source.id}/${card.id}/$i"
-                                MediaCardView(
-                                    card.copy(badge = card.badge.ifEmpty { vm.modeInfo(card.source).label }),
-                                    Aspect.LANDSCAPE,
-                                    width = null,
-                                    onClick = { vm.openCard(card) },
-                                    onLongClick = { vm.openCardMenu(card, focusKey, h.value, null) },
-                                    onFocused = { vm.onCardFocused(card, focusKey, h.value, null) },
-                                    restoreFocus = vm.restoreFocusKey == focusKey || (i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
-                                    onRestored = { vm.restoreFocusKey = null },
-                                )
-                            }
+        HistoryGrid(vm)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun HistoryGrid(vm: AppViewModel, onLong: ((MediaCard, List<MediaCard>) -> Unit)? = null) {
+    val isTv = LocalIsTv.current
+    when (val h = vm.history) {
+        Load.Loading -> StatusMessage("加载中…")
+        is Load.Failed -> ErrorPane(vm, h.error, retry = vm::refreshHistory)
+        is Load.Ready -> if (h.value.isEmpty()) {
+            StatusMessage("还没有观看记录")
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val columns = if (isTv) 4 else touchGridColumns(maxWidth - 12.dp, Aspect.LANDSCAPE, 16.dp)
+                CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
+                    LazyVerticalGrid(
+                        GridCells.Fixed(columns),
+                        Modifier.fillMaxSize().focusRestorer(),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = if (isTv) 120.dp else phoneListBottomPadding(), start = 6.dp, end = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        itemsIndexed(h.value, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
+                            val focusKey = "history/${card.source.id}/${card.id}/$i"
+                            MediaCardView(
+                                card.copy(badge = card.badge.ifEmpty { vm.modeInfo(card.source).label }),
+                                Aspect.LANDSCAPE,
+                                width = null,
+                                onClick = { vm.openCard(card) },
+                                onLongClick = {
+                                    if (onLong != null) onLong(card, h.value)
+                                    else vm.openCardMenu(card, focusKey, h.value, null)
+                                },
+                                onFocused = { vm.onCardFocused(card, focusKey, h.value, null) },
+                                restoreFocus = vm.restoreFocusKey == focusKey || (i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
+                                onRestored = { vm.restoreFocusKey = null },
+                            )
                         }
                     }
                 }
@@ -758,9 +642,18 @@ internal fun nextDefaultMode(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsPane(vm: AppViewModel) {
-    // Phones and tablets get the touch settings; only TV renders the pane below.
-    if (!LocalIsTv.current) {
-        PhoneSettingsScreen(vm)
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    if (!LocalIsTv.current && advanced) {
+        BackHandler { advanced = false }
+        Column(Modifier.fillMaxSize()) {
+            PillButton(
+                "返回设置",
+                { advanced = false },
+                Modifier.padding(horizontal = if (LocalTouchRail.current) 0.dp else 12.dp, vertical = 8.dp),
+                leading = "‹",
+            )
+            Box(Modifier.weight(1f)) { PhoneSettingsScreen(vm) }
+        }
         return
     }
     val s = vm.settings
@@ -772,7 +665,11 @@ fun SettingsPane(vm: AppViewModel) {
     val selectedTabFocus = tabRequesters.getValue(category)
     fun set(t: (TvSettings) -> TvSettings) = vm.updateSettings(t)
 
-    if (isTv) LaunchedEffect(vm.pendingSettingsCategoryFocus) {
+    LaunchedEffect(vm.pendingSettingsCategoryFocus) {
+        if (!isTv) {
+            vm.pendingSettingsCategoryFocus = null
+            return@LaunchedEffect
+        }
         val target = vm.pendingSettingsCategoryFocus ?: return@LaunchedEffect
         repeat(3) {
             withFrameNanos { }
@@ -785,12 +682,15 @@ fun SettingsPane(vm: AppViewModel) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(top = 8.dp, end = if (isTv) 120.dp else 0.dp),
+        Modifier.fillMaxSize().padding(horizontal = if (isTv || LocalTouchRail.current) 0.dp else 12.dp).padding(top = 8.dp, end = if (isTv) 120.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("设置", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (isTv) "设置" else "系统设置", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
+            if (!isTv) PillButton("更多设置", { advanced = true })
+        }
         LazyRow(
-            modifier = Modifier.fillMaxWidth().focusRestorer(selectedTabFocus),
+            modifier = Modifier.fillMaxWidth().then(if (isTv) Modifier.focusRestorer(selectedTabFocus) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(vertical = 6.dp, horizontal = 6.dp),
         ) {
@@ -816,7 +716,7 @@ fun SettingsPane(vm: AppViewModel) {
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth().focusRestorer(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = if (isTv) 120.dp else 20.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = if (isTv) 120.dp else phoneListBottomPadding()),
                 ) {
                     when (category) {
                         SettingsCategory.GENERAL -> generalSettingsItems(vm, s, hidden, isTv, ::set)

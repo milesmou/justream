@@ -2065,7 +2065,7 @@ func (a *app) liveCellPane(c *ui.Context, l *liveApp, slotIdx int) {
 				// The window's buttons sit over the cells at its top corners.
 				padL, padR := a.windowButtonsInset(c, 8)
 				atLeft := slotIdx == 0 || isMax
-				atRight := isMax || vis == 1 || l.layout == liveLayout2x1 && slotIdx == 0 || l.layout != liveLayout2x1 && slotIdx == 1
+				atRight := l.upperRightCell(slotIdx)
 				head.Padding(0, onOff(atRight, padR, 8), 0, onOff(atLeft, padL, 8))
 			}
 			head.HandleInput(func(ev ui.InputEvent) bool {
@@ -2089,6 +2089,11 @@ func (a *app) liveCellPane(c *ui.Context, l *liveApp, slotIdx int) {
 			a.liveCellStage(c, l, cell, paneKey)
 		}
 	})
+}
+
+func (l *liveApp) upperRightCell(slotIdx int) bool {
+	return l.maximizedSlot == slotIdx || l.layout.visibleCount() == 1 ||
+		l.layout == liveLayout2x1 && slotIdx == 0 || l.layout != liveLayout2x1 && slotIdx == 1
 }
 
 func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey string) {
@@ -2286,13 +2291,18 @@ func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey s
 		// it never permanently eats vertical video space, and stays pinned
 		// when hovering near the top edge or while a menu is open.
 		if inFullScreen && (alpha > 0.01 || wantControls) {
-			head := ui.Row(c.Key(paneKey+"-head")).Absolute().Top(0).Left(0).Right(0).Height(40).PaddingX(12).Gap(6).
+			// Only the upper-right cell owns the wall clock in a multi-room grid.
+			right := float32(12)
+			if l.upperRightCell(slotIdx) {
+				right = stageClock(c, right, alpha)
+			}
+			head := ui.Row(c.Key(paneKey+"-head")).Absolute().Top(0).Left(0).Right(0).Height(40).Padding(0, right, 0, 12).Gap(6).
 				AlignItems(ui.Center).Opacity(alpha).Gradient(ui.RGBA(0, 0, 0, 0.72), ui.RGBA(0, 0, 0, 0), 180)
 			if !wantControls {
 				head.PassThrough()
 			}
 			head.Children(func() {
-				a.liveCellHeaderContent(c, l, slotIdx, paneKey, true, head.Bounds().W)
+				a.liveCellHeaderContent(c, l, slotIdx, paneKey, true, head.Bounds().W-(right-12))
 			})
 		}
 

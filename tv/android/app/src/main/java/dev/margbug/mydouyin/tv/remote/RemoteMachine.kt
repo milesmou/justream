@@ -119,7 +119,7 @@ sealed interface Effect {
 data class Transition(val state: RemoteState, val effects: List<Effect> = emptyList(), val consumed: Boolean = true)
 
 object RemoteMachine {
-    const val SEEK_STEP_SEC = 10
+    const val SEEK_STEP_SEC = 5
     const val SKIP_STEP_SEC = 30
 
     fun onKey(state: RemoteState, input: KeyInput): Transition = when (state) {
@@ -376,7 +376,7 @@ object RemoteMachine {
     private fun baseOf(state: RemoteState): RemoteState =
         if (state is RemoteState.Modal) baseOf(state.returnTo) else state
 
-    /** Seek grows from 10 s taps to 30 s and then 60 s steps the longer ←/→ is held. */
+    /** Seek grows from 5 s taps to 30 s and then 60 s steps the longer ←/→ is held. */
     fun seekStep(repeat: Int): Int = when {
         repeat < 10 -> SEEK_STEP_SEC
         repeat < 30 -> 30

@@ -158,12 +158,12 @@ func TestPipSpeedPlayers(t *testing.T) {
 				}
 			}
 			checkRate(1.75)
-			pt.KeyDown(ui.KeyRight)
+			pt.KeyDown(ui.KeyD)
 			pt.Frame()
 			pt.Advance(350 * time.Millisecond)
 			pt.Frame()
 			checkRate(2)
-			pt.KeyUp(ui.KeyRight)
+			pt.KeyUp(ui.KeyD)
 			pt.Frame()
 			checkRate(1.75)
 		})

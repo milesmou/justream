@@ -3,6 +3,8 @@ package app
 // enTextJuStream keeps JuStream's local wording and channel choices while the
 // upstream tables stay split by domain.
 var enTextJuStream = map[string]string{
+	"%+d秒":    "%+d s",
+	"播放时钟":    "Local time",
 	"此平台已不支持": "This platform is no longer supported",
 	"已在下载列表中": "Already in Downloads",
 	"已在下载队列中": "Already in the download queue",

@@ -513,51 +513,51 @@ type app struct {
 	dmSprites      dmSpriteCache           // cached GPU canvases for flying bullet comments
 	dmSettingsOpen bool                    // the bar's danmaku style popover
 
-	quality        string  // the definition chosen, "" or "智能" for Douyin's pick
-	liveQuality    string  // the live room definition chosen, "" or "智能" for live default
-	ytQuality      int     // MyYouTube's 固定画质: the height each video starts at, 0 for 自动 (#128)
-	ytTheater      bool    // MyYouTube opens videos in 剧场, as its 剧场 button last left it (#130)
-	volume         float64 // 0 to 1
-	muted          bool
-	clear          bool    // 清屏: the video alone, without its text, rail or bullet comments
+	quality         string  // the definition chosen, "" or "智能" for Douyin's pick
+	liveQuality     string  // the live room definition chosen, "" or "智能" for live default
+	ytQuality       int     // MyYouTube's 固定画质: the height each video starts at, 0 for 自动 (#128)
+	ytTheater       bool    // MyYouTube opens videos in 剧场, as its 剧场 button last left it (#130)
+	volume          float64 // 0 to 1
+	muted           bool
+	clear           bool    // 清屏: the video alone, without its text, rail or bullet comments
 	keepOverlay     bool    // 沉浸播放 off: Douyin's bar, caption and rail stay while it plays (#143)
 	revealOnSwitch  bool    // 切换视频时显示文案: in 沉浸播放 a switch shows the caption and bar until they idle out again (#765)
 	keepIdleCaption bool    // 空闲时保留标题: in 沉浸播放 keep a single unshaded author + title line after controls hide (#795)
-	dockLabels     bool    // 侧栏显示文字: the dock's names stay under its icons (#151)
-	theater        bool    // 网页全屏: the video fills the window, the dock and bars away
-	theaterPrev    bool    // theater as it was when full screen came on, which leaving it by toggle restores (#24)
-	winFS          bool    // window full-screen state when win is nil (tests)
-	topLeftEnd     float32 // the top bar's left group's right edge, as laid out last (searchField)
-	topRightX      float32 // the top-right buttons' left edge, as laid out last
-	accountRect    ui.Rect // the account card's box as laid out last, which the pointer may cross into from the picture (orbit.go)
-	accountMute    bool    // a press put the account card away until the pointer leaves the picture
-	mineFrom       []*page // the pages 我的 was opened over, which its back button returns to
-	autoTheater    bool    // 网页全屏 came on as the window shrank, and goes as it grows (syncMinSize)
-	wasSmall       bool    // the window was smaller than the regular layout needs, as last laid out
-	lastMinW       int     // last modeMinSize width seen by syncMinSize
-	regularSize    [2]int  // the window's size as the regular layout last had it
-	minSize        [2]int  // the least size last given the window
-	barMoreOpen    bool    // the bar's menus
-	qualityOpen    bool
-	speedOpen      bool
-	volumeOpen     bool
-	chaptersOpen   bool
-	chaptersReveal bool
-	scaleOpen      bool
-	dyScale        dyScaleMode
-	zoomState      dyZoomState
-	volumeRect     ui.Rect      // the volume slider's box as laid out last, so the speaker and it hover as one
-	volumeHeld     bool         // the volume slider pressed: it stays open while the drag strays
-	pip            *mygo.Window // 小窗, which shows the current video over other windows
-	pipOn          bool
-	pipPress       pipPress
-	pipUnpinned    bool      // false keeps 小窗 pinned over other windows by default (#531)
-	pipRatio       float64   // the width/height 小窗 was last shaped to (fitPip), 0 for none yet
-	pipShape       string    // 小窗方向, a pipShapes value: "" follows the picture (#371)
-	pipNavAt       time.Time // 小窗's last wheel or ↑/↓ step (pipStep)
-	stealth        stealth   // 隐身模式 (#370)
-	alwaysOnTop    bool      // 窗口置顶: session-only, resets to false on restart
-	seeThrough     float64   // how see-through the pinned window and 小窗 are, 0 (opaque) to maxSeeThrough (#15)
+	dockLabels      bool    // 侧栏显示文字: the dock's names stay under its icons (#151)
+	theater         bool    // 网页全屏: the video fills the window, the dock and bars away
+	theaterPrev     bool    // theater as it was when full screen came on, which leaving it by toggle restores (#24)
+	winFS           bool    // window full-screen state when win is nil (tests)
+	topLeftEnd      float32 // the top bar's left group's right edge, as laid out last (searchField)
+	topRightX       float32 // the top-right buttons' left edge, as laid out last
+	accountRect     ui.Rect // the account card's box as laid out last, which the pointer may cross into from the picture (orbit.go)
+	accountMute     bool    // a press put the account card away until the pointer leaves the picture
+	mineFrom        []*page // the pages 我的 was opened over, which its back button returns to
+	autoTheater     bool    // 网页全屏 came on as the window shrank, and goes as it grows (syncMinSize)
+	wasSmall        bool    // the window was smaller than the regular layout needs, as last laid out
+	lastMinW        int     // last modeMinSize width seen by syncMinSize
+	regularSize     [2]int  // the window's size as the regular layout last had it
+	minSize         [2]int  // the least size last given the window
+	barMoreOpen     bool    // the bar's menus
+	qualityOpen     bool
+	speedOpen       bool
+	volumeOpen      bool
+	chaptersOpen    bool
+	chaptersReveal  bool
+	scaleOpen       bool
+	dyScale         dyScaleMode
+	zoomState       dyZoomState
+	volumeRect      ui.Rect      // the volume slider's box as laid out last, so the speaker and it hover as one
+	volumeHeld      bool         // the volume slider pressed: it stays open while the drag strays
+	pip             *mygo.Window // 小窗, which shows the current video over other windows
+	pipOn           bool
+	pipPress        pipPress
+	pipUnpinned     bool      // false keeps 小窗 pinned over other windows by default (#531)
+	pipRatio        float64   // the width/height 小窗 was last shaped to (fitPip), 0 for none yet
+	pipShape        string    // 小窗方向, a pipShapes value: "" follows the picture (#371)
+	pipNavAt        time.Time // 小窗's last wheel or ↑/↓ step (pipStep)
+	stealth         stealth   // 隐身模式 (#370)
+	alwaysOnTop     bool      // 窗口置顶: session-only, resets to false on restart
+	seeThrough      float64   // how see-through the pinned window and 小窗 are, 0 (opaque) to maxSeeThrough (#15)
 	// minimizeToTray hides the window in the tray as it is minimized, and
 	// trayKeepsPlaying keeps what plays playing there (#362).
 	// alwaysShowTray keeps the system tray icon resident from launch (#503).
@@ -5531,6 +5531,10 @@ func (a *app) advanceAfterFrame(p *page, s *slot) {
 		}
 		a.lastNav = time.Time{}
 		a.step(d)
+		// A fullscreen auto-advance must not wake the controls, even with 切换视频时显示文案.
+		if a.theater || a.fullScreen() {
+			a.stageHUD.wake = false
+		}
 	})
 }
 

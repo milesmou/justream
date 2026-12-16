@@ -1853,6 +1853,9 @@ func (a *app) rrStage(c *ui.Context, r *rrApp, rp *rrPlayer, attachFooter bool) 
 		overOverlay := over && !a.clear && rp.hud.overlayHovered
 		pinned := rp.paused || rp.dragging || rp.errMsg != "" ||
 			rp.skip.open || rp.qualityOpen || rp.speedOpen || rp.volumeOpen || rp.subtitleOpen || rp.dmSettingsOpen || overBar || overOverlay
+		if (a.theater || a.fullScreen()) && a.indicator.fresh {
+			rp.hud.activeAt = c.Now()
+		}
 		wantControls, hideIn := rp.hud.want(now, px, py, over, pinned)
 		a.clearStage = true
 		if hideIn > 0 {
@@ -1920,7 +1923,7 @@ func (a *app) rrStage(c *ui.Context, r *rrApp, rp *rrPlayer, attachFooter bool) 
 		}
 
 		a.rrControls(c, r, rp, at, dur, bounds.W, alpha, wantControls)
-		if !a.clear && rp.pl.vp != nil {
+		if !(a.theater || a.fullScreen()) && !a.clear && rp.pl.vp != nil {
 			a.miniProgress(c, "rr-mini-progress", rp.at, dur, !rp.paused, alpha, pal.accent)
 		}
 	})
@@ -1931,6 +1934,7 @@ func (a *app) rrStageTopOverlay(c *ui.Context, r *rrApp, rp *rrPlayer, alpha flo
 		return false
 	}
 	padL, padR := a.windowButtonsInset(c, 16)
+	padR = stageClock(c, padR, alpha)
 	row := ui.Row(c.Key("rr-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
 		AlignItems(ui.Center).Opacity(alpha).
 		Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)

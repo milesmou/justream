@@ -2705,6 +2705,9 @@ func (a *app) pluginStage(c *ui.Context, p *pluginApp, pl *pluginPlayer, attachF
 		overOverlay := over && !a.clear && pl.hud.overlayHovered
 		pinned := pl.paused || pl.dragging || pl.errMsg != "" || isAudioStage ||
 			pl.skip.open || pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.subtitleOpen || pl.dmSettingsOpen || overBar || overOverlay
+		if (a.theater || a.fullScreen()) && a.indicator.fresh {
+			pl.hud.activeAt = c.Now()
+		}
 		wantControls, hideIn := pl.hud.want(now, px, py, over, pinned)
 		a.clearStage = true
 		if hideIn > 0 {
@@ -2777,7 +2780,7 @@ func (a *app) pluginStage(c *ui.Context, p *pluginApp, pl *pluginPlayer, attachF
 		}
 
 		a.pluginControls(c, p, pl, pl.currentPos(), dur, bounds.W, alpha, wantControls)
-		if !a.clear && pl.pl.vp != nil {
+		if !(a.theater || a.fullScreen()) && !a.clear && pl.pl.vp != nil {
 			a.miniProgress(c, prefix+"-mini-progress", pl.at, dur, !pl.paused, alpha, pal.accent)
 		}
 	})
@@ -2892,6 +2895,7 @@ func (a *app) pluginStageTopOverlay(c *ui.Context, p *pluginApp, pl *pluginPlaye
 	}
 	prefix := "pl-" + p.id
 	padL, padR := a.windowButtonsInset(c, 16)
+	padR = stageClock(c, padR, alpha)
 	row := ui.Row(c.Key(prefix+"-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
 		AlignItems(ui.Center).Opacity(alpha).
 		Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)

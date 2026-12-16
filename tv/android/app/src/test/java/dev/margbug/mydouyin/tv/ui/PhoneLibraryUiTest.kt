@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import dev.margbug.mydouyin.tv.core.CoreEvent
 import dev.margbug.mydouyin.tv.core.CoreJson
@@ -80,7 +81,7 @@ class PhoneLibraryUiTest {
         val vm = core.readyVm(Mode.BILI)
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         core.await { vm.channels is Load.Ready }
-        compose.onAllNodesWithText("片库").onFirst().performClick()
+        compose.onAllNodesWithText("续看").onFirst().performClick()
         compose.waitForIdle()
         return vm
     }
@@ -111,7 +112,7 @@ class PhoneLibraryUiTest {
     @Test
     fun downloadsTabGroupsJobsAndFollowsDownloadEvents() {
         val vm = openLibrary()
-        compose.onNodeWithText("离线下载").performClick()
+        compose.onNodeWithText("离线下载").performScrollTo().performClick()
         core.await { vm.downloads.items.size == 2 }
         compose.onNodeWithText("正在下载 · 1 个").assertIsDisplayed()
         compose.onNodeWithText("已下载 · 1 个 · 共 3.0 MB").assertIsDisplayed()
@@ -134,7 +135,7 @@ class PhoneLibraryUiTest {
     @Test
     fun addWebdavSourceSendsItsCredentials() {
         openLibrary()
-        compose.onNodeWithText("影视源").performClick()
+        compose.onNodeWithText("影视源").performScrollTo().performClick()
         compose.onNodeWithText("+ 添加订阅/网盘").performClick()
         compose.onNodeWithText("WebDAV 网盘").performClick()
         val fields = compose.onAllNodes(hasSetTextAction())

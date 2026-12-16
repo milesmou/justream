@@ -232,10 +232,15 @@ class MainActivity : ComponentActivity() {
     /** Every key passes the remote state machine first; what it does not consume goes to Compose focus. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
-        if (!isTv && event.action == KeyEvent.ACTION_DOWN && isTvPromotionKey(code)) {
+        if (!isTv && event.action == KeyEvent.ACTION_DOWN && isTvPromotionKey(code, touchscreen)) {
             isTv = true
         }
-        if (!isTv && (code == KeyEvent.KEYCODE_BACK || vm.page == Page.SEARCH && event.isPrintingKey)) {
+        // Let Compose handle field editing, focus traversal and activation on touch devices.
+        // Player keys still use the shared seek/transport state machine.
+        if (!isTv && (code == KeyEvent.KEYCODE_BACK ||
+                vm.remote !is RemoteState.LongPlayer && vm.remote !is RemoteState.ShortFeed &&
+                (event.isPrintingKey || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER))) {
             return super.dispatchKeyEvent(event)
         }
         val key = remoteKeyOf(code) ?: return super.dispatchKeyEvent(event)
@@ -441,7 +446,7 @@ internal fun shouldRestoreTouchMode(hasTouchscreen: Boolean, action: Int, source
             tool == MotionEvent.TOOL_TYPE_FINGER || tool == MotionEvent.TOOL_TYPE_STYLUS)
 
 /** Hardware remote / D-pad keys that promote an undetected AOSP TV box into TV focus mode. */
-internal fun isTvPromotionKey(code: Int): Boolean = when (code) {
+internal fun isTvPromotionKey(code: Int, touchscreen: Boolean = false): Boolean = !touchscreen && when (code) {
     KeyEvent.KEYCODE_DPAD_UP,
     KeyEvent.KEYCODE_DPAD_DOWN,
     KeyEvent.KEYCODE_DPAD_LEFT,

@@ -43,6 +43,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -108,7 +109,7 @@ fun Rail(vm: AppViewModel, requester: FocusRequester, content: FocusRequester) {
             .then(interaction),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val scrollWholeRail = !isTv
+        val scrollWholeRail = !isTv && LocalConfiguration.current.screenHeightDp < 400
         val scroll = if (scrollWholeRail) Modifier.verticalScroll(rememberScrollState()) else Modifier
         Column(Modifier.width(TvDims.railWidth).fillMaxHeight().then(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RailItem(
@@ -201,7 +202,7 @@ private fun RailItem(
         focusScale = 1.0f,
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = if (icon == null) 44.dp else 54.dp)
+            Modifier.fillMaxWidth().heightIn(min = if (icon != null) 54.dp else if (isTv) 44.dp else 48.dp)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,

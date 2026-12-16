@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
@@ -209,7 +210,7 @@ class TvSingleModeSearchAndContextMenuTest {
         val section = vm.search.submission?.load?.valueOrNull?.sections?.first()
         assertEquals("page2", section?.nextCursor)
         assertEquals("one", section?.items?.single()?.id)
-        composeRule.onNodeWithText("去抖音验证").performClick()
+        composeRule.onNodeWithText("去抖音验证").performScrollTo().performClick()
         composeRule.runOnIdle {
             assertEquals(Mode.DOUYIN, vm.webLogin?.site?.mode)
             val target = android.net.Uri.parse(requireNotNull(vm.webLogin).startUrl)
@@ -217,7 +218,7 @@ class TvSingleModeSearchAndContextMenuTest {
             assertEquals(listOf("search", "分页"), target.pathSegments)
             vm.closeWebLogin()
         }
-        composeRule.onNodeWithText("重试加载").performClick()
+        composeRule.onNodeWithText("重试加载").performScrollTo().performClick()
         composeRule.waitUntil(5_000) {
             ShadowLooper.idleMainLooper()
             vm.search.submission?.load?.valueOrNull?.sections?.first()?.items?.size == 2

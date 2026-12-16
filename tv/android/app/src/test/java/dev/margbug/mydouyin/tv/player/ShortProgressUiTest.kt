@@ -301,7 +301,8 @@ class ShortProgressUiTest {
             if (tv) vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
         }
         if (!tv) {
-            // The phone long player keeps its chapters in the 简介 tab, the playing one marked.
+            // Leave fullscreen to see the chapters in the overview.
+            composeRule.onNodeWithContentDescription("退出全屏").performClick()
             composeRule.onNodeWithText("00:45/03:00").assertIsDisplayed()
             composeRule.onNode(hasText("正文") and hasClickAction()).assertIsDisplayed().assertIsSelected()
             composeRule.onNode(hasText("尾声") and hasClickAction()).performClick()
@@ -604,7 +605,7 @@ class ShortProgressUiTest {
             }
         }
 
-        // 1. Stage progress stays visible, but the info panel follows the action dock.
+        // 1. Stage progress appears on input, but the info panel follows the action dock.
         composeRule.runOnIdle {
             attachPlayer(vm.playback, fakePlayer.asExoPlayer())
             vm.intent(UiIntent.PlayShort)
@@ -629,14 +630,46 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
 
+        val clock = composeRule.onNode(SemanticsMatcher("HH:mm") { node ->
+            node.config.getOrElseNullable(SemanticsProperties.Text) { null }
+                ?.any { it.text.matches(Regex("[0-2][0-9]:[0-5][0-9]")) } == true
+        })
+        fun assertHidden() {
+            composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
+            clock.assertDoesNotExist()
+        }
+        // Let the controls time out during playback. A seek must wake them again.
+        val listener = PlaybackController::class.java.getDeclaredField("listener").apply { isAccessible = true }
+            .get(vm.playback) as Player.Listener
+        composeRule.runOnIdle { listener.onIsPlayingChanged(true) }
+        composeRule.waitForIdle()
+        assertTrue(vm.playback.isPlaying)
+        composeRule.mainClock.advanceTimeBy(4_500)
+        assertHidden()
+
+        // Automatic transitions can replace the session directly, or stop playback while buffering.
+        fun nextItem(id: String, buffering: Boolean) {
+            composeRule.runOnIdle {
+                if (buffering) vm.playback.prepareSwitch()
+                vm.playback.applyOpenedState(dy.copy(sessionId = id), PlayRequest(Mode.DOUYIN, dy.id), startAtSec = 60)
+            }
+            assertHidden()
+            composeRule.runOnIdle { listener.onIsPlayingChanged(true) }
+            assertHidden()
+        }
+        nextItem("seamless", buffering = false)
+        nextItem("buffered", buffering = true)
+
         // Remote seeks preview without moving the player until release.
         composeRule.runOnIdle {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN))
         }
-        composeRule.onNodeWithText("+10s → 01:10").assertExists()
+        composeRule.onNodeWithContentDescription("播放进度").assertExists()
+        clock.assertExists()
+        composeRule.onNodeWithText("+5s → 01:05").assertExists()
         composeRule.runOnIdle {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
-            assertEquals(70_000L, fakePlayer.seeks.last())
+            assertEquals(65_000L, fakePlayer.seeks.last())
             vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.DOWN))
             vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.UP))
             assertEquals(60_000L, fakePlayer.seeks.last())
@@ -660,15 +693,15 @@ class ShortProgressUiTest {
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.onNodeWithText("进度 01:00 / 05:00").assertExists()
         composeRule.onNodeWithText("01:00 / 05:00").assertExists()
-        composeRule.onNode(hasText("» 快进 10s") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("» 快进 5s") and hasClickAction()).performClick()
         composeRule.waitForIdle()
 
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
-        assertEquals(70_000L, fakePlayer.seeks.last())
-        composeRule.onNodeWithText("01:10 / 05:00").assertExists()
-        composeRule.onNodeWithText("进度 01:10 / 05:00").assertExists()
+        assertEquals(65_000L, fakePlayer.seeks.last())
+        composeRule.onNodeWithText("01:05 / 05:00").assertExists()
+        composeRule.onNodeWithText("进度 01:05 / 05:00").assertExists()
 
-        composeRule.onNode(hasText("« 快退 10s") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("« 快退 5s") and hasClickAction()).performClick()
         composeRule.waitForIdle()
 
         assertEquals(60_000L, fakePlayer.seeks.last())
@@ -700,10 +733,10 @@ class ShortProgressUiTest {
         composeRule.onNodeWithText("02:30 / 10:00").assertExists()
         composeRule.onNodeWithText("清屏").assertDoesNotExist()
         composeRule.onNodeWithText("显示信息").assertDoesNotExist()
-        composeRule.onNode(hasText("» 快进 10s") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("» 快进 5s") and hasClickAction()).performClick()
         composeRule.waitForIdle()
-        assertEquals(160_000L, fakePlayer.seeks.last())
-        composeRule.onNodeWithText("02:40 / 10:00").assertExists()
+        assertEquals(155_000L, fakePlayer.seeks.last())
+        composeRule.onNodeWithText("02:35 / 10:00").assertExists()
 
         composeRule.onNode(hasText("倍速 1.0×", substring = true) and hasClickAction()).performClick()
         composeRule.onNodeWithText("1.75×").performClick()
@@ -736,7 +769,7 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
-        composeRule.onNode(hasText("» 快进 10s") and hasClickAction()).assertDoesNotExist()
-        composeRule.onNode(hasText("« 快退 10s") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("» 快进 5s") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("« 快退 5s") and hasClickAction()).assertDoesNotExist()
     }
 }

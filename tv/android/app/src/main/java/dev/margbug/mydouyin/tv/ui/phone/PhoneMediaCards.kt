@@ -568,9 +568,10 @@ internal fun CinematicHeroCarousel(
 ) {
     if (items.isEmpty()) return
     val tokens = MyDouyinColors.current
-    val pager = rememberPagerState { items.size }
     val haptics = rememberPhoneHaptics()
     BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Keep the page count and key provider in the same subcomposition during refresh.
+        val pager = rememberPagerState { items.size }
         val height = if (maxWidth >= 700.dp) 420.dp else (maxWidth * 0.84f).coerceIn(300.dp, 360.dp)
         HorizontalPager(pager, Modifier.fillMaxWidth().height(height), key = { "${items[it].source.id}:${items[it].id}" }) { page ->
             val card = items[page]

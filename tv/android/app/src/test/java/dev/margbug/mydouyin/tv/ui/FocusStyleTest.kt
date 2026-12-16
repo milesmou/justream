@@ -153,6 +153,7 @@ class FocusStyleTest {
             KeyEvent.KEYCODE_CHANNEL_DOWN,
         )) {
             assertTrue("expected keyCode $code to promote TV mode", isTvPromotionKey(code))
+            assertFalse("a keyboard must not change touch layout", isTvPromotionKey(code, touchscreen = true))
         }
         for (code in listOf(
             KeyEvent.KEYCODE_BACK,

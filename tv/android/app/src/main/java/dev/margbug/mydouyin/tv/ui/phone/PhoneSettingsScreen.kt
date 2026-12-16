@@ -216,7 +216,7 @@ private fun settingsSubpageFor(category: SettingsCategory): SettingsSubpage? = w
 @Composable
 internal fun PhoneSettingsScreen(vm: AppViewModel) {
     val context = LocalContext.current
-    var subpage by rememberSaveable { mutableStateOf(settingsSubpageFor(vm.settingsCategory)) }
+    var subpage by rememberSaveable { mutableStateOf<SettingsSubpage?>(null) }
     var picker by remember { mutableStateOf<SettingsPicker?>(null) }
     val listState = rememberLazyListState()
     val maintenance = remember { SettingsMaintenance(context.applicationContext) }

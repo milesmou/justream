@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,14 +45,17 @@ import dev.margbug.mydouyin.tv.core.DownloadItem
 import dev.margbug.mydouyin.tv.core.ErrorAction
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import dev.margbug.mydouyin.tv.ui.HistoryGrid
+import dev.margbug.mydouyin.tv.ui.PillButton
+import dev.margbug.mydouyin.tv.ui.SystemInputField
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.Cover
 import dev.margbug.mydouyin.tv.ui.cardMeta
-import dev.margbug.mydouyin.tv.ui.ErrorPane
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
 import dev.margbug.mydouyin.tv.ui.ModeIcon
-import dev.margbug.mydouyin.tv.ui.StatusMessage
 import dev.margbug.mydouyin.tv.ui.collectKey
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
@@ -61,9 +63,7 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneCard
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneHairlineDivider
 import dev.margbug.mydouyin.tv.ui.designsystem.PhonePrimaryButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhonePullToRefreshBox
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSearchBar
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSecondaryButton
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSegmentedControl
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
@@ -192,20 +192,17 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
             Modifier.fillMaxWidth().background(tokens.canvas).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PhoneText("片库", style = PhoneTypography.pageTitle.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-                Row(
-                    Modifier.clip(CircleShape).background(tokens.surfaceElevated).padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(tokens.positive))
-                    PhoneText("七端同步", style = PhoneTypography.meta.copy(fontWeight = FontWeight.Medium), color = tokens.textSecondary, maxLines = 1)
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("继续观看", style = MaterialTheme.typography.headlineSmall, color = tokens.textPrimary)
+                SystemInputField(query, { query = it }, "搜索片库", Modifier.weight(1f))
+                if (query.isNotEmpty()) PillButton("清空", { query = "" })
             }
-            PhoneSearchBar(query, { query = it }, placeholder = "搜索片库：片名、作者、来源", modifier = Modifier.fillMaxWidth())
             if (trimmed.isEmpty()) {
-                PhoneSegmentedControl(PhoneLibraryTab.entries, selectedTab, { it.label }, { selectedTab = it }, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PhoneLibraryTab.entries.forEach { tab ->
+                        PillButton(if (tab == PhoneLibraryTab.HISTORY) "观看记录" else tab.label, { selectedTab = tab }, selected = tab == selectedTab)
+                    }
+                }
             }
         }
         PhoneHairlineDivider(Modifier)
@@ -231,7 +228,7 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
                     trimmed.isNotEmpty() -> LibrarySearchResults(vm, shelves, trimmed, contentWidth, bottom, onLong, { deleting = it }) {
                         if (!exportDownload(context, it)) vm.showToast("文件已不在本机")
                     }
-                    selectedTab == PhoneLibraryTab.HISTORY -> LibraryHistoryTab(vm, bottom, onLong)
+                    selectedTab == PhoneLibraryTab.HISTORY -> HistoryGrid(vm, onLong)
                     selectedTab == PhoneLibraryTab.SOURCES -> PhoneSourcesList(vm, inBrowse = false, bottomPadding = bottom)
                     selectedTab == PhoneLibraryTab.DOWNLOADS -> LibraryList(bottom) {
                         val groups = downloadGroups(vm.downloads.items)
@@ -394,28 +391,6 @@ private fun LazyListScope.historyRows(vm: AppViewModel, cards: List<MediaCard>, 
     itemsIndexed(cards, key = { i, c -> "h:${c.source.id}:${c.id}:$i" }) { _, card ->
         Box(Modifier.padding(horizontal = 16.dp)) {
             LibraryHistoryRow(vm, card, onClick = { vm.openCard(card) }, onLongClick = { onLong(card, cards) })
-        }
-    }
-}
-
-@Composable
-private fun LibraryHistoryTab(vm: AppViewModel, bottom: Dp, onLong: (MediaCard, List<MediaCard>) -> Unit) {
-    val tokens = MyDouyinColors.current
-    when (val h = vm.history) {
-        Load.Loading -> StatusMessage("加载中…")
-        is Load.Failed -> ErrorPane(vm, h.error, retry = vm::refreshHistory)
-        is Load.Ready -> LibraryList(bottom) {
-            if (h.value.isEmpty()) {
-                item(key = "history-empty") { LibraryEmpty("暂无观看记录", "在发现页播放视频、阅读小说或听书后，进度会自动同步到这里") }
-                return@LibraryList
-            }
-            item(key = "history-meta") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    PhoneText("共 ${h.value.size} 条记录", style = PhoneTypography.meta, color = tokens.textTertiary)
-                    PhoneText("长按卡片可删除", style = PhoneTypography.meta, color = tokens.textTertiary)
-                }
-            }
-            historyRows(vm, h.value, onLong)
         }
     }
 }

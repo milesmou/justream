@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -115,13 +117,8 @@ class CompactTouchLayoutAndGridTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = requireNotNull(request.requestUrl)
                 val body = when (url.encodedPath) {
-                    // On a phone or tablet Hongguo's 推荐 is the embedded 刷剧 swipe feed (iOS `.dramaFeed`), so the
-                    // plain poster grid these tests measure opens on 追剧; TV keeps 推荐 as a grid.
-                    "/api/v1/modes/hongguo/channels" -> if (isTv) {
+                    "/api/v1/modes/hongguo/channels" ->
                         """{"channels":[{"id":"recommend","title":"推荐","kind":"grid"},{"id":"track","title":"追剧","kind":"mine"}]}"""
-                    } else {
-                        """{"channels":[{"id":"track","title":"追剧","kind":"mine"},{"id":"recommend","title":"推荐","kind":"grid"}]}"""
-                    }
                     "/api/v1/modes/hongguo/feed" -> {
                         val filters = if (url.queryParameter("channel") == "track") listOf(
                             FilterGroup("track", "追剧", listOf(FilterOption("favorites", "我的追剧"), FilterOption("recent", "最近观看"))),
@@ -137,6 +134,13 @@ class CompactTouchLayoutAndGridTest {
                         CoreJson.encodeToString(FeedPage.serializer(), FeedPage(items = cards))
                     }
                     "/api/v1/auth/douyin/qr/start" -> """{"sessionId":"qr","qrUrl":"https://sso.douyin.com/login?a=1&b=2"}"""
+                    "/api/v1/play" -> {
+                        val requestBody = CoreJson.decodeFromString(PlayRequest.serializer(), request.body.readUtf8())
+                        val id = requestBody.id
+                        CoreJson.encodeToString(PlaySession.serializer(), PlaySession(
+                            "s-$id", requestBody.source, id, streamUrl = server.url("/$id.mp4").toString(), isVertical = true,
+                        ))
+                    }
                     "/api/v1/play/interact" -> {
                         val action = CoreJson.decodeFromString(InteractRequest.serializer(), request.body.readUtf8())
                         if (action.action != InteractAction.FOLLOW || action.authorId != "creator") return MockResponse().setResponseCode(400)
@@ -246,6 +250,17 @@ class CompactTouchLayoutAndGridTest {
         assertEquals(dramaBounds(0).top.value, dramaBounds(index).top.value, 2f)
     }
 
+    @Test fun recommendationStartsInGridAndTapOpensFullscreen() {
+        openBrowse(Mode.HONGGUO)
+        assertEquals(null, vm.embeddedFeedKey)
+        compose.onNodeWithText(dramas[1].title).performClick()
+        compose.runOnIdle {
+            assertTrue(vm.remote is RemoteState.ShortFeed)
+            assertEquals(dramas[1].id, vm.playbackQueue?.current?.id)
+        }
+        compose.onNodeWithText("发现").assertDoesNotExist()
+    }
+
     @Test fun hongguoPhoneFitsThreePostersAndRemembersListAcrossChannels() {
         openBrowse(Mode.HONGGUO)
         assertFirstRowThrough(2)
@@ -275,27 +290,27 @@ class CompactTouchLayoutAndGridTest {
         field.performImeAction()
         awaitResponse { vm.search.submission?.load is Load.Ready }
         assertFirstRowThrough(2)
-        compose.onNodeWithText("列表视图").performClick()
+        compose.onNodeWithText("列表").performClick()
         assertTrue(dramaBounds(1).top > dramaBounds(0).top)
     }
 
     @Test @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
-    fun hongguoLandscapePhoneFitsSevenPostersInEveryChannel() {
+    fun hongguoLandscapePhoneFitsSixPostersBesideRail() {
         openBrowse(Mode.HONGGUO)
-        assertFirstRowThrough(6)
-        compose.onNodeWithText(dramas[6].title).assertIsDisplayed()
-        // A landscape phone keeps the phone header, whose channel tabs are text.
+        assertFirstRowThrough(5)
+        compose.onNodeWithText(dramas[5].title).assertIsDisplayed()
+        // The landscape rail exposes channels directly.
         compose.onNodeWithText("追剧").performClick()
         awaitResponse { vm.feeds["hongguo/track"]?.load is Load.Ready }
-        assertFirstRowThrough(6)
+        assertFirstRowThrough(5)
     }
 
     @Test @Config(qualifiers = "w1024dp-h768dp-land-mdpi")
     fun hongguoTabletFitsMorePostersAndMultipleCompactColumns() {
         openBrowse(Mode.HONGGUO)
-        // Beside the 240dp sidebar the tablet still fits seven posters a row.
+        // The wider content area beside the TV rail fits at least seven posters.
         assertFirstRowThrough(6)
-        compose.onNodeWithText("列表视图").performClick()
+        compose.onNodeWithText("列表").performClick()
         assertEquals(dramaBounds(0).top, dramaBounds(1).top)
         assertTrue(dramaBounds(3).top > dramaBounds(0).top)
     }
@@ -319,12 +334,12 @@ class CompactTouchLayoutAndGridTest {
         // Option A floating bottom dock exposes 4 primary tabs directly on phones.
         compose.onNodeWithText("发现").assertIsDisplayed()
         compose.onNodeWithText("搜索").assertIsDisplayed()
-        compose.onNodeWithText("片库").assertIsDisplayed()
+        compose.onNodeWithText("续看").assertIsDisplayed()
         compose.onNodeWithText("设置").assertIsDisplayed()
-        // The primary tab opens on a banner of the first four; the full-width grid starts at the fifth.
-        val first = compose.onNodeWithText(videos[4].title).getUnclippedBoundsInRoot()
-        val second = compose.onNodeWithText(videos[5].title).getUnclippedBoundsInRoot()
-        val third = compose.onNodeWithText(videos[6].title).getUnclippedBoundsInRoot()
+        // Touch and TV start with the same grid.
+        val first = compose.onNodeWithText(videos[0].title).getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithText(videos[1].title).getUnclippedBoundsInRoot()
+        val third = compose.onNodeWithText(videos[2].title).getUnclippedBoundsInRoot()
         assertTrue(first.left < 24.dp && second.right > 366.dp)
         assertEquals(first.top, second.top)
         assertTrue(third.top > first.top && third.left == first.left)
@@ -371,16 +386,25 @@ class CompactTouchLayoutAndGridTest {
         assertEquals(Page.FEED, vm.page)
     }
 
-    @Test @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
-    fun landscapePhoneKeepsThePhoneShellDeckAndDetail() {
+    @Test @Config(qualifiers = "w800dp-h260dp-land-xhdpi")
+    fun shortLandscapeRailScrollsToSettingsAndBackToChannels() {
         openBrowse()
-        compose.onNodeWithText("发现").assertIsDisplayed()
-        compose.onNodeWithContentDescription("MyBili · 切换模式").assertDoesNotExist()
-        compose.onNodeWithText("哔哩哔哩").performClick()
-        compose.onNodeWithText("切换平台").assertIsDisplayed()
-        compose.onNodeWithText("切换模式").assertDoesNotExist()
+        compose.onNodeWithText("设置").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(Page.SETTINGS, vm.page) }
+        compose.onNodeWithText("推荐").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(Page.FEED, vm.page) }
+        compose.onNodeWithText("模式").performScrollTo().performClick()
+        compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertExists()
+    }
+
+    @Test @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun landscapePhoneUsesTvRailAndCompactDetail() {
+        openBrowse()
+        compose.onNodeWithText("发现").assertDoesNotExist()
+        compose.onNodeWithText("模式").assertIsDisplayed().performClick()
+        compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertExists()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("切换平台").assertDoesNotExist()
+        compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertDoesNotExist()
 
         compose.runOnIdle { vm.openDetail(videos[0]) }
         compose.waitForIdle()
@@ -392,13 +416,19 @@ class CompactTouchLayoutAndGridTest {
     @Test @Config(qualifiers = "w800dp-h600dp-land-xhdpi")
     fun tabletUsesTheSidebarShellAndModeSearchBar() {
         openBrowse()
-        compose.onNodeWithText("内置平台").assertIsDisplayed()
+        compose.onNodeWithText("内置平台").assertDoesNotExist()
+        compose.onNodeWithText("模式").assertIsDisplayed()
         compose.onNodeWithContentDescription("MyBili · 切换模式").assertDoesNotExist()
         compose.onNodeWithText("搜索${vm.modeInfo().label}", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("刷新").assertDoesNotExist()
         compose.onNodeWithText("设置").performClick()
         compose.runOnIdle { assertEquals(Page.SETTINGS, vm.page) }
-        compose.onNodeWithText("展开平台面板").performScrollTo().performClick()
-        compose.onNodeWithText("切换平台").assertIsDisplayed()
+        compose.onNodeWithContentDescription("切换平台，当前", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("展开平台面板").assertDoesNotExist()
+        compose.onNodeWithText("模式").performClick()
+        compose.onNodeWithText(vm.modeInfo(Mode.RENREN).label).assertExists()
+        compose.onNodeWithText(vm.modeInfo(Mode.TVBOX).label).performClick()
+        compose.runOnIdle { assertEquals(Mode.TVBOX, vm.mode) }
+        compose.onNodeWithText("切换平台").assertDoesNotExist()
     }
 }

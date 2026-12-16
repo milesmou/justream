@@ -6,7 +6,7 @@ package app
 func init() {
 	entries := map[string]string{
 		"长按前进倍速":      "Hold-forward speed",
-		"按住 → 时的临时倍速": "Temporary speed while holding →",
+		"按住 D 时的临时倍速": "Temporary speed while holding D",
 		"长按前进倍速选择":    "Hold-forward speed choice",
 	}
 	for zh, en := range entries {

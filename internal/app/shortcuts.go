@@ -138,8 +138,8 @@ func biliDefaultBackKeys() []keyCombo {
 
 var keyActions = [actCount]keyAction{
 	actPlayPause:   {"playPause", scopePlayer, "播放/暂停", key1(ui.KeySpace), nil},
-	actSeekBack:    {"seekBack", scopePlayer, "后退 5 秒，按住连续后退", []keyCombo{{0, ui.KeyLeft}, {0, ui.KeyA}}, nil},
-	actSeekForward: {"seekForward", scopePlayer, "前进 5 秒，按住 2 倍速播放", []keyCombo{{0, ui.KeyRight}, {0, ui.KeyD}}, nil},
+	actSeekBack:    {"seekBack", scopePlayer, "后退 5 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyLeft}, {0, ui.KeyA}}, nil},
+	actSeekForward: {"seekForward", scopePlayer, "前进 5 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyRight}, {0, ui.KeyD}}, nil},
 	actSeekStart:   {"seekStart", scopePlayer, "回到开头", key1(ui.Key0), nil},
 	actClear: {"clear", scopePlayer, "清屏", key1(ui.KeyJ), func(a *app, _ *slot) {
 		a.setClear(!a.clear)
@@ -685,10 +685,10 @@ func (a *app) resetKeys() {
 	a.toast = "已恢复默认快捷键"
 }
 
-// anyKeyDown reports whether a key of combos is held.
+// Only a non-arrow shortcut can sustain a temporary playback boost.
 func anyKeyDown(c *ui.Context, combos []keyCombo) bool {
 	for _, k := range combos {
-		if c.KeyDown(k.key) {
+		if k.key != ui.KeyLeft && k.key != ui.KeyRight && c.KeyDown(k.key) {
 			return true
 		}
 	}
@@ -708,7 +708,7 @@ func onArrow(c *ui.Context, arrow ui.Key, letters bool, f func()) {
 	}
 }
 
-// defaultBoostRate is what a held → plays at when unconfigured, and boostRates
+// defaultBoostRate is what a held D plays at when unconfigured, and boostRates
 // are the selectable choices in 设置 → 播放 (#518).
 const defaultBoostRate = 2
 
@@ -734,14 +734,15 @@ func (a *app) setBoostRate(r float64) {
 	}
 }
 
-// boostHoldDelay is how long → must be held before entering boost playback,
+// boostHoldDelay is how long D must be held before entering boost playback,
 // independent of the OS keyboard repeat delay (#475).
 const boostHoldDelay = 300 * time.Millisecond
 
-// forward is a key of 前进 (→ or D by default) held: let go of before
+// forward is a non-arrow key of 前进 (D by default) held: let go of before
 // boostHoldDelay, the video goes on 5 s; held past it, it plays at the
 // configured boost rate until let go of, as Douyin's.
 type forward struct {
+	arrows        arrowSeek
 	held, boosted bool
 	fromPip       bool // only the window that received the press knows when it is released
 	downAt        time.Time
@@ -756,7 +757,7 @@ func (a *app) rate() float64 {
 }
 
 // rateOf is what m's videos play at: its speed, or the configured boost rate
-// while → is held over the mode showing, which the keys go to.
+// while D is held over the mode showing, which the keys go to.
 func (a *app) rateOf(m appMode) float64 {
 	if a.fwd.boosted && m == a.mode {
 		return a.boostRateValue()
@@ -898,11 +899,24 @@ var xmVideoOnlyActs = map[keyActionID]bool{
 }
 
 // playerKeys registers the keys of the player showing unless blocked, as by
-// a dialog or a text field, and ends a held → once it is let go of. In 小窗
+// a dialog or a text field, and ends a held seek key once it is let go of. In 小窗
 // (pip) it registers pipActs alone.
 func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	seek, canResume, finished := a.seekBy()
 	keysBlocked := blocked || (a.fqBeside() && !a.split.detached && a.split.zoomed)
+	if h := &a.fwd.arrows; h.owner != nil && (h.pip == pip || !a.pipOn) {
+		if keysBlocked || seek == nil || h.pip && !a.pipOn {
+			*h = arrowSeek{}
+		} else if offset := h.update(c, a.arrowTimeline()); offset != 0 && (offset < 0 || !finished) {
+			seek(offset)
+			if offset > 0 && canResume && !finished {
+				if resume := a.playPause(false, false); resume != nil {
+					resume()
+				}
+			}
+			a.indicate(arrowIndicator(offset))
+		}
+	}
 	if a.fwd.held && (a.fwd.fromPip == pip || !a.pipOn) {
 		var resume func()
 		if canResume && !finished {
@@ -1026,7 +1040,7 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 		}
 	}
 	for _, k := range a.bound(actSeekBack).combos {
-		c.OnShortcut(k.mods, k.key, back)
+		a.fwd.arrows.bind(c, k, -1, pip, a.arrowTimeline, back)
 	}
 	forward := func() {
 		if !c.ShortcutRepeated() && !a.fwd.held {
@@ -1037,7 +1051,7 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 		}
 	}
 	for _, k := range a.bound(actSeekForward).combos {
-		c.OnShortcut(k.mods, k.key, forward)
+		a.fwd.arrows.bind(c, k, 1, pip, a.arrowTimeline, forward)
 	}
 }
 
@@ -1075,8 +1089,9 @@ func (a *app) playPause(blocked, shortVideoBlocked bool) func() {
 	return nil
 }
 
-// boostBadge shows over the video while a held → plays it at the configured boost rate.
+// boostBadge shows over the video while a held D plays it at the configured boost rate.
 func (a *app) boostBadge(c *ui.Context) {
+	a.fwd.arrows.draw(c)
 	if !a.fwd.boosted {
 		return
 	}

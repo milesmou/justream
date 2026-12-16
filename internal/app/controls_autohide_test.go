@@ -470,7 +470,10 @@ func TestImmersiveVideoSwitchKeepsHUDHidden(t *testing.T) {
 	}
 	assertHidden("immediately after second Down key switch", descs[2])
 
-	// Auto-next via playback loop keeps HUD hidden without flashing.
+	// Fullscreen autoplay stays quiet even when manual switches reveal captions.
+	a.setFullScreen(true)
+	a.revealOnSwitch = true
+	settle(controlsHideAfter + time.Second)
 	s2 := p.list[2]
 	ready(t, s2)
 	vp := s2.vp
@@ -492,6 +495,13 @@ func TestImmersiveVideoSwitchKeepsHUDHidden(t *testing.T) {
 	assertHidden("immediately after auto-next", descs[3])
 	settle(100 * time.Millisecond)
 	assertHidden("settled after auto-next", descs[3])
+	for _, label := range []string{"迷你进度条", "播放时钟"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("auto-next revealed %s", label)
+		}
+	}
+	a.revealOnSwitch = false
+	a.setFullScreen(false)
 
 	// Moving pointer wakes controls, caption, rail, and cursor.
 	tt.Move(videoX+20, videoY)

@@ -2499,6 +2499,9 @@ func (a *app) hgStage(c *ui.Context, h *hgApp, hp *hgPlayer) {
 			hp.errInfo.Kind != hg.ErrKindNone || hp.listErr.Kind != hg.ErrKindNone ||
 			hp.qualityOpen || hp.speedOpen || hp.volumeOpen || hp.subtitleOpen || hp.dmSettingsOpen || overBar || overOverlay
 		epKey := hp.epKey(hp.epIdx)
+		if (a.theater || a.fullScreen()) && a.indicator.fresh {
+			hp.hud.activeAt = c.Now()
+		}
 		wantControls, hideIn := hp.hud.want(now, px, py, over, pinned)
 		a.clearStage = true
 		if hideIn > 0 {
@@ -2573,7 +2576,7 @@ func (a *app) hgStage(c *ui.Context, h *hgApp, hp *hgPlayer) {
 		}
 
 		a.hgControls(c, hp, at, dur, bounds.W, alpha, wantControls)
-		if !a.clear && hp.pl.vp != nil {
+		if !(a.theater || a.fullScreen()) && !a.clear && hp.pl.vp != nil {
 			a.miniProgress(c, "hg-mini-progress", hp.at, dur, !hp.paused, alpha, pal.accent)
 		}
 		a.boostBadge(c)
@@ -2596,6 +2599,9 @@ func (a *app) hgStageTopOverlay(c *ui.Context, h *hgApp, hp *hgPlayer, alpha flo
 	}
 	fav := hgIsFavorited(h, hp.series.ID)
 	padL, padR := a.windowButtonsInset(c, 16)
+	if a.theater || a.fullScreen() {
+		padR = stageClock(c, padR, alpha)
+	}
 	row := ui.Row(c.Key("hg-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
 		AlignItems(ui.Center).Opacity(alpha).
 		Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)

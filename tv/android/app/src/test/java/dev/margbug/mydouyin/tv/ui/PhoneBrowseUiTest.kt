@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.margbug.mydouyin.tv.core.Aspect
@@ -27,6 +28,7 @@ import dev.margbug.mydouyin.tv.core.CoreJson
 import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
+import dev.margbug.mydouyin.tv.ui.phone.CinematicHeroCarousel
 import dev.margbug.mydouyin.tv.ui.phone.PhoneBrowseScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneBrowseSection
 import dev.margbug.mydouyin.tv.ui.phone.PhoneCardStyle
@@ -128,6 +130,35 @@ class PhoneBrowseUiTest {
     private fun cards(mode: Mode, n: Int, aspect: Aspect = Aspect.PORTRAIT, score: (Int) -> String = { "" }) =
         List(n) { MediaCard(mode, "${mode.id}$it", "${mode.fallbackLabel}作品$it", aspect = aspect, score = score(it)) }
 
+    @Test
+    fun heroRefreshShrinksToOneCardWhileOnSecondPage() {
+        val vm = core.readyVm(Mode.HONGGUO)
+        val initial = cards(Mode.HONGGUO, 4)
+        val replacement = initial.last().copy(id = "replacement", title = "刷新后的唯一作品")
+        var items by mutableStateOf(initial)
+        var played: MediaCard? = null
+        compose.setContent {
+            CinematicHeroCarousel(vm, items, onPlay = { played = it }, onLongClick = {})
+        }
+        compose.onNodeWithText(initial.first().title).performTouchInput { swipeLeft() }
+        compose.onNodeWithText(initial[1].title).assertIsDisplayed()
+        compose.runOnIdle { items = listOf(replacement) }
+        compose.onNodeWithText(replacement.title).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(replacement, played)
+            items = initial
+        }
+        compose.onNodeWithText(initial.first().title).assertIsDisplayed()
+        compose.runOnIdle { items = listOf(replacement) }
+        compose.onNodeWithText(replacement.title).assertIsDisplayed()
+        compose.runOnIdle {
+            items = emptyList()
+        }
+        compose.onNodeWithText(replacement.title).assertDoesNotExist()
+        compose.runOnIdle { items = initial }
+        compose.onNodeWithText(initial.first().title).assertIsDisplayed()
+    }
+
     private fun ids(section: PhoneBrowseSection): List<String> = when (section) {
         is PhoneBrowseSection.Hero -> section.items.map { it.id }
         is PhoneBrowseSection.Top10 -> section.items.map { it.id }
@@ -190,7 +221,7 @@ class PhoneBrowseUiTest {
     }
 
     @Test
-    fun touchBrowseRendersEditorialCardsAndLongPressCollectsRemotely() {
+    fun touchBrowseRendersSharedGridAndLongPressCollectsRemotely() {
         core.route = { req, _ ->
             when (req.requestUrl!!.encodedPath) {
                 "/api/v1/modes/bili/channels" -> PhoneTestCore.json("""{"channels":[{"id":"home","title":"推荐","kind":"grid"},{"id":"hot","title":"热门","kind":"grid"}]}""")
@@ -205,7 +236,6 @@ class PhoneBrowseUiTest {
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         core.await { vm.feeds[vm.feedKey(Mode.BILI, "home")]?.load is Load.Ready }
 
-        // The primary tab opens on the banner; the next cards fill the 2-column grid.
         compose.onAllNodesWithText("B站视频0").onFirst().assertIsDisplayed()
         compose.onNodeWithText("B站视频5").assertIsDisplayed()
 

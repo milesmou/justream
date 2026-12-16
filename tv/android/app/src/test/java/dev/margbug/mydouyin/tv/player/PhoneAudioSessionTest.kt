@@ -35,10 +35,12 @@ import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.remote.UiIntent
+import dev.margbug.mydouyin.tv.remote.KeyInput
+import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.ui.AppRoot
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
-import dev.margbug.mydouyin.tv.ui.Page
+import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.PhoneTestCore
 import dev.margbug.mydouyin.tv.ui.PlaybackQueue
 import dev.margbug.mydouyin.tv.ui.loopsOnPhone
@@ -298,15 +300,16 @@ class PhoneAudioSessionTest {
         core.await { core.requests.any { it.first.method == "POST" && it.second.contains("\"id\":\"d1\"") } }
     }
 
-    @Test fun discoverPlaysItsSwipeFeedInPlaceAndStopsWhenTheTabChanges() {
+    @Test fun discoverOpensFullscreenFeedWithAudioAndReturnsToGrid() {
         val vm = core.readyVm(Mode.DOUYIN).also { vms += it }
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        core.await { vm.feeds["douyin/recommend"]?.load is Load.Ready }
+        assertNull(vm.embeddedFeedKey)
+        assertNull(vm.playback.session)
+        compose.onNodeWithText("抖音0").performClick()
         core.await { vm.playback.session?.id == "d0" }
-        assertEquals("douyin/recommend", vm.embeddedFeedKey)
-        assertTrue(vm.immersiveBrowseChrome)
-        assertTrue(vm.remote is dev.margbug.mydouyin.tv.remote.RemoteState.Browse)
+        assertTrue(vm.remote is dev.margbug.mydouyin.tv.remote.RemoteState.ShortFeed)
 
-        // The rail's 听抖音 badge opens the listen stage over the embedded feed; 返回看视频 leaves it.
         compose.onNodeWithContentDescription("听抖音").performClick()
         core.await { vm.audio.queue?.kind == AudioLaneKind.FEED }
         compose.onNodeWithText("返回看视频").performClick()
@@ -325,13 +328,10 @@ class PhoneAudioSessionTest {
         val d1Plays = core.requests.count { it.first.requestUrl!!.encodedPath == "/api/v1/play" && it.second.contains("\"id\":\"d1\"") }
         assertEquals("the warm pool and the next-page prefetch share one /play", 1, d1Plays)
 
-        compose.runOnIdle { vm.showPage(Page.SEARCH) }
+        compose.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK)) }
         core.await { vm.playback.session == null }
-        assertNull(vm.embeddedFeedKey)
         assertNull(vm.playbackQueue)
-
-        // Back on the channel it picks up the video it was left on.
-        compose.runOnIdle { vm.showPage(Page.FEED) }
+        compose.onNodeWithText("抖音1").performClick()
         core.await { vm.playback.session?.id == "d1" }
         assertEquals(1, vm.playbackQueue?.index)
     }

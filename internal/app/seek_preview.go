@@ -63,10 +63,21 @@ func seekTip(c *ui.Context, im *images, fr *media.Frames, w, pointer float32, t 
 	})
 }
 
+// stageClock reserves the right end of the title row, inside the window buttons.
+// It shares the controls' fade and never intercepts pointer input.
+func stageClock(c *ui.Context, right, alpha float32) float32 {
+	now := time.Now()
+	c.After(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
+	ui.Text(c.Key("stage-wall-clock"), rawStr(now.Format("15:04"))).Absolute().Top(12).Right(right).
+		FontSize(16).FontWeight(600).FontFeatures("tnum").TextColor(white).SingleLine().
+		Padding(4, 10).Radius(8).Background(ui.RGBA(0, 0, 0, 0.55)).Opacity(alpha).ZIndex(15).PassThrough().Label(tl("播放时钟"))
+	return right + 80
+}
+
 // miniProgress is bilibili.com's thin line along a stage's foot while its
 // controls are hidden (#335): how far the video is, at() of dur, without
 // moving the mouse, in fill as the bar's played stretch. It fades in as the
-// controls (controlsAlpha) fade out; 小窗 leaves it out.
+// controls (controlsAlpha) fade out; 小窗 and fullscreen leave it out.
 func (a *app) miniProgress(c *ui.Context, key string, at func() time.Duration, dur time.Duration, playing bool, controlsAlpha float32, fill ui.Color) {
 	if a.pipOn || dur <= 0 || controlsAlpha >= 0.99 {
 		return

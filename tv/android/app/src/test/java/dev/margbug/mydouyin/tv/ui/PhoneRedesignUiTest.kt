@@ -285,7 +285,7 @@ class PhoneRedesignUiTest {
         // Option A floating dock exposes all 4 primary tabs on phones.
         compose.onNodeWithText("发现").assertIsDisplayed()
         compose.onNodeWithText("搜索").assertIsDisplayed()
-        compose.onNodeWithText("片库").assertIsDisplayed()
+        compose.onNodeWithText("续看").assertIsDisplayed()
         compose.onNodeWithText("设置").assertIsDisplayed()
         assertFalse(vm.hasMinimizedAudio)
 
@@ -405,7 +405,7 @@ class PhoneRedesignUiTest {
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         awaitCondition { vm.channels is Load.Ready }
 
-        compose.onNodeWithText("片库").performClick()
+        compose.onNodeWithText("续看").performClick()
         awaitCondition { vm.history is Load.Ready }
 
         compose.onNodeWithText("三体动画全集解析").assertIsDisplayed()
@@ -434,6 +434,8 @@ class PhoneRedesignUiTest {
         compose.onNodeWithText("设置").performClick()
         compose.waitForIdle()
 
+        compose.onNodeWithText("通用与播放").assertIsDisplayed()
+        compose.onNodeWithText("更多设置").performClick()
         // Segmented theme control defaults to SYSTEM on phones and switches cleanly.
         assertEquals(AppThemeMode.SYSTEM, vm.themeMode)
         compose.onNodeWithText("浅色").assertIsDisplayed().performClick()

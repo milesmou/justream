@@ -2269,6 +2269,9 @@ func (a *app) tvStage(c *ui.Context, t *tvApp, tp *tvPlayer) {
 		overBar := over && bounds.H > 0 && py >= bounds.H-96
 		pinned := tp.paused || tp.dragging || tp.errMsg != "" || tp.detailErr != "" ||
 			tp.menuOpen() || overBar || tp.hud.overlayHovered
+		if (a.theater || a.fullScreen()) && a.indicator.fresh {
+			tp.hud.activeAt = c.Now()
+		}
 		wantControls, hideIn := tp.hud.want(c.Now(), px, py, over, pinned)
 		a.clearStage = true
 		if hideIn > 0 {
@@ -2318,7 +2321,7 @@ func (a *app) tvStage(c *ui.Context, t *tvApp, tp *tvPlayer) {
 		}
 		tp.hud.overlayHovered = a.tvStageTop(c, tp, alpha, wantControls)
 		a.tvControls(c, tp, at, dur, bounds.W, alpha, wantControls)
-		if !a.clear && tp.pl.vp != nil {
+		if !(a.theater || a.fullScreen()) && !a.clear && tp.pl.vp != nil {
 			a.miniProgress(c, "tv-mini-progress", tp.at, dur, !tp.paused, alpha, pal.accent)
 		}
 	})
@@ -2359,6 +2362,9 @@ func (a *app) tvStageTop(c *ui.Context, tp *tvPlayer, alpha float32, active bool
 	}
 	hovered := false
 	padL, padR := a.windowButtonsInset(c, 16)
+	if showTitle {
+		padR = stageClock(c, padR, alpha)
+	}
 	// The column takes no pointer, which goes to tv-theater-drag under it
 	// past its rows; the title row moves the window itself (#31).
 	col := ui.Column(c.Key("tv-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(12, padR, 12, padL).Gap(8).ZIndex(12).PassThrough()

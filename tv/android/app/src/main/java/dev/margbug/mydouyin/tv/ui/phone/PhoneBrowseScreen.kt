@@ -1,6 +1,5 @@
 package dev.margbug.mydouyin.tv.ui.phone
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,8 +24,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -42,19 +38,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Aspect
@@ -73,13 +60,14 @@ import dev.margbug.mydouyin.tv.image.downloadCover
 import dev.margbug.mydouyin.tv.remote.OpenAction
 import dev.margbug.mydouyin.tv.remote.openActionFor
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.FeedPane
 import dev.margbug.mydouyin.tv.ui.CompactTouchWidth
 import dev.margbug.mydouyin.tv.ui.ErrorPane
 import dev.margbug.mydouyin.tv.ui.Load
-import dev.margbug.mydouyin.tv.ui.LocalTouchLayout
+import dev.margbug.mydouyin.tv.ui.LocalTouchRail
+import dev.margbug.mydouyin.tv.ui.ModeSearchBar
 import dev.margbug.mydouyin.tv.ui.Page
 import dev.margbug.mydouyin.tv.ui.StatusMessage
-import dev.margbug.mydouyin.tv.ui.TouchLayout
 import dev.margbug.mydouyin.tv.ui.canShowDouyinDislike
 import dev.margbug.mydouyin.tv.ui.cardSupportsCreatorMenu
 import dev.margbug.mydouyin.tv.ui.cardSupportsDetailMenu
@@ -90,23 +78,23 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneChip
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcon
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcons
 import dev.margbug.mydouyin.tv.ui.designsystem.PhonePullToRefreshBox
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSecondaryButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSectionGroup
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSegmentedControl
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.rememberPhoneHaptics
 import dev.margbug.mydouyin.tv.ui.gridEmptyState
-import dev.margbug.mydouyin.tv.ui.modeSearchButtonLabel
 import dev.margbug.mydouyin.tv.ui.modeSupportsSearch
 import dev.margbug.mydouyin.tv.ui.reservationOnly
-import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.valueOrNull
 import kotlin.math.abs
 
 /** Swipe channels (Douyin 推荐, TikTok For You, Hongguo 刷剧) play full screen; every other channel is editorial (iOS `isImmersiveSwipe`). */
 internal fun ChannelTab.isImmersiveSwipe(mode: Mode): Boolean =
     kind == ChannelKind.SHORT_FEED || (mode == Mode.HONGGUO && id == "recommend")
+
+private fun ChannelTab.usesTvFeed(mode: Mode) =
+    isImmersiveSwipe(mode) || kind == ChannelKind.GRID || kind == ChannelKind.SHELVES
 
 /** The blocks one editorial channel stacks top to bottom (iOS `BrowseSection`). */
 internal sealed interface PhoneBrowseSection {
@@ -264,7 +252,7 @@ internal fun PhoneBrowseScreen(
     vm: AppViewModel,
     embeddedShortFeed: (@Composable (Mode, List<MediaCard>) -> Unit)? = null,
 ) {
-    val tablet = LocalTouchLayout.current == TouchLayout.Tablet
+    val rail = LocalTouchRail.current
     val channels = vm.channels
     val tab = vm.currentChannel()
     val immersive = embeddedShortFeed != null && tab?.isImmersiveSwipe(vm.mode) == true
@@ -273,7 +261,9 @@ internal fun PhoneBrowseScreen(
         onDispose { vm.immersiveBrowseChrome = false }
     }
     Column(Modifier.fillMaxSize()) {
-        if (tablet) TabletChannelStrip(vm)
+        if (rail && tab != null && modeSupportsSearch(vm.mode, vm.modeInfo())) {
+            ModeSearchBar(vm, vm.modeInfo(), tab)
+        }
         val body: @Composable () -> Unit = {
             when {
                 channels is Load.Failed -> ErrorPane(vm, channels.error) { vm.selectMode(vm.mode) }
@@ -284,7 +274,7 @@ internal fun PhoneBrowseScreen(
         }
         Box(Modifier.weight(1f).fillMaxWidth().channelSwipe(vm, enabled = !immersive)) {
             // The phone shell already wraps 发现 in pull-to-refresh; the tablet sidebar shell does not.
-            if (tablet) {
+            if (rail) {
                 PhonePullToRefreshBox(
                     refreshing = tab != null && vm.feeds[vm.feedKey(vm.mode, tab.id)]?.load is Load.Loading,
                     onRefresh = vm::refreshCurrentBrowseList,
@@ -313,7 +303,7 @@ private fun Modifier.channelSwipe(vm: AppViewModel, enabled: Boolean): Modifier 
 /** Bottom space so the last row clears the floating dock (phone) or the screen edge (tablet). */
 @Composable
 internal fun phoneListBottomPadding(): Dp =
-    if (LocalTouchLayout.current == TouchLayout.Tablet) 24.dp
+    if (LocalTouchRail.current) 24.dp
     else PhoneDockBottomClearance + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 @Composable
@@ -331,6 +321,7 @@ private fun ChannelBody(
             val items = vm.feeds[vm.feedKey(vm.mode, tab.id)]?.load?.valueOrNull?.items.orEmpty()
             embeddedShortFeed(vm.mode, items)
         }
+        tab.usesTvFeed(vm.mode) -> FeedPane(vm, tab)
         else -> EditorialFeed(vm, tab)
     }
 }
@@ -567,61 +558,6 @@ private fun PhoneTvboxLive(vm: AppViewModel) {
                 }
                 PhoneHairlineDivider(Modifier.padding(start = 48.dp))
             }
-        }
-    }
-}
-
-/**
- * The tablet's channel strip, fading at both edges, and the mode's own search (the phone has both
- * in the shell header; the tablet sidebar's 搜索 searches every platform).
- */
-@Composable
-private fun TabletChannelStrip(vm: AppViewModel) {
-    val channels = vm.channels.valueOrNull.orEmpty()
-    val tokens = MyDouyinColors.current
-    val accent = LocalAccent.current
-    val info = vm.modeInfo()
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        LazyRow(
-            Modifier.weight(1f).fillMaxHeight()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.Black, 0.96f to Color.Black, 1f to Color.Transparent),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            itemsIndexed(channels, key = { i, t -> "${t.id}:$i" }) { _, t ->
-                val active = t.id == vm.channelId
-                Column(
-                    Modifier.clip(RoundedCornerShape(10.dp)).semantics { selected = active }
-                        .clickable(role = Role.Tab) { vm.selectChannel(t) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    PhoneText(
-                        t.title,
-                        style = PhoneTypography.label.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
-                        color = if (active) tokens.textPrimary else tokens.textSecondary,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Box(Modifier.size(width = 18.dp, height = 2.5.dp).clip(CircleShape).background(if (active) accent else Color.Transparent))
-                }
-            }
-        }
-        if (modeSupportsSearch(vm.mode, info)) {
-            PhoneSecondaryButton(
-                label = modeSearchButtonLabel(info),
-                onClick = { vm.openModeSearch() },
-                leadingIcon = PhoneIcons.Search,
-                height = 34.dp,
-            )
         }
     }
 }

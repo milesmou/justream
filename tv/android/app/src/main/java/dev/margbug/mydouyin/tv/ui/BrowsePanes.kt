@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -57,6 +58,8 @@ import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.Shelf
 import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
+import dev.margbug.mydouyin.tv.ui.phone.CardMenuTarget
+import dev.margbug.mydouyin.tv.ui.phone.PhoneCardActionSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneContinueResumeStrip
 import dev.margbug.mydouyin.tv.ui.phone.PhoneDockBottomClearance
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
@@ -147,10 +150,12 @@ internal fun YouTubeLayoutButton(vm: AppViewModel, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
+internal fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
     val key = vm.feedKey(vm.mode, tab.id)
     var filtersExpanded by rememberSaveable(key) { mutableStateOf(false) }
-    val state = vm.feeds[key] ?: return StatusMessage("加载中…")
+    val state = vm.feeds[key]
+    LaunchedEffect(key, state == null) { if (state == null) vm.reloadFeed() }
+    if (state == null) return StatusMessage("加载中…")
     when (val load = state.load) {
         Load.Loading -> StatusMessage("加载中…")
         is Load.Failed -> ErrorPane(vm, load.error) { vm.reloadFeed() }
@@ -216,7 +221,7 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage, state: Fe
         StatusMessage("这里还没有内容")
         return
     }
-    val compact = LocalCompactTouch.current
+    val compact = LocalCompactTouch.current && !LocalTouchRail.current
     Column(Modifier.fillMaxSize()) {
         if (compact) {
             PhoneContinueResumeStrip(vm, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
@@ -258,6 +263,9 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage, state: Fe
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean, discover: Boolean, state: FeedState) {
+    val isTv = LocalIsTv.current
+    var menu by remember(key, shelf.id) { mutableStateOf<CardMenuTarget?>(null) }
+    menu?.let { PhoneCardActionSheet(vm, it) { menu = null } }
     val failed = shelf.id in state.failedShelves
     val retrying = shelf.id in state.loadingShelves
     val aspect = if (vm.modeInfo().isVertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
@@ -285,7 +293,11 @@ private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean
                         card = card,
                         aspect = aspect,
                         onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
-                        onLongClick = { vm.openCardMenu(card, focusKey, shelf.items, if (shelf.id == "all") key else null) },
+                        onLongClick = {
+                            val feed = if (shelf.id == "all") key else null
+                            if (isTv) vm.openCardMenu(card, focusKey, shelf.items, feed)
+                            else menu = CardMenuTarget(card, shelf.items, feed)
+                        },
                         onFocused = { vm.onCardFocused(card, focusKey, shelf.items, if (shelf.id == "all") key else null) },
                         restoreFocus = vm.restoreFocusKey == focusKey || (first && i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                         onRestored = { vm.restoreFocusKey = null },
@@ -408,13 +420,15 @@ private fun GridFeed(
     vm: AppViewModel, key: String, tab: ChannelTab, page: FeedPage, state: FeedState,
     filtersExpanded: Boolean, toggleFilters: () -> Unit,
 ) {
+    var menu by remember(key) { mutableStateOf<CardMenuTarget?>(null) }
+    menu?.let { PhoneCardActionSheet(vm, it) { menu = null } }
     val items = page.items.ifEmpty { page.shelves.flatMap { it.items } }
     val isTv = LocalIsTv.current
     val mode = vm.mode
     val aspect = gridFeedAspect(mode, vm.modeInfo().isVertical, tab, items)
     val hongguo = mode == Mode.HONGGUO
-    val shortLandscape = hongguo && !isTv && !LocalCompactTouch.current && LocalConfiguration.current.screenHeightDp < 480
-    val compact = LocalCompactTouch.current
+    val shortLandscape = hongguo && !isTv && LocalTouchRail.current && LocalConfiguration.current.screenHeightDp < 480
+    val compact = LocalCompactTouch.current && !LocalTouchRail.current
     val youtubeList = mode == Mode.YOUTUBE && vm.youtubeList
     Column(Modifier.fillMaxSize()) {
         if (compact) {
@@ -472,7 +486,7 @@ private fun GridFeed(
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val inset = if (LocalCompactTouch.current) 0.dp else 6.dp
+            val inset = if (compact) 0.dp else 6.dp
             val list = hongguo && vm.hongguoList
             val columns = feedGridColumns(mode, maxWidth, inset, aspect, isTv, vm.hongguoList, vm.youtubeList, if (hongguo) 12.dp else 16.dp, vm.shortCoversLarge)
             val dense = !isTv && aspect == Aspect.VERTICAL && columns >= 3 && maxWidth < CompactTouchWidth
@@ -505,6 +519,7 @@ private fun GridFeed(
                     itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                         val focusKey = "$key/grid/${card.id}/$i"
                         val cardLongClick: (() -> Unit)? = when {
+                            !isTv -> ({ menu = CardMenuTarget(card, items, key) })
                             card.cover.isNotBlank() || card.isHongguoReservation -> ({ vm.openCardMenu(card, focusKey, items, key) })
                             mode == Mode.HONGGUO && tab.id == "track" && state.filter["track"] == "recent" -> ({
                                 vm.openCardMenu(card, focusKey, items, key)

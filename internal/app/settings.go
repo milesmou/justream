@@ -65,7 +65,7 @@ type settings struct {
 	BiliDefaultSpeed      float64       `json:"biliDefaultSpeed,omitempty"` // B 站全局默认倍速 (#576); 0 = 记住上次
 	VolumeStepPercent     int           `json:"volumeStepPercent,omitempty"`
 	SpeedStep             float64       `json:"speedStep,omitempty"` // 调速步进 of the speed keys
-	BoostRate             float64       `json:"boostRate,omitempty"` // 长按前进倍速 while → is held (#518)
+	BoostRate             float64       `json:"boostRate,omitempty"` // 长按前进倍速 while D is held (#518)
 	Muted                 bool          `json:"muted"`
 	AutoUpdate            bool          `json:"autoUpdate"`
 	Theme                 string        `json:"theme,omitempty"` // "", "light", or "dark"
@@ -2419,7 +2419,7 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 				a.speedStep = speedSteps[slices.Index(labels, v)]
 			})
 		})
-		s.row("长按前进倍速", "按住 → 时的临时倍速", func() {
+		s.row("长按前进倍速", "按住 D 时的临时倍速", func() {
 			labels := make([]string, len(boostRates))
 			for i, r := range boostRates {
 				labels[i] = fmt.Sprintf("%gx", r)

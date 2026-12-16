@@ -196,7 +196,7 @@ class TouchImmersiveSystemBarsRobolectricTest {
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, activity.requestedOrientation)
             vm.intent(UiIntent.PlayShort)
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
-            assertEquals(-10, (vm.remote as RemoteState.ShortFeed).preview?.offsetSec)
+            assertEquals(-5, (vm.remote as RemoteState.ShortFeed).preview?.offsetSec)
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT))
             assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as RemoteState.ShortFeed).phase)
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU))

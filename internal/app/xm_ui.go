@@ -3578,6 +3578,7 @@ func xmPaidBadge(c *ui.Context, label string) {
 }
 
 func (a *app) xmPlayerBar(c *ui.Context, x *xmApp) {
+	a.fwd.arrows.draw(c)
 	pl := &x.player
 	pos := pl.position()
 	dur := pl.duration()

@@ -375,8 +375,7 @@ enum class TouchScreenOrientation(val id: String, val label: String) {
 
 enum class TvPlayerClockMode(val id: String, val label: String) {
     OFF("off", "不显示"),
-    WITH_CONTROLS("controls", "按确认键显示"),
-    ALWAYS("always", "始终显示");
+    WITH_CONTROLS("controls", "随操作显示");
 
     companion object {
         fun fromId(id: String?): TvPlayerClockMode = entries.firstOrNull { it.id == id } ?: WITH_CONTROLS

@@ -111,6 +111,8 @@ import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.ShortPhase
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
+import dev.margbug.mydouyin.tv.player.rememberChromeVisible
 import dev.margbug.mydouyin.tv.ui.Cover
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
 import dev.margbug.mydouyin.tv.ui.Load
@@ -167,6 +169,11 @@ internal class ShortFeedHost(
  */
 @Composable
 internal fun PhoneShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed, slots: ShortStageSlots) {
+    val fills = LocalFillsScreen.current
+    DisposableEffect(fills) {
+        fills.value = true
+        onDispose { fills.value = false }
+    }
     val host = ShortFeedHost(
         embedded = false,
         phase = state.phase,
@@ -300,6 +307,12 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black).then(slots.wheel { scrubMs != null })
+            .pointerInput(vm) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    vm.showPlayerChrome()
+                }
+            }
             .then(
                 if (!gestures) Modifier else Modifier.feedEdgeGestures(
                     onPinch = { out ->
@@ -370,7 +383,11 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
             ScrubClockPill(scrubClockText(target, durationMs, scrubStartMs), Modifier.align(Alignment.Center))
         }
 
-        val chrome = !clean && !drawer && !options && !listening
+        val controls = rememberChromeVisible(
+            vm, pinned = userPaused || drawer || options || scrubMs != null || pb.error != null,
+            continuousFeed = true,
+        )
+        val chrome = !clean && !drawer && !options && !listening && (host.embedded || controls)
         if (clean && !listening) {
             ExitCleanPill(
                 { setClean(false) },

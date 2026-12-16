@@ -196,6 +196,30 @@ class PhoneShortFeedTest {
         assertEquals("00:30 / 03:00 -15s", scrubClockText(30_000, 180_000, 45_000))
     }
 
+    @Test fun automaticNextItemDoesNotWakeFullscreenControls() {
+        val vm = readyVm()
+        val player = FakePlayer(playWhenReady = true)
+        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        val listener = PlaybackController::class.java.getDeclaredField("listener").apply { isAccessible = true }
+            .get(vm.playback) as androidx.media3.common.Player.Listener
+        compose.runOnIdle {
+            vm.intent(UiIntent.PlayShort)
+            attach(vm.playback, player.proxy)
+            vm.playback.applyOpenedState(session("dy-1"), PlayRequest(Mode.DOUYIN, "dy-1"))
+            listener.onIsPlayingChanged(true)
+        }
+        compose.onNodeWithContentDescription("播放进度").assertExists()
+        compose.mainClock.advanceTimeBy(4_500)
+        compose.onNodeWithContentDescription("播放进度").assertDoesNotExist()
+        compose.runOnIdle {
+            vm.playback.applyOpenedState(session("dy-2"), PlayRequest(Mode.DOUYIN, "dy-2"))
+            listener.onIsPlayingChanged(true)
+        }
+        compose.onNodeWithContentDescription("播放进度").assertDoesNotExist()
+        compose.onRoot().performTouchInput { click(center) }
+        compose.onNodeWithContentDescription("播放进度").assertExists()
+    }
+
     @Test fun tapPausesDoubleTapLikesMoreSheetCleansAndRailOpensComments() {
         val vm = readyVm()
         val player = FakePlayer(playWhenReady = true)

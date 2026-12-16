@@ -69,7 +69,9 @@ func (s *splitWinTestLiveService) SendDanmaku(context.Context, livepkg.Platform,
 	return livepkg.DanmakuMsg{}, nil
 }
 
-func (s *splitWinTestLiveService) AccountFollows(context.Context) []livepkg.AccountFollows { return nil }
+func (s *splitWinTestLiveService) AccountFollows(context.Context) []livepkg.AccountFollows {
+	return nil
+}
 
 func measureMainRoomSize(a *app, mainT *ui.Tester) (gotW, gotH float32) {
 	probe := ui.NewTester(func(c *ui.Context) {
@@ -280,6 +282,21 @@ func TestSplitWindowControlsShortcutsIndependentAudioSwapDockModalIsolationAndCl
 	secT.Frame()
 	if a.hg.player.paused {
 		t.Fatal("second Space in secondary window did not resume side player")
+	}
+
+	// The secondary window owns its preview and commits only when the key goes up.
+	sidePlayer := a.hg.player.pl.vp.(*fakeHGVideoPlayer)
+	before := len(sidePlayer.seekLog())
+	secT.KeyDown(ui.KeyRight)
+	secT.Advance(350 * time.Millisecond)
+	secT.Frame()
+	if len(sidePlayer.seekLog()) != before || !secT.HasText("+10s → 00:10") {
+		t.Fatalf("side preview: seeks=%v texts=%q", sidePlayer.seekLog(), secT.Texts())
+	}
+	secT.KeyUp(ui.KeyRight)
+	secT.Frame()
+	if len(sidePlayer.seekLog()) != before+1 || sidePlayer.Position() != 10*time.Second {
+		t.Fatalf("side release: seeks=%v", sidePlayer.seekLog())
 	}
 
 	// Independent mute (M) and volume (Up/Down + mouse wheel) in secondary window.

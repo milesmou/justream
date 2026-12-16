@@ -66,6 +66,10 @@ Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频
 
 ### 桌面播放布局与选季
 
+桌面点播短按左右方向键跳转 5 秒。按住 300 毫秒后显示目标时间和进度，每 200 毫秒更新一次，步长与电视端一致，按 5、30、60 秒逐级加速。松开才执行一次跳转，切换播放对象后取消预览。主窗口、小窗、B 站独立窗口和分离副屏共用 `internal/app/arrow_seek.go`。默认长按 D 仍为临时倍速。用 `TestArrowSeekTiers`、`TestArrowSeekRelease`、`TestArrowSeekCancelledOnPlayerChange` 和 `TestBiliMultiWindowSideBySideOpenCloseAndIsolation` 核对。
+
+全屏和网页全屏时，进度条与右上角本地时间随操作显示，正常播放静置 2.5 秒后淡出，底部不留迷你进度条。窗口播放仍保留迷你进度条。全屏短视频自动连播不唤起控件，即使勾选了「切换视频时显示文案」。核对 `internal/app/shortcuts.go`、`internal/app/seek_preview.go`、`internal/app/app.go` 和各播放器顶部控件，运行 `TestFullscreenControlsFollowSeek`、`TestBiliMiniProgressWhenControlsHide` 和 `TestImmersiveVideoSwitchKeepsHUDHidden`。
+
 红果登录后，`internal/hg/playback_fallback.go` 仅向官方固定域名的内置播放路径附加当前会话，禁止携带凭据跟随重定向。自定义路径、其他域名和退出登录后的请求不带账号凭据。采用上游相邻集批量签名解析、线路恢复与匿名设备冷却重试时继续遵守该边界。`internal/hg/errors.go` 将网关空响应提示为可重试的网络错误，保留日志编号和手动重置入口。运行 `go test -short ./internal/hg -run "PlaybackAccountSession|PlaybackGatewayError"` 核对。
 
 红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。红果播放页和详情页的已看集与未看集样式一致，保留当前播放高亮、下载状态和续播记录。核对 `internal/app/hg_player.go` 和 `internal/app/hg_ui.go`，用 `TestHGPlayerSeasonPreview` 与 `TestHGEpisodeDrawerMarksPlayedThrough` 确认不显示已看标记但保留底层已看与续播记录。
@@ -126,6 +130,20 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ## Android TV
 
+### 手机和平板横竖屏导航
+
+`ui/AppRoot.kt` 按可用宽度切换导航。宽度达到 600 dp 时，`ui/phone/TabletSidebarShell.kt` 复用 TV 的 `ui/Rail.kt` 和平台选择网格，搜索、续看、模式、频道和设置集中在 80 dp 左栏。高度不足 400 dp 时整栏可滚动。窄屏保留手机底栏和顶部频道。旋转时复用内容区域，手机横屏保留紧凑详情页。用 `CompactTouchLayoutAndGridTest` 核对横屏侧栏滚动、切换平台和竖屏导航。
+
+### 手机和平板浏览与全屏播放
+
+`ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。触控热区见 `ui/Components.kt`。
+
+`ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest` 和 `ShortProgressUiTest` 核对。
+
+### 手机和平板轮播
+
+`ui/phone/PhoneMediaCards.kt` 在同一个 `BoxWithConstraints` 内更新轮播页数和卡片键，避免刷新时用新页码读取旧列表。用 `PhoneBrowseUiTest.heroRefreshShrinksToOneCardWhileOnSecondPage` 核对滑到第二页后，列表在 4 张、1 张和空列表之间切换时能正常展示，点击播放能选中刷新后的作品。
+
 ### 短视频播放菜单
 
 电视短视频播放信息只在操作菜单展开且未清屏时显示。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。舞台布局仍拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；合入上游滑动预览、简介页签、验证弹窗与三列封面时，将新增的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量补入该文件，`PlayerScreens.kt` 保留本地 MyTV 综艺自动选线按钮。`Models.kt` 不恢复 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态并合并上游抖音精选分类过滤。
@@ -154,15 +172,23 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 长视频、短视频、短剧和直播在播放画面短按确定暂停或继续，长按确定或按菜单打开功能面板。播放报错时确定键重试。上下键、频道键和上一首或下一首键按内容切集、切视频或换台。返回键先关闭面板，在播放画面才退出。
 
-点播左右键快退或快进 10 秒，按住加速预览，松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 30 秒。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
+点播左右键和短视频面板快退、快进按钮共用 5 秒步长。长按方向键时按遥控器重复次数加速预览，第 10 次重复起每步 30 秒，第 30 次重复起每步 60 秒。松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 30 秒。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
+
+正常播放静置 4 秒后隐藏进度条和右上角时钟。短视频与短剧自动切集、缓冲或恢复播放不重新显示已隐藏的控件，遥控器或指针操作可以唤起。播放时间显示可选「随操作显示」或「不显示」，旧版「始终显示」回退到「随操作显示」。用 `PlayerClockAndOrientationTest` 和 `ShortProgressUiTest` 核对时钟设置、自动连播和按键唤起。
 
 主要文件有 `remote/RemoteMachine.kt`、`ui/AppViewModel.kt`、`player/PlayerScreens.kt`。用 `RemoteMachineTest` 核对各播放模式短按、长按、重复事件和返回路径，用 `ShortProgressUiTest`、`SleepTimerUiTest`、`TouchImmersiveSystemBarsRobolectricTest`、`PlayerWheelTest` 核对进度预览、选集、评论、定时、滚轮和触屏切换。
 
 ### 导航、焦点与模式选择
 
-触屏短屏允许整栏滚动，电视仍只滚动频道列表。为给固定侧栏留出空间，`ui/BrowsePanes.kt` 在触屏内容区宽度达到 600dp 时把红果海报最小宽度调为 88dp。用 `CompactTouchLayoutAndGridTest` 核对 800dp 横屏七列、短屏滚动到设置和遥控器切换列表。
+电视保留固定窄侧栏和遥控器焦点，`ui/AppRoot.kt` 的 `TvModePickerOverlay` 按本地频道顺序居中展示独立卡片。触控宽屏复用该选择器，窄屏用 `PhoneModeDeckSheet`。用 `CompactTouchLayoutAndGridTest` 核对短横屏滚动侧栏和平台切换。
 
-侧栏固定窄栏。通用菜单用图标加文字，各频道栏目直接显示大字。修复触屏设备通过遥控器或方向键操作时的焦点显示。电视与宽屏（`>= 600dp`）模式切换面板（`AppRoot.kt` 中的 `WideModePickerOverlay`）按本地频道顺序用独立卡片展示，不合并分组，移除顶部标题并居中排列；手机窄屏（`< 600dp`）采用上游 `PhoneShell` 与 `PhoneModeDeckSheet`。TVBox 可一键添加内置 CineFlow 源。
+### 触控设备的搜索、续看和设置
+
+`ui/Panes.kt` 共用 TV 搜索结果、续看网格和设置分类。触控搜索通过 `ui/phone/PhoneSearchScreen.kt` 在宽屏左右分栏、窄屏上下排列，保留跨平台热搜和插件 AI 搜索。`PhoneLibraryScreen.kt` 在续看网格上方保留片库筛选、收藏、书架、影视源和离线下载。设置保留触屏方向和「更多设置」入口。用 `PhoneSearchAiTest`、`PhoneLibraryUiTest`、`PhoneRedesignUiTest` 和 `PhoneSettingsPickersTest` 核对。
+
+`MainActivity.kt` 在触屏设备上把页面方向键和确认键交给 Compose，播放器继续接收快捷键。按方向键不再强制横屏或加入电视安全边距。用 `FocusStyleTest` 并在模拟器上交替输入方向键和触摸，检查侧栏位置及搜索输入光标。
+
+TVBox 可一键添加内置 CineFlow 源。
 
 主要文件有 `ui/Rail.kt`、`ui/Panes.kt`、`ui/ModeGroups.kt`、`ui/AppRoot.kt`、`ui/TvboxPanes.kt`、`ui/ModePickerTest.kt`、`ui/TvNavigationAndModalTest.kt`。
 

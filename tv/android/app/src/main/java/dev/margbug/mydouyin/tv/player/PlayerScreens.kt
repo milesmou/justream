@@ -161,6 +161,7 @@ import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.LongPhase
 import dev.margbug.mydouyin.tv.remote.ModalKind
 import dev.margbug.mydouyin.tv.remote.RemoteKey
+import dev.margbug.mydouyin.tv.remote.RemoteMachine.SEEK_STEP_SEC
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.ShortPhase
 import dev.margbug.mydouyin.tv.remote.UiIntent
@@ -326,7 +327,6 @@ internal fun shouldShowTvPlayerClock(
 ): Boolean = !cleanScreen && !rightDrawerOpen && when (mode) {
     TvPlayerClockMode.OFF -> false
     TvPlayerClockMode.WITH_CONTROLS -> chromeVisible
-    TvPlayerClockMode.ALWAYS -> true
 }
 
 @RequiresApi(26)
@@ -362,11 +362,13 @@ private fun TvPlayerClockBadge(visible: Boolean, modifier: Modifier = Modifier) 
 
 /** Chrome is shown on key or pointer input and hides 4 s later while playing. */
 @Composable
-private fun rememberChromeVisible(vm: AppViewModel, pinned: Boolean): Boolean {
-    var visible by remember { mutableStateOf(true) }
-    LaunchedEffect(vm.playerInputTick, vm.playback.session?.sessionId, pinned, vm.playback.isPlaying) {
-        visible = true
-        if (!pinned && vm.playback.isPlaying) {
+internal fun rememberChromeVisible(vm: AppViewModel, pinned: Boolean, continuousFeed: Boolean = false): Boolean {
+    // A new item or temporary buffering in the same feed is not a user interaction.
+    val sessionKey = if (continuousFeed) null else vm.playback.session?.sessionId
+    val input = vm.playerInputTick
+    var visible by remember(input, sessionKey, pinned) { mutableStateOf(true) }
+    LaunchedEffect(input, sessionKey, pinned, vm.playback.isPlaying) {
+        if (visible && !pinned && vm.playback.isPlaying) {
             delay(4_000)
             visible = false
         }
@@ -1437,8 +1439,11 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
             fun seekToPosition(targetMs: Long) {
                 pb.seekTo(targetMs)
             }
-            val chrome = rememberChromeVisible(vm, pinned = docked || drawer || options || pointerSeekMs != null || preview != null)
-            val expandProgress = !drawer && !options && chrome
+            val chrome = rememberChromeVisible(
+                vm, pinned = docked || drawer || options || pointerSeekMs != null || preview != null,
+                continuousFeed = true,
+            )
+            val showProgress = hasProgress && !cleanScreen && !drawer && !options && chrome
 
             ShortVideoStage(
                 vm = vm,
@@ -1446,11 +1451,10 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 modifier = Modifier.align(layout.alignment).size(layout.stageSize).clipToBounds(),
                 // requiredSize centers an oversized video inside the clipped stage without moving the controls.
                 tvSurfaceModifier = Modifier.requiredSize(layout.surfaceSize),
-                tvProgress = if (hasProgress && !cleanScreen) {
+                tvProgress = if (showProgress) {
                     TvStageProgress(
                         positionMs = displayPositionMs,
                         durationMs = durationMs,
-                        expanded = expandProgress || docked || !pb.isPlaying || pointerSeekMs != null,
                         dragging = pointerSeekMs != null,
                         onPointerSeek = { pointerSeekMs = it },
                         onSeek = ::seekToPosition,
@@ -1538,7 +1542,6 @@ private fun ShortRightPanelBox(
 private data class TvStageProgress(
     val positionMs: Long,
     val durationMs: Long,
-    val expanded: Boolean,
     val dragging: Boolean,
     val onPointerSeek: (Long?) -> Unit,
     val onSeek: (Long) -> Unit,
@@ -1551,7 +1554,6 @@ private fun TvShortProgressBar(progress: TvStageProgress, modifier: Modifier = M
     val accent = LocalAccent.current
     val fraction = (progress.positionMs.toFloat() / progress.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
     val lit = hovered || progress.dragging
-    val active = progress.expanded || lit
     Canvas(
         modifier.fillMaxWidth().height(28.dp)
             .hoverable(hover)
@@ -1565,22 +1567,16 @@ private fun TvShortProgressBar(progress: TvStageProgress, modifier: Modifier = M
             }
             .seekBarInput(progress.durationMs, 0.dp, progress.onPointerSeek, progress.onSeek),
     ) {
-        val thick = when {
-            lit -> 6.dp.toPx()
-            progress.expanded -> 4.dp.toPx()
-            else -> 2.5.dp.toPx()
-        }
+        val thick = if (lit) 6.dp.toPx() else 4.dp.toPx()
         val centerY = size.height - 6.dp.toPx()
         val top = centerY - thick / 2f
         val corner = CornerRadius(thick / 2f)
-        val track = if (active) Color(0x44FFFFFF) else Color(0x33FFFFFF)
+        val track = Color(0x44FFFFFF)
         drawRoundRect(track, Offset(0f, top), Size(size.width, thick), corner)
         drawRoundRect(accent, Offset(0f, top), Size(size.width * fraction, thick), corner)
-        if (active) {
-            val thumbR = (if (lit) 7.dp else 5.dp).toPx()
-            val cx = (size.width * fraction).coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
-            drawCircle(accent, thumbR, Offset(cx, centerY))
-        }
+        val thumbR = (if (lit) 7.dp else 5.dp).toPx()
+        val cx = (size.width * fraction).coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
+        drawCircle(accent, thumbR, Offset(cx, centerY))
     }
 }
 
@@ -2750,14 +2746,14 @@ private fun ActionDock(
                 }
             }
             PillButton(
-                "快退 ${SHORT_SEEK_STEP_SEC}s",
-                { onSeek(shortSeekTarget(positionMs, durationMs, -SHORT_SEEK_STEP_SEC)) },
+                "快退 ${SEEK_STEP_SEC}s",
+                { onSeek(shortSeekTarget(positionMs, durationMs, -SEEK_STEP_SEC)) },
                 Modifier.fillMaxWidth().focusRequester(first),
                 leading = "«",
             )
             PillButton(
-                "快进 ${SHORT_SEEK_STEP_SEC}s",
-                { onSeek(shortSeekTarget(positionMs, durationMs, SHORT_SEEK_STEP_SEC)) },
+                "快进 ${SEEK_STEP_SEC}s",
+                { onSeek(shortSeekTarget(positionMs, durationMs, SEEK_STEP_SEC)) },
                 Modifier.fillMaxWidth(),
                 leading = "»",
             )

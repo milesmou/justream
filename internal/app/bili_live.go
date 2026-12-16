@@ -1039,6 +1039,9 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 		px, py, over := box.PointerPosition()
 		overBar := over && bounds.H > 0 && py >= bounds.H-64
 		pinned := lp.paused || lp.errMsg != "" || lp.qualityOpen || lp.volumeOpen || lp.subtitleOpen || lp.dmSettingsOpen || overBar
+		if (a.theater || a.fullScreen()) && a.indicator.fresh {
+			lp.hud.activeAt = c.Now()
+		}
 		wantControls, hideIn := lp.hud.want(now, px, py, over, pinned)
 		a.clearStage = true
 		if hideIn > 0 {
@@ -1110,6 +1113,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 		// Top HUD (only in theater / fullscreen; normal mode shows Anchor Header Bar above video)
 		if !a.clear && (a.theater || a.fullScreen()) && (alpha > 0.01 || wantControls) {
 			padL, padR := a.windowButtonsInset(c, 16)
+			padR = stageClock(c, padR, alpha)
 			topHUD := ui.Row(c.Key("bili-live-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
 				AlignItems(ui.Center).Opacity(alpha).Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)
 			if !wantControls {

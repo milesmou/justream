@@ -108,14 +108,14 @@ func TestBoostRateDouyinHoldAndRelease(t *testing.T) {
 	a, tt, s := newPlayingShortVideo(t)
 
 	// Default 2x boost over 1.5x normal speed.
-	tt.KeyDown(ui.KeyRight)
+	tt.KeyDown(ui.KeyD)
 	tt.Frame()
 	tt.Advance(boostHoldDelay)
 	tt.Frame()
 	if !a.fwd.boosted || a.rate() != 2 || math.Float64frombits(a.speedBits.Load()) != 2 || !tt.HasText("2 倍速播放中 ▸▸") {
 		t.Fatalf("default hold: boosted=%v rate=%gx bits=%g texts=%q", a.fwd.boosted, a.rate(), math.Float64frombits(a.speedBits.Load()), tt.Texts())
 	}
-	tt.KeyUp(ui.KeyRight)
+	tt.KeyUp(ui.KeyD)
 	tt.Frame()
 	if a.fwd.boosted || a.rate() != 1.5 || math.Float64frombits(a.speedBits.Load()) != 1.5 || s.seeking || tt.HasText("2 倍速播放中 ▸▸") {
 		t.Fatalf("default release: boosted=%v rate=%gx seeking=%v", a.fwd.boosted, a.rate(), s.seeking)
@@ -128,7 +128,7 @@ func TestBoostRateDouyinHoldAndRelease(t *testing.T) {
 		s.seeking, s.seekTarget = false, 0
 		tt.Frame()
 
-		tt.KeyDown(ui.KeyRight)
+		tt.KeyDown(ui.KeyD)
 		tt.Frame()
 		tt.Advance(boostHoldDelay)
 		tt.Frame()
@@ -147,7 +147,7 @@ func TestBoostRateDouyinHoldAndRelease(t *testing.T) {
 			tt.Frame()
 		}
 
-		tt.KeyUp(ui.KeyRight)
+		tt.KeyUp(ui.KeyD)
 		tt.Frame()
 		if a.fwd.boosted || a.rate() != normal || math.Float64frombits(a.speedBits.Load()) != normal || s.seeking || tt.HasText("3 倍速播放中 ▸▸") {
 			t.Fatalf("normal=%gx release: boosted=%v rate=%gx bits=%g seeking=%v", normal, a.fwd.boosted, a.rate(), math.Float64frombits(a.speedBits.Load()), s.seeking)
@@ -167,12 +167,12 @@ func TestBiliPausedForwardResumes(t *testing.T) {
 		t.Fatal("space did not pause")
 	}
 	start := bp.currentPos()
-	tt.KeyDown(ui.KeyRight)
+	tt.KeyDown(ui.KeyD)
 	tt.Advance(boostHoldDelay)
 	if bp.paused || !bp.pl.vp.Playing() || a.rate() != 2 || bp.currentPos() != start {
 		t.Fatalf("hold: playing=%v rate=%g position=%v", bp.pl.vp.Playing(), a.rate(), bp.currentPos())
 	}
-	tt.KeyUp(ui.KeyRight)
+	tt.KeyUp(ui.KeyD)
 	tt.Frame()
 	if bp.paused || !bp.pl.vp.Playing() || a.rate() != 1 || bp.currentPos() != start {
 		t.Fatalf("release: playing=%v rate=%g position=%v", bp.pl.vp.Playing(), a.rate(), bp.currentPos())
@@ -212,7 +212,7 @@ func TestBoostRateBilibiliHoldAndRelease(t *testing.T) {
 	a.settingsOpen = false
 	tt.Frame()
 
-	tt.KeyDown(ui.KeyRight)
+	tt.KeyDown(ui.KeyD)
 	tt.Frame()
 	tt.Advance(boostHoldDelay)
 	tt.Frame()
@@ -220,7 +220,7 @@ func TestBoostRateBilibiliHoldAndRelease(t *testing.T) {
 		t.Fatalf("bili 3x hold: boosted=%v rate=%gx rateOf=%gx vp=%gx texts=%q", a.fwd.boosted, a.rate(), a.rateOf(modeBili), vpSpeed(), tt.Texts())
 	}
 
-	tt.KeyUp(ui.KeyRight)
+	tt.KeyUp(ui.KeyD)
 	tt.Frame()
 	if a.fwd.boosted || a.rate() != 2 || a.rateOf(modeBili) != 2 || vpSpeed() != 2 || tt.HasText("3 倍速播放中 ▸▸") {
 		t.Fatalf("bili release to 2x: boosted=%v rate=%gx rateOf=%gx vp=%gx", a.fwd.boosted, a.rate(), a.rateOf(modeBili), vpSpeed())
@@ -231,14 +231,14 @@ func TestBoostRateBilibiliHoldAndRelease(t *testing.T) {
 	a.setBoostRate(1.5)
 	tt.Frame()
 
-	tt.KeyDown(ui.KeyRight)
+	tt.KeyDown(ui.KeyD)
 	tt.Frame()
 	tt.Advance(boostHoldDelay)
 	tt.Frame()
 	if !a.fwd.boosted || a.rateOf(modeBili) != 1.5 || vpSpeed() != 1.5 || !tt.HasText("1.5 倍速播放中 ▸▸") {
 		t.Fatalf("bili 1.5x hold: boosted=%v rateOf=%gx vp=%gx texts=%q", a.fwd.boosted, a.rateOf(modeBili), vpSpeed(), tt.Texts())
 	}
-	tt.KeyUp(ui.KeyRight)
+	tt.KeyUp(ui.KeyD)
 	tt.Frame()
 	if a.fwd.boosted || a.rateOf(modeBili) != 1 || vpSpeed() != 1 || tt.HasText("1.5 倍速播放中 ▸▸") {
 		t.Fatalf("bili release to 1x: boosted=%v rateOf=%gx vp=%gx", a.fwd.boosted, a.rateOf(modeBili), vpSpeed())

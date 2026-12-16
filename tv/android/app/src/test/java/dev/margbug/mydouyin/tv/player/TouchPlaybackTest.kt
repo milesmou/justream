@@ -95,7 +95,6 @@ class TouchPlaybackTest {
         for (chrome in listOf(false, true)) {
             assertFalse(shouldShowTvPlayerClock(TvPlayerClockMode.OFF, chrome))
             assertEquals(chrome, shouldShowTvPlayerClock(TvPlayerClockMode.WITH_CONTROLS, chrome))
-            assertTrue(shouldShowTvPlayerClock(TvPlayerClockMode.ALWAYS, chrome))
             for (mode in TvPlayerClockMode.entries) {
                 assertFalse(shouldShowTvPlayerClock(mode, chrome, cleanScreen = true))
                 assertFalse(shouldShowTvPlayerClock(mode, chrome, rightDrawerOpen = true))

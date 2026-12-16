@@ -100,7 +100,7 @@ val LocalIsTv = staticCompositionLocalOf { true }
 
 internal fun Context.hasTouchscreen(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
 
-/** Both APKs run on tablets. AOSP boxes advertising a touchscreen switch on the first remote key (#489). */
+/** A keyboard attached to a touchscreen should not change its display layout. */
 internal fun detectIsTvDevice(
     uiModeType: Int?,
     hasTouchscreen: Boolean,
@@ -489,13 +489,12 @@ fun MediaCardView(
         }
         return
     }
-    Column(if (width != null) modifier.width(width) else modifier.fillMaxWidth()) {
-        TvSurface(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            modifier = Modifier.fillMaxWidth().aspectRatio(aspect.ratio).focusRequester(requester),
-            onFocus = onFocus,
-        ) {
+    val cell = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
+    val touch = if (isTv) Modifier else Modifier
+        .onFocusChanged { onFocus(it.isFocused) }
+        .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+    Column(cell.then(touch)) {
+        val artwork: @Composable BoxScope.() -> Unit = {
             if (card.isDynamicPostCard && coverUrl.isBlank()) {
                 DynamicTextCardSurface(card, Modifier.fillMaxSize())
             } else {
@@ -510,6 +509,18 @@ fun MediaCardView(
                         .border(1.5.dp, TvColors.focusInnerScrim, RoundedCornerShape(7.dp)),
                 )
             }
+        }
+        val poster = Modifier.fillMaxWidth().aspectRatio(aspect.ratio)
+        if (isTv) {
+            TvSurface(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                modifier = poster.focusRequester(requester),
+                onFocus = onFocus,
+                content = artwork,
+            )
+        } else {
+            Box(poster.clip(RoundedCornerShape(10.dp)).background(TvColors.surface), content = artwork)
         }
         val titleStyle = MaterialTheme.typography.titleSmall.let { if (focused) it.copy(fontWeight = FontWeight.Bold) else it }
         val marquee = isTv && focused

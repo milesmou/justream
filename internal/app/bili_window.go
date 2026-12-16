@@ -1054,6 +1054,7 @@ func (bw *biliWindow) escape() {
 }
 
 func (bw *biliWindow) drawBoostBadge(c *ui.Context) {
+	bw.fwd.arrows.draw(c)
 	if !bw.fwd.boosted {
 		return
 	}
@@ -1098,6 +1099,18 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 	a := bw.app
 	bp := bw.player
 
+	if h := &bw.fwd.arrows; h.owner != nil {
+		if blocked || bp == nil || bp.pl.vp == nil {
+			*h = arrowSeek{}
+		} else if offset := h.update(c, arrowTimeline{bp.pl.vp, bp.currentPos(), bp.duration()}); offset != 0 && (offset < 0 || !bp.finished) {
+			paused := bp.paused && !bp.finished
+			a.biliSeek(bp, bp.currentPos()+offset)
+			if paused && offset > 0 {
+				a.biliTogglePlayFor(bp)
+			}
+			bw.indicate(arrowIndicator(offset))
+		}
+	}
 	if bw.fwd.held {
 		if !anyKeyDown(c, a.bound(actSeekForward).combos) {
 			switch {
@@ -1231,6 +1244,7 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 			a.biliSeek(bp, 0)
 			bw.indicate("回到开头", "00:00")
 		})
+		timeline := func() arrowTimeline { return arrowTimeline{bp.pl.vp, bp.currentPos(), bp.duration()} }
 		back := func() {
 			if now := time.Now(); !c.ShortcutRepeated() || now.Sub(bw.fwd.backAt) >= backEvery {
 				bw.fwd.backAt = now
@@ -1239,7 +1253,7 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 			}
 		}
 		for _, k := range a.bound(actSeekBack).combos {
-			c.OnShortcut(k.mods, k.key, back)
+			bw.fwd.arrows.bind(c, k, -1, false, timeline, back)
 		}
 		forward := func() {
 			if !c.ShortcutRepeated() && !bw.fwd.held {
@@ -1249,7 +1263,7 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 			}
 		}
 		for _, k := range a.bound(actSeekForward).combos {
-			c.OnShortcut(k.mods, k.key, forward)
+			bw.fwd.arrows.bind(c, k, 1, false, timeline, forward)
 		}
 	}
 }
