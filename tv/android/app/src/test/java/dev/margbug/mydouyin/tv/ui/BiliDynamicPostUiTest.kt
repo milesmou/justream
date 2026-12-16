@@ -336,6 +336,8 @@ class BiliDynamicPostUiTest {
         composeRule.onNode(second).performClick()
         pumpFrames()
         composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
+        composeRule.onNode(hasContentDescription("保存图片")).assertIsDisplayed()
+        composeRule.onNode(hasContentDescription("分享图片")).assertIsDisplayed()
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         composeRule.onNode(second).assertIsDisplayed()
@@ -394,7 +396,7 @@ class BiliDynamicPostUiTest {
         composeRule.onNodeWithText("@原作者UP").assertIsDisplayed()
         composeRule.onNodeWithText("这是原动态的完整正文内容").assertIsDisplayed()
 
-        composeRule.onNode(hasText("关闭")).performClick()
+        composeRule.onNode(hasContentDescription("关闭")).performClick()
         pumpFrames()
         assertNull(vm.dynamicPost)
     }

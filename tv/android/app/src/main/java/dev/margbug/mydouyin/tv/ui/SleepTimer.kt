@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.margbug.mydouyin.tv.ui.phone.PhoneSleepTimerSheet
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import kotlinx.coroutines.CoroutineScope
@@ -182,6 +183,7 @@ internal fun shouldKeepScreenOn(state: SleepTimerState): Boolean = state != Slee
 @Composable
 internal fun SleepTimerModal(vm: AppViewModel) {
     val isTv = LocalIsTv.current
+    if (!isTv) return PhoneSleepTimerSheet(vm)
     val state = vm.sleepTimer.state
     val currentPreset = state.activePreset
     val requesters = remember { SleepTimerPreset.entries.associateWith { FocusRequester() } }

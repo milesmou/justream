@@ -751,6 +751,56 @@ func TestBiliMultiWindowPGCEpisodesPartsAndRelatedInsideChildWindow(t *testing.T
 	}
 }
 
+func TestBiliMultiWindowReturnFocus(t *testing.T) {
+	a, _, _ := newBiliTestApp(t, &stubBiliService{})
+	a.setBiliWindowMode(biliWindowModeMulti)
+	var focused []*biliWindow
+	orig := focusBiliOSWindow
+	focusBiliOSWindow = func(bw *biliWindow) { focused = append(focused, bw) }
+	t.Cleanup(func() { focusBiliOSWindow = orig })
+	check := func(step string, want *biliWindow) {
+		t.Helper()
+		if want == nil && len(focused) != 0 || want != nil && (len(focused) != 1 || focused[0] != want) {
+			t.Fatalf("%s: focus requests %v, want %p", step, focused, want)
+		}
+		focused = nil
+	}
+	a.switchMode(modeBili)
+	check("no windows", nil)
+	first, second, third := a.biliNewWindow(), a.biliNewWindow(), a.biliNewWindow()
+	for _, bw := range []*biliWindow{third, first, second} {
+		bw.player = &biliPlayer{owner: bw}
+		bw.recordFocus()
+	}
+	a.switchMode(modeBili)
+	check("already browsing", nil)
+	a.switchMode(modeDouyin)
+	check("leaving Bili", nil)
+	a.switchMode(modeBili)
+	check("most recent", second)
+	second.close()
+	a.switchMode(modeDouyin)
+	a.switchMode(modeBili)
+	check("previous after close", first)
+	a.settingsSave.biliFocusMainOnReturn = true
+	a.switchMode(modeDouyin)
+	a.switchMode(modeBili)
+	check("disabled", nil)
+	a.settingsSave.biliFocusMainOnReturn = false
+	a.setBiliWindowMode(biliWindowModeSingle)
+	a.switchMode(modeDouyin)
+	a.switchMode(modeBili)
+	check("single window", nil)
+	a.setBiliWindowMode(biliWindowModeMulti)
+	a.switchMode(modeDouyin)
+	// Exercise the browse callback without requiring a native event loop.
+	biliSwitchToBili(a)
+	if a.mode != modeBili {
+		t.Fatal("browse did not return to Bili")
+	}
+	check("browse from child", nil)
+}
+
 func TestBiliMultiWindowModeSwitchSurvivalAndAppQuitCleanup(t *testing.T) {
 	t.Parallel()
 	svc := &stubBiliService{

@@ -279,10 +279,8 @@ type SubtitleTrack struct {
 	Original bool   // true when this track is the video's original spoken-language caption
 }
 
-// Quality is a definition a video comes in: 4K, 2K, 1080P, 720P or 540P
-// with its sound. 1080P and below prefer H.264; 4K and 2K allow HEVC MP4
-// because Douyin only serves UHD gears in H.265, and only on a machine that
-// decodes HEVC (#127).
+// Quality is a video stream with audio. Resolutions above 1080P can use
+// HEVC MP4 when the machine has a decoder (#127).
 type Quality struct {
 	Name       string
 	URL        string
@@ -1151,6 +1149,7 @@ type qualityClass struct {
 }
 
 var qualityClasses = []qualityClass{
+	{name: "8K", minShort: 4320, minLong: 7680, allowH265: true},
 	{name: "4K", minShort: 2000, minLong: 3840, allowH265: true},
 	{name: "2K", minShort: 1400, minLong: 2560, allowH265: true},
 	{name: "1080P", minShort: 1080},
@@ -1169,9 +1168,9 @@ func matchQualityClass(w, h int) (qualityClass, bool) {
 }
 
 // playURL is the address of an H.264 stream with audio for 智能, plus the
-// selectable definitions (4K, 2K, 1080P, 720P, 540P). The top play_addr can
+// selectable definitions (8K through 540P). The top play_addr can
 // be 1080p and 100 MB+ for a long video, so 智能 picks the smallest H.264 mp4
-// of at least 540p; dash gears have no audio. 4K and 2K accept muxed H.265 mp4
+// of at least 540p; dash gears have no audio. 2K and up accept muxed H.265 mp4
 // when no H.264 gear exists for that resolution and hevc says this machine
 // decodes it: without a decoder Windows fails it with 0xc00d5212 (#127).
 func playURL(top addr, gears []struct {
@@ -2404,6 +2403,10 @@ type User struct {
 	Handle, Place               string // 抖音号 and IP属地, which the same fill in
 	FollowStatus                int    // 0: not following, 1: following, 2: mutual
 	Live                        *Video // a room the account is broadcasting in now
+
+	// Nickname is, in a chat, the account's own name, where Name is the
+	// user's remark for it if they gave one (#830).
+	Nickname string
 }
 
 // Self returns the logged-in user.
@@ -2505,7 +2508,7 @@ type Comment struct {
 
 // comment is a comment as the lists give it.
 type comment struct {
-	CID   string
+	CID   flexID
 	Text  string
 	Extra []commentExtra `json:"text_extra"`
 	User  struct {
@@ -2529,7 +2532,7 @@ type comment struct {
 }
 
 func (x comment) comment() Comment {
-	cm := Comment{ID: x.CID, Author: x.User.Nickname, AuthorID: x.User.SecUID, Avatar: x.User.Avatar.first(), Text: x.Text, Place: x.Place,
+	cm := Comment{ID: string(x.CID), Author: x.User.Nickname, AuthorID: x.User.SecUID, Avatar: x.User.Avatar.first(), Text: x.Text, Place: x.Place,
 		ReplyTo: x.ReplyTo, ReplyToID: x.ReplyToSecUID,
 		Likes: x.Likes, Replies: x.Replies, Time: time.Unix(x.Time, 0), Liked: x.Digged != 0, Links: x.links()}
 	for _, im := range x.Images {
@@ -2906,8 +2909,11 @@ func (c *Client) notices(markRead bool) Pager[Notice] {
 				Digg      struct {
 					Type    int          `json:"digg_type"` // 1 a video, 3 a comment
 					From    []noticeUser `json:"from_user"`
-					Comment struct{ Text string }
-					Aweme   struct{ Desc string }
+					Comment noticeComment
+					Aweme   struct {
+						ID   flexID `json:"aweme_id"`
+						Desc string
+					}
 				}
 				Comment struct {
 					Type      int    `json:"comment_type"` // 2 a reply
@@ -2953,7 +2959,11 @@ func (c *Client) notices(markRead bool) Pager[Notice] {
 				}
 				n.Action, n.Text = "赞了你的作品", x.Digg.Aweme.Desc
 				if x.Digg.Type == 3 {
-					n.Action, n.Text = "赞了你的评论", x.Digg.Comment.Text
+					cm := x.Digg.Comment
+					n.Action, n.Text = "赞了你的评论", cm.Text
+					n.VideoID = noticeID(x.VideoID, cm.VideoID, x.Digg.Aweme.ID)
+					n.CommentID = noticeID(cm.CID, cm.CommentID, x.CommentID)
+					n.RootCommentID = noticeID(cm.ReplyID)
 				}
 			case 31:
 				n.Kind = NoticeComment

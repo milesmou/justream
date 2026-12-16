@@ -79,19 +79,11 @@ func (s *HistoryStore) MergeCloudHistory(items []CloudProgress) int {
 				entry.Duration = p.Duration
 			}
 			entry.MarkCloudProgress(p.EpisodeIndex, p.Position, p.Duration)
-			entry.EpisodeID = p.EpisodeID
-			entry.EpisodeIndex = p.EpisodeIndex
-			entry.Position = p.Position
+			entry.SetEpisodeProgress(p.EpisodeID, p.EpisodeIndex, p.Position)
 			if !p.UpdatedAt.IsZero() {
 				entry.UpdatedAt = p.UpdatedAt
 			} else if entry.UpdatedAt.IsZero() {
 				entry.UpdatedAt = s.now()
-			}
-			if entry.Positions == nil {
-				entry.Positions = map[string]time.Duration{}
-			}
-			if p.EpisodeID != "" {
-				entry.Positions[p.EpisodeID] = p.Position
 			}
 			delete(s.hidden, id)
 			s.entries[id] = entry
@@ -128,6 +120,7 @@ type WatchEntry struct {
 	Position     time.Duration `json:"position,omitempty"`
 	UpdatedAt    time.Time     `json:"updated_at,omitempty"`
 	Favorited    bool          `json:"favorited,omitempty"`
+	FavoritedAt  time.Time     `json:"favorited_at,omitzero"`
 	// Finished is set when EpisodeID, the series' last episode, played to
 	// its end; recording another episode clears it.
 	Finished  bool                     `json:"finished,omitempty"`
@@ -152,6 +145,38 @@ const EpisodeTail = 5 * time.Second
 // EpisodeTail of its end.
 func PlayedThrough(pos, dur time.Duration) bool {
 	return dur > 0 && pos >= dur-EpisodeTail
+}
+
+// SetEpisodeProgress keeps the actual position in the series summary, but
+// only unfinished playback needs a resume point after switching episodes.
+func (e *WatchEntry) SetEpisodeProgress(id string, index int, pos time.Duration) {
+	e.EpisodeID, e.EpisodeIndex, e.Position = id, index, pos
+	if id == "" {
+		return
+	}
+	if PlayedThrough(pos, e.Duration) {
+		delete(e.Positions, id)
+		return
+	}
+	if e.Positions == nil {
+		e.Positions = map[string]time.Duration{}
+	}
+	e.Positions[id] = pos
+}
+
+// ResumePosition also handles older saved positions and account records without an episode ID.
+func (e WatchEntry) ResumePosition(ep Episode) time.Duration {
+	pos := e.Positions[ep.ID]
+	if ep.ID != "" && e.EpisodeID == ep.ID || e.EpisodeID == "" && ep.Index > 0 && ep.Index == e.EpisodeIndex {
+		if PlayedThrough(e.Position, e.Duration) {
+			return 0
+		}
+		pos = e.Position
+	}
+	if PlayedThrough(pos, ep.Duration) {
+		return 0
+	}
+	return pos
 }
 
 // recordLocally starts e's own record of the episodes played through,
@@ -261,8 +286,11 @@ func NewHistoryStore(path string) (*HistoryStore, error) {
 		if e.SeriesID == "" {
 			continue
 		}
-		if e.Positions == nil {
-			e.Positions = map[string]time.Duration{}
+		if e.Favorited && e.FavoritedAt.IsZero() {
+			e.FavoritedAt = e.UpdatedAt // Older files only stored the last activity.
+		}
+		if e.Positions == nil && e.Position > 0 {
+			e.SetEpisodeProgress(e.EpisodeID, e.EpisodeIndex, e.Position)
 		}
 		s.entries[e.SeriesID] = e
 	}
@@ -327,19 +355,12 @@ func (s *HistoryStore) recordProgressMemory(series Series, ep Episode, pos time.
 	if ep.Index > 0 && PlayedThrough(pos, entry.Duration) {
 		entry.Done[ep.Index] = true
 	}
-	entry.EpisodeID = ep.ID
-	entry.EpisodeIndex = ep.Index
-	entry.Position = pos
+	entry.SetEpisodeProgress(ep.ID, ep.Index, pos)
 	entry.UpdatedAt = s.now()
 	delete(s.hidden, series.ID)
-	if entry.Positions == nil {
-		entry.Positions = map[string]time.Duration{}
-	}
 	if finished {
 		entry.Finished = true
 		delete(entry.Positions, ep.ID)
-	} else if ep.ID != "" {
-		entry.Positions[ep.ID] = pos
 	}
 	s.entries[series.ID] = entry
 	s.pruneLocked()
@@ -425,8 +446,13 @@ func (s *HistoryStore) ToggleFavorite(series Series) (bool, error) {
 	entry.SeriesID = series.ID
 	mergeSeriesMeta(&entry, series)
 	entry.Favorited = !entry.Favorited
-	if !hasWatchHistory(entry) || entry.UpdatedAt.IsZero() {
-		entry.UpdatedAt = s.now()
+	if entry.Favorited {
+		entry.FavoritedAt = s.now()
+		if !hasWatchHistory(entry) || entry.UpdatedAt.IsZero() {
+			entry.UpdatedAt = entry.FavoritedAt
+		}
+	} else {
+		entry.FavoritedAt = time.Time{}
 	}
 
 	if !entry.Favorited && !hasWatchHistory(entry) {
@@ -474,7 +500,12 @@ func (s *HistoryStore) Favorites() []WatchEntry {
 			out = append(out, cloneWatchEntry(entry))
 		}
 	}
-	sortEntriesNewestFirst(out)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].FavoritedAt.Equal(out[j].FavoritedAt) {
+			return out[i].SeriesID < out[j].SeriesID
+		}
+		return out[i].FavoritedAt.After(out[j].FavoritedAt)
+	})
 	return out
 }
 

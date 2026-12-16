@@ -630,7 +630,8 @@ func (c *Client) SendDanmaku(id, uid string, at time.Duration, text string) erro
 type Sharee struct {
 	ID           string // the account's sec_uid, or the group's conversation short ID
 	UID          string // the account's numeric user_id, empty for groups
-	Name, Avatar string
+	Name, Avatar string // Name is the user's remark for the account, else its nickname
+	Nickname     string // the account's own name, which @mentions use; empty for groups
 	Group        bool
 }
 

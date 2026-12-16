@@ -119,6 +119,7 @@ type stubLiveBackend struct {
 	dmFeeds       map[string][]livepkg.DanmakuMsg
 	dmActive      map[string]int
 	canSend       map[livepkg.Platform]bool
+	sendErr       error // what the platform answers a send with
 	sentDanmaku   []string
 	searchResults []livepkg.SearchRoom
 	searchErr     error
@@ -275,6 +276,9 @@ func (s *stubLiveBackend) SendDanmaku(_ context.Context, platform livepkg.Platfo
 	defer s.mu.Unlock()
 	if !s.canSend[platform] {
 		return livepkg.DanmakuMsg{}, errors.New("not logged in")
+	}
+	if s.sendErr != nil {
+		return livepkg.DanmakuMsg{}, s.sendErr
 	}
 	s.sentDanmaku = append(s.sentDanmaku, roomID+":"+text)
 	msg := livepkg.DanmakuMsg{Platform: platform, Text: text}
@@ -952,7 +956,7 @@ func TestMyLiveDouyinChatSendsAndDropsItsPushEcho(t *testing.T) {
 	env.a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "102", "", "", "", "")
 	env.settle()
 	env.tt.Frame()
-	if !env.tt.HasText("虎牙直播间暂不支持发送弹幕，可实时接收") || env.tt.HasText("去登录") {
+	if !env.tt.HasText("登录虎牙账号后可直接发送弹幕") || !env.tt.HasText("去登录") {
 		t.Fatalf("Huya chat hint: %v", env.tt.Texts())
 	}
 }

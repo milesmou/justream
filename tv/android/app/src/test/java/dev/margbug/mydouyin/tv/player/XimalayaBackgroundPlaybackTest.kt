@@ -34,6 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
@@ -72,6 +73,8 @@ class XimalayaBackgroundPlaybackTest {
         scope.cancel()
         core.http.dispatcher.executorService.shutdown()
         server.shutdown()
+        // Drain Compose snapshot dispatches queued by PlaybackController state writes before Robolectric resets the looper.
+        ShadowLooper.idleMainLooper()
     }
 
     private fun ximalayaSession(

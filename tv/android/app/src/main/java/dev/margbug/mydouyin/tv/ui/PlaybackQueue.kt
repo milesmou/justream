@@ -20,7 +20,7 @@ internal sealed interface EndOfPlaybackAction {
     data object ShowLastEpisodeToast : EndOfPlaybackAction
 }
 
-private fun PlaySession.nextEpisode(): Episode? {
+internal fun PlaySession.nextEpisode(): Episode? {
     if (source == Mode.TVBOX && episodes.firstOrNull()?.issueNumber != null) {
         return episodes.firstOrNull { it.index > currentEpisodeIndex && !it.isVarietyCut }
     }
@@ -32,7 +32,7 @@ private fun PlaySession.nextEpisode(): Episode? {
     }
 }
 
-private fun PlaySession.playableNextCard(): MediaCard? = nextCard?.takeIf { next ->
+internal fun PlaySession.playableNextCard(): MediaCard? = nextCard?.takeIf { next ->
     !next.reservationOnly() &&
         !(next.source == source && next.id == id && next.episodeIndex == currentEpisodeIndex)
 }

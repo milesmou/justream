@@ -10,23 +10,37 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaStyleNotificationHelper
 import dev.margbug.mydouyin.tv.MainActivity
 import dev.margbug.mydouyin.tv.R
 import java.lang.ref.WeakReference
 
 /**
- * Lightweight foreground service keeping pure-audio Ximalaya playback (#463), or a phone video under
+ * Foreground service keeping pure-audio Ximalaya playback (#463), or a phone video under
  * 后台播放 (#752), alive when the screen turns off or the user switches away from [MainActivity].
+ * When the phone hands it a [Player] ([sessionPlayer]: the audio lane, or Ximalaya on the video
+ * player) it also hosts a media3 [MediaSession] on it, so the lock screen, the media notification
+ * and headset / Bluetooth buttons reach play/pause, seek, ±15/30s and previous/next with the
+ * track's title, artist, album and artwork.
  */
+@OptIn(UnstableApi::class)
 class AudioPlaybackService : Service() {
 
     internal interface ControlBridge {
         fun togglePlayPause()
         fun stopFromNotification()
-        fun skip(step: Int)
+        fun skip(step: Int) = Unit
     }
+
+    /** The session the lock screen and media buttons talk to; null without a [sessionPlayer]. */
+    internal var mediaSession: MediaSession? = null
+        private set
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,12 +56,23 @@ class AudioPlaybackService : Service() {
                 activeBridge?.get()?.togglePlayPause()
                 return START_NOT_STICKY
             }
+            ACTION_SEEK_BACK, ACTION_SEEK_FORWARD -> {
+                val player = mediaSession?.player ?: return START_NOT_STICKY
+                if (intent.action == ACTION_SEEK_BACK) player.seekBack() else player.seekForward()
+                return START_NOT_STICKY
+            }
             ACTION_PREVIOUS, ACTION_NEXT -> {
-                activeBridge?.get()?.skip(if (intent.action == ACTION_NEXT) 1 else -1)
+                val player = mediaSession?.player
+                if (player != null) {
+                    if (intent.action == ACTION_PREVIOUS) player.seekToPrevious() else player.seekToNext()
+                } else {
+                    activeBridge?.get()?.skip(if (intent.action == ACTION_NEXT) 1 else -1)
+                }
                 return START_NOT_STICKY
             }
             else -> {
                 ensureChannel()
+                syncSession()
                 val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { DEFAULT_TITLE }
                 val subtitle = intent?.getStringExtra(EXTRA_SUBTITLE).orEmpty().ifBlank { DEFAULT_SUBTITLE }
                 val isPlaying = intent?.getBooleanExtra(EXTRA_IS_PLAYING, true) ?: true
@@ -60,9 +85,42 @@ class AudioPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        mediaSession?.release()
+        mediaSession = null
         stopForegroundCompat()
         super.onDestroy()
     }
+
+    /** Follows [sessionPlayer]: a session on the player now on air, none when there is none. */
+    private fun syncSession() {
+        val player = sessionPlayer?.invoke()
+        val current = mediaSession
+        when {
+            player == null -> {
+                current?.release()
+                mediaSession = null
+            }
+            current == null -> mediaSession = runCatching {
+                MediaSession.Builder(this, player).setId(SESSION_ID).setSessionActivity(contentIntent()).build()
+            }.getOrNull()
+            current.player !== player -> current.player = player
+        }
+    }
+
+    private fun contentIntent(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(this, REQ_CONTENT, intent, pendingFlags())
+    }
+
+    private fun pendingFlags(): Int {
+        val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        return PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
+    }
+
+    private fun serviceAction(action: String, request: Int): PendingIntent =
+        PendingIntent.getService(this, request, Intent(this, AudioPlaybackService::class.java).setAction(action), pendingFlags())
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -80,21 +138,10 @@ class AudioPlaybackService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    /** [canSkip] trades 停止 for 上一个 and 下一个: a standard notification shows three actions at most. */
-    internal fun buildNotification(title: String, subtitle: String, isPlaying: Boolean, canSkip: Boolean): Notification {
-        val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
-
-        val contentIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val contentPending = PendingIntent.getActivity(this, REQ_CONTENT, contentIntent, piFlags)
-
-        val toggleIntent = Intent(this, AudioPlaybackService::class.java).setAction(ACTION_TOGGLE_PLAY_PAUSE)
-        val togglePending = PendingIntent.getService(this, REQ_TOGGLE, toggleIntent, piFlags)
-
-        val stopIntent = Intent(this, AudioPlaybackService::class.java).setAction(ACTION_STOP)
-        val stopPending = PendingIntent.getService(this, REQ_STOP, stopIntent, piFlags)
+    /** [canSkip] trades 停止 for 上一个 and 下一个 when there is no MediaSession: a standard notification shows three actions at most. */
+    internal fun buildNotification(title: String, subtitle: String, isPlaying: Boolean, canSkip: Boolean = false): Notification {
+        val togglePending = serviceAction(ACTION_TOGGLE_PLAY_PAUSE, REQ_TOGGLE)
+        val stopPending = serviceAction(ACTION_STOP, REQ_STOP)
 
         // API 22 SystemUI cannot reliably inflate vector drawables as status bar small icons.
         val smallIcon = when {
@@ -109,25 +156,36 @@ class AudioPlaybackService : Service() {
             .setSmallIcon(smallIcon)
             .setContentTitle(title)
             .setContentText(subtitle)
-            .setContentIntent(contentPending)
+            .setContentIntent(contentIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        if (canSkip) {
-            fun skipPending(action: String, req: Int) =
-                PendingIntent.getService(this, req, Intent(this, AudioPlaybackService::class.java).setAction(action), piFlags)
-            builder
-                .addAction(android.R.drawable.ic_media_previous, "上一个", skipPending(ACTION_PREVIOUS, REQ_PREVIOUS))
-                .addAction(playPauseIcon, playPauseLabel, togglePending)
-                .addAction(android.R.drawable.ic_media_next, "下一个", skipPending(ACTION_NEXT, REQ_NEXT))
-        } else {
-            builder
-                .addAction(playPauseIcon, playPauseLabel, togglePending)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止", stopPending)
+        val session = mediaSession
+        if (session == null) {
+            if (canSkip) {
+                builder
+                    .addAction(android.R.drawable.ic_media_previous, "上一个", serviceAction(ACTION_PREVIOUS, REQ_PREVIOUS))
+                    .addAction(playPauseIcon, playPauseLabel, togglePending)
+                    .addAction(android.R.drawable.ic_media_next, "下一个", serviceAction(ACTION_NEXT, REQ_NEXT))
+            } else {
+                builder
+                    .addAction(playPauseIcon, playPauseLabel, togglePending)
+                    .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止", stopPending)
+            }
+            return builder.build()
         }
-        return builder.build()
+        // Media style: previous, -15s, play/pause, +30s, next, the lock screen's transport too.
+        return builder
+            .addAction(android.R.drawable.ic_media_previous, "上一个", serviceAction(ACTION_PREVIOUS, REQ_PREVIOUS))
+            .addAction(android.R.drawable.ic_media_rew, "后退15秒", serviceAction(ACTION_SEEK_BACK, REQ_SEEK_BACK))
+            .addAction(playPauseIcon, playPauseLabel, togglePending)
+            .addAction(android.R.drawable.ic_media_ff, "前进30秒", serviceAction(ACTION_SEEK_FORWARD, REQ_SEEK_FORWARD))
+            .addAction(android.R.drawable.ic_media_next, "下一个", serviceAction(ACTION_NEXT, REQ_NEXT))
+            .setDeleteIntent(stopPending)
+            .setStyle(MediaStyleNotificationHelper.MediaStyle(session).setShowActionsInCompactView(0, 2, 4))
+            .build()
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -155,8 +213,11 @@ class AudioPlaybackService : Service() {
         const val ACTION_UPDATE = "dev.margbug.mydouyin.tv.action.AUDIO_UPDATE"
         const val ACTION_TOGGLE_PLAY_PAUSE = "dev.margbug.mydouyin.tv.action.AUDIO_TOGGLE"
         const val ACTION_STOP = "dev.margbug.mydouyin.tv.action.AUDIO_STOP"
+        const val ACTION_SEEK_BACK = "dev.margbug.mydouyin.tv.action.AUDIO_SEEK_BACK"
+        const val ACTION_SEEK_FORWARD = "dev.margbug.mydouyin.tv.action.AUDIO_SEEK_FORWARD"
         const val ACTION_PREVIOUS = "dev.margbug.mydouyin.tv.action.AUDIO_PREVIOUS"
         const val ACTION_NEXT = "dev.margbug.mydouyin.tv.action.AUDIO_NEXT"
+        private const val SESSION_ID = "mydouyin-audio"
 
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_SUBTITLE = "extra_subtitle"
@@ -168,11 +229,17 @@ class AudioPlaybackService : Service() {
         private const val REQ_CONTENT = 1
         private const val REQ_TOGGLE = 2
         private const val REQ_STOP = 3
-        private const val REQ_PREVIOUS = 4
-        private const val REQ_NEXT = 5
+        private const val REQ_SEEK_BACK = 4
+        private const val REQ_SEEK_FORWARD = 5
+        private const val REQ_PREVIOUS = 6
+        private const val REQ_NEXT = 7
 
         @Volatile
         private var activeBridge: WeakReference<ControlBridge>? = null
+
+        /** The player the MediaSession follows, read on every update; set by the phone app, null on TV. */
+        @Volatile
+        internal var sessionPlayer: (() -> Player?)? = null
 
         internal fun attach(bridge: ControlBridge) {
             activeBridge = WeakReference(bridge)
@@ -184,7 +251,7 @@ class AudioPlaybackService : Service() {
             }
         }
 
-        internal fun startOrUpdate(context: Context, title: String, subtitle: String, isPlaying: Boolean, canSkip: Boolean): Boolean {
+        internal fun startOrUpdate(context: Context, title: String, subtitle: String, isPlaying: Boolean, canSkip: Boolean = false): Boolean {
             val intent = Intent(context, AudioPlaybackService::class.java).apply {
                 action = ACTION_UPDATE
                 putExtra(EXTRA_TITLE, title)

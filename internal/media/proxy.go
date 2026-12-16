@@ -129,6 +129,7 @@ type proxyRoute struct {
 	headers       map[string]string
 	client        *http.Client // fetches source upstream
 	filterAds     bool
+	h5e           bool // CCTV H5E-encrypted live video (see h5e_live.go)
 	live          bool
 	liveEndless   bool
 	liveType      string
@@ -1657,6 +1658,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 		headers:       hdrs,
 		client:        client,
 		filterAds:     opts.FilterAds && vod,
+		h5e:           cctvH5ESource(source),
 		live:          !vod,
 		passthrough:   opts.passthrough,
 		ctx:           routeCtx,
@@ -2415,6 +2417,11 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ts = stripTS(ts, false)
 		}
 		serveBytesWithRange(w, r, "video/mp2t", ts)
+		return
+	}
+
+	if route.h5e && leaf == "seg.ts" && r.Method == http.MethodGet {
+		route.serveH5ESegment(reqCtx, w, r, target)
 		return
 	}
 

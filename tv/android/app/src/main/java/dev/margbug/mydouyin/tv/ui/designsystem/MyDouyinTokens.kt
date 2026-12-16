@@ -5,7 +5,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.ui.theme.parseHex
@@ -111,6 +115,27 @@ object MyDouyinSpace {
     val xl = 20.dp
     val xxl = 24.dp
     val section = 32.dp
+}
+
+/**
+ * Phone type scale from ios/MyDouyin/DesignSystem/Theme.swift `Theme.Font`. Phone screens use
+ * this instead of the 10-foot TV typography that `androidx.tv.material3.Text` inherits.
+ */
+object PhoneTypography {
+    val pageTitle = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
+    val sheetTitle = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+    val sectionTitle = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+    val cardTitleCompact = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+    val body = TextStyle(fontSize = 15.sp, lineHeight = 21.sp)
+    val label = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+    val caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val meta = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val badge = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+    val dockLabel = TextStyle(fontSize = 10.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
+
+    /** iOS `tabularMeta`: digits keep one width so countdowns and progress do not jitter. */
+    fun tabularMeta(size: TextUnit = 12.sp, weight: FontWeight = FontWeight.Medium) =
+        TextStyle(fontSize = size, lineHeight = size * 1.3f, fontWeight = weight, fontFeatureSettings = "tnum")
 }
 
 /** Continuous radius scale matching iOS Theme.Radius + Android Option A dock. */

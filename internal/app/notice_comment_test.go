@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,30 +21,43 @@ func (noticeReplyWeb) Eval(_ context.Context, js string) ([]byte, error) {
 	if !strings.Contains(js, "/comment/list/reply/") || !strings.Contains(js, "comment_id=99") {
 		return nil, fmt.Errorf("unexpected reply query")
 	}
-	if strings.Contains(js, "insert_ids=101") {
-		return json.Marshal(map[string]any{"http": 200, "text": `{"status_code":0,"comments":[{"cid":"100"}],"cursor":20,"has_more":1}`})
+	for cursor := 0; cursor < 80; cursor += 20 {
+		if strings.Contains(js, fmt.Sprintf("cursor=%d", cursor)) {
+			if strings.Contains(js, "insert_ids=7200000000000000001") != (cursor == 0) {
+				return nil, fmt.Errorf("unexpected reply insert_ids")
+			}
+			return json.Marshal(map[string]any{"http": 200, "text": fmt.Sprintf(`{"comments":[{"cid":"r%d"}],"cursor":%d,"has_more":1}`, cursor, cursor+20)})
+		}
 	}
-	if !strings.Contains(js, "cursor=20") {
+	if !strings.Contains(js, "cursor=80") {
 		return nil, fmt.Errorf("unexpected reply cursor")
 	}
-	return json.Marshal(map[string]any{"http": 200, "text": `{"status_code":0,"comments":[{"cid":"1"},{"cid":"2"},{"cid":"3"},{"cid":"4"},{"cid":"5"},{"cid":"101","text":"回复内容","user":{"nickname":"目标回复","sec_uid":"a"}}]}`})
+	return json.Marshal(map[string]any{"http": 200, "text": `{"status_code":0,"comments":[{"cid":"1"},{"cid":"2"},{"cid":"3"},{"cid":"4"},{"cid":"5"},{"cid":"7200000000000000001","text":"回复内容","user":{"nickname":"目标回复","sec_uid":"a"}}]}`})
 }
 
 func TestNoticeCommentJump(t *testing.T) {
-	for _, tc := range []struct{ name, id, root, label string }{
-		{"comment", "99", "", "目标楼主"},
-		{"reply", "101", "99", "目标回复"},
-		{"missing", "77", "", ""},
+	for _, tc := range []struct{ name, notice, id, root, label string }{
+		{"comment", `"type":31,"comment":{"comment":{"cid":99,"reply_id":"0"}}`, "99", "99", "目标楼主"},
+		{"reply", `"type":31,"comment":{"comment_type":2,"comment":{"cid":7200000000000000001,"reply_id":"99"},"level1_comment":{"cid":99}}`, "7200000000000000001", "99", "目标回复"},
+		{"liked", `"type":41,"digg":{"digg_type":3,"comment":{"cid":"99"}}`, "99", "99", "目标楼主"},
+		{"missing", `"type":31,"comment":{"comment":{"cid":"77"}}`, "77", "77", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, _ := fakeDouyin(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
+				case "/aweme/v1/web/notice/":
+					fmt.Fprintf(w, `{"notice_list_v2":[{"aweme_id":88,%s},{"type":41,"aweme_id":"89","digg":{"digg_type":1}}]}`, tc.notice)
 				case "/aweme/v1/web/aweme/detail/":
 					fmt.Fprint(w, `{"status_code":0,"aweme_detail":{"aweme_id":"88","video":{"play_addr":{"url_list":["https://x/aweme/v1/play/?id=88"]}}}}`)
 				case "/aweme/v1/web/comment/list/":
 					q := r.URL.Query()
-					if q.Get("aweme_id") != "88" || q.Get("insert_ids") != onOff(tc.root != "", tc.root, tc.id) {
+					cursor, _ := strconv.Atoi(q.Get("cursor"))
+					if q.Get("aweme_id") != "88" || q.Get("insert_ids") != onOff(cursor == 0, tc.root, "") {
 						t.Errorf("comment query: aweme_id=%s insert_ids=%s", q.Get("aweme_id"), q.Get("insert_ids"))
+					}
+					if tc.name == "comment" && cursor < 80 {
+						fmt.Fprintf(w, `{"comments":[{"cid":"p%d"}],"cursor":%d,"has_more":1}`, cursor, cursor+20)
+						return
 					}
 					fmt.Fprint(w, `{"status_code":0,"comments":[`)
 					for i := range 18 {
@@ -57,10 +71,25 @@ func TestNoticeCommentJump(t *testing.T) {
 			client.SetWeb(noticeReplyWeb{})
 			client.KeepReplyPage()
 			a := withRoots(&app{c: client, pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
-			a.notes = &notes{done: true, items: []dy.Notice{
-				{Kind: dy.NoticeComment, VideoID: "88", CommentID: tc.id, RootCommentID: tc.root},
-				{Kind: dy.NoticeLike, VideoID: "89"},
-			}}
+			s := a.cur().list[0]
+			s.v.ID = "88"
+			old := a.videoSheet(s)
+			loaded := make(chan struct{})
+			if tc.name == "reply" {
+				old.next = func() ([]dy.Comment, error) {
+					<-loaded
+					return []dy.Comment{{ID: "late"}}, nil
+				}
+				a.moreComments(old)
+			} else {
+				old.items = []dy.Comment{{ID: "cached"}}
+				old.done = true
+			}
+			items, err := client.NoticesRead()()
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.notes = &notes{done: true, items: items}
 			tt := newTester(a)
 			if !tt.HasText("查看视频") {
 				t.Fatal("missing video button for like")
@@ -70,6 +99,8 @@ func TestNoticeCommentJump(t *testing.T) {
 			}
 			a.quitting = true // suppress media preparation during a.open
 			drain(t, a, func() bool { return a.sheet != nil && !a.sheet.fetching || a.toast != "" })
+			close(loaded)
+			drain(t, a, func() bool { return !old.fetching })
 			a.quitting = false
 			sh := a.sheet
 			if sh == nil || a.notes != nil || a.cur().list[0].v.ID != "88" || sh.tab != sheetTabComments || sh.msg != "" {
@@ -86,6 +117,9 @@ func TestNoticeCommentJump(t *testing.T) {
 					t.Fatalf("missing target: %v", tt.Texts())
 				}
 				return
+			}
+			if tt.HasText("未找到这条评论") {
+				t.Fatal("未找到这条评论")
 			}
 			rect, ok := tt.Find(tc.label)
 			if !ok || rect.Y < 0 || rect.Y+rect.H > 760 {

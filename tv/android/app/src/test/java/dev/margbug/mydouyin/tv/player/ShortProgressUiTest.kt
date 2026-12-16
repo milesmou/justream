@@ -300,7 +300,14 @@ class ShortProgressUiTest {
             vm.playback.applyOpenedState(session, PlayRequest(session.source, session.id))
             if (tv) vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
         }
-        if (!tv) composeRule.onNodeWithText("00:45 / 03:00 · 正文").assertIsDisplayed()
+        if (!tv) {
+            // The phone long player keeps its chapters in the 简介 tab, the playing one marked.
+            composeRule.onNodeWithText("00:45/03:00").assertIsDisplayed()
+            composeRule.onNode(hasText("正文") and hasClickAction()).assertIsDisplayed().assertIsSelected()
+            composeRule.onNode(hasText("尾声") and hasClickAction()).performClick()
+            assertEquals(listOf(120_000L), player.seeks)
+            return
+        }
         composeRule.onNodeWithText("章节").performClick()
         val current = composeRule.onNodeWithText("00:45  正文").assertIsDisplayed().assertIsSelected()
         if (tv) current.assertIsFocused()
@@ -326,8 +333,10 @@ class ShortProgressUiTest {
             down(center)
             moveBy(Offset(width / 4f, 0f))
         }
-        val preview = composeRule.onNodeWithText("01:00 / 03:00 (+15s)")
+        // The long player scrubs the whole of a video of 3 minutes or less across the screen (iOS).
+        val preview = composeRule.onNodeWithText(if (short) "01:00 / 03:00 (+15s)" else "01:30 / 03:00")
         preview.assertExists()
+        if (!short) composeRule.onNodeWithText("+00:45").assertExists()
         assertTrue(player.seeks.isEmpty())
         stage.performTouchInput { cancel() }
         preview.assertDoesNotExist()
@@ -339,7 +348,7 @@ class ShortProgressUiTest {
             up()
         }
         composeRule.waitForIdle()
-        assertEquals(listOf(30_000L), player.seeks)
+        assertEquals(listOf(if (short) 30_000L else 0L), player.seeks)
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
         if (short) {
             stage.performTouchInput { down(center) }
@@ -348,7 +357,8 @@ class ShortProgressUiTest {
             stage.performTouchInput { up() }
             composeRule.runOnIdle { assertFalse(vm.playback.boosted) }
         } else {
-            stage.performTouchInput { doubleClick(center) }
+            // A tap in the middle plays or pauses at once (iOS); double taps are for the sides' 10 s seeks.
+            stage.performTouchInput { click(center) }
             composeRule.runOnIdle { assertTrue(player.playing) }
         }
     }
@@ -540,7 +550,7 @@ class ShortProgressUiTest {
     }
 
     @Test
-    fun touchShortFeedShowsAmbientProgressWhenControlsHiddenAndHidesInCleanMode() {
+    fun touchShortFeedKeepsTheScrubberWhenPausedAndHidesItInCleanMode() {
         val vm = createReadyVm()
         val hg = hongguoSession(id = "hg-ambient", durationSec = 300, resumeSec = 75)
 
@@ -557,28 +567,25 @@ class ShortProgressUiTest {
         }
         composeRule.waitForIdle()
 
-        // Controls visible initially: interactive seek bar shown, ambient hairline hidden.
-        composeRule.onNodeWithContentDescription("播放进度").assertExists()
+        // The hairline scrubber and its readout are always on (iOS has no hidden-chrome state).
+        composeRule.onNodeWithContentDescription("播放进度").assertExists().assert(progressApprox(0.25f))
         composeRule.onNodeWithText("01:15 / 05:00").assertExists()
-        composeRule.onNodeWithContentDescription("播放进度条").assertDoesNotExist()
 
-        // Tap upper stage to hide controls -> ambient hairline appears with current progress.
+        // A tap on the stage no longer hides the chrome: the scrubber stays.
         composeRule.onNodeWithText("加载中…").performTouchInput { click(center) }
-        composeRule.mainClock.advanceTimeBy(500L) // past the double-tap window that pauses
+        composeRule.mainClock.advanceTimeBy(400)
         composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("播放进度").assertExists()
 
-        composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("播放进度条").assertExists().assert(progressApprox(0.25f))
-
-        // Tap again to show controls, then enter clean-screen mode -> both indicators hide.
-        composeRule.onNodeWithText("加载中…").performTouchInput { click(center) }
-        composeRule.mainClock.advanceTimeBy(500L) // past the double-tap window that pauses
-        composeRule.waitForIdle()
+        // Clean screen from the share / more sheet hides it; 退出清屏 brings it back.
+        composeRule.onNodeWithContentDescription("分享和更多").performClick()
         composeRule.onNodeWithText("清屏").performClick()
         composeRule.waitForIdle()
-
         composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("播放进度条").assertDoesNotExist()
+        composeRule.onNodeWithText("01:15 / 05:00").assertDoesNotExist()
+        composeRule.onNodeWithText("退出清屏").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("播放进度").assertExists()
     }
 
     @Test

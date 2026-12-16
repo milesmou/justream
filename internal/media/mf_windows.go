@@ -275,8 +275,9 @@ type Live struct {
 
 	// split plays the sound of a stream the proxy split (SplitAudio); nil
 	// while Media Foundation plays it with the picture.
-	split *splitAudio
-	loop  bool
+	split    *splitAudio
+	restored bool // native player took over from split audio
+	loop     bool
 
 	// Loudness levelling (loudness_windows.go): the leveler drives the
 	// engine's volume, from LoudnessMeta or, without it, from the peaks
@@ -472,13 +473,18 @@ func (l *Live) SourcePlayer() *SourcePlayer {
 func (l *Live) UsedSourceReader() bool { return l.SourcePlayer() != nil }
 func (l *Live) IsLiveStream() bool     { return !l.vod }
 
-// Sync applies deferred seeks once Media Foundation has loaded metadata and
-// settles seeking state as the playhead reaches its target.
+// A split video (including its native replacement) can report a duration
+// before MF presents its opening picture at zero (#849). Other streams may
+// be audio only and never present a picture (#437).
+func (l *Live) seekOnMetadata() bool { return l.split == nil && !l.restored }
+
+// Sync applies deferred seeks and settles them as the playhead advances.
 func (l *Live) Sync() {
 	if !l.lockOpen() {
 		return
 	}
-	pending, hasSplit := l.hasPending, l.split != nil
+	hasSplit := l.split != nil
+	metadata := l.hasPending && l.seekOnMetadata()
 	needPos := l.seeking || hasSplit || l.heldCheck
 	wasParked := hasSplit && l.split.parked
 	vp := l.unlockPinned()
@@ -492,7 +498,8 @@ func (l *Live) Sync() {
 		unseen = video.Unseen(native)
 	}
 	vpReady := vp.Ready()
-	ready := pending && (vpReady || vp.Duration() > 0)
+	// Unseen requires MF's loaded-data event even without a window.
+	ready := vpReady || unseen || metadata && vp.Duration() > 0
 	var (
 		pos         time.Duration
 		dur         time.Duration
@@ -854,15 +861,15 @@ func (l *Live) Seek(at time.Duration) {
 			}
 		}
 	}
-	pending := !ready && dur == 0
-	if pending {
+	ready = ready || l.seekOnMetadata() && dur > 0
+	if !ready {
 		l.pendingSeek = at
 	}
-	l.hasPending = pending
+	l.hasPending = !ready
 	l.seeking, l.seekTarget, l.seekSince = true, at, now
-	l.heldCheck, l.seekPictures = !pending, pictures
+	l.heldCheck, l.seekPictures = ready, pictures
 	l.mu.Unlock()
-	if !pending {
+	if ready {
 		vp.Seek(at)
 	}
 }

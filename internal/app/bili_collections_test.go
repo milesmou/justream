@@ -124,6 +124,7 @@ func TestBiliCollectionPlaylist(t *testing.T) {
 		{"随机播放", biliPlayOrderShuffle, []int{0, 1, 2}, 0},
 	} {
 		click(t, tt, tc.label)
+		click(t, tt, "播放列表")
 		waitUntil(t, a, tt, tc.label, func() bool {
 			return a.biliPlaying() && a.bili.player.pl.vp != nil && tt.HasText("剪辑入门")
 		})

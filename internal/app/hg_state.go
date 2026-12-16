@@ -188,9 +188,9 @@ type hgPage struct {
 	epErr          hg.ErrorInfo
 	prefetchEpID   string
 	prefetchPB     *hg.Playback
+	prefetchCh     <-chan *hg.Playback
 	prefetchURL    string
 	prefetchWarm   *media.WarmVideo
-	prefetchBusy   bool
 	prefetchGen    int
 
 	// hgPagePerson
@@ -264,20 +264,21 @@ type hgApp struct {
 	newFilter hgNewFilterState
 
 	// Track (favorites, watch history & reservations)
-	trackTab           int  // 0 = 我的追剧, 1 = 最近观看, 2 = 我的预约
-	trackPicked        bool // the user tapped a tab; until then an empty 我的追剧 yields to 最近观看
-	trackFilter        int  // the pill of hgWatchPills picked over 我的追剧 and 最近观看
-	trackSourceFilter  int  // the pill of hgFavSourcePills picked over 我的追剧
-	resFilter          int  // the pill of hgResPills picked over 我的预约
-	trackList          ui.ListState
-	trackWaterfallList ui.ListState
-	trackRev           uint64
-	trackExpandedRev   uint64
-	resRev             uint64
-	trackCache         hgTrackCache
-	updates            hgTrackUpdates
-	trackWaterfall     bool            // cached copy of settingsSave.hgTrackWaterfall for showsGrid()
-	trackExpanded      map[string]bool // keyed by "<tab>:<groupKey>", whether multi-season group is expanded
+	trackTab            int  // 0 = 我的追剧, 1 = 最近观看, 2 = 我的预约
+	trackPicked         bool // the user tapped a tab; until then an empty 我的追剧 yields to 最近观看
+	trackFilter         int  // the pill of hgWatchPills picked over 我的追剧 and 最近观看
+	trackSourceFilter   int  // the pill of hgFavSourcePills picked over 我的追剧
+	resFilter           int  // the pill of hgResPills picked over 我的预约
+	trackList           ui.ListState
+	trackWaterfallList  ui.ListState
+	trackRev            uint64
+	trackWaterfallCols  int
+	trackWaterfallDense bool
+	resRev              uint64
+	trackCache          hgTrackCache
+	updates             hgTrackUpdates
+	trackWaterfall      bool            // cached copy of settingsSave.hgTrackWaterfall for showsGrid()
+	trackExpanded       map[string]bool // keyed by "<tab>:<groupKey>", whether multi-season group is expanded
 
 	// Reservations of series to come, and the check whether they are out.
 	res              *hg.ReservationStore
@@ -389,8 +390,8 @@ func (p *hgPage) closePrefetch() {
 	}
 	p.prefetchEpID = ""
 	p.prefetchPB = nil
+	p.prefetchCh = nil
 	p.prefetchURL = ""
-	p.prefetchBusy = false
 	p.prefetchGen++
 }
 
@@ -1486,38 +1487,27 @@ func (a *app) hgPrefetchDetailTargetEpisode(p *hgPage) {
 	if ep.ID == "" {
 		return
 	}
-	if p.prefetchEpID == ep.ID && (p.prefetchBusy || (p.prefetchPB != nil && !hg.IsExpired(*p.prefetchPB, time.Now()))) {
+	if p.prefetchEpID == ep.ID && (p.prefetchCh != nil || (p.prefetchPB != nil && !hg.IsExpired(*p.prefetchPB, time.Now()))) {
 		return
 	}
 	p.closePrefetch()
 	p.prefetchEpID = ep.ID
-	p.prefetchBusy = true
+	pending := make(chan *hg.Playback, 1)
+	p.prefetchCh = pending
 	gen, epID, svc, quality := p.prefetchGen, ep.ID, h.svc, a.quality
 	prewarm := a.win != nil && a.openHGStream == nil && !a.hgSourceReader
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), hgRequestTimeout)
-		pb, err := svc.ResolvePlayback(ctx, epID)
-		cancel()
-		var (
-			warmURL string
-			warm    *media.WarmVideo
-		)
-		if err == nil && prewarm {
-			warmURL, warm = hgStartPrewarm(pb, quality, svc.MediaClient())
-		}
+		pb, err := hgResolvePrefetch(svc, epID, pending)
 		a.post(func() {
 			if a.hg != h || p.prefetchGen != gen || p.prefetchEpID != epID {
-				warm.Close()
 				return
 			}
-			p.prefetchBusy = false
+			p.prefetchCh = nil
 			if err == nil {
-				cp := pb
-				p.prefetchPB = &cp
-				p.prefetchURL = warmURL
-				p.prefetchWarm = warm
-			} else {
-				warm.Close()
+				p.prefetchPB = &pb
+				if prewarm {
+					p.prefetchURL, p.prefetchWarm = hgStartPrewarm(pb, quality, svc.MediaClient())
+				}
 			}
 		})
 	}()

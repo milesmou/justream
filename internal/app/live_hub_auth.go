@@ -324,7 +324,7 @@ func (a *app) liveStopInlineDouyinLogin() {
 
 func (a *app) liveSelectAuthPlatform(p livepkg.Platform) {
 	l := a.ensureLive()
-	if !livepkg.IsLivePlatform(p) {
+	if !liveHasAccount(p) {
 		p = livepkg.PlatformHuya
 	}
 	if l.auth.platform != p {
@@ -370,11 +370,11 @@ func (a *app) liveSelectAuthPlatform(p livepkg.Platform) {
 
 func (a *app) liveOpenAuthDialog(p livepkg.Platform) {
 	l := a.ensureLive()
-	l.auth.direct = livepkg.IsLivePlatform(p)
-	if !livepkg.IsLivePlatform(p) {
+	l.auth.direct = liveHasAccount(p)
+	if !liveHasAccount(p) {
 		// Default to the first unauthenticated platform so the user immediately gets a scannable QR code.
 		p = livepkg.PlatformHuya
-		for _, cand := range livePlatforms {
+		for _, cand := range liveAccountPlatforms {
 			if !a.livePlatformLoggedIn(l, cand) {
 				p = cand
 				break
@@ -806,7 +806,7 @@ func (a *app) liveDialogs(c *ui.Context) {
 					// 1. Left Column: 4-Platform Selector Rail
 					ui.Column(c.Key("live-auth-rail")).Width(184).Shrink(0).Padding(10).Gap(6).
 						Background(pal.raised).Children(func() {
-						for _, p := range livePlatforms {
+						for _, p := range liveAccountPlatforms {
 							itemPlat := p
 							selected := l.auth.platform == itemPlat
 							logged := a.livePlatformLoggedIn(l, itemPlat)

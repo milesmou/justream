@@ -89,7 +89,7 @@ private const val MAX_COVER_BYTES = 12L * 1024 * 1024
 
 internal fun saveImage(context: Context, core: CoreClient, url: String, name: String = "MyDouyin_${System.currentTimeMillis()}"): String {
     val request = Request.Builder().url(core.resolveCoverUrl(url))
-        .header("Accept", "image/webp,image/jpeg,image/png")
+        .header("Accept", "image/webp,image/jpeg,image/png,image/gif")
         .build()
     core.http.newCall(request).execute().use { response ->
         check(response.isSuccessful)
@@ -98,6 +98,8 @@ internal fun saveImage(context: Context, core: CoreClient, url: String, name: St
             source.rangeEquals(0, "ffd8ff".decodeHex()) -> "image/jpeg"
             source.rangeEquals(0, "89504e470d0a1a0a".decodeHex()) -> "image/png"
             source.rangeEquals(0, "52494646".decodeHex()) && source.rangeEquals(8, "57454250565038".decodeHex()) -> "image/webp"
+            // GIF87a / GIF89a: animated stickers save as-is.
+            source.rangeEquals(0, "474946383761".decodeHex()) || source.rangeEquals(0, "474946383961".decodeHex()) -> "image/gif"
             else -> error("Invalid cover image")
         }
         check(!source.request(MAX_COVER_BYTES + 1))

@@ -15,6 +15,8 @@ sealed interface CoreEvent {
     @Serializable data class CompanionChanged(val paired: Boolean = false, val online: Boolean = false, val peerName: String = "") : CoreEvent
     @Serializable data class AuthUpdated(val mode: Mode, val signedIn: Boolean = false, val account: String = "") : CoreEvent
     @Serializable data class Toast(val message: String, val level: ToastLevel = ToastLevel.INFO) : CoreEvent
+    /** The payload is the [DownloadItem] itself. */
+    data class DownloadUpdated(val download: DownloadItem) : CoreEvent
     data class Unknown(val type: String) : CoreEvent
 
     companion object {
@@ -33,6 +35,7 @@ sealed interface CoreEvent {
                     "companion.status" -> CoreJson.decodeFromJsonElement<CompanionChanged>(p)
                     "auth.updated" -> CoreJson.decodeFromJsonElement<AuthUpdated>(p)
                     "toast" -> CoreJson.decodeFromJsonElement<Toast>(p)
+                    "download.updated" -> CoreJson.decodeFromJsonElement<DownloadItem>(p).let(::DownloadUpdated)
                     else -> Unknown(frame.type)
                 }
             }.getOrElse { Unknown(frame.type) }

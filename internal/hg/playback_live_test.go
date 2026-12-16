@@ -34,6 +34,16 @@ func TestLiveHongguoPlayback(t *testing.T) {
 	// Allow three two-minute intervals plus time for API and media requests.
 	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Minute)
 	defer cancel()
+	// Pin one route to reproduce failures without recovery, config refresh,
+	// or another route masking the result. Check two separate batches.
+	route := PlaybackRoute(os.Getenv("HG_LIVE_ROUTE"))
+	cfg := DefaultPlaybackConfig()
+	if route != "" {
+		if cfg.PathFor(route) == "" {
+			t.Fatal("invalid HG_LIVE_ROUTE")
+		}
+		cfg.Routes = []PlaybackRoute{route}
+	}
 	c, err := New(Config{ProfileDir: t.TempDir(), Direct: true})
 	if err != nil {
 		t.Fatal(err)
@@ -91,8 +101,13 @@ func TestLiveHongguoPlayback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	eps = eps[:10]
+	if route != "" {
+		eps = []Episode{eps[0], eps[playbackBatchSize]}
+		t.Logf("testing only %s", route)
+	}
 	success, changes := 0, 0
-	for i, ep := range eps[:10] {
+	for i, ep := range eps {
 		if interval > 0 && (i == 1 || i == 5 || i == 9) {
 			select {
 			case <-time.After(interval):
@@ -100,12 +115,20 @@ func TestLiveHongguoPlayback(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 		}
-		pb, err := c.ResolvePlayback(ctx, ep.ID)
+		var pb Playback
+		if route != "" {
+			pb, err = c.resolveLocalPlayback(ctx, ep.ID, ep.ContentType, cfg)
+			if isTerminalPlaybackError(err) {
+				t.Fatalf("episode %d stopped: %T", ep.Index, err)
+			}
+		} else {
+			pb, err = c.ResolvePlayback(ctx, ep.ID)
+		}
 		next, e := c.fallbackIdentity(ctx)
 		if e != nil {
 			t.Fatal(e)
 		}
-		if originalDevice != "" && next.DeviceID != originalDevice {
+		if (originalDevice != "" && next.DeviceID != originalDevice) || (route != "" && next.DeviceID != dev.DeviceID) {
 			t.Fatalf("episode %d required a different device", ep.Index)
 		}
 		if next.DeviceID != dev.DeviceID {
@@ -141,5 +164,5 @@ func TestLiveHongguoPlayback(t *testing.T) {
 		success++
 		t.Logf("episode %d ok streams=%d", ep.Index, len(pb.Streams))
 	}
-	t.Logf("success=%d/10 requests=%d device changes=%d", success, tr.calls, changes)
+	t.Logf("success=%d/%d requests=%d device changes=%d", success, len(eps), tr.calls, changes)
 }

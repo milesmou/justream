@@ -1719,7 +1719,7 @@ func (a *app) card(c *ui.Context, p *page, i int, s *slot, viewport ui.Element) 
 			}
 			if previewing {
 				a.mainVideo.video(c, s.vp, true, viewport, 10).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
-				a.previewControls(c)
+				previewControls(c, &a.pickPrev.paused, &a.pickPrev.sound, a.sync)
 				return
 			}
 			if b.Hovered() {
@@ -1797,7 +1797,7 @@ func (a *app) bigCard(c *ui.Context, p *page, s *slot, width, height float32, vi
 			ui.Text(c, tl(v.Desc)).FontSize(13.5).TextColor(ui.RGBA(255, 255, 255, 0.85)).MaxLines(2)
 		})
 		if previewing {
-			a.previewControls(c)
+			previewControls(c, &a.pickPrev.paused, &a.pickPrev.sound, a.sync)
 		}
 	})
 	if b.Hovered() {
@@ -1871,19 +1871,18 @@ func (a *app) settlePickPreview(c *ui.Context) {
 
 // previewControls are the playing card's 暂停/播放 at its bottom left and
 // 声音 at its bottom right (#210).
-func (a *app) previewControls(c *ui.Context) {
-	pv := &a.pickPrev
+func previewControls(c *ui.Context, paused, sound *bool, changed func()) {
 	ui.Row(c.Key("preview-controls")).Absolute().Left(6).Right(6).Bottom(6).AlignItems(ui.Center).Children(func() {
-		if iconButton(c.Key("preview-play"), onOff(pv.paused, iconPlay, iconPause), 14, white, onOff(pv.paused, "播放预览", "暂停预览")).
+		if iconButton(c.Key("preview-play"), onOff(*paused, iconPlay, iconPause), 14, white, onOff(*paused, "播放预览", "暂停预览")).
 			Background(ui.RGBA(0, 0, 0, 0.45)).Clicked() {
-			pv.paused = !pv.paused
-			a.sync()
+			*paused = !*paused
+			changed()
 		}
 		ui.Box(c).Grow(1)
-		if iconButton(c.Key("preview-sound"), onOff(pv.sound, iconVolume, iconMuted), 14, white, onOff(pv.sound, "预览静音", "预览打开声音")).
+		if iconButton(c.Key("preview-sound"), onOff(*sound, iconVolume, iconMuted), 14, white, onOff(*sound, "预览静音", "预览打开声音")).
 			Background(ui.RGBA(0, 0, 0, 0.45)).Clicked() {
-			pv.sound = !pv.sound
-			a.sync()
+			*sound = !*sound
+			changed()
 		}
 	})
 }
@@ -1893,23 +1892,25 @@ func (a *app) previewControls(c *ui.Context) {
 const controlsHideAfter = 2500 * time.Millisecond
 
 type picturePress struct {
-	page  *page
-	slot  *slot
-	nav   time.Time
-	x, y  float32
-	mouse bool
-	moved bool
-	// second is a press the system counts in a double click with the last
-	// click on the same video: let go where it was pressed, it likes, and
-	// undoes that click's pause when toggled says it was done.
+	page            *page
+	slot            *slot
+	nav             time.Time
+	x, y            float32
+	mouse           bool
+	moved           bool
 	second, toggled bool
 }
 
-// pictureTap is the last click on a video's picture. Its pause (or play)
-// waits doubleClickWait for a second click, which makes it a double click,
-// a like, as Douyin's: the video goes on, not paused (#282). A second click
-// later than that, that the system still counts in a double click, undoes
-// the pause instead.
+type dyDoubleClick int
+
+const (
+	doubleLike dyDoubleClick = iota
+	doubleFullscreen
+	doublePlayPause
+	doubleNone
+)
+
+// The system can still report a double click after the first click toggled playback.
 type pictureTap struct {
 	slot    *slot
 	nav     time.Time
@@ -1993,27 +1994,37 @@ func (a *app) pictureInput(p *page, ev ui.InputEvent) bool {
 		}
 		if !ev.Canceled && started.page == p && a.cur() == p && started.slot == a.shownVideo() && started.nav == a.lastNav {
 			s := started.slot
+			action := doubleLike
+			if started.mouse && a.mode == modeDouyin {
+				action = a.douyinDoubleClick
+			}
 			switch {
 			case zoomedDrag: // panned a zoomed frame instead of swiping the feed (#484)
 			case started.mouse && s != nil && dy >= swipeDistance && dy > dx:
 				a.stepVideo(p, onOff(ev.Y < started.y, 1, -1), time.Now())
 			case started.mouse && (started.moved || max(dx, dy) >= clickSlop): // a drag
+			case s == nil || s.v.Live != nil || action == doubleNone:
+				if !suppressed {
+					a.toggle()
+				}
+			case started.second && action == doublePlayPause:
+				if !started.toggled {
+					a.toggle()
+				}
 			case started.second:
 				if started.toggled {
 					a.toggle()
+				}
+				if action == doubleFullscreen {
+					a.toggleFullScreen()
+					break
 				}
 				a.likeOn(s)
 				a.likeHeartSeq++
 				a.likeHeart = likeHeart{slot: s, x: ev.X, y: ev.Y, at: ev.Time, id: a.likeHeartSeq}
 				a.pictureTap = pictureTap{slot: s, nav: started.nav, at: ev.Time} // a third press likes too
-			case suppressed:
-				if s != nil && s.v.Live == nil {
-					a.pictureTap = pictureTap{slot: s, nav: started.nav, at: ev.Time}
-				}
-			case s == nil || s.v.Live != nil: // nothing a double click likes
-				a.toggle()
 			default:
-				a.pictureTap = pictureTap{slot: s, nav: started.nav, at: ev.Time, pending: true}
+				a.pictureTap = pictureTap{slot: s, nav: started.nav, at: ev.Time, pending: !suppressed}
 			}
 		}
 		return true
@@ -4263,24 +4274,13 @@ func (a *app) qualityMenu(c *ui.Context, s *slot) {
 	if cur == "" {
 		cur = "智能"
 	}
-	shown := cur
-	if live && cur != "智能" && len(s.v.Qualities) > 0 {
-		found := false
-		for _, q := range s.v.Qualities {
-			if q.Name == cur {
-				found = true
-				break
-			}
+	shown := "智能"
+	if live {
+		if st := preferredLiveStream(s.v.Live, cur); st != nil {
+			shown = st.Name
 		}
-		if !found {
-			shown = "智能"
-		}
-	}
-	if !live { // what this video plays in, as 1080P with 4K chosen where it has none
-		shown = videoQuality(s.v, cur).Name
-		if shown == "" {
-			shown = "智能"
-		}
+	} else if q := videoQuality(s.v, cur); q.Name != "" {
+		shown = q.Name
 	}
 	b := chip(c.Key("quality"), shown, shown != "智能")
 	b.Label(tl("清晰度：" + shown))
@@ -4298,7 +4298,7 @@ func (a *app) qualityMenu(c *ui.Context, s *slot) {
 		for _, n := range names {
 			if choice(c, n, n == shown).Clicked() {
 				a.qualityOpen = false
-				if n != shown || (live && n != cur) {
+				if n != cur {
 					if live {
 						a.setLiveQuality(n)
 					} else {
@@ -4573,10 +4573,9 @@ func (a *app) sharePanel(c *ui.Context, anchor ui.Element, s *slot) {
 			})
 			ui.Text(c, tl("分享给朋友")).FontSize(12).TextColor(vid.faint).Margin(4, 16, 6, 16)
 			ui.Scroll(c.Key("share-list")).Grow(1).Children(func() {
-				q := strings.ToLower(strings.TrimSpace(a.shareQuery))
 				shown := 0
 				for _, u := range a.shareFriends {
-					if q != "" && !strings.Contains(strings.ToLower(u.Name), q) {
+					if !nameMatches(a.shareQuery, u.Name, u.Nickname) {
 						continue
 					}
 					shown++
@@ -6023,7 +6022,8 @@ func noticeRows(ns []dy.Notice, kind dy.NoticeKind) []noticeRow {
 		}
 		last := len(rows) - 1
 		if n.Kind != dy.NoticeLike || last < 0 || rows[last].Kind != dy.NoticeLike ||
-			rows[last].VideoID != n.VideoID || rows[last].Action != n.Action || rows[last].Text != n.Text {
+			rows[last].VideoID != n.VideoID || rows[last].CommentID != n.CommentID ||
+			rows[last].Action != n.Action || rows[last].Text != n.Text {
 			rows, seen, last = append(rows, noticeRow{Notice: n}), map[string]bool{}, last+1
 		}
 		if n.Kind != dy.NoticeLike {
@@ -6092,7 +6092,7 @@ func (a *app) notePanel(c *ui.Context, n *notes) {
 							if it.VideoID == "" {
 								return
 							}
-							comment := it.Kind == dy.NoticeComment && it.CommentID != ""
+							comment := it.CommentID != ""
 							label := onOff(comment, "查看评论", "查看视频")
 							v := ui.ButtonBase(c.Key("video")).FocusRing(false).Cursor(ui.CursorPointer).Label(tl(label))
 							v.Children(func() {

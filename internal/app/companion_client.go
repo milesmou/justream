@@ -1323,6 +1323,10 @@ func (a *app) applyPCRemoteSettings(ds pcCompanionSettings, clearManagedTTS bool
 			if p := strings.TrimSpace(ds.FQTTS.Provider); p != "" {
 				a.fqTTS.provider = tts.NormalizeProvider(p)
 			}
+			if ds.FQTTS.FanqieToneID > 0 {
+				a.fqTTS.fanqieToneID = ds.FQTTS.FanqieToneID
+			}
+			a.fqTTS.fanqieStreamTTS = ds.FQTTS.FanqieStreamTTS
 			if u := strings.TrimSpace(ds.FQTTS.OpenAIBaseURL); u != "" {
 				a.fqTTS.openAIBaseURL = u
 			}
@@ -1368,6 +1372,8 @@ func (a *app) applyPCRemoteSettings(ds pcCompanionSettings, clearManagedTTS bool
 		setTTS = true
 	} else if clearManagedTTS {
 		a.fqTTS.provider = tts.ProviderSystem
+		a.fqTTS.fanqieToneID = fq.DefaultAudioToneID
+		a.fqTTS.fanqieStreamTTS = false
 		a.fqTTS.openAIBaseURL = ""
 		a.fqTTS.openAIModel = ""
 		a.fqTTS.openAIVoice = ""

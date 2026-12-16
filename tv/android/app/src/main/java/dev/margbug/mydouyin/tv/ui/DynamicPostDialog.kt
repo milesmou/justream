@@ -75,6 +75,8 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.PostBlock
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
 import dev.margbug.mydouyin.tv.image.downloadImages
+import dev.margbug.mydouyin.tv.ui.phone.PhoneDynamicPostSheet
+import dev.margbug.mydouyin.tv.ui.phone.PhoneImageGallery
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import kotlinx.serialization.json.JsonArray
@@ -234,6 +236,7 @@ internal fun DynamicTextCardSurface(card: MediaCard, modifier: Modifier = Modifi
 /** Full-content viewer for a Bilibili dynamic post (image gallery, text, and forwarded posts). */
 @Composable
 internal fun DynamicPostModal(vm: AppViewModel) {
+    if (!LocalIsTv.current) return PhoneDynamicPostSheet(vm)
     val ui = vm.dynamicPost ?: return
     val post = remember(ui.card) { parseDynamicPost(ui.card) }
     val body = ui.body
@@ -759,6 +762,11 @@ internal fun FullscreenImageOverlay(
     /** Saves the pictures it is handed to the gallery; touch only, the TV keeps its remote-driven bar (#737). */
     onSave: ((List<String>) -> Unit)? = null,
 ) {
+    if (!LocalIsTv.current) {
+        val activity = androidx.activity.compose.LocalActivity.current as? dev.margbug.mydouyin.tv.MainActivity
+        val core = activity?.let { androidx.lifecycle.viewmodel.compose.viewModel<AppViewModel>(it).client }
+        return PhoneImageGallery(images, selectedIndex, core, onClose, onSelect, closeLabel, onSaveImages = onSave)
+    }
     val isTv = LocalIsTv.current
     val closeFocus = remember { FocusRequester() }
     val pagerState = rememberPagerState(initialPage = selectedIndex, pageCount = { images.size })

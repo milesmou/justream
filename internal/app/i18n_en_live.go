@@ -4,7 +4,7 @@ package app
 var enTextLive = map[string]string{
 	// MyLive (聚合直播)
 	"聚合直播": "MyLive",
-	"聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音":                                          "Live Hub · Huya · Douyu · Bilibili · Douyin",
+	"聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音 · Twitch": "Live Hub · Huya · Douyu · Bilibili · Douyin · Twitch",
 	"切换抖音 / 红果短剧 / TikTok / 哔哩哔哩 / YouTube / 人人视频 / MyTV / 番茄小说 / 聚合直播": "Switch Douyin / Hongguo / TikTok / Bilibili / YouTube / Renren / MyTV / Fanqie / MyLive",
 	"独听对应画面（其他画面静音，再按恢复）":                                               "Solo audio on slot 1-4 (mutes others; press again to restore)",
 	"当前选中画面静音 / 恢复声音":                                                   "Mute / unmute focused pane",
@@ -159,7 +159,6 @@ var enTextLive = map[string]string{
 	"开启全局弹幕":   "Enable global danmaku",
 	"展开互动栏":    "Open live chat drawer",
 	"当前未打开直播间": "No live room open",
-	"登录 B 站账号后可直接发送弹幕": "Sign in to Bilibili to send danmaku",
 	"当前平台支持实时接收弹幕":     "Real-time danmaku receive active",
 	"#%d 互动":           "#%d Chat",
 	"左右分屏分隔条":          "Horizontal split divider",
@@ -211,13 +210,13 @@ var enTextLive = map[string]string{
 	"登录抖音账号后可搜索抖音直播间":        "Sign in to Douyin to include Douyin live rooms",
 	"清空输入":         "Clear input",
 	"解析并打开直播间":     "Resolve and open live room",
-	"搜索四平台直播或打开链接": "Search 4 platforms or open link",
+	"搜索全平台直播或打开链接": "Search all platforms or open link",
 	"返回订阅":         "Back to Subscriptions",
 	"筛选订阅（回车搜全网）":  "Filter subscriptions (Enter to search all platforms)",
-	"按回车可直接在虎牙、斗鱼、B站、抖音搜索该关键词":         "Press Enter to search Huya, Douyu, Bilibili & Douyin for this keyword",
+	"按回车可直接在虎牙、斗鱼、B站、抖音、Twitch 搜索该关键词": "Press Enter to search Huya, Douyu, Bilibili, Douyin & Twitch for this keyword",
 	"搜索全网直播":  "Search All Platforms",
 	"正在搜索直播间": "Searching live rooms",
-	"正在搜索虎牙、斗鱼、B站、抖音直播…": "Searching Huya, Douyu, Bilibili & Douyin…",
+	"正在搜索虎牙、斗鱼、B站、抖音、Twitch 直播…": "Searching Huya, Douyu, Bilibili, Douyin & Twitch…",
 	"未找到相关直播间":           "No matching live rooms found",
 	"尝试换个关键词，或切换上方平台筛选":  "Try another keyword or switch the platform filter above",
 	"点击观看，或直接拖入右侧画面分区":   "Click to watch, or drag onto the stage to split panes",
@@ -288,4 +287,16 @@ var enTextLive = map[string]string{
 	"画面 #4（右下）":              "Pane #4 (Bottom-Right)",
 	// MyLive 音量增益 (#386)
 	"重置为 100%": "Reset to 100%",
+	// MyLive 虎牙 / 斗鱼发弹幕 (#750)
+	"登录%s账号后可直接发送弹幕":           "Sign in to %s to send danmaku",
+	"当前%s登录缺少发言凭证，重新登录后可发送弹幕":  "This %s sign-in can't chat. Sign in again to send danmaku",
+	"请先登录%s账号再发送弹幕":            "Sign in to %s before sending danmaku",
+	"%s登录已失效，请重新登录后再发送":        "%s sign-in expired. Sign in again, then resend",
+	"%s没有确认这条弹幕，可能未发出":         "%s didn't confirm this danmaku. It may not have been sent",
+	"%s未发出这条弹幕：%s":              "%s didn't send this danmaku: %s",
+	"%s未发出这条弹幕（代码 %d），可能被禁言或发言太快": "%s didn't send this danmaku (code %d). You may be muted or sending too fast",
+	"发送弹幕超时，请检查网络后重试":          "Sending danmaku timed out. Check your network and retry",
+	// MyLive Twitch 与 AI 字幕 (#797)
+	"Twitch 弹幕只能查看，暂不支持发送": "Twitch chat is read-only here; sending isn't supported",
+	"AI 实时字幕与翻译":           "AI real-time subtitles and translation",
 }

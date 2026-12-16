@@ -1,296 +1,564 @@
 package dev.margbug.mydouyin.tv.ui.phone
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
-import dev.margbug.mydouyin.tv.core.InteractAction
+import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
+import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlaySession
-import dev.margbug.mydouyin.tv.ui.AppViewModel
-import dev.margbug.mydouyin.tv.ui.designsystem.CinemaColors
+import dev.margbug.mydouyin.tv.core.QualityOption
+import dev.margbug.mydouyin.tv.core.VideoScaleMode
+import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
+import dev.margbug.mydouyin.tv.player.PlaybackController
+import dev.margbug.mydouyin.tv.ui.designsystem.AvatarBadgeView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneHairlineDivider
+import dev.margbug.mydouyin.tv.ui.designsystem.PhoneChip
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcon
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIconButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcons
+import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
+import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
+import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
-import java.util.Locale
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
-private val ShortRailTextShadow = Shadow(
-    color = Color(0xCC000000),
-    offset = Offset(0f, 1.5f),
-    blurRadius = 5f,
-)
+internal val ShortLikeRed = Color(0xFFFE2C55)
+private val CollectAmber = Color(0xFFFBBF24)
+private val FollowGreen = Color(0xFF22C55E)
 
-/**
- * Borderless right-edge vertical icon action rail for compact touch short-video playback:
- * Follow, Like, Comment, Collect, Episodes (multi-episode dramas/mixes), and More/Options.
- */
-@Composable
-internal fun PhoneShortActionRail(
-    vm: AppViewModel,
-    session: PlaySession,
-    clean: Boolean,
-    onToggleClean: () -> Unit,
-    onOpenComments: () -> Unit,
-    onOpenEpisodes: () -> Unit,
-    onOpenOptions: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val actions = session.actions
-    val accent = LocalAccent.current
-    val onAccent = MyDouyinColors.onAccent
-    val likeHighlight = Color(0xFFFE2C55)
-    val collectHighlight = Color(0xFFFBBF24)
+private val VideoTextShadow = Shadow(color = Color(0xB3000000), offset = Offset(0f, 1f), blurRadius = 4f)
 
-    Column(
-        modifier = modifier.widthIn(min = 52.dp, max = 64.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        // Creator / drama follow pill
-        if (actions.canFollow) {
-            val isDrama = session.source == Mode.HONGGUO
-            val label = when {
-                isDrama && actions.followed -> "已追"
-                isDrama -> "+ 追剧"
-                actions.followed -> "已关注"
-                else -> "+ 关注"
-            }
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (actions.followed) Color(0x8814151A) else accent)
-                    .then(
-                        if (actions.followed) Modifier.border(1.dp, Color(0x4DFFFFFF), CircleShape) else Modifier,
-                    )
-                    .semantics {
-                        contentDescription = label
-                        selected = actions.followed
-                    }
-                    .clickable(role = Role.Button) { vm.interact(InteractAction.FOLLOW) }
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = if (actions.followed) Color(0xEBFFFFFF) else onAccent,
-                    maxLines = 1,
-                )
-            }
-        }
+/** White text over video, with the shadow baked in so it reads on bright frames. */
+internal fun onVideo(style: TextStyle): TextStyle = style.copy(color = Color.White, shadow = VideoTextShadow)
 
-        // Like
-        if (actions.canLike) {
-            val label = if (actions.likeCount > 0L) formatShortCount(actions.likeCount) else "点赞"
-            ShortRailActionItem(
-                icon = if (actions.liked) PhoneIcons.HeartFilled else PhoneIcons.Heart,
-                label = label,
-                contentDescription = if (actions.liked) "取消点赞" else "点赞",
-                tint = if (actions.liked) likeHighlight else Color.White,
-                selected = actions.liked,
-                onClick = { vm.interact(InteractAction.LIKE) },
-            )
-        }
+/** What a short-feed page shows around the video, as the iOS feed's four cell kinds. */
+internal enum class ShortCellMode { SHORT_VIDEO, DRAMA_RECOMMEND, DRAMA_BINGE, LIVE }
 
-        // Comment (available for non-live short videos / dramas)
-        if (!session.isLive) {
-            val label = if (actions.commentCount > 0L) formatShortCount(actions.commentCount) else "评论"
-            ShortRailActionItem(
-                icon = PhoneIcons.Comment,
-                label = label,
-                contentDescription = "评论",
-                tint = Color.White,
-                onClick = onOpenComments,
-            )
-        }
-
-        // Collect
-        if (actions.canCollect) {
-            ShortRailActionItem(
-                icon = if (actions.collected) PhoneIcons.StarFilled else PhoneIcons.Star,
-                label = if (actions.collected) "已藏" else "收藏",
-                contentDescription = if (actions.collected) "取消收藏" else "收藏",
-                tint = if (actions.collected) collectHighlight else Color.White,
-                selected = actions.collected,
-                onClick = { vm.interact(InteractAction.COLLECT) },
-            )
-        }
-
-        // Episodes (when multi-episode)
-        if (session.episodes.size > 1) {
-            ShortRailActionItem(
-                icon = PhoneIcons.ListIcon,
-                label = "选集",
-                contentDescription = "选集",
-                tint = Color.White,
-                onClick = onOpenEpisodes,
-            )
-        }
-
-        // Clean screen toggle
-        ShortRailActionItem(
-            icon = PhoneIcons.EyeOff,
-            label = if (clean) "恢复" else "清屏",
-            contentDescription = if (clean) "退出清屏" else "清屏",
-            tint = if (clean) accent else Color.White,
-            selected = clean,
-            onClick = onToggleClean,
-        )
-
-        // More / Playback options
-        ShortRailActionItem(
-            icon = PhoneIcons.More,
-            label = "更多",
-            contentDescription = "更多选项",
-            tint = Color.White,
-            onClick = onOpenOptions,
-        )
+/** Live rooms get the live cell; a Hongguo drama embedded in a channel recommends, opened alone it binges. */
+internal fun shortCellMode(session: PlaySession?, card: MediaCard?, embedded: Boolean): ShortCellMode {
+    val source = session?.source ?: card?.source
+    return when {
+        session?.isLive == true || (session == null && card?.isLive == true) -> ShortCellMode.LIVE
+        source == Mode.HONGGUO -> if (embedded) ShortCellMode.DRAMA_RECOMMEND else ShortCellMode.DRAMA_BINGE
+        else -> ShortCellMode.SHORT_VIDEO
     }
 }
 
+/** "01:00 / 03:00 +15s" while scrubbing. */
+internal fun scrubClockText(targetMs: Long, durationMs: Long, startMs: Long): String {
+    val delta = ((targetMs - startMs) / 1000.0).roundToLong()
+    val sign = if (delta >= 0) "+" else "-"
+    return "${formatTime(targetMs / 1000)} / ${formatTime(durationMs / 1000)} $sign${kotlin.math.abs(delta)}s"
+}
+
+/** The rail's icon with its count under it, a baked shadow keeping both crisp over video. */
 @Composable
-private fun ShortRailActionItem(
+private fun RailButton(
     icon: ImageVector,
     label: String,
-    contentDescription: String,
-    tint: Color,
+    description: String,
+    tint: Color = Color.White,
     selected: Boolean = false,
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier
-            .widthIn(min = 48.dp)
-            .clip(CircleShape)
+        Modifier.widthIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
             .semantics {
-                this.contentDescription = contentDescription
+                contentDescription = description
                 if (selected) this.selected = true
             }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        // Subtle radial shadow backing keeps stroke icons crisp over bright video frames without pill clutter
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(Color(0x3D000000)),
-            contentAlignment = Alignment.Center,
-        ) {
-            PhoneIcon(
-                icon = icon,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = tint,
-            )
+        Box(contentAlignment = Alignment.Center) {
+            PhoneIcon(icon, null, Modifier.size(34.dp).offset(0.dp, 1.dp), tint = Color(0x59000000))
+            PhoneIcon(icon, null, Modifier.size(34.dp), tint = tint)
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-                shadow = ShortRailTextShadow,
-            ),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        PhoneText(label, style = onVideo(PhoneTypography.meta.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")), maxLines = 1)
     }
 }
 
 /**
- * Swipe-friendly dark cinema bottom sheet wrapper for short-feed comments, episodes,
- * related works, and playback options on phones.
+ * The short feed's right rail: the creator's avatar with a follow dot, then like, comment,
+ * collect (or 追剧, 选集 for dramas), share, and the listen badge.
  */
 @Composable
-internal fun PhoneShortBottomSheet(
-    title: String,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+internal fun PhoneShortRail(
+    mode: ShortCellMode,
+    session: PlaySession,
+    authorName: String,
+    avatarUrl: String,
+    onAvatar: (() -> Unit)?,
+    onFollow: () -> Unit,
+    onLike: () -> Unit,
+    onComments: () -> Unit,
+    onCollect: () -> Unit,
+    onEpisodes: () -> Unit,
+    onShare: () -> Unit,
+    onListen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
-    PhoneBottomSheet(
-        onDismiss = onDismiss,
-        containerColor = CinemaColors.surface,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = CinemaColors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            PhoneIconButton(
-                icon = PhoneIcons.Close,
-                contentDescription = "关闭",
-                onClick = onDismiss,
-                size = 32.dp,
-                iconSize = 16.dp,
-                containerColor = CinemaColors.elevated,
-                borderColor = CinemaColors.hairline,
-                tint = Color.White,
+    val a: PlayActions = session.actions
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val drama = mode == ShortCellMode.DRAMA_BINGE || mode == ShortCellMode.DRAMA_RECOMMEND
+        if (!drama) {
+            Box(Modifier.padding(bottom = 6.dp), contentAlignment = Alignment.BottomCenter) {
+                AvatarBadgeView(
+                    authorName,
+                    Modifier.border(1.5.dp, Color.White, CircleShape)
+                        .semantics { contentDescription = "作者主页" }
+                        .then(if (onAvatar != null) Modifier.clickable(role = Role.Button, onClick = onAvatar) else Modifier),
+                    url = avatarUrl,
+                    size = 48.dp,
+                )
+                if (a.canFollow) {
+                    Box(
+                        Modifier.offset(y = 10.dp).size(20.dp).clip(CircleShape)
+                            .background(if (a.followed) FollowGreen else ShortLikeRed)
+                            .semantics {
+                                contentDescription = if (a.followed) "已关注" else "关注"
+                                selected = a.followed
+                            }
+                            .clickable(role = Role.Button, onClick = onFollow),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PhoneIcon(if (a.followed) PhoneIcons.Check else PhoneIcons.Plus, null, Modifier.size(12.dp), tint = Color.White)
+                    }
+                }
+            }
+        }
+        if (drama && a.canFollow) {
+            RailButton(
+                if (a.followed) PhoneIcons.HeartFilled else PhoneIcons.Heart,
+                if (a.followed) "已追" else "追剧",
+                if (a.followed) "取消追剧" else "追剧",
+                tint = if (a.followed) ShortLikeRed else Color.White,
+                selected = a.followed,
+                onClick = onFollow,
             )
         }
-        PhoneHairlineDivider(Modifier)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            content = content,
+        if (!drama && a.canLike) {
+            RailButton(
+                if (a.liked) PhoneIcons.HeartFilled else PhoneIcons.Heart,
+                if (a.likeCount > 0) compactCount(a.likeCount) else "点赞",
+                if (a.liked) "取消点赞" else "点赞",
+                tint = if (a.liked) ShortLikeRed else Color.White,
+                selected = a.liked,
+                onClick = onLike,
+            )
+        }
+        RailButton(PhoneIcons.Comment, if (a.commentCount > 0) compactCount(a.commentCount) else "评论", "评论", onClick = onComments)
+        if (drama) {
+            if (session.episodes.size > 1) RailButton(PhoneIcons.ListIcon, "选集", "选集", onClick = onEpisodes)
+        } else if (a.canCollect) {
+            RailButton(
+                if (a.collected) PhoneIcons.StarFilled else PhoneIcons.Star,
+                if (a.favoriteCount > 0) compactCount(a.favoriteCount) else if (a.collected) "已藏" else "收藏",
+                if (a.collected) "取消收藏" else "收藏",
+                tint = if (a.collected) CollectAmber else Color.White,
+                selected = a.collected,
+                onClick = onCollect,
+            )
+        }
+        RailButton(PhoneIcons.Share, if (a.shareCount > 0) compactCount(a.shareCount) else "分享", "分享和更多", onClick = onShare)
+        if (onListen != null && !drama) {
+            val label = if (session.source == Mode.TIKTOK) "听音频" else "听抖音"
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Color(0x66000000)).border(1.dp, Color(0x47FFFFFF), CircleShape)
+                    .semantics { contentDescription = label }
+                    .clickable(role = Role.Button, onClick = onListen),
+                contentAlignment = Alignment.Center,
+            ) {
+                PhoneIcon(PhoneIcons.Headphones, null, Modifier.size(22.dp), tint = Color.White)
+            }
+        }
+    }
+}
+
+/** The caption under the author: two lines with 展开 ⌄, the whole text with 收起 ⌃. */
+@Composable
+internal fun ExpandableCaption(text: String, modifier: Modifier = Modifier) {
+    if (text.isBlank()) return
+    var expanded by remember(text) { mutableStateOf(false) }
+    var overflows by remember(text) { mutableStateOf(false) }
+    Column(modifier) {
+        androidx.compose.foundation.text.BasicText(
+            text,
+            style = onVideo(PhoneTypography.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp)),
+            maxLines = if (expanded) 12 else 2,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+        )
+        if (overflows || expanded) {
+            PhoneText(
+                if (expanded) "收起 ⌃" else "展开 ⌄",
+                Modifier.padding(top = 2.dp).clickable(role = Role.Button) { expanded = !expanded },
+                style = onVideo(PhoneTypography.meta.copy(fontWeight = FontWeight.SemiBold)),
+            )
+        }
+    }
+}
+
+/**
+ * The hairline progress at the bottom: 2dp, 4dp under a finger. A press jumps, a drag seeks as it
+ * goes; [onScrub] gets the target while dragging (null on release) for the clock pill.
+ */
+@Composable
+internal fun HairlineScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    scrubMs: Long?,
+    onScrub: (Long?) -> Unit,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = LocalAccent.current
+    val scrub by rememberUpdatedState(onScrub)
+    val seek by rememberUpdatedState(onSeek)
+    val shown = scrubMs ?: positionMs
+    val fraction = (shown.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val dragging = scrubMs != null
+    Canvas(
+        modifier.fillMaxWidth().height(22.dp)
+            .semantics {
+                contentDescription = "播放进度"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress {
+                    onSeek((it.coerceIn(0f, 1f) * durationMs).roundToLong())
+                    true
+                }
+            }
+            .pointerInput(durationMs) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    if (durationMs <= 0) return@awaitEachGesture
+                    fun at(x: Float) = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f).let { (it * durationMs).roundToLong() }
+                    var target = at(down.position.x)
+                    var lastSeekAt = 0L
+                    scrub(target)
+                    try {
+                        val released = horizontalDrag(down.id) { change ->
+                            target = at(change.position.x)
+                            scrub(target)
+                            if (change.uptimeMillis - lastSeekAt > 120) {
+                                lastSeekAt = change.uptimeMillis
+                                seek(target)
+                            }
+                            change.consume()
+                        }
+                        if (released) seek(target)
+                    } finally {
+                        scrub(null)
+                    }
+                }
+            },
+    ) {
+        val h = (if (dragging) 4.dp else 2.dp).toPx()
+        val y = size.height - h
+        drawRect(Color(0x40FFFFFF), topLeft = Offset(0f, y), size = Size(size.width, h))
+        drawRect(if (dragging) accent else Color(0xE6FFFFFF), topLeft = Offset(0f, y), size = Size(size.width * fraction, h))
+        if (dragging) drawCircle(Color.White, 6.dp.toPx(), Offset(size.width * fraction, y + h / 2))
+    }
+}
+
+@Composable
+internal fun ScrubClockPill(text: String, modifier: Modifier = Modifier) {
+    PhoneText(
+        text,
+        modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xA8000000)).padding(horizontal = 14.dp, vertical = 7.dp),
+        style = PhoneTypography.label.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+        color = Color.White,
+        maxLines = 1,
+    )
+}
+
+/** Floating bottom-right pill so clean-screen mode can always be left. */
+@Composable
+internal fun ExitCleanPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(CircleShape).background(Color(0x8C000000)).border(1.dp, Color(0x33FFFFFF), CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        PhoneIcon(PhoneIcons.EyeOff, null, Modifier.size(14.dp), tint = Color.White)
+        PhoneText("退出清屏", style = PhoneTypography.meta.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+    }
+}
+
+@Composable
+internal fun TopPill(text: String, modifier: Modifier = Modifier) {
+    PhoneText(
+        text,
+        modifier.clip(CircleShape).background(Color(0x8C000000)).padding(horizontal = 14.dp, vertical = 6.dp),
+        style = PhoneTypography.label.copy(fontWeight = FontWeight.SemiBold),
+        color = Color.White,
+        maxLines = 1,
+    )
+}
+
+/** A heart popped at a tap, tilted, rising and fading out. */
+internal data class HeartBurst(val id: Long, val at: Offset, val tilt: Float)
+
+@Composable
+internal fun HeartBurstView(burst: HeartBurst, onDone: () -> Unit) {
+    val progress = remember(burst.id) { Animatable(0f) }
+    val done by rememberUpdatedState(onDone)
+    LaunchedEffect(burst.id) {
+        progress.animateTo(1f, tween(720))
+        done()
+    }
+    val density = LocalDensity.current
+    val side = 96.dp
+    val half = with(density) { side.toPx() / 2 }
+    val p = progress.value
+    val scale = if (p < 0.2f) 0.6f + p * 3f else 1.2f + (p - 0.2f) * 0.3f
+    Box(
+        Modifier.offset { IntOffset((burst.at.x - half).roundToInt(), (burst.at.y - half - p * half).roundToInt()) }
+            .size(side)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (p < 0.6f) 1f else (1f - (p - 0.6f) / 0.4f).coerceIn(0f, 1f)
+            }
+            .rotate(burst.tilt),
+    ) {
+        PhoneIcon(PhoneIcons.HeartFilled, null, Modifier.size(side), tint = ShortLikeRed)
+    }
+}
+
+/** Hongguo's translucent bar under the caption: 选集 · 全N集 | 详情 ›. */
+@Composable
+internal fun DramaBar(total: Int, onEpisodes: () -> Unit, onDetail: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x21FFFFFF))
+            .border(0.5.dp, Color(0x1FFFFFFF), RoundedCornerShape(10.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).height(36.dp).clickable(role = Role.Button, onClick = onEpisodes).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PhoneIcon(PhoneIcons.ListIcon, null, Modifier.size(15.dp), tint = Color.White)
+            PhoneText(if (total > 0) "选集 · 全${total}集" else "选集", style = PhoneTypography.label.copy(fontSize = 13.sp), color = Color.White, maxLines = 1)
+        }
+        Box(Modifier.width(0.5.dp).height(16.dp).background(Color(0x29FFFFFF)))
+        PhoneText(
+            "详情 ›",
+            Modifier.clickable(role = Role.Button, onClick = onDetail).padding(horizontal = 14.dp, vertical = 9.dp),
+            style = PhoneTypography.label.copy(fontSize = 13.sp),
+            color = Color.White,
         )
     }
 }
 
-private fun formatShortCount(count: Long): String = when {
-    count >= 100_000_000L -> String.format(Locale.US, "%.1f亿", count / 100_000_000.0)
-    count >= 10_000L -> String.format(Locale.US, "%.1f万", count / 10_000.0)
-    else -> count.toString()
+/** The binge player's frosted top capsule: title | 第 X / Y 集 ⌄, opening the episode sheet. */
+@Composable
+internal fun BingeCapsule(title: String, episode: Int, total: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(CircleShape).background(Color(0x66000000)).border(0.5.dp, Color(0x33FFFFFF), CircleShape)
+            .semantics { contentDescription = "选集" }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (title.isNotBlank()) {
+            PhoneText(title, Modifier.widthIn(max = 160.dp), style = PhoneTypography.label.copy(fontSize = 13.sp), color = Color.White, maxLines = 1)
+            Box(Modifier.width(0.5.dp).height(12.dp).background(Color(0x4DFFFFFF)))
+        }
+        PhoneText("第 $episode / $total 集", style = PhoneTypography.label.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"), color = Color.White, maxLines = 1)
+        PhoneIcon(PhoneIcons.ChevronDown, null, Modifier.size(12.dp), tint = Color.White)
+    }
 }
+
+/** The live room's streamer pill: avatar, name, likes and a follow button. */
+@Composable
+internal fun LiveStreamerPill(
+    name: String,
+    avatarUrl: String,
+    likes: Long,
+    canFollow: Boolean,
+    followed: Boolean,
+    onFollow: () -> Unit,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.clip(CircleShape).background(Color(0x59000000))
+            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+            .padding(start = 3.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        AvatarBadgeView(name, url = avatarUrl, size = 32.dp, live = true)
+        Column(Modifier.widthIn(max = 120.dp)) {
+            PhoneText(name, style = PhoneTypography.label.copy(fontSize = 13.sp), color = Color.White, maxLines = 1)
+            if (likes > 0) PhoneText("${compactCount(likes)} 本场点赞", style = PhoneTypography.meta.copy(fontSize = 10.sp), color = Color(0xB3FFFFFF), maxLines = 1)
+        }
+        if (canFollow) {
+            PhoneText(
+                if (followed) "已关注" else "关注",
+                Modifier.clip(CircleShape).background(if (followed) Color(0x33FFFFFF) else ShortLikeRed)
+                    .clickable(role = Role.Button, onClick = onFollow)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                style = PhoneTypography.meta.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+            )
+        }
+    }
+}
+
+/** What the share/more sheet can do with the page on screen. */
+internal class ShortMoreActions(
+    val onQuality: (QualityOption) -> Unit,
+    val onSpeed: (Float) -> Unit,
+    val onScale: (VideoScaleMode) -> Unit,
+    val onToggleClean: () -> Unit,
+    val onDownload: (() -> Unit)?,
+    val onDownloadCover: (() -> Unit)?,
+    val onShare: () -> Unit,
+    val onRefresh: (() -> Unit)?,
+    val onDislike: (() -> Unit)?,
+    val onSleepTimer: () -> Unit,
+    /** 定时 when off, else the running timer (定时 · 播完本集 / 定时 · 12:00). */
+    val sleepLabel: String = "定时",
+)
+
+/** Share / more: quality, speed, picture, clean screen, offline download, cover, system share, 不感兴趣. */
+@Composable
+internal fun PhoneShortMoreSheet(
+    session: PlaySession,
+    speed: Float,
+    scale: VideoScaleMode,
+    clean: Boolean,
+    actions: ShortMoreActions,
+    onDismiss: () -> Unit,
+) {
+    val tokens = MyDouyinColors.current
+    PhoneBottomSheet(onDismiss = onDismiss) {
+        val sheet = this
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                SheetAction(PhoneIcons.Share, "分享", Modifier.weight(1f)) { sheet.dismiss(actions.onShare) }
+                actions.onDownload?.let { SheetAction(PhoneIcons.Download, "离线下载", Modifier.weight(1f)) { sheet.dismiss(it) } }
+                actions.onDownloadCover?.let { SheetAction(PhoneIcons.Download, "下载封面", Modifier.weight(1f)) { sheet.dismiss(it) } }
+                SheetAction(PhoneIcons.EyeOff, if (clean) "退出清屏" else "清屏", Modifier.weight(1f)) { sheet.dismiss(actions.onToggleClean) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                actions.onDislike?.let { SheetAction(PhoneIcons.Close, "不感兴趣", Modifier.weight(1f)) { sheet.dismiss(it) } }
+                actions.onRefresh?.let { SheetAction(PhoneIcons.Refresh, "刷新推荐", Modifier.weight(1f)) { sheet.dismiss(it) } }
+                SheetAction(PhoneIcons.Timer, if (actions.sleepLabel == "定时") "定时关闭" else actions.sleepLabel, Modifier.weight(1f)) { sheet.dismiss(actions.onSleepTimer) }
+                if (actions.onDislike == null) Spacer(Modifier.weight(1f))
+                if (actions.onRefresh == null) Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(1f))
+            }
+            if (session.qualities.isNotEmpty()) {
+                SheetSection("画质")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    session.qualities.forEach { q -> PhoneChip(q.label, q.active, { sheet.dismiss { if (!q.active) actions.onQuality(q) } }) }
+                }
+            }
+            if (!session.isLive) {
+                SheetSection("倍速")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlaybackController.SPEEDS.forEach { s -> PhoneChip("${s}×", s == speed, { sheet.dismiss { actions.onSpeed(s) } }) }
+                }
+            }
+            SheetSection("画面缩放")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VideoScaleMode.entries.forEach { m -> PhoneChip(m.label, m == scale, { sheet.dismiss { actions.onScale(m) } }) }
+            }
+            PhoneText(
+                listOf(session.title, session.author).filter { it.isNotBlank() }.joinToString(" · "),
+                style = PhoneTypography.meta,
+                color = tokens.textTertiary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.SheetSection(title: String) {
+    PhoneText(title, Modifier.padding(top = 4.dp), style = PhoneTypography.label, color = MyDouyinColors.current.textSecondary)
+}
+
+@Composable
+private fun SheetAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val tokens = MyDouyinColors.current
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(tokens.well), contentAlignment = Alignment.Center) {
+            PhoneIcon(icon, null, Modifier.size(22.dp), tint = tokens.textPrimary)
+        }
+        PhoneText(label, style = PhoneTypography.meta, color = tokens.textSecondary, maxLines = 1)
+    }
+}
+
+/** True when the 不感兴趣 / 刷新推荐 pair applies: a Douyin short video in its feed. */
+internal fun canDislike(session: PlaySession?): Boolean = session?.isDouyinShortVideo == true

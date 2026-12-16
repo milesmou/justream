@@ -408,6 +408,7 @@ type pluginPageKind uint8
 const (
 	pluginPageSearch pluginPageKind = iota
 	pluginPagePlayer
+	pluginPageGallery
 )
 
 var defaultPluginKindOptions = []plugin.FilterOption{
@@ -528,11 +529,12 @@ type pluginAISearchState struct {
 }
 
 type pluginPage struct {
-	kind   pluginPageKind
-	title  string
-	query  string
-	search *pluginCardList
-	player *pluginPlayer
+	kind    pluginPageKind
+	title   string
+	query   string
+	search  *pluginCardList
+	player  *pluginPlayer
+	gallery *pluginGallery
 }
 
 type pluginApp struct {
@@ -944,7 +946,11 @@ func (a *app) pluginPopFor(p *pluginApp) bool {
 		return false
 	}
 	top := p.stack[len(p.stack)-1]
+	p.stack[len(p.stack)-1] = nil
 	p.stack = p.stack[:len(p.stack)-1]
+	if top.gallery != nil && top.gallery.cancel != nil {
+		top.gallery.cancel()
+	}
 	if top.kind == pluginPagePlayer {
 		a.pluginStopPlayerFor(p)
 	}
@@ -1280,7 +1286,7 @@ func (a *app) pluginSearchFor(p *pluginApp, raw string) {
 	if a.hub != nil {
 		a.hub.RecordSearch(q, p.hubSource())
 	}
-	if top := p.top(); top != nil && top.kind == pluginPagePlayer {
+	if top := p.top(); top != nil && (top.kind == pluginPagePlayer || top.kind == pluginPageGallery) {
 		a.pluginPopFor(p)
 	}
 	if top := p.top(); top != nil && top.kind == pluginPageSearch {
@@ -1629,6 +1635,8 @@ func pluginKindLabel(kind string) string {
 		return "短剧"
 	case "radio":
 		return "电台"
+	case plugin.ContentKindGallery:
+		return "图文"
 	default:
 		return ""
 	}

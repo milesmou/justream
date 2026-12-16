@@ -2091,99 +2091,103 @@ func (a *app) danmakuSettingsButton(c *ui.Context, key string, open *bool, onOpe
 			onOpen()
 		}
 	}
-	barMenu(c, key+"-menu", b, open, 268, func() {
-		st := a.danmakuStyle()
-		ui.Column(c).Padding(6, 8).Gap(9).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tl("弹幕设置")).FontSize(13).FontWeight(700).TextColor(white).Grow(1)
-				if st != defaultDanmakuStyle {
-					r := ui.ButtonBase(c.Key(key + "-reset")).Height(22).PaddingX(7).Radius(6).Center().FocusRing(false).Label(tl("重置弹幕设置"))
-					if r.Hovered() {
-						r.Background(vid.hover)
+	barMenu(c, key+"-menu", b, open, 268, func() { a.danmakuSettingsPanel(c, key, open) })
+}
+
+// danmakuSettingsPanel is what 弹幕设置 tunes, shared by every mode's
+// popover; open is the popover it sits in, closed to manage 屏蔽词.
+func (a *app) danmakuSettingsPanel(c *ui.Context, key string, open *bool) {
+	st := a.danmakuStyle()
+	ui.Column(c).Padding(6, 8).Gap(9).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tl("弹幕设置")).FontSize(13).FontWeight(700).TextColor(white).Grow(1)
+			if st != defaultDanmakuStyle {
+				r := ui.ButtonBase(c.Key(key + "-reset")).Height(22).PaddingX(7).Radius(6).Center().FocusRing(false).Label(tl("重置弹幕设置"))
+				if r.Hovered() {
+					r.Background(vid.hover)
+				}
+				r.Children(func() {
+					ui.Text(c, tl("重置")).FontSize(11.5).TextColor(vid.muted)
+				})
+				if r.Clicked() {
+					a.setDanmakuStyle(defaultDanmakuStyle)
+				}
+			}
+		})
+		dmOptionRow(c, key+"-stroke", "描边", dmStrokeChoices, st.Stroke, func(v string) {
+			st.Stroke = v
+			a.setDanmakuStyle(st)
+		})
+		ui.Column(c.Key(key + "-size")).Gap(5).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, tl("字号")).FontSize(11.5).FontWeight(600).TextColor(vid.muted).Grow(1)
+				ui.Text(c, strconv.Itoa(int(st.Size))).FontSize(11.5).TextColor(vid.text)
+				bold := st.Weight >= dmWeightBold
+				if dmToggle(c, key+"-bold", "粗体", "字重：粗体", bold).Clicked() {
+					if bold {
+						st.Weight = dmWeightNormal
+					} else {
+						st.Weight = dmWeightBold
 					}
-					r.Children(func() {
-						ui.Text(c, tl("重置")).FontSize(11.5).TextColor(vid.muted)
-					})
-					if r.Clicked() {
-						a.setDanmakuStyle(defaultDanmakuStyle)
-					}
+					a.setDanmakuStyle(st)
 				}
 			})
-			dmOptionRow(c, key+"-stroke", "描边", dmStrokeChoices, st.Stroke, func(v string) {
-				st.Stroke = v
+			size := float64(st.Size)
+			if dmSlider(c, key+"-size", "弹幕字号", &size, dmMinSize, dmMaxSize, 1) {
+				st.Size = float32(size)
 				a.setDanmakuStyle(st)
-			})
-			ui.Column(c.Key(key + "-size")).Gap(5).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, tl("字号")).FontSize(11.5).FontWeight(600).TextColor(vid.muted).Grow(1)
-					ui.Text(c, strconv.Itoa(int(st.Size))).FontSize(11.5).TextColor(vid.text)
-					bold := st.Weight >= dmWeightBold
-					if dmToggle(c, key+"-bold", "粗体", "字重：粗体", bold).Clicked() {
-						if bold {
-							st.Weight = dmWeightNormal
-						} else {
-							st.Weight = dmWeightBold
-						}
-						a.setDanmakuStyle(st)
-					}
-				})
-				size := float64(st.Size)
-				if dmSlider(c, key+"-size", "弹幕字号", &size, dmMinSize, dmMaxSize, 1) {
-					st.Size = float32(size)
+			}
+		})
+		var overBars func() // where danmakuBand places the comments: B站's, 人人's and MyTV's wide pictures
+		if a.mode == modeBili || a.mode == modeRenren || a.mode == modeTVBox || a.mode.isPlugin() {
+			overBars = func() {
+				if dmToggle(c, key+"-over-bars", "占上方黑边", "弹幕占用画面上方黑边", a.dmOverBars).Clicked() {
+					a.dmOverBars = !a.dmOverBars
+				}
+			}
+		}
+		for _, r := range []struct {
+			key, title, label string
+			v                 *float32
+			lo, hi, step      float64
+			text              func(float32) string
+			extra             func() // beside the value
+		}{
+			{"-opacity", "不透明度", "弹幕不透明度", &st.Opacity, dmMinOpacity, 1, 0.05, dmPercent, nil},
+			{"-area", "显示区域", "弹幕显示区域", &st.Area, dmMinArea, 1, 0.05, dmPercent, overBars},
+		} {
+			ui.Column(c.Key(key + r.key)).Gap(5).Children(func() {
+				dmSliderTitle(c, r.title, r.text(*r.v), r.extra)
+				v := float64(*r.v)
+				if dmSlider(c, key+r.key, r.label, &v, r.lo, r.hi, r.step) {
+					*r.v = float32(v)
 					a.setDanmakuStyle(st)
 				}
 			})
-			var overBars func() // where danmakuBand places the comments: B站's and 人人's wide pictures
-			if a.mode == modeBili || a.mode == modeRenren || a.mode.isPlugin() {
-				overBars = func() {
-					if dmToggle(c, key+"-over-bars", "占上方黑边", "弹幕占用画面上方黑边", a.dmOverBars).Clicked() {
-						a.dmOverBars = !a.dmOverBars
-					}
-				}
+		}
+		ui.Column(c.Key(key + "-speed")).Gap(5).Children(func() {
+			dmSliderTitle(c, "速度", strconv.FormatFloat(st.Speed, 'f', -1, 64)+"x", nil)
+			if dmSlider(c, key+"-speed", "弹幕速度", &st.Speed, dmMinSpeed, dmMaxSpeed, 0.05) {
+				a.setDanmakuStyle(st)
 			}
-			for _, r := range []struct {
-				key, title, label string
-				v                 *float32
-				lo, hi, step      float64
-				text              func(float32) string
-				extra             func() // beside the value
-			}{
-				{"-opacity", "不透明度", "弹幕不透明度", &st.Opacity, dmMinOpacity, 1, 0.05, dmPercent, nil},
-				{"-area", "显示区域", "弹幕显示区域", &st.Area, dmMinArea, 1, 0.05, dmPercent, overBars},
-			} {
-				ui.Column(c.Key(key + r.key)).Gap(5).Children(func() {
-					dmSliderTitle(c, r.title, r.text(*r.v), r.extra)
-					v := float64(*r.v)
-					if dmSlider(c, key+r.key, r.label, &v, r.lo, r.hi, r.step) {
-						*r.v = float32(v)
-						a.setDanmakuStyle(st)
-					}
-				})
+		})
+		ui.Text(c, tl("倍速播放时自动保持弹幕阅读速度")).FontSize(11).TextColor(vid.faint)
+		ui.Row(c.Key(key + "-filter")).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tl("过滤")).FontSize(11.5).FontWeight(600).TextColor(vid.muted).Grow(1)
+			if dmToggle(c, key+"-merge", "合并重复", "合并重复弹幕", !a.dmMergeOff).Clicked() {
+				a.dmMergeOff = !a.dmMergeOff
 			}
-			ui.Column(c.Key(key + "-speed")).Gap(5).Children(func() {
-				dmSliderTitle(c, "速度", strconv.FormatFloat(st.Speed, 'f', -1, 64)+"x", nil)
-				if dmSlider(c, key+"-speed", "弹幕速度", &st.Speed, dmMinSpeed, dmMaxSpeed, 0.05) {
-					a.setDanmakuStyle(st)
-				}
-			})
-			ui.Text(c, tl("倍速播放时自动保持弹幕阅读速度")).FontSize(11).TextColor(vid.faint)
-			ui.Row(c.Key(key + "-filter")).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tl("过滤")).FontSize(11.5).FontWeight(600).TextColor(vid.muted).Grow(1)
-				if dmToggle(c, key+"-merge", "合并重复", "合并重复弹幕", !a.dmMergeOff).Clicked() {
-					a.dmMergeOff = !a.dmMergeOff
-				}
-				if !a.dmMergeOff && dmToggle(c, key+"-merge-text", "同色括号", "合并计数显示为同色括号", a.dmMergeText).Clicked() {
-					a.dmMergeText = !a.dmMergeText
-				}
-				block := "屏蔽词"
-				if n := len(a.dmBlock); n > 0 {
-					block += " " + strconv.Itoa(n)
-				}
-				if dmToggle(c, key+"-block", block, "管理屏蔽词", len(a.dmBlock) > 0).Clicked() {
-					*open = false
-					a.openSettings(settingsWatch)
-				}
-			})
+			if !a.dmMergeOff && dmToggle(c, key+"-merge-text", "同色括号", "合并计数显示为同色括号", a.dmMergeText).Clicked() {
+				a.dmMergeText = !a.dmMergeText
+			}
+			block := "屏蔽词"
+			if n := len(a.dmBlock); n > 0 {
+				block += " " + strconv.Itoa(n)
+			}
+			if dmToggle(c, key+"-block", block, "管理屏蔽词", len(a.dmBlock) > 0).Clicked() {
+				*open = false
+				a.openSettings(settingsWatch)
+			}
 		})
 	})
 }

@@ -58,11 +58,10 @@ fun CreatorScreen(vm: AppViewModel, blocked: Boolean) {
     val ui = vm.creator ?: return
     val isTv = LocalIsTv.current
     if (!isTv) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            if (maxWidth < CompactTouchWidth) {
-                PhoneCreatorScreen(vm = vm, ui = ui, blocked = blocked)
-                return@BoxWithConstraints
-            }
+        // A phone keeps the phone page in landscape too; only a tablet gets the wide layout.
+        if (LocalTouchLayout.current == TouchLayout.Phone) {
+            PhoneCreatorScreen(vm = vm, ui = ui, blocked = blocked)
+        } else {
             WideCreatorScreen(vm = vm, ui = ui, blocked = blocked, isTv = false)
         }
         return

@@ -112,6 +112,7 @@ type Client struct {
 	WebBaseURL    string
 	MobileBaseURL string
 	WSURL         string
+	ChatWSURL     string // the signed-in chat edge SendChat speaks through
 
 	signCache *signerCache
 

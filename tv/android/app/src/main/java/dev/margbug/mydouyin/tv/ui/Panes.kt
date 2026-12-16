@@ -758,7 +758,8 @@ internal fun nextDefaultMode(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsPane(vm: AppViewModel) {
-    if (LocalCompactTouch.current) {
+    // Phones and tablets get the touch settings; only TV renders the pane below.
+    if (!LocalIsTv.current) {
         PhoneSettingsScreen(vm)
         return
     }
@@ -1247,7 +1248,7 @@ internal fun SettingRow(
 
 @Composable
 fun CompanionPane(vm: AppViewModel) {
-    if (LocalCompactTouch.current) {
+    if (!LocalIsTv.current) {
         PhoneCompanionScreen(vm)
         return
     }

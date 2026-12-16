@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -120,6 +121,29 @@ func (f *hgCommentFeed) isSeries() bool {
 	return f == nil || f.episodeID == ""
 }
 
+// Identity lookup and signing precede HTTP and may outlive the context.
+// Only the deadline or the service result may complete a given request.
+func (a *app) hgRequestComments(fetch func(context.Context) (hg.CommentPage, error), apply func(hg.CommentPage, string)) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	stop := context.AfterFunc(ctx, func() {
+		a.post(func() { apply(hg.CommentPage{}, "请求超时") })
+	})
+	go func() {
+		defer cancel()
+		page, err := fetch(ctx)
+		if !stop() {
+			return
+		}
+		msg := ""
+		if errors.Is(err, context.DeadlineExceeded) {
+			msg = "请求超时"
+		} else if err != nil {
+			msg = hgFirstNonEmpty(hg.ClassifyError(err).Message, "评论加载失败，请重试")
+		}
+		a.post(func() { apply(page, msg) })
+	}()
+}
+
 func (a *app) hgLoadCommentFeed(f *hgCommentFeed, reset bool) {
 	h := a.hg
 	if h == nil || h.svc == nil || f == nil || f.seriesID == "" {
@@ -137,47 +161,35 @@ func (a *app) hgLoadCommentFeed(f *hgCommentFeed, reset bool) {
 	seriesID, episodeID, cursor := f.seriesID, f.episodeID, f.cursor
 	svc := h.svc
 
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), hgRequestTimeout)
-		var (
-			page hg.CommentPage
-			err  error
-		)
+	a.hgRequestComments(func(ctx context.Context) (hg.CommentPage, error) {
 		if episodeID != "" {
-			page, err = svc.ListEpisodeComments(ctx, seriesID, episodeID, cursor)
-		} else {
-			page, err = svc.ListSeriesComments(ctx, seriesID, cursor)
+			return svc.ListEpisodeComments(ctx, seriesID, episodeID, cursor)
 		}
-		cancel()
-		a.post(func() {
-			if f.gen != gen {
-				return
-			}
-			f.loading = false
-			if err != nil {
-				f.err = hg.ClassifyError(err).Message
-				if f.err == "" {
-					f.err = "评论加载失败，请重试"
-				}
-				return
-			}
-			f.loaded = true
-			f.err = ""
-			f.appendUnique(page.Items)
-			if page.Total > f.total {
-				f.total = page.Total
-			}
-			if int64(len(f.items)) > f.total {
-				f.total = int64(len(f.items))
-			}
-			if cursor == "" && page.Score != "" {
-				f.score = page.Score
-				f.scoreCount = page.ScoreCount
-			}
-			f.hasMore = page.HasMore && page.Cursor != "" && page.Cursor != cursor
-			f.cursor = page.Cursor
-		})
-	}()
+		return svc.ListSeriesComments(ctx, seriesID, cursor)
+	}, func(page hg.CommentPage, msg string) {
+		if f.gen != gen {
+			return
+		}
+		f.loading = false
+		f.err = msg
+		if msg != "" {
+			return
+		}
+		f.loaded = true
+		f.appendUnique(page.Items)
+		if page.Total > f.total {
+			f.total = page.Total
+		}
+		if int64(len(f.items)) > f.total {
+			f.total = int64(len(f.items))
+		}
+		if cursor == "" && page.Score != "" {
+			f.score = page.Score
+			f.scoreCount = page.ScoreCount
+		}
+		f.hasMore = page.HasMore && page.Cursor != "" && page.Cursor != cursor
+		f.cursor = page.Cursor
+	})
 }
 
 func (a *app) hgToggleCommentReplies(f *hgCommentFeed, cm hg.Comment) {
@@ -234,40 +246,28 @@ func (a *app) hgLoadCommentReplies(f *hgCommentFeed, commentID string, reset boo
 	seriesID, episodeID, cursor := f.seriesID, f.episodeID, th.cursor
 	svc := h.svc
 
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), hgRequestTimeout)
-		var (
-			page hg.CommentPage
-			err  error
-		)
+	a.hgRequestComments(func(ctx context.Context) (hg.CommentPage, error) {
 		if episodeID != "" {
-			page, err = svc.ListEpisodeReplies(ctx, seriesID, episodeID, commentID, cursor)
-		} else {
-			page, err = svc.ListSeriesReplies(ctx, seriesID, commentID, cursor)
+			return svc.ListEpisodeReplies(ctx, seriesID, episodeID, commentID, cursor)
 		}
-		cancel()
-		a.post(func() {
-			if f.gen != feedGen || th.gen != thGen {
-				return
-			}
-			th.loading = false
-			if err != nil {
-				th.err = hg.ClassifyError(err).Message
-				if th.err == "" {
-					th.err = "回复加载失败"
-				}
-				return
-			}
-			th.loaded = true
-			th.err = ""
-			th.appendUnique(page.Items)
-			if page.Total > th.total {
-				th.total = page.Total
-			}
-			th.hasMore = page.HasMore && page.Cursor != "" && page.Cursor != cursor
-			th.cursor = page.Cursor
-		})
-	}()
+		return svc.ListSeriesReplies(ctx, seriesID, commentID, cursor)
+	}, func(page hg.CommentPage, msg string) {
+		if f.gen != feedGen || th.gen != thGen {
+			return
+		}
+		th.loading = false
+		th.err = msg
+		if msg != "" {
+			return
+		}
+		th.loaded = true
+		th.appendUnique(page.Items)
+		if page.Total > th.total {
+			th.total = page.Total
+		}
+		th.hasMore = page.HasMore && page.Cursor != "" && page.Cursor != cursor
+		th.cursor = page.Cursor
+	})
 }
 
 // hgEnsureActiveComments ensures the active sub-tab feed in the player drawer has started loading.
@@ -605,6 +605,9 @@ func (a *app) hgDetailReviewsSection(c *ui.Context, h *hgApp, p *hgPage) {
 		if f.loading {
 			ui.Text(c, tl("正在加载更多剧评…")).FontSize(12).TextColor(pal.faint)
 		} else if f.hasMore {
+			if f.err != "" {
+				ui.Text(c, tl(f.err)).FontSize(12).TextColor(pal.muted)
+			}
 			ui.Row(c).Children(func() {
 				if ui.Button(c.Key("hg-rev-more"), tl(onOff(f.err != "", "重试", "查看更多剧评"))).Clicked() {
 					a.hgLoadCommentFeed(f, false)

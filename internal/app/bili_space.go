@@ -845,7 +845,7 @@ func (a *app) biliHistoryCard(c *ui.Context, b *biliApp, i int, it bili.HistoryI
 		progText += " · " + when
 	}
 	if a.biliWideCardView(c, b, biliWideCard{
-		key: fmt.Sprintf("bhist:%d:%s", i, v.BVID), title: v.Title, cover: v.Cover, dur: v.Duration, spec: spec,
+		key: fmt.Sprintf("bhist:%d:%s", i, v.BVID), video: v, spec: spec,
 		mark: func() {
 			if v.Duration <= 0 || it.Progress == 0 {
 				return
@@ -1000,7 +1000,7 @@ func (a *app) biliMineWatchLaterBody(c *ui.Context, b *biliApp, m *biliMineState
 		biliWideRow(c, inset, cols, spec, row, nItems, func(i int) {
 			v := m.watchLater[i]
 			if a.biliWideCardView(c, b, biliWideCard{
-				key: "bwl:" + v.BVID, title: v.Title, cover: v.Cover, dur: v.Duration, spec: spec,
+				key: "bwl:" + v.BVID, video: v, spec: spec,
 				foot: func() {
 					biliUPLine(c, v.Owner.Name, "")
 					biliStatLine(c, v.Stat.View, v.Stat.Danmaku, v.Stat.Like)

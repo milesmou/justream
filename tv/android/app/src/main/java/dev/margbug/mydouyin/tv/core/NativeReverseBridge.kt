@@ -43,9 +43,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
-internal const val DESKTOP_CHROME_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
 internal enum class WebLoginSite(
     val mode: Mode,
     val domain: String,
@@ -73,6 +70,15 @@ internal enum class WebLoginSite(
         cookieUrl = "https://fanqienovel.com/",
     ),
     XIMALAYA(Mode.XIMALAYA, "ximalaya.com", "https://passport.ximalaya.com/page/web/login", setOf("1&_token", "1%26_token", "_token"));
+
+    // Douyin normally requires desktop Chrome 70+ for its volume-balancing AudioWorklet.
+    // Advertising 131 on WebView 66 bypasses that check even without media playback (#846).
+    fun desktopUserAgent(systemUserAgent: String, blank: Boolean = false): String {
+        val chrome = if (this == DOUYIN && !blank) NativeReverseBridge.chromeMajor(systemUserAgent) else null
+        val major = chrome?.takeIf { it in NativeReverseBridge.MIN_WEBVIEW_CHROME until 70 } ?: 131
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+    }
 
     fun allowsNavigation(url: String): Boolean {
         val target = url.toHttpUrlOrNull() ?: return false
@@ -191,6 +197,10 @@ class NativeReverseBridge(
     private val evalLock = Mutex()
     private var seq = 0L
 
+    private val systemUserAgent by lazy {
+        runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault("")
+    }
+
     /**
      * Why this WebView cannot run the core's scripts, or null. They are async functions using `catch {}`
      * (internal/core/web.go bridgeEval, mode_youtube_sign.go): an engine before Chrome 66, such as
@@ -198,7 +208,7 @@ class NativeReverseBridge(
      * YouTube play waited out the 45s signing timeout with nothing to tell (#221).
      */
     private val oldWebView: String? by lazy {
-        val chrome = chromeMajor(runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault(""))
+        val chrome = chromeMajor(systemUserAgent)
         if (chrome == null || chrome >= MIN_WEBVIEW_CHROME) {
             null
         } else {
@@ -378,13 +388,10 @@ class NativeReverseBridge(
             throw IllegalStateException("此电视系统没有可用的 WebView：${t.message}")
         }
         if (pageUrl != key) {
-            val userAgent = if (WebLoginSite.entries.any { it.allowsNavigation(url) }) {
-                DESKTOP_CHROME_USER_AGENT
-            } else {
-                WebSettings.getDefaultUserAgent(context)
-            }
+            val site = WebLoginSite.entries.firstOrNull { it.allowsNavigation(url) }
+            val userAgent = site?.desktopUserAgent(systemUserAgent, blank) ?: systemUserAgent
             if (view.settings.userAgentString != userAgent) view.settings.userAgentString = userAgent
-            if (!blank && WebLoginSite.DOUYIN.allowsNavigation(url)) {
+            if (!blank && site == WebLoginSite.DOUYIN) {
                 // A detached WebView otherwise has a 0px viewport, hiding the centered login prompt.
                 view.measure(
                     View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),

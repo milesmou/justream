@@ -126,12 +126,32 @@ func (h *hongguoMode) Report(ctx context.Context, r ProgressReport) error {
 
 // Queued reports must finish the ordered local write without waiting for cloud I/O.
 func (h *hongguoMode) report(ctx context.Context, r ProgressReport, queued bool) error {
-	s, eps, err := h.seriesAndEpisodes(ctx, r.ID)
-	if err != nil {
-		return err
+	// Android identifies the playing episode even after the catalog cache was evicted.
+	s, _ := h.series.get(r.ID)
+	s.ID = r.ID
+	eps, cached := h.episodes.get(r.ID)
+	if !cached && r.EpisodeID == "" {
+		var err error
+		s, eps, err = h.seriesAndEpisodes(ctx, r.ID)
+		if err != nil {
+			return err
+		}
 	}
-	if r.EpisodeIndex < 0 || r.EpisodeIndex >= len(eps) {
-		return nil
+	count := r.Card.TotalEpisodes
+	ep := hg.Episode{ID: r.EpisodeID}
+	if len(eps) > 0 {
+		count = len(eps)
+	}
+	if r.EpisodeIndex < 0 || (count > 0 && r.EpisodeIndex >= count) {
+		return errBadRequest("无效的分集序号")
+	}
+	if len(eps) > 0 {
+		ep = eps[r.EpisodeIndex]
+		if r.EpisodeID != "" && r.EpisodeID != ep.ID {
+			return errBadRequest("分集 ID 与序号不匹配")
+		}
+	} else if ep.ID == "" {
+		return errBadRequest("缺少分集 ID")
 	}
 	if s.Title == "" {
 		s.Title = r.Card.Title
@@ -139,23 +159,21 @@ func (h *hongguoMode) report(ctx context.Context, r ProgressReport, queued bool)
 	if s.CoverURL == "" {
 		s.CoverURL = rawCover(r.Card.Cover)
 	}
-	if s.EpisodeCount <= 0 && len(eps) > 0 {
-		s.EpisodeCount = len(eps)
+	if s.EpisodeCount <= 0 {
+		s.EpisodeCount = count
 	}
-	ep := eps[r.EpisodeIndex]
 	if ep.Index <= 0 {
 		ep.Index = r.EpisodeIndex + 1
 	}
 	dur := adaptFirstDur(time.Duration(r.DurationSec)*time.Second, ep.Duration)
-	if ep.Duration <= 0 && dur > 0 {
-		ep.Duration = dur
-	}
+	ep.Duration = dur
+	var err error
 	pos := time.Duration(r.PositionSec) * time.Second
 	uploadPos := pos
 	if r.Finished && uploadPos <= 0 && dur > 0 {
 		uploadPos = dur
 	}
-	if r.Finished && r.EpisodeIndex == len(eps)-1 {
+	if r.Finished && r.EpisodeIndex == count-1 {
 		err = h.hist.RecordFinishedSeries(s, ep)
 	} else {
 		err = h.hist.RecordProgress(s, ep, uploadPos)

@@ -198,6 +198,10 @@ var enTextBili = map[string]string{
 	"已从稍后再看移除":      "Removed from watch later",
 	"登录同步我的 B 站空间":  "Sign in to sync your Bilibili space",
 	"扫码登录后可查看历史记录、收藏夹与稍后再看队列": "Scan to sign in to see your history, favorites folders and watch later queue",
+	"视频卡片悬停预览":         "Video previews on hover",
+	"视频卡片悬停预览开关":       "Toggle video previews on hover",
+	"鼠标停在封面上时静音播放视频片段": "Play a muted clip when you hover over a cover",
+
 	"历史记录":      "History",
 	"收藏夹":       "Favorites folder",
 	"载入历史记录中…":  "Loading history…",

@@ -450,6 +450,7 @@ func (a *app) ensureBili() *biliApp {
 // keeping the player page on the stack so returning resumes cleanly.
 func (a *app) biliSuspend() {
 	if a.bili != nil {
+		a.bili.stopPreview()
 		a.biliCloseLogin()
 		a.bili.accountOpen = false
 		if a.bili.player != nil {
@@ -824,6 +825,17 @@ func (a *app) xmClose() {
 // switchMode transitions cleanly between built-in modes and registered plugins,
 // releasing active media from the outgoing mode and lazily initializing the target mode.
 func (a *app) switchMode(next appMode) {
+	returningToBili := next == modeBili && a.mode != modeBili
+	a.switchMainMode(next)
+	if returningToBili && a.biliMultiWindow() && !a.settingsSave.biliFocusMainOnReturn {
+		if bw := a.bili.recentWindow(); bw != nil {
+			focusBiliOSWindow(bw)
+		}
+	}
+}
+
+// Explicit navigation (browse, search, downloads) keeps the main window in front.
+func (a *app) switchMainMode(next appMode) {
 	a.brandMenuOpen = false
 	if next.available() {
 		a.applyMode(next)
@@ -1714,7 +1726,7 @@ var builtinModeAbout = [int(modePlugin)]modeAboutInfo{
 	modeRenren:   {"人人", "人人视频 · 美剧韩剧 · 弹幕"},
 	modeTVBox:    {"TV", "TVBox 订阅 · T4 / CMS · 直播"},
 	modeFanqie:   {"番茄", "番茄小说 · 书架 · 阅读"},
-	modeLive:     {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音"},
+	modeLive:     {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音 · Twitch"},
 	modeXimalaya: {"喜马拉雅", "喜马拉雅 · 有声书 · 播客 · 榜单"},
 }
 

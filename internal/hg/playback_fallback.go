@@ -48,10 +48,11 @@ type PlaybackAttempt struct {
 // PlaybackGatewayError reports that local playback routes returned empty HTTP
 // 200 responses. It wraps sdk.ErrAnonymousLimited without forcing device resets.
 type PlaybackGatewayError struct {
-	EpisodeID string
-	Attempts  []PlaybackAttempt
-	allEmpty  bool
-	deviceID  string
+	EpisodeID        string
+	Attempts         []PlaybackAttempt
+	allEmpty         bool
+	transientFailure bool
+	deviceID         string
 }
 
 func (e *PlaybackGatewayError) Error() string {
@@ -255,15 +256,16 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 	prof := cfg.SignProfile()
 
 	var (
-		attempts       []PlaybackAttempt
-		lastErr        error
-		contentMissing bool
-		skipToLegacy   bool
+		attempts         []PlaybackAttempt
+		lastErr          error
+		contentMissing   bool
+		transientFailure bool
+		skipToLegacy     bool
 		// undecodable is a route's answer in codecs no system player decodes
 		// (video_tab sends bytevc2, #141), kept in case every route answers so.
-		undecodable        *Playback
-		v5UndecodableRoute PlaybackRoute
-		fallbackAPIURLs    []string
+		undecodable     *Playback
+		codecRetries    []PlaybackRoute
+		fallbackAPIURLs []string
 	)
 	recordFallbackAPI := func(rawURL string) {
 		rawURL = strings.TrimSpace(rawURL)
@@ -293,6 +295,7 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 				return playbackPassResult{err: err}
 			}
 			c.routeHealth.recordFailure(route, time.Now(), false)
+			transientFailure = transientFailure || isNetworkError(err) || attempt.HTTPStatus >= 500
 			lastErr = err
 			continue
 		}
@@ -321,6 +324,7 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 				if isTerminalPlaybackError(err) {
 					return playbackPassResult{err: err}
 				}
+				transientFailure = transientFailure || isNetworkError(err) || attempt.HTTPStatus >= 500
 				lastErr = err
 				continue
 			}
@@ -341,9 +345,7 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 				pbCopy := pb
 				undecodable = &pbCopy
 			}
-			if v5UndecodableRoute == "" && (route == RouteV5Player || route == RouteV5) {
-				v5UndecodableRoute = route
-			}
+			codecRetries = append(codecRetries, route)
 			recordFallbackAPI(fbURL)
 			continue
 		}
@@ -353,16 +355,16 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 		if errors.Is(perr, sdk.ErrContentUnavailable) {
 			contentMissing = true
 			lastErr = perr
+			// Health ordering can put legacy or video_tab first. Neither
+			// receives the V5 content type, so a miss cannot rule it out.
+			if route != RouteV5Player && route != RouteV5 {
+				continue
+			}
 			if !isPUGC {
-				// Avoid wasting video_tab/legacy calls under video_id_type=0 when
-				// the playback API already answered 101000; fall back to PUGC next.
 				break
 			}
-			if route == RouteV5Player || route == RouteV5 {
-				// Under PUGC, skip redundant V5/video_tab calls after a V5 101000
-				// and go straight to legacy video_id_type=1.
-				skipToLegacy = true
-			}
+			// Under PUGC a V5 miss leaves legacy video_id_type=1.
+			skipToLegacy = true
 			continue
 		}
 		lastErr = perr
@@ -374,23 +376,38 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 
 	// If routes answered only with undecodable bytevc2 streams, try two
 	// targeted codec-negotiation passes before giving up (#486):
-	//  1. Retry the V5 route with OS-player / device_level=0 flags (when V5
-	//     answered bytevc2 rather than rejecting the device with empty 200).
+	//  1. Request OS-player compatibility once per route that returned a
+	//     model. Never retry an empty response for codec negotiation.
 	//  2. Query video_model.fallback_api (ByteDance VOD fplay) with
 	//     codec_type=3 (bytevc1/HEVC), preserving its signed query params.
 	if undecodable != nil {
-		if v5UndecodableRoute != "" {
-			raw, _, err := c.doPlaybackRoute(ctx, dev, v5UndecodableRoute, episodeID, ctKey, idType, cfg, prof, playbackRouteOpts{osPlayer: true})
-			if err == nil && len(bytes.TrimSpace(raw)) > 0 {
-				if pb, fbURL, perr := parseFallbackPlaybackWithAPI(raw, ctKey, episodeID); perr == nil {
-					if HasDecodableStream(pb) {
-						c.routeHealth.recordSuccess(v5UndecodableRoute, time.Now())
-						log.Printf("hg: playback ep=%s route=%s os-player retry negotiated decodable stream", episodeID, v5UndecodableRoute)
-						return playbackPassResult{pb: pb}
-					}
-					recordFallbackAPI(fbURL)
-				}
+		for _, route := range codecRetries {
+			if err := ctx.Err(); err != nil {
+				return playbackPassResult{err: err}
 			}
+			raw, _, err := c.doPlaybackRoute(ctx, dev, route, episodeID, ctKey, idType, cfg, prof, playbackRouteOpts{osPlayer: true})
+			if isTerminalPlaybackError(err) {
+				return playbackPassResult{err: err}
+			}
+			if err != nil || len(bytes.TrimSpace(raw)) == 0 {
+				continue
+			}
+			parseCT := ctKey
+			if route == RouteLegacy {
+				parseCT = ""
+			}
+			pb, fbURL, err := parseFallbackPlaybackWithAPI(raw, parseCT, episodeID)
+			if isTerminalPlaybackError(err) {
+				return playbackPassResult{err: err}
+			}
+			if err != nil {
+				continue
+			}
+			if HasDecodableStream(pb) {
+				c.routeHealth.recordSuccess(route, time.Now())
+				return playbackPassResult{pb: pb}
+			}
+			recordFallbackAPI(fbURL)
 		}
 		if err := ctx.Err(); err != nil {
 			return playbackPassResult{err: err}
@@ -406,11 +423,13 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 		}
 	}
 
-	// A route that answered an empty 200 rejected this device, and once it is
-	// reset v5_player answers in bytevc1 again: video_tab's bytevc2 must not
-	// hide that behind a codec failure (#141).
+	// Keep empty responses visible alongside unsupported streams (#141).
+	// A network failure on another route can explain why fallback failed.
 	if len(attempts) > 0 && !contentMissing {
-		return playbackPassResult{err: &PlaybackGatewayError{EpisodeID: episodeID, Attempts: attempts, deviceID: dev.DeviceID, allEmpty: len(attempts) == len(routes)}}
+		return playbackPassResult{err: &PlaybackGatewayError{
+			EpisodeID: episodeID, Attempts: attempts, deviceID: dev.DeviceID,
+			allEmpty: len(attempts) == len(routes), transientFailure: transientFailure,
+		}}
 	}
 	if undecodable != nil {
 		return playbackPassResult{pb: *undecodable}
@@ -601,7 +620,7 @@ func (c *Client) doPlaybackRoute(
 		return nil, PlaybackAttempt{}, fmt.Errorf("%w: playback HTTP %d", sdk.ErrRateLimited, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, PlaybackAttempt{}, fmt.Errorf("hg: playback HTTP %d", resp.StatusCode)
+		return nil, PlaybackAttempt{Route: route, Path: path, HTTPStatus: resp.StatusCode}, fmt.Errorf("hg: playback HTTP %d", resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
@@ -956,22 +975,6 @@ func parseVideoModel(body []byte, envelopeExpiry int64, episodeID string) (Playb
 	if err != nil {
 		return Playback{}, "", err
 	}
-	var audio *videoItem
-	if len(items) == 0 {
-		var dynamic struct {
-			VideoList []videoItem `json:"dynamic_video_list"`
-			AudioList []videoItem `json:"dynamic_audio_list"`
-		}
-		if raw := nonEmptyJSON(video.Dynamic); raw != nil {
-			if err := json.Unmarshal(raw, &dynamic); err != nil {
-				return Playback{}, "", fmt.Errorf("hg: playback dynamic model is not JSON: %w", err)
-			}
-		}
-		items = dynamic.VideoList
-		if len(dynamic.AudioList) > 0 {
-			audio = &dynamic.AudioList[0]
-		}
-	}
 
 	out := Playback{
 		EpisodeID: episodeID,
@@ -982,28 +985,47 @@ func parseVideoModel(body []byte, envelopeExpiry int64, episodeID string) (Playb
 	if exp := cmp.Or(int64(video.URLExpire), int64(video.ExpireTime), envelopeExpiry); exp > 0 {
 		out.ExpiresAt = time.Unix(exp, 0)
 	}
-	var keyMaterial string
-	protected := 0
-	for _, it := range items {
-		s := it.stream(video.KeySeed)
-		if s.URL == "" {
-			continue
+	collect := func(list []videoItem) (streams []Stream, protected int, keyMaterial string) {
+		for _, it := range list {
+			s := it.stream(video.KeySeed)
+			if s.URL == "" {
+				continue
+			}
+			if s.Protected {
+				protected++
+			}
+			if keyMaterial == "" {
+				keyMaterial = it.wrappedKey()
+			}
+			streams = append(streams, s)
 		}
-		if s.Protected {
-			protected++
-		}
-		if keyMaterial == "" {
-			keyMaterial = it.wrappedKey()
-		}
-		out.Streams = append(out.Streams, s)
+		return streams, protected, keyMaterial
 	}
-	if len(out.Streams) == 0 {
+	streams, protected, keyMaterial := collect(items)
+	// A nonempty video_list may contain only placeholders or bytevc2.
+	// Keep each set's audio and protection metadata with its video streams.
+	if raw := nonEmptyJSON(video.Dynamic); raw != nil && !HasDecodableStream(Playback{Streams: streams}) {
+		var dynamic struct {
+			VideoList []videoItem `json:"dynamic_video_list"`
+			AudioList []videoItem `json:"dynamic_audio_list"`
+		}
+		if err := json.Unmarshal(raw, &dynamic); err != nil {
+			if len(streams) == 0 {
+				return Playback{}, "", fmt.Errorf("hg: playback dynamic model is not JSON: %w", err)
+			}
+		} else if alt, count, key := collect(dynamic.VideoList); len(streams) == 0 || HasDecodableStream(Playback{Streams: alt}) {
+			streams, protected, keyMaterial = alt, count, key
+			if len(dynamic.AudioList) > 0 {
+				audio := dynamic.AudioList[0]
+				out.AudioURL, out.AudioBackupURL = audio.urls(video.KeySeed)
+				out.AudioInitRange, out.AudioIndexRange = string(audio.Range.Init), string(audio.Range.Index)
+			}
+		}
+	}
+	if len(streams) == 0 {
 		return Playback{}, "", errors.New("hg: playback model unavailable")
 	}
-	if audio != nil {
-		out.AudioURL, out.AudioBackupURL = audio.urls(video.KeySeed)
-		out.AudioInitRange, out.AudioIndexRange = string(audio.Range.Init), string(audio.Range.Index)
-	}
+	out.Streams = streams
 	// gear_des_key and check_info alone mark streams that are clear: PUGC
 	// MP4s carrying only those have no encv, tenc or senc box (measured
 	// 2026-12-02). Explicit encryption markers require a wrapped key.

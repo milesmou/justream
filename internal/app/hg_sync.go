@@ -547,16 +547,10 @@ func hgApplyCloudProgress(local hg.WatchEntry, cloud hg.CloudProgress) hg.WatchE
 		e.EpisodeCount = cloud.EpisodeCount
 	}
 	e.MarkCloudProgress(cloud.EpisodeIndex, cloud.Position, cloud.Duration)
-	e.EpisodeID, e.EpisodeIndex, e.Position = cloud.EpisodeID, cloud.EpisodeIndex, cloud.Position
+	e.Positions = maps.Clone(local.Positions)
+	e.SetEpisodeProgress(cloud.EpisodeID, cloud.EpisodeIndex, cloud.Position)
 	if !cloud.UpdatedAt.IsZero() {
 		e.UpdatedAt = cloud.UpdatedAt
-	}
-	e.Positions = maps.Clone(local.Positions)
-	if cloud.EpisodeID != "" {
-		if e.Positions == nil {
-			e.Positions = map[string]time.Duration{}
-		}
-		e.Positions[cloud.EpisodeID] = cloud.Position
 	}
 	return e
 }
@@ -677,9 +671,11 @@ func hgSplit[T any](items []T, b func(T) bool) [3][]T {
 	return out
 }
 
+const hgTrackUpdated = 3
+
 var (
-	hgWatchPills = [3]string{"全部", "未看完", "已看完"}
-	hgResPills   = [3]string{"全部", "待上线", "已上线"}
+	hgWatchPills = []string{"全部", "未看完", "已看完", hgTrackUpdated: "有更新"}
+	hgResPills   = []string{"全部", "待上线", "已上线"}
 )
 
 func hgSplitWatched(entries []hgTrackEntry) [3][]hgTrackEntry {
@@ -701,28 +697,30 @@ func hgMergedFavorites(h *hgApp) []hgTrackEntry {
 func hgMergedFavoritesWithFanqie(h *hgApp, fqFavs []fq.CloudVideoFavorite) []hgTrackEntry {
 	var out []hgTrackEntry
 	at := map[string]int{}
-	if h.hist != nil {
-		for _, f := range h.hist.Favorites() {
-			e, _ := hgMergedProgress(h, f.SeriesID)
-			at[f.SeriesID] = len(out)
-			out = append(out, hgTrackEntry{WatchEntry: e, InLocal: true})
+	// First appearance fixes the row's place: phone shelf, device-only, then Fanqie-only.
+	entry := func(id string) *hgTrackEntry {
+		if i, ok := at[id]; ok {
+			return &out[i]
 		}
+		e, _ := hgMergedProgress(h, id)
+		e.SeriesID = id
+		at[id] = len(out)
+		out = append(out, hgTrackEntry{WatchEntry: e})
+		return &out[len(out)-1]
 	}
 	if h.auth.signedIn {
 		for _, f := range h.auth.favs {
-			i, ok := at[f.Series.ID]
-			if !ok {
-				e, _ := hgMergedProgress(h, f.Series.ID)
-				e.SeriesID = f.Series.ID
-				i = len(out)
-				at[f.Series.ID] = i
-				out = append(out, hgTrackEntry{WatchEntry: e})
+			e := entry(f.Series.ID)
+			e.InCloud = true
+			e.fill(f.Series)
+			if f.CollectedAt.After(e.UpdatedAt) {
+				e.UpdatedAt = f.CollectedAt
 			}
-			out[i].InCloud = true
-			out[i].fill(f.Series)
-			if f.CollectedAt.After(out[i].UpdatedAt) {
-				out[i].UpdatedAt = f.CollectedAt
-			}
+		}
+	}
+	if h.hist != nil {
+		for _, f := range h.hist.Favorites() {
+			entry(f.SeriesID).InLocal = true
 		}
 	}
 	for _, vf := range fqFavs {
@@ -730,16 +728,9 @@ func hgMergedFavoritesWithFanqie(h *hgApp, fqFavs []fq.CloudVideoFavorite) []hgT
 		if id == "" {
 			continue
 		}
-		i, ok := at[id]
-		if !ok {
-			e, _ := hgMergedProgress(h, id)
-			e.SeriesID = id
-			i = len(out)
-			at[id] = i
-			out = append(out, hgTrackEntry{WatchEntry: e})
-		}
-		out[i].InFanqie = true
-		out[i].fill(hg.Series{
+		e := entry(id)
+		e.InFanqie = true
+		e.fill(hg.Series{
 			ID:           id,
 			Title:        vf.Title,
 			CoverURL:     vf.CoverURL,
@@ -751,11 +742,10 @@ func hgMergedFavoritesWithFanqie(h *hgApp, fqFavs []fq.CloudVideoFavorite) []hgT
 		if vf.CollectedAt.After(ts) {
 			ts = vf.CollectedAt
 		}
-		if ts.After(out[i].UpdatedAt) {
-			out[i].UpdatedAt = ts
+		if ts.After(e.UpdatedAt) {
+			e.UpdatedAt = ts
 		}
 	}
-	hgSortTrack(out)
 	return out
 }
 
@@ -1865,6 +1855,8 @@ func (a *app) hgCloseAuthDialogs() bool {
 		return false
 	}
 	switch {
+	case a.hg.player != nil && a.hg.player.reservation != nil:
+		a.hg.player.reservation = nil
 	case a.hg.share != nil:
 		a.hg.share = nil
 	case a.hg.auth.loginOpen:
@@ -1878,5 +1870,7 @@ func (a *app) hgCloseAuthDialogs() bool {
 }
 
 func (a *app) hgModalOpen() bool {
-	return a.mode == modeHongguo && a.hg != nil && (a.hg.share != nil || a.hg.auth.loginOpen || a.hg.auth.accountOpen)
+	h := a.hg
+	return a.mode == modeHongguo && h != nil && (h.share != nil || h.auth.loginOpen || h.auth.accountOpen ||
+		h.player != nil && h.player.reservation != nil)
 }

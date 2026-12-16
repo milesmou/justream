@@ -1557,6 +1557,7 @@ func TestBiliPhase3DynamicMineSpacePGCAndLive(t *testing.T) {
 	waitUntil(t, a, tt, "pgc ep1 playing", func() bool {
 		return a.bili.player != nil && a.bili.player.pgc != nil && a.bili.player.pl.vp != nil && opened.len() == 1
 	})
+	click(t, tt, "选集 2")
 	if err := tt.Click("第2话  激战"); err != nil {
 		t.Fatal(err)
 	}

@@ -27,10 +27,7 @@ import (
 // fMP4 playlist becomes <jobId>.mp4 (.m4a/.mp3 for sound); any other HLS
 // is mirrored to <jobId>/hls/ with relative playlists.
 const (
-	downloadSlots = 2
-	// downloadUpdated is the WS event every state change and throttled
-	// progress step sends, with the DownloadItem as its payload.
-	downloadUpdated      = "download.updated"
+	downloadSlots        = 2
 	downloadEmitStep     = 0.02
 	downloadEmitInterval = 400 * time.Millisecond
 	downloadInterrupted  = "下载已中断，点击重试"
@@ -153,7 +150,7 @@ func (d *downloads) changedLocked(j *dlJob) DownloadItem {
 	j.emitted, j.emittedP = time.Now(), j.Item.Progress
 	d.saveLocked()
 	it := d.viewLocked(j)
-	d.c.env.events.Emit(downloadUpdated, it)
+	d.c.env.events.Emit(EvDownloadUpdated, it)
 	return it
 }
 
@@ -340,7 +337,7 @@ func (d *downloads) progress(j *dlJob, done, total int64, share float64) {
 	if j.Item.Progress-j.emittedP >= downloadEmitStep || time.Since(j.emitted) >= downloadEmitInterval {
 		j.Item.UpdatedAt = nowRFC3339()
 		j.emitted, j.emittedP = time.Now(), j.Item.Progress
-		d.c.env.events.Emit(downloadUpdated, d.viewLocked(j))
+		d.c.env.events.Emit(EvDownloadUpdated, d.viewLocked(j))
 	}
 }
 

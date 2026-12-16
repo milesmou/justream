@@ -756,6 +756,99 @@ func (a *fakeHGSyncAccount) uploadList() []hg.CloudProgress {
 	return append([]hg.CloudProgress(nil), a.uploads...)
 }
 
+func TestHongguoFlushBeforeContinueWatching(t *testing.T) {
+	series := hg.Series{ID: "843", Title: "续播", EpisodeCount: 2}
+	svc := &fakeHGMultiSeasonService{
+		cdn:          fakeCDN(t).URL,
+		seriesByID:   map[string]hg.Series{series.ID: series},
+		episodesByID: map[string][]hg.Episode{series.ID: {{ID: "one", Index: 1}, {ID: "two", Index: 2}}},
+	}
+	acct := &fakeHGSyncAccount{cloudHistory: []hg.CloudProgress{{Series: series, EpisodeID: "one", EpisodeIndex: 1, Position: 12 * time.Second, UpdatedAt: time.Now().Add(-time.Hour)}}}
+	acct.signedIn.Store(true)
+	swap(t, &newHGService, func(hg.Config) (hg.Service, error) { return svc, nil })
+	swap(t, &newHGAccount, func(hg.Service, string) hgAccount { return acct })
+	c := startCore(t, Config{})
+	s, _ := playAndFetch(t, c, PlayRequest{Source: ModeHongguo, ID: series.ID, EpisodeIndex: 1})
+	h, err := c.hongguo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A phone can lose its catalog cache in the background. The report already identifies the episode.
+	h.Trim()
+	episodes := svc.episodesByID
+	svc.episodesByID = nil
+	report := ProgressReport{
+		Source: ModeHongguo, ID: series.ID, SessionID: s.SessionID, EpisodeIndex: 1, EpisodeID: "two",
+		DurationSec: 90, PositionSec: 43, Flush: true, Card: MediaCard{Title: series.Title, TotalEpisodes: 2},
+	}
+	if code := call(t, c, "POST", "/api/v1/play/progress", report, nil); code != http.StatusOK {
+		t.Fatalf("report HTTP %d", code)
+	}
+	store, err := hg.NewHistoryStore(filepath.Join(c.env.profileDir, "hongguo-history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := store.Get(series.ID); e.EpisodeID != "two" || e.Position != 43*time.Second {
+		t.Fatalf("after flush on disk: %s at %v, want two at 43s", e.EpisodeID, e.Position)
+	}
+	svc.episodesByID = episodes
+	if err := h.syncCloudHistory(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	var history struct {
+		Items []MediaCard `json:"items"`
+	}
+	call(t, c, "GET", "/api/v1/hub/history", nil, &history)
+	if len(history.Items) != 1 || history.Items[0].Episode != 2 || history.Items[0].ProgressSec != 43 || history.Items[0].TotalEpisodes != 2 {
+		t.Fatalf("continue watching: %+v", history.Items)
+	}
+	var d Detail
+	call(t, c, "GET", "/api/v1/modes/hongguo/detail?id=843", nil, &d)
+	s, _ = playAndFetch(t, c, PlayRequest{Source: ModeHongguo, ID: series.ID, EpisodeIndex: d.ResumeEpisodeIndex})
+	if d.ResumeEpisodeIndex != 1 || d.ResumePositionSec != 43 || s.ResumePositionSec != 43 {
+		t.Fatalf("detail episode %d at %ds, play at %ds", d.ResumeEpisodeIndex, d.ResumePositionSec, s.ResumePositionSec)
+	}
+	report.PositionSec = 0
+	call(t, c, "POST", "/api/v1/play/progress", report, nil)
+	call(t, c, "GET", "/api/v1/hub/history", nil, &history)
+	if len(history.Items) != 1 || history.Items[0].ProgressSec != 0 {
+		t.Fatalf("seek to start: %+v", history.Items)
+	}
+}
+
+func TestHongguoResumeEachEpisode(t *testing.T) {
+	svc := &fakeHGMultiSeasonService{
+		cdn:          fakeCDN(t).URL,
+		seriesByID:   map[string]hg.Series{"839": {ID: "839", EpisodeCount: 2}},
+		episodesByID: map[string][]hg.Episode{"839": {{ID: "one", Index: 1}, {ID: "two", Index: 2}}},
+	}
+	swap(t, &newHGService, func(hg.Config) (hg.Service, error) { return svc, nil })
+	c := startCore(t, Config{})
+	h, err := c.mode(ModeHongguo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for idx, sec := range []int{23, 87} {
+		r := ProgressReport{ID: "839", Source: ModeHongguo, EpisodeIndex: idx, PositionSec: sec, DurationSec: 90}
+		if err := h.Report(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var d Detail
+	if code := call(t, c, "GET", "/api/v1/modes/hongguo/detail?id=839", nil, &d); code != http.StatusOK {
+		t.Fatalf("detail HTTP %d", code)
+	}
+	if d.ResumeEpisodeIndex != 1 || d.ResumePositionSec != 0 || !d.Routes[0].Episodes[1].Watched {
+		t.Errorf("detail resume = episode %d at %ds, want watched second episode at 0s", d.ResumeEpisodeIndex, d.ResumePositionSec)
+	}
+	for idx, want := range []int{23, 0} {
+		s, _ := playAndFetch(t, c, PlayRequest{Source: ModeHongguo, ID: "839", EpisodeIndex: idx})
+		if s.ResumePositionSec != want {
+			t.Errorf("episode %d at %ds, want %ds", idx+1, s.ResumePositionSec, want)
+		}
+	}
+}
+
 // #505 D-1, D-2, D-5: cloud history hydrates Detail/Play resume point (ep 30
 // instead of ep 1), writes back to hongguo-history.json on disk, and surfaces
 // in unified /api/v1/hub/history.

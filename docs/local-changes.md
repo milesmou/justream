@@ -8,14 +8,14 @@
 
 ```powershell
 $base = (Select-String -Path README.md -Pattern '对齐基线版本.*?/commit/([0-9a-f]{40})').Matches[0].Groups[1].Value
-git diff --name-status --find-renames $base HEAD
+git diff -w --name-status --find-renames $base HEAD
 $target = Read-Host '目标上游标签'
-git diff --stat $base $target
-$local = git diff --name-only --no-renames $base HEAD
-git diff --name-only --no-renames $base $target | Where-Object { $_ -cin $local }
+git diff -w --stat $base $target
+$local = git diff -w --name-only --no-renames $base HEAD
+git diff -w --name-only --no-renames $base $target | Where-Object { $_ -cin $local }
 ```
 
-选择性同步可能没有对应的合并提交，因此直接比较两个版本的文件树。重叠路径只是优先检查项，跨文件调用、翻译、资源和测试也要一起看。用 `git diff $base HEAD -- internal/hg` 查看本地实现，将 `HEAD` 换成 `$target` 查看上游改法。合并后提交前用 `git diff --name-status $target` 复核剩余差异，另用 `git status --short` 检查未跟踪文件。
+选择性同步可能没有对应的合并提交，因此直接比较两个版本的文件树。重叠路径只是优先检查项，跨文件调用、翻译、资源和测试也要一起看。用 `git diff -w $base HEAD -- internal/hg` 查看本地实现，将 `HEAD` 换成 `$target` 查看上游改法。合并后提交前用 `git diff -w --name-status $target` 复核剩余差异，另用 `git status --short` 检查未跟踪文件。
 
 下文 Kotlin 文件相对于 `tv/android/app/src/main/java/dev/margbug/mydouyin/tv/`，测试文件在对应的 `src/test/java/` 目录。应用 ID 与 Kotlin 包路径分别维护。
 
@@ -28,6 +28,8 @@ git diff --name-only --no-renames $base $target | Where-Object { $_ -cin $local 
 主要文件有 `main.go`、`mygo.json`、`resources/icon.svg`、`resources/icon.png`、`internal/app/logo.go`、`internal/app/tray.png`、`internal/companion/firewall_script.go`、`docs/app-icon.png`、`tv/android/app/src/main/res/`。
 
 ### 发布目标与工作流
+
+- v0.3.19 新增的独立浏览器客户端与镜像发布超出当前客户端范围，未引入 `cmd/mydouyin-web/`、`internal/webclient/`、`internal/media/platform_web_linux.go` 和配套的 `mydouyin_web` 构建条件、`Dockerfile.web`、`docker-compose.web.yml`、`deploy/web*` 和 `.github/workflows/web-docker.yml`。核对发布产物仍为 Windows、macOS 和 Android，伴侣服务保留原部署方式。
 
 正式发布只构建 Windows x64 单文件、macOS arm64 和 Android TV arm64-v8a 单包。由 GitHub Actions 手动触发并发布至 GitHub Releases，每次正式发布后自动清理旧的 Release 与对应标签，只保留最新 5 个版本。TV 本地构建可调用 Go 核心构建逻辑，PowerShell 脚本提供测试、离线和可选安装流程。Windows 跳过安装器，不另发 ZIP。macOS 在 Ubuntu 上交叉编译，跳过 DMG，并用 `rcodesign` 做临时签名。
 
@@ -45,7 +47,7 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 共享核心插件市场在 `internal/core/plugin_market.go` 中使用空代理地址创建客户端。运行 `go test -short ./internal/core -run Market` 核对市场列表、安装接口及重装懂片帝后仍隐藏独立频道。
 
-Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频道（懂片帝已整合为 MyTV 全订阅通用内置站点），默认打开首个频道（红果）。旧版或已下线模式的启动配置回退至首个可见频道。桌面、Android TV、手机端设置（`ui/phone/PhoneSettingsScreen.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
+Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频道（懂片帝已整合为 MyTV 全订阅通用内置站点），默认打开首个频道（红果）。Android 冷启动使用已配置的默认频道，已下线或隐藏的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/phone/PhoneSettingsScreen.kt`、`PhoneSettingsSubpages.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
@@ -116,7 +118,7 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 红果详情在 `internal/core/mode_hongguo.go` 中使用顶层 `SeasonLabel` 和 `Seasons`，不重复生成 `Card.Extra["seasons"]`。核对 Android 多季抽屉的当前季与待上线标记。`CoreClient.kt` 使用上游 `legacyHevcDecoder`（覆盖全部 Android 7 以下旧款电视）传递 HEVC 标记时仍携带 `activeSession`，连续切集时检查会话复用。
 
-桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。观看历史按顺序落盘，云端异步上传同剧集最新进度。在账号首页合并云端历史时，`internal/app/hub_providers.go` 仍过滤本地已删除的记录。删除历史后刷新并检查该剧不会重新出现。
+桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。红果按分集 ID 校验进度并在返回前落盘，沿用本地异步上传与完播标记，其他来源保留按标题排队的写入方式。Android 退出播放后刷新详情时合并刚看完的集数，避免旧响应覆盖已看标记。用 `TestHongguoFlushBeforeContinueWatching`、`HongguoResumeTest` 和 `HongguoWatchedEpisodesTest` 核对切集后立即续播与已看标记。在账号首页合并云端历史时，`internal/app/hub_providers.go` 仍过滤本地已删除的记录。删除历史后刷新并检查该剧不会重新出现。
 
 主要文件有 `internal/app/hg_player.go`、`internal/app/hg_state.go`、`internal/core/mode_hongguo.go`、`internal/core/mode_hongguo_progress.go`、`internal/core/progress_queue.go`、`internal/core/core.go`、`player/PlaybackController.kt`、`ui/PlaybackQueue.kt`。
 

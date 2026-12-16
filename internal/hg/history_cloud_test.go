@@ -9,6 +9,32 @@ import (
 	"time"
 )
 
+func TestHistoryStorePlaybackKeepsFavoriteOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	s, err := NewHistoryStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(1700000000, 0)
+	s.now = func() time.Time { return at }
+	for _, id := range []string{"old", "new"} {
+		if _, err := s.ToggleFavorite(Series{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(time.Hour)
+	}
+	if err := s.RecordProgress(Series{ID: "old"}, Episode{ID: "one", Index: 1}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	s, err = NewHistoryStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if favs := s.Favorites(); len(favs) != 2 || favs[0].SeriesID != "new" || favs[1].SeriesID != "old" {
+		t.Fatalf("favorites after replay: %+v", favs)
+	}
+}
+
 // An episode counts as watched once it played through, to its end or
 // within EpisodeTail of it; one opened and left midway keeps its resume
 // position and stays unwatched, as Bilibili's and Renren's do (#745).
@@ -120,6 +146,9 @@ func TestHistoryStoreLegacyWatched(t *testing.T) {
 	}
 	if got := watched("visits"); !slices.Equal(got, []int{1}) {
 		t.Fatalf("visits after opening 1 again: %v, want [1]", got)
+	}
+	if e, _ := s.Get("old"); e.Positions["o5"] != 10*time.Second {
+		t.Fatalf("legacy position after opening 6: %v", e.Positions)
 	}
 }
 

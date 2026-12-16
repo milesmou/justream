@@ -180,6 +180,106 @@ func TestResolvePlaybackFallsBackToVideoTabOnEmpty200(t *testing.T) {
 // stands for a route answering an empty 200, as for a device the gateway no
 // longer accepts: that has to surface as the gateway error, whose reset-device
 // button gets v5_player's bytevc1 back, not as the codec failure.
+func TestPlaybackMissingOnPreferredRouteKeepsContentType(t *testing.T) {
+	for _, path := range []string{defaultLegacyPath, defaultVideoTabPath} {
+		t.Run(path, func(t *testing.T) {
+			var calls atomic.Int32
+			model := simpleVideoModelJSON(t, "https://cdn.example/episode.mp4")
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.Contains(r.URL.Path, "device_register"):
+					io.WriteString(w, `{"device_id_str":"7100000000000001","install_id_str":"7200000000000001"}`)
+				case r.URL.Path == path:
+					if calls.Add(1) > 1 {
+						io.WriteString(w, `{"code":101000}`)
+						return
+					}
+					json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"video_model": model}})
+				case r.URL.Path == defaultV5PlayerPath:
+					if calls.Load() > 0 {
+						json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"1004": map[string]any{"7100000000000702": map[string]any{"video_model": model}}}})
+					}
+				}
+			}))
+			defer srv.Close()
+			c := newHermeticPlaybackClient(t, Config{Direct: true, PlaybackConfigURL: "-"}, srv.URL)
+			for _, id := range []string{"7100000000000701", "7100000000000702"} {
+				pb, err := c.ResolvePlayback(t.Context(), id)
+				if err != nil || !HasDecodableStream(pb) || pb.EpisodeID != id {
+					t.Fatalf("episode %s failed: %v", id, err)
+				}
+			}
+			if calls.Load() != 2 {
+				t.Fatalf("preferred route calls = %d, want 2", calls.Load())
+			}
+		})
+	}
+}
+
+func TestPlaybackNegotiatesOnlyRoutesWithUnsupportedStreams(t *testing.T) {
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{
+		{defaultVideoTabPath, http.StatusOK},
+		{defaultLegacyPath, http.StatusOK},
+		{defaultVideoTabPath, http.StatusTooManyRequests},
+	} {
+		t.Run(tc.path+http.StatusText(tc.status), func(t *testing.T) {
+			const id = "7100000000000703"
+			var calls, empty atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.Contains(r.URL.Path, "device_register"):
+					io.WriteString(w, `{"device_id_str":"7100000000000001","install_id_str":"7200000000000001"}`)
+				case r.URL.Path == tc.path:
+					calls.Add(1)
+					osPlayer := r.URL.Query().Get("use_os_player") == "1"
+					if tc.path == defaultLegacyPath {
+						var body struct {
+							Biz struct {
+								OS bool `json:"use_os_player"`
+							} `json:"biz_param"`
+						}
+						if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+							t.Error(err)
+						}
+						osPlayer = body.Biz.OS
+					}
+					codec := "bytevc2"
+					if osPlayer {
+						if tc.status != http.StatusOK {
+							w.WriteHeader(tc.status)
+							return
+						}
+						codec = "bytevc1"
+					}
+					data := map[string]any{"video_model": videoModelJSON(t, "https://cdn.example/compatible.mp4", codec)}
+					if tc.path == defaultVideoTabPath {
+						data = map[string]any{"video_model_data": map[string]any{id: data}}
+					}
+					json.NewEncoder(w).Encode(map[string]any{"data": data})
+				case r.URL.Path == defaultV5PlayerPath, r.URL.Path == defaultV5Path, r.URL.Path == defaultVideoTabPath, r.URL.Path == defaultLegacyPath:
+					empty.Add(1)
+				}
+			}))
+			defer srv.Close()
+			c := newHermeticPlaybackClient(t, Config{Direct: true, PlaybackConfigURL: "-"}, srv.URL)
+			pb, err := c.ResolvePlayback(t.Context(), id)
+			if tc.status == http.StatusTooManyRequests {
+				if !errors.Is(err, sdk.ErrRateLimited) {
+					t.Fatalf("expected rate limit, got %v", err)
+				}
+			} else if err != nil || !HasDecodableStream(pb) || pb.EpisodeID != id {
+				t.Fatalf("no playable stream: %v", err)
+			}
+			if calls.Load() != 2 || empty.Load() != 3 {
+				t.Fatalf("calls=%d empty=%d", calls.Load(), empty.Load())
+			}
+		})
+	}
+}
+
 func TestResolvePlaybackSkipsRouteWithOnlyUndecodableStreams(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

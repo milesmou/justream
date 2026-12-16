@@ -645,11 +645,12 @@ func (p pluginHubProvider) Search(ctx context.Context, q string) ([]hub.Item, er
 		}
 		meta := strings.TrimSpace(strings.Join(rrNonEmpty(c.Area, pluginKindLabel(c.ContentKind), c.Remarks), " · "))
 		out = append(out, hub.Item{
-			Source: src,
-			ID:     c.ID,
-			Title:  c.Title,
-			Author: meta,
-			Cover:  c.PosterURL,
+			Source:      src,
+			ID:          c.ID,
+			Title:       c.Title,
+			Author:      meta,
+			Cover:       c.PosterURL,
+			ContentKind: c.ContentKind,
 		})
 	}
 	return out, nil

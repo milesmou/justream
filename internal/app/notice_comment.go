@@ -7,14 +7,9 @@ import (
 )
 
 type commentFocus struct {
-	id, root   string
-	extraPages int
-	until      time.Time
+	id, root string
+	until    time.Time
 }
-
-// Some pages ignore insert_ids. Look a little further without walking an
-// entire video or thread when a comment has been removed.
-const noticeExtraPages = 3
 
 func (a *app) locateNoticeComment(c *ui.Context, sh *sheet) {
 	f := sh.focus
@@ -43,8 +38,7 @@ func (a *app) locateNoticeComment(c *ui.Context, sh *sheet) {
 	if sh.fetching || sh.msg != "" {
 		return
 	}
-	if !sh.done && f.extraPages < noticeExtraPages {
-		f.extraPages++
+	if !sh.done {
 		a.moreComments(sh)
 		return
 	}
@@ -64,7 +58,6 @@ func (a *app) locateNoticeReply(c *ui.Context, sh *sheet, row int) {
 		}
 		sh.threads[cm.ID] = th
 		sh.list.ScrollTo(row, ui.Center)
-		f.extraPages = 0
 		a.moreReplies(th)
 		return
 	}
@@ -87,8 +80,7 @@ func (a *app) locateNoticeReply(c *ui.Context, sh *sheet, row int) {
 		f.show(c, sh, row+j+1)
 		return
 	}
-	if !th.done && f.extraPages < noticeExtraPages {
-		f.extraPages++
+	if !th.done {
 		a.moreReplies(th)
 		return
 	}

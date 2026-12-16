@@ -362,7 +362,8 @@ func (a *app) biliNewPGCPlayer(owner *biliWindow, seasonID, epID int64, title, c
 		owner:         owner,
 		video:         v,
 		detail:        bili.VideoDetail{Video: v},
-		drawerTab:     biliDrawerTabParts,
+		drawerTab:     biliDrawerTabComments,
+		autoTab:       true,
 		activeSubIdx:  -1,
 		resume:        max(0, resume),
 		comments:      newBiliCommentFeed(0),
@@ -436,7 +437,6 @@ func (a *app) biliLoadPGCDetail(bp *biliPlayer) {
 			bp.detailLoaded = true
 			bp.pgc = &season
 			bp.epGridInit = false
-			bp.drawerTab = biliDrawerTabParts
 			bp.video.Title = biliFirstNonEmpty(season.Title, bp.video.Title)
 			bp.video.Cover = biliFirstNonEmpty(season.Cover, bp.video.Cover)
 			bp.video.Desc = season.Evaluate

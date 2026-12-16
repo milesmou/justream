@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"image"
@@ -301,13 +302,12 @@ func hasMentionableFriend(friends []dy.Sharee) bool {
 }
 
 func (a *app) filteredMentionFriends(query string) []dy.Sharee {
-	q := strings.ToLower(strings.TrimSpace(query))
 	var out []dy.Sharee
 	for _, u := range a.shareFriends {
 		if u.Group || u.ID == "" || strings.TrimSpace(u.Name) == "" {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(u.Name), q) {
+		if !nameMatches(query, u.Name, u.Nickname) {
 			continue
 		}
 		out = append(out, u)
@@ -402,7 +402,8 @@ func (a *app) selectCommentMention(sh *sheet, u dy.Sharee) {
 	} else if d.mention.hasTrigger && d.mention.triggerAt >= 0 && d.mention.triggerAt <= d.mention.triggerEnd && d.mention.triggerEnd <= n {
 		start, end = d.mention.triggerAt, d.mention.triggerEnd
 	}
-	inserted := "@" + u.Name + " "
+	nick := cmp.Or(u.Nickname, u.Name) // Douyin links an @ by the account's own name, not the user's remark
+	inserted := "@" + nick + " "
 	d.buf.Replace(start, end, inserted)
 	caret := start + utf8.RuneCountInString(inserted)
 	d.selStart, d.selEnd, d.hasSelection = caret, caret, true
@@ -415,7 +416,7 @@ func (a *app) selectCommentMention(sh *sheet, u dy.Sharee) {
 	d.mention.selected = append(d.mention.selected, dy.PublishMention{
 		UserID:   u.UID,
 		SecUID:   u.ID,
-		Nickname: u.Name,
+		Nickname: nick,
 	})
 }
 

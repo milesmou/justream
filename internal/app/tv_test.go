@@ -3661,23 +3661,24 @@ func TestTVLongRouteMenuScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("first route missing")
 	}
-	group, ok := tt.Find("1-30")
-	if !ok || group.Y < first.Y || group.Y-first.Y > 200 {
-		t.Fatalf("episode group hidden: first=%+v group=%+v", first, group)
+	clickInDrawer := func(label string) {
+		t.Helper()
+		for n := 0; n < 20; n++ {
+			if r, found := tt.Find(label); found && r.W > 0 && r.H > 0 {
+				if err := tt.Click(label); err == nil {
+					return
+				}
+			}
+			tt.Scroll(first.X+20, first.Y+10, 0, 100)
+			tvFrames(a, tt, 2)
+		}
+		r, _ := tt.Find(label)
+		t.Fatalf("cannot reach %s in scrollable drawer: %+v", label, r)
 	}
-	tt.Scroll(first.X+20, first.Y+10, 0, 1500)
-	tt.Frame()
-	last, ok := tt.Find("测试线路32 · 131")
-	if !ok || last.Y >= group.Y || last.Y < first.Y-10 {
-		t.Fatalf("last route not visible: first=%+v last=%+v group=%+v", first, last, group)
-	}
-	if err := tt.Click("测试线路32 · 131"); err != nil {
-		t.Fatal(err)
-	}
+	clickInDrawer("测试线路32 · 131")
 	waitTV(t, a, tt, "last route", func() bool { return tp.routeIdx == 31 && tp.pl.vp != nil })
-	if err := tt.Click("121-131"); err != nil {
-		t.Fatal(err)
-	}
+	tvFrames(a, tt, 3)
+	clickInDrawer("121-131")
 	if tp.epGroup != 4 {
 		t.Fatal("episode picker not accessible")
 	}

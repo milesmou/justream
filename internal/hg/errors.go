@@ -127,6 +127,13 @@ func ClassifyError(err error) ErrorInfo {
 			Retryable:      true,
 			CanResetDevice: true,
 		}
+	case isGatewayErr && gw != nil && gw.transientFailure:
+		return ErrorInfo{
+			Kind:            ErrKindNetwork,
+			Message:         "部分播放线路返回空响应，其他线路连接失败或服务异常，请稍后重试",
+			Retryable:       true,
+			CanOpenSettings: true,
+		}
 	case isGatewayErr:
 		msg := "播放网关返回空响应，请稍后重试"
 		if logID := gw.LastLogID(); logID != "" {

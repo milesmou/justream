@@ -46,6 +46,7 @@ import dev.margbug.mydouyin.tv.remote.OpenAction
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.remote.openActionFor
+import dev.margbug.mydouyin.tv.ui.phone.PhoneContextMenuSheet
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -529,6 +530,8 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState): ContextM
 @Composable
 internal fun ContextMenuModal(vm: AppViewModel, returnTo: RemoteState) {
     val isTv = LocalIsTv.current
+    // Touch browse, detail and creator menus are a phone action sheet; a menu raised inside a player keeps this modal.
+    if (!isTv && returnTo !is RemoteState.ShortFeed && returnTo !is RemoteState.LongPlayer) return PhoneContextMenuSheet(vm, returnTo)
     val menu = buildContextMenu(vm, returnTo)
     val firstFocus = remember { FocusRequester() }
     OverlayFrame(TvColors.scrim, vm::closeModal) {

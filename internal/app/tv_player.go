@@ -132,7 +132,7 @@ type tvPlayer struct {
 	drawerInit   bool
 	drawerFull   theaterDrawer
 	drawerTab    int
-	epList       ui.ListState
+	epScroll     ui.ScrollState
 	detailScroll ui.ScrollState
 	liveList     ui.ListState
 
@@ -3326,6 +3326,9 @@ func (a *app) movyOf(tp *tvPlayer) string {
 	return tp.movyNodeUsed
 }
 
+// tvEpisodesBody scrolls 源类型, 片源, 线路 and 选集 as one column, so a long
+// 片源 list in a short window pushes 线路 and the episodes down instead of
+// squeezing them out of sight (#826).
 func (a *app) tvEpisodesBody(c *ui.Context, tp *tvPlayer) {
 	if starts := tvbox.IssueStarts(tp.episodes()); len(starts) > 0 {
 		ui.Scroll(c.Key("tv-issue-scroll")).Grow(1).Children(func() {
@@ -3338,18 +3341,15 @@ func (a *app) tvEpisodesBody(c *ui.Context, tp *tvPlayer) {
 		})
 		return
 	}
-	a.tvMovyRow(c, tp)
-	showRoutes := len(tp.detail.Routes) > 1 || (tp.site.Type == tvbox.SiteSpider && len(tp.detail.Routes) == 1)
-	if showRoutes || len(tp.altSources) > 1 {
-		// Keep the episode grid accessible even when a title has dozens of providers.
-		ui.Scroll(c.Key("tv-source-scroll")).MaxHeight(192).Shrink(0).Children(func() {
-			a.tvAltSources(c, tp)
-			if showRoutes {
-				a.tvRouteButtons(c, tp)
-			}
-		})
-	}
-	a.tvEpisodeGrid(c, tp)
+	ui.Scroll(c.Key("tv-ep-scroll")).Grow(1).MinHeight(0).TrackScroll(&tp.epScroll).Padding(0, 0, 12, 0).Children(func() {
+		a.tvMovyRow(c, tp)
+		a.tvAltSources(c, tp)
+		if len(tp.detail.Routes) > 1 || (tp.site.Type == tvbox.SiteSpider && len(tp.detail.Routes) == 1) {
+			a.tvRouteButtons(c, tp)
+		}
+		a.tvEpisodeGrid(c, tp)
+	})
+
 }
 
 func (a *app) tvRouteButtons(c *ui.Context, tp *tvPlayer) {
@@ -3394,7 +3394,7 @@ func (a *app) tvRouteButtons(c *ui.Context, tp *tvPlayer) {
 						continue
 					}
 					a.tvPlayEpisode(i, ep, tp.currentPos())
-					tp.epList = ui.ListState{}
+					tp.epScroll = ui.ScrollState{}
 				}
 			}
 		})
@@ -3424,7 +3424,7 @@ func (a *app) tvEpisodeGrid(c *ui.Context, tp *tvPlayer) {
 				tp.epIdx = len(eps) - 1 - tp.epIdx
 				tp.wantEp = tp.epIdx
 				tp.epGroup = tp.epIdx / tvEpisodeGroupSize
-				tp.epList = ui.ListState{}
+				tp.epScroll = ui.ScrollState{}
 			}
 		})
 	}
@@ -3438,7 +3438,7 @@ func (a *app) tvEpisodeGrid(c *ui.Context, tp *tvPlayer) {
 				from, to := g*tvEpisodeGroupSize+1, min((g+1)*tvEpisodeGroupSize, len(eps))
 				if a.rrPill(c, fmt.Sprintf("tv-epg:%d", g), fmt.Sprintf("%d-%d", from, to), g == tp.epGroup) {
 					tp.epGroup = g
-					tp.epList = ui.ListState{}
+					tp.epScroll = ui.ScrollState{}
 				}
 			}
 		})
@@ -3453,37 +3453,38 @@ func (a *app) tvEpisodeGrid(c *ui.Context, tp *tvPlayer) {
 	sliceLabels := labels[start:end]
 	cols := tvEpisodeCols(sliceLabels)
 	rows := (len(slice) + cols - 1) / cols
-	tp.epList.KeepOffset = true
-	ui.List(c.Key(fmt.Sprintf("tv-ep-grid:%d:%d:%d", tp.routeIdx, tp.epGroup, cols)), &tp.epList, rows, func(row int) {
-		ui.Row(c).Padding(4, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-			for j := range cols {
-				idx := start + row*cols + j
-				if idx >= end {
-					ui.Box(c).Grow(1).Basis(0)
-					continue
+	ui.Column(c.Key("tv-ep-grid")).PaddingTop(4).Children(func() {
+		for row := range rows {
+			ui.Row(c.Key(fmt.Sprintf("tv-ep-row:%d", row))).Padding(4, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+				for j := range cols {
+					idx := start + row*cols + j
+					if idx >= end {
+						ui.Box(c).Grow(1).Basis(0)
+						continue
+					}
+					active := idx == tp.epIdx
+					label := labels[idx]
+					btn := ui.ButtonBase(c.Key(fmt.Sprintf("tv-ep:%d", idx))).Height(34).PaddingX(6).Radius(8).Grow(1).Basis(0).MinWidth(0).
+						Center().FocusRing(false).Label(tl(label))
+					switch {
+					case active:
+						btn.Background(pal.accent.Alpha(0.16)).Border(1, pal.accent.Alpha(0.5))
+					case btn.Hovered():
+						btn.Background(pal.pillHoverBg).Border(1, pal.cardBorder)
+					default:
+						btn.Background(pal.pillBg).Border(1, pal.cardBorder)
+					}
+					btn.Children(func() {
+						ui.Text(c, tl(label)).FontSize(12.5).FontWeight(onOff(active, 700, 500)).
+							TextColor(onOff(active, pal.accent, pal.text)).SingleLine()
+					})
+					if btn.Clicked() && !active {
+						a.tvPlayEpisode(tp.routeIdx, idx, 0)
+					}
 				}
-				active := idx == tp.epIdx
-				label := labels[idx]
-				btn := ui.ButtonBase(c.Key(fmt.Sprintf("tv-ep:%d", idx))).Height(34).PaddingX(6).Radius(8).Grow(1).Basis(0).MinWidth(0).
-					Center().FocusRing(false).Label(tl(label))
-				switch {
-				case active:
-					btn.Background(pal.accent.Alpha(0.16)).Border(1, pal.accent.Alpha(0.5))
-				case btn.Hovered():
-					btn.Background(pal.pillHoverBg).Border(1, pal.cardBorder)
-				default:
-					btn.Background(pal.pillBg).Border(1, pal.cardBorder)
-				}
-				btn.Children(func() {
-					ui.Text(c, tl(label)).FontSize(12.5).FontWeight(onOff(active, 700, 500)).
-						TextColor(onOff(active, pal.accent, pal.text)).SingleLine()
-				})
-				if btn.Clicked() && !active {
-					a.tvPlayEpisode(tp.routeIdx, idx, 0)
-				}
-			}
-		})
-	}).Grow(1).Padding(4, 0, 12, 0)
+			})
+		}
+	})
 }
 
 var (

@@ -15,6 +15,7 @@ import (
 	"douyin/internal/live"
 	"douyin/internal/live/douyu"
 	"douyin/internal/live/huya"
+	"douyin/internal/live/twitch"
 )
 
 type BiliBatchChecker interface {
@@ -44,12 +45,16 @@ type Hub struct {
 	huya         *huya.Provider
 	huyaCookies  func() string
 	douyu        *douyu.Client
+	twitch       *twitch.Client
 	bili         bili.Service
 	dy           *dy.Client
 	douyinWSSign DouyinWSSigner
 	douyinChat   DouyinChatSender
 
 	providers map[live.Platform]live.Provider
+
+	twitchMu        sync.Mutex
+	twitchDownUntil time.Time // all-platform search leaves Twitch out until then (search.go)
 }
 
 func New(cfg Config) (*Hub, error) {
@@ -74,6 +79,7 @@ func New(cfg Config) (*Hub, error) {
 		huya:         hyProv,
 		huyaCookies:  cfg.HuyaCookies,
 		douyu:        dyuCli,
+		twitch:       twitch.NewClient(hc),
 		bili:         cfg.Bili,
 		dy:           cfg.Douyin,
 		douyinWSSign: cfg.DouyinWSSign,
@@ -84,6 +90,7 @@ func New(cfg Config) (*Hub, error) {
 		live.PlatformDouyu:  &douyuProvider{c: dyuCli},
 		live.PlatformBili:   &biliProvider{h: h},
 		live.PlatformDouyin: &douyinProvider{h: h},
+		live.PlatformTwitch: h.twitch,
 	}
 	return h, nil
 }
@@ -98,6 +105,10 @@ func (h *Hub) Huya() *huya.Provider {
 
 func (h *Hub) Douyu() *douyu.Client {
 	return h.douyu
+}
+
+func (h *Hub) Twitch() *twitch.Client {
+	return h.twitch
 }
 
 func (h *Hub) Provider(p live.Platform) (live.Provider, bool) {
@@ -134,28 +145,41 @@ func (h *Hub) ConnectDanmaku(ctx context.Context, platform live.Platform, roomID
 }
 
 // CanSendDanmaku reports whether SendDanmaku can post to platform's rooms now:
-// Bilibili and Douyin while signed in. Huya and Douyu only receive.
+// Bilibili, Douyin, Huya and Douyu while signed in. Twitch only receives.
 func (h *Hub) CanSendDanmaku(platform live.Platform) bool {
 	switch platform {
 	case live.PlatformBili:
 		return h.bili != nil && h.bili.LoggedIn()
 	case live.PlatformDouyin:
 		return h.douyinChat != nil && h.dy.SignedIn()
+	case live.PlatformHuya:
+		return h.huya.CanChat()
+	case live.PlatformDouyu:
+		return h.douyu.CanChat()
 	}
 	return false
 }
 
 // SendDanmaku posts text to roomID and returns the message as the room will
-// show it. A non-empty ID is the one the room's own push carries for it.
+// show it. A non-empty ID is the one the room's own push carries for it;
+// without one, only the push can show the message once.
 func (h *Hub) SendDanmaku(ctx context.Context, platform live.Platform, roomID, text string) (live.DanmakuMsg, error) {
 	roomID, text = strings.TrimSpace(roomID), strings.TrimSpace(text)
 	switch platform {
+	case live.PlatformHuya:
+		return h.huya.SendChat(ctx, roomID, text)
+	case live.PlatformDouyu:
+		sent, err := h.douyu.SendChat(ctx, roomID, text)
+		if err != nil {
+			return live.DanmakuMsg{}, err
+		}
+		return live.DanmakuMsg{Platform: platform, User: sent.User, Text: sent.Text, At: sent.At}, nil
 	case live.PlatformBili:
 		if h.bili == nil {
 			break
 		}
 		if !h.bili.LoggedIn() {
-			return live.DanmakuMsg{}, errors.New("请先登录 B 站账号")
+			return live.DanmakuMsg{}, live.ErrChatSignedOut
 		}
 		rid, err := strconv.ParseInt(roomID, 10, 64)
 		if err != nil || rid <= 0 {
@@ -174,7 +198,7 @@ func (h *Hub) SendDanmaku(ctx context.Context, platform live.Platform, roomID, t
 			break
 		}
 		if !h.dy.SignedIn() {
-			return live.DanmakuMsg{}, errors.New("请先登录抖音账号")
+			return live.DanmakuMsg{}, live.ErrChatSignedOut
 		}
 		if roomID == "" {
 			return live.DanmakuMsg{}, errors.New("livehub: missing Douyin room ID")

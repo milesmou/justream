@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -206,12 +207,13 @@ class EpisodeSelectionOrderAndFocusTest {
             vm.playback.applyOpenedState(session, request, startAtSec = 0)
             vm.openShortDrawer(ShortDrawerTab.COMMENTS)
         }
-        waitForCondition { vm.comments?.load is Load.Ready }
+        // The phone sheet loads its own thread: wait for what it shows.
+        waitForCondition { composeRule.onAllNodes(hasText("评论 series1:ep1")).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("评论 series1:ep1").assertIsDisplayed()
         composeRule.runOnIdle {
             vm.playback.applyOpenedState(session.copy(currentEpisodeIndex = 1), request.copy(episodeIndex = 1), startAtSec = 0)
         }
-        waitForCondition { vm.comments?.load?.valueOrNull?.items?.firstOrNull()?.text == "评论 series1:ep2" }
+        waitForCondition { composeRule.onAllNodes(hasText("评论 series1:ep2")).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("评论 series1:ep1").assertDoesNotExist()
         composeRule.onNodeWithText("评论 series1:ep2").assertIsDisplayed()
     }
@@ -431,9 +433,10 @@ class EpisodeSelectionOrderAndFocusTest {
         }
         pumpFrames()
 
+        // A phone held landscape plays fullscreen; its 选集 sheet opens on the playing episode's range.
         composeRule.onNode(hasText("选集") and hasClickAction()).performClick()
         pumpFrames()
-        assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
-        composeRule.onNode(hasText("第160集") and hasClickAction()).assertIsDisplayed()
+        composeRule.onNode(hasText("151-170") and hasClickAction()).assertIsSelected()
+        composeRule.onNode(hasText("160") and hasClickAction()).assertIsDisplayed().assertIsSelected()
     }
 }

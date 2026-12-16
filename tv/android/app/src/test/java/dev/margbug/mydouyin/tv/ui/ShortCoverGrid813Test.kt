@@ -94,7 +94,7 @@ class ShortCoverGrid813UiTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setBody(
                 when (requireNotNull(request.requestUrl).encodedPath) {
-                    "/api/v1/modes/douyin/channels" -> """{"channels":[{"id":"recommend","title":"推荐","kind":"short_feed"}]}"""
+                    "/api/v1/modes/douyin/channels" -> """{"channels":[{"id":"follow","title":"关注","kind":"grid"}]}"""
                     "/api/v1/modes/douyin/feed" -> CoreJson.encodeToString(FeedPage.serializer(), FeedPage(items = dyCards))
                     else -> "{}"
                 },

@@ -505,7 +505,8 @@ func (s *AccountService) ReportCooldownRemaining() time.Duration {
 // /reading/bookapi/bookshelf/video/info/v1/.
 const cloudFavoritePages = 20
 
-// CloudFavorites reads the account's video shelf.
+// CloudFavorites keeps the phone's shelf order across pages. Some entries
+// only carry modify_time, which can change independently of collection order.
 func (s *AccountService) CloudFavorites(ctx context.Context) ([]CloudFavorite, error) {
 	obj, err := s.call(ctx, http.MethodGet, "/reading/bookapi/bookshelf/video/info/v1/", nil, nil)
 	var favs []CloudFavorite
@@ -564,7 +565,6 @@ func (s *AccountService) CloudFavorites(ctx context.Context) ([]CloudFavorite, e
 				}
 			}
 		}
-		slices.SortStableFunc(favs, func(a, b CloudFavorite) int { return b.CollectedAt.Compare(a.CollectedAt) })
 	}
 	var missing []string
 	for _, f := range favs {
@@ -625,7 +625,6 @@ func parseCloudFavorites(obj map[string]any) ([]CloudFavorite, error) {
 	if len(rows) > 0 && len(out) == 0 {
 		return nil, errors.New("账户收藏条目格式已变化")
 	}
-	slices.SortStableFunc(out, func(a, b CloudFavorite) int { return b.CollectedAt.Compare(a.CollectedAt) })
 	return out, nil
 }
 

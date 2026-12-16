@@ -134,7 +134,7 @@ func TestPlayURLQualities(t *testing.T) {
 	}
 }
 
-func TestPlayURLSupports4KAnd2K(t *testing.T) {
+func TestPlayURLSupports8K4KAnd2K(t *testing.T) {
 	type gear = struct {
 		Name   string `json:"gear_name"`
 		H265   int    `json:"is_h265"`
@@ -145,6 +145,7 @@ func TestPlayURLSupports4KAnd2K(t *testing.T) {
 		return gear{Name: name, Format: format, H265: h265, Addr: addr{URLs: []string{"https://x/aweme/v1/play/?" + name + "_" + format}, W: w, H: h, Size: size}}
 	}
 	gears := []gear{
+		g("uhd_8k", "mp4", 1, 4320, 7680, 981),
 		g("ame_bvc1_adapt_lower_4_1", "mp4", 1, 4096, 2048, 624),
 		g("ame_bvc1_adapt_lowest_4_1", "mp4", 1, 4096, 2048, 418),
 		g("ame_bvc1_adapt_lowest_4_1", "dash", 1, 4096, 2048, 391),
@@ -161,8 +162,8 @@ func TestPlayURLSupports4KAnd2K(t *testing.T) {
 		hevc bool
 		want []quality
 	}{
-		{true, []quality{{"4K", 418}, {"2K", 266}, {"1080P", 221}, {"720P", 175}, {"540P", 116}}},
-		// No HEVC decoder (Windows without the extension): 4K and 2K exist
+		{true, []quality{{"8K", 981}, {"4K", 418}, {"2K", 266}, {"1080P", 221}, {"720P", 175}, {"540P", 116}}},
+		// No HEVC decoder (Windows without the extension): 8K, 4K and 2K exist
 		// only as HEVC, so they are not offered at all (#127).
 		{false, []quality{{"1080P", 221}, {"720P", 175}, {"540P", 116}}},
 	} {
@@ -297,7 +298,8 @@ func fakeIMClient(t *testing.T, spotlight string, names map[string]string, group
 			var data []map[string]any
 			for _, id := range ids {
 				if n, ok := names[id]; ok {
-					data = append(data, map[string]any{"sec_uid": id, "nickname": n, "avatar_thumb": map[string]any{"url_list": []string{"https://p/" + id}}})
+					nick, remark, _ := strings.Cut(n, "|") // "nickname|remark" for one the user gave a remark
+					data = append(data, map[string]any{"sec_uid": id, "nickname": nick, "remark_name": remark, "avatar_thumb": map[string]any{"url_list": []string{"https://p/" + id}}})
 				}
 			}
 			out, _ := json.Marshal(map[string]any{"status_code": 0, "data": data})
@@ -343,6 +345,30 @@ func TestChatNamesLongInbox(t *testing.T) {
 		}
 	}
 	if g := chats[90]; g.Peer.Name != "羽毛球群" || g.Msgs[0].Sender.Name != "群友" || g.Msgs[0].Sender.Avatar != "https://p/member" || g.Msgs[1].Sender.Name != "" {
+		t.Fatalf("group chat %+v", g)
+	}
+}
+
+// Chats show the remark the user gave an account in Douyin before its
+// nickname, for the peer and for who sent a group's messages, and keep the
+// nickname (#830).
+func TestChatNamesPreferRemark(t *testing.T) {
+	chats := []Chat{
+		{Peer: User{ID: "wang"}},
+		{Peer: User{ID: "li"}},
+		{Peer: User{ID: "blank"}},
+		{Group: true, Peer: User{Name: "家人群"}, Msgs: []Message{{Sender: User{ID: "wang"}, Text: "吃饭"}, {Sender: User{ID: "li"}, Text: "好"}}},
+	}
+	c := fakeIMClient(t, "", map[string]string{"wang": "✨w_88|老王", "li": "Li", "blank": "空白| "}, nil)
+	if err := c.names(chats); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []User{{Name: "老王", Nickname: "✨w_88"}, {Name: "Li", Nickname: "Li"}, {Name: "空白", Nickname: "空白"}} {
+		if p := chats[i].Peer; p.Name != want.Name || p.Nickname != want.Nickname {
+			t.Fatalf("chat %d peer %+v, want name %q nickname %q", i, p, want.Name, want.Nickname)
+		}
+	}
+	if g := chats[3]; g.Peer.Name != "家人群" || g.Msgs[0].Sender.Name != "老王" || g.Msgs[1].Sender.Name != "Li" {
 		t.Fatalf("group chat %+v", g)
 	}
 }
@@ -709,6 +735,29 @@ func TestShareFriendsListsAsDouyinPanel(t *testing.T) {
 	}
 	if g := us[3]; g != (Sharee{ID: "55", Name: "家人群", Avatar: "https://p/ab55", Group: true}) || us[0].Group {
 		t.Fatalf("group %+v, account %+v", g, us[0])
+	}
+}
+
+// The share panel names a friend by the user's remark for them, from the
+// followings and from im/user/info alike, keeping the nickname to search
+// and @ by (#830).
+func TestShareFriendsPreferRemark(t *testing.T) {
+	spotlight := `{"status_code":0,
+		"mix_recent_share_users":[{"sec_uid":"recent","conv_id":"c1"}],
+		"followings":[
+			{"sec_uid":"mutual","nickname":"Tom_99","remark_name":"表哥","follow_status":2},
+			{"sec_uid":"plain","nickname":"小明","follow_status":2}]}`
+	c := fakeIMClient(t, spotlight, map[string]string{"recent": "🐱cat|同事阿猫"}, nil)
+	us, err := c.ShareFriends()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][2]string
+	for _, u := range us {
+		got = append(got, [2]string{u.Name, u.Nickname})
+	}
+	if want := [][2]string{{"同事阿猫", "🐱cat"}, {"表哥", "Tom_99"}, {"小明", "小明"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("share list (name, nickname) %q, want %q", got, want)
 	}
 }
 

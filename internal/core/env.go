@@ -116,6 +116,7 @@ type PlayScope struct {
 	id       string
 	mu       sync.Mutex
 	releases []func()
+	streams  map[string]string
 	released bool
 	live     bool
 	// muxed serves split DASH and SABR tracks as one fMP4 stream, which an
@@ -165,6 +166,41 @@ func (s *PlayScope) Stream(ctx context.Context, source string, opts media.Stream
 	return u, nil
 }
 
+// CachedStream reuses a previously exposed loopback proxy URL for cacheKey
+// within the same PlayScope so cumulative stream polls do not allocate
+// duplicate proxy routes or alter segment URLs across polls.
+func (s *PlayScope) CachedStream(ctx context.Context, cacheKey, source string, opts media.StreamOptions, vod bool) (string, error) {
+	if cacheKey != "" {
+		s.mu.Lock()
+		if !s.released && s.streams != nil {
+			if existing, ok := s.streams[cacheKey]; ok {
+				s.mu.Unlock()
+				return existing, nil
+			}
+		}
+		s.mu.Unlock()
+	}
+	u, err := s.Stream(ctx, source, opts, vod)
+	if err != nil {
+		return "", err
+	}
+	if cacheKey != "" {
+		s.mu.Lock()
+		if !s.released {
+			if s.streams == nil {
+				s.streams = make(map[string]string)
+			}
+			if existing, ok := s.streams[cacheKey]; ok {
+				s.mu.Unlock()
+				return existing, nil
+			}
+			s.streams[cacheKey] = u
+		}
+		s.mu.Unlock()
+	}
+	return u, nil
+}
+
 // Subtitle registers a subtitle track whose text fetch gives (WebVTT or
 // SRT, as format says) and returns its URL.
 func (s *PlayScope) Subtitle(format string, fetch func(ctx context.Context) (string, error)) string {
@@ -203,7 +239,7 @@ func (s *PlayScope) OnRelease(f func()) { s.onRelease(f) }
 func (s *PlayScope) release() {
 	s.mu.Lock()
 	fs := s.releases
-	s.releases, s.released = nil, true
+	s.releases, s.streams, s.released = nil, nil, true
 	s.mu.Unlock()
 	for _, f := range fs {
 		f()

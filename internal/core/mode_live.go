@@ -275,6 +275,8 @@ func livePlatformLabel(p live.Platform) string {
 		return "B站"
 	case live.PlatformDouyin:
 		return "抖音"
+	case live.PlatformTwitch:
+		return "Twitch"
 	default:
 		return string(p)
 	}

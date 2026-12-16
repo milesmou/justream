@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"douyin/internal/media"
+
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/eventloop"
 	"github.com/MoeForge/moejs/webapi"
@@ -281,6 +283,7 @@ func (s *scriptInstance) hostGlobals() map[string]any {
 			}
 			if !s.legacyHostConfig {
 				cfg["hevcAudioProbe"] = true
+				cfg["cctvH5E"] = media.H5EAvailable()
 			}
 			return r.FromGo(cfg)
 		}),

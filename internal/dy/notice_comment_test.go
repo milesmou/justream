@@ -11,12 +11,13 @@ func TestNoticeCommentIDs(t *testing.T) {
  {"type":31,"comment":{"comment":{"cid":"10","aweme_id":"v","reply_id":"0"}}},
  {"type":31,"aweme_id":123,"comment":{"comment_type":2,"comment":{"cid":7200000000000000001,"reply_id":"20"},"level1_comment":{"cid":"20"},"reply_comment":{"cid":"21"}}},
  {"type":31,"comment_id":"31","comment":{"aweme":{"aweme_id":"v"},"reply_comment":{"comment_id":"30"}}},
+ {"type":41,"digg":{"digg_type":3,"comment":{"cid":7200000000000000001,"aweme_id":"v","reply_id":7200000000000000000}}},
  {"type":41,"comment_id":"44","aweme_id":"v","digg":{"digg_type":1}}
  ]}`
 	})
 	c.login.Store(&login{})
 	got, err := c.Notices()()
-	want := [][3]string{{"v", "10", ""}, {"123", "7200000000000000001", "20"}, {"v", "31", "30"}, {"v", "", ""}}
+	want := [][3]string{{"v", "10", ""}, {"123", "7200000000000000001", "20"}, {"v", "31", "30"}, {"v", "7200000000000000001", "7200000000000000000"}, {"v", "", ""}}
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("notices: %+v, %v", got, err)
 	}
@@ -29,13 +30,13 @@ func TestNoticeCommentIDs(t *testing.T) {
 
 func TestCommentsAtFirstPageOnly(t *testing.T) {
 	c, reqs := fakeDouyin(func(*http.Request) string {
-		return `{"status_code":0,"comments":[{"cid":"27"}],"cursor":20,"has_more":1}`
+		return `{"status_code":0,"comments":[{"cid":7200000000000000001}],"cursor":20,"has_more":1}`
 	})
 	c.login.Store(&login{})
 	next := c.CommentsAt("v", "27")
 	for i, want := range []string{"27", ""} {
-		if _, err := next(); err != nil {
-			t.Fatal(err)
+		if page, err := next(); err != nil || len(page) != 1 || page[0].ID != "7200000000000000001" {
+			t.Fatalf("comments: %+v, %v", page, err)
 		}
 		if got := (*reqs)[i].URL.Query().Get("insert_ids"); got != want {
 			t.Errorf("page %d insert_ids=%q, want %q", i, got, want)

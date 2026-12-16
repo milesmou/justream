@@ -42,8 +42,21 @@ internal val legacyAmlogic: Boolean
 class CoreException(val status: Int, val detail: ErrorDetail) :
     IOException(detail.message.ifEmpty { "HTTP $status" })
 
+/**
+ * One cookie for `POST /auth/{mode}/import`; [expires] is Unix seconds, 0 for a session cookie.
+ * Unset attributes are left out, so a name/value cookie goes out exactly as before.
+ */
 @Serializable
-internal class WebAuthCookie(val name: String, val value: String, val localWeb: Boolean? = null)
+internal class WebAuthCookie(
+    val name: String,
+    val value: String,
+    val localWeb: Boolean? = null,
+    val domain: String? = null,
+    val path: String? = null,
+    val expires: Long? = null,
+    val secure: Boolean? = null,
+    val httpOnly: Boolean? = null,
+)
 
 /**
  * Typed client for the Go core's loopback API (routes verified by internal/core/contract_test.go).
@@ -131,8 +144,21 @@ class CoreClient(
                 .addQueryParameter("extra", if (card.extra.isEmpty()) "" else card.extra.toString()),
         )
 
-    suspend fun comments(mode: Mode, id: String, cursor: String = ""): CommentPage =
-        get(v1("modes", mode.id, "comments").addQueryParameter("id", id).addQueryParameter("cursor", cursor))
+    /** With a [replyId], one page of the replies under that comment. */
+    suspend fun comments(mode: Mode, id: String, cursor: String = "", replyId: String = ""): CommentPage {
+        val url = v1("modes", mode.id, "comments").addQueryParameter("id", id).addQueryParameter("cursor", cursor)
+        if (replyId.isNotEmpty()) url.addQueryParameter("replyId", replyId)
+        return get(url)
+    }
+
+    /** Posts a comment on [id], or a reply under comment [replyId]; returns the comment as the site shows it. */
+    suspend fun postComment(mode: Mode, id: String, text: String, replyId: String? = null, replyToReplyId: String? = null): Comment =
+        post(v1("modes", mode.id, "comments"), CommentPostRequest(id, text, replyId, replyToReplyId))
+
+    suspend fun likeComment(mode: Mode, id: String, commentId: String, like: Boolean): CommentLikeResult =
+        post(v1("modes", mode.id, "comments", "like"), CommentLikeRequest(id, commentId, like))
+
+    suspend fun emotes(mode: Mode): EmotePanel = get(v1("modes", mode.id, "emotes"))
 
     /** One page of second-level replies under [replyId]; items carry replyTo when they answer a sub-reply. */
     suspend fun commentReplies(mode: Mode, id: String, replyId: String, cursor: String = ""): CommentPage =
@@ -157,6 +183,18 @@ class CoreClient(
     suspend fun deleteRecent(query: String = "") {
         send<Unit>("DELETE", v1("search", "recent").addQueryParameter("q", query))
     }
+
+    /** Asks a plugin declaring `ai_search` in plain words; answers once the plugin has finished. */
+    suspend fun aiSearch(mode: Mode, prompt: String): AISearchResponse =
+        post(v1("modes", mode.id, "ai_search"), AISearchRequest(prompt))
+
+    // --- plugins ---
+
+    suspend fun pluginMarket(): List<PluginMarketItem> = get<PluginMarketResponse>(v1("plugins", "market")).plugins
+
+    /** Installs the market's plugin [id], or updates it when installed. */
+    suspend fun installPlugin(id: String) { post<Map<String, String>, Unit>(v1("plugins", "market", id, "install"), emptyMap()) }
+    suspend fun uninstallPlugin(id: String) { send<Unit>("DELETE", v1("plugins", id)) }
 
     // --- playback ---
 
@@ -187,6 +225,20 @@ class CoreClient(
     fun danmakuSocket(wsEndpoint: String, listener: WebSocketListener): WebSocket =
         http.newWebSocket(Request.Builder().url(resolve(wsEndpoint)).build(), listener)
 
+    // --- offline downloads ---
+
+    suspend fun downloads(): List<DownloadItem> = get<DownloadsResponse>(v1("downloads")).items
+    suspend fun enqueueDownload(req: DownloadRequest): DownloadItem = post(v1("downloads"), req)
+    suspend fun cancelDownload(id: String): DownloadItem = post(v1("downloads", id, "cancel"), emptyMap<String, String>())
+    suspend fun retryDownload(id: String): DownloadItem = post(v1("downloads", id, "retry"), emptyMap<String, String>())
+
+    /** Removes the job and its files. */
+    suspend fun deleteDownload(id: String) { send<Unit>("DELETE", v1("downloads", id)) }
+
+    /** A completed progressive download's file, with the token in the query for players that send no header. */
+    fun downloadFileUrl(id: String): String =
+        v1("downloads", id, "file").addQueryParameter("token", endpoint.token).build().toString()
+
     // --- hub history ---
 
     suspend fun history(limit: Int = 60): List<MediaCard> =
@@ -212,6 +264,17 @@ class CoreClient(
     suspend fun readChapter(book: String, item: String = ""): ReadChapter =
         get(v1("fanqie", "chapter").addQueryParameter("book", book).addQueryParameter("item", item))
     suspend fun saveReadProgress(p: ReadProgress) { post<ReadProgress, Map<String, Boolean>>(v1("fanqie", "progress"), p) }
+    suspend fun fanqieAudioTones(book: String): FanqieAudioTones =
+        get(v1("fanqie", "audio", "tones").addQueryParameter("book", book))
+    suspend fun fanqieAudioPlay(book: String, item: String, tone: Long = 0L): FanqieAudioPlay =
+        get(
+            v1("fanqie", "audio", "play")
+                .addQueryParameter("book", book)
+                .addQueryParameter("item", item)
+                .apply { if (tone > 0L) addQueryParameter("tone", tone.toString()) },
+        )
+    suspend fun fanqieAudioStream(request: FanqieAudioStreamRequest): FanqieAudioStream =
+        post(v1("fanqie", "audio", "stream"), request)
 
     // --- Hongguo ---
 
@@ -239,6 +302,12 @@ class CoreClient(
         return decode(AuthModeStatus.serializer(), execute("POST", url, json(cookies), authImportHttp))
     }
 
+    /** Imports pasted cookie text (a `Cookie:` header or exported JSON) for modes that parse it themselves. */
+    suspend fun importAuthText(mode: Mode, text: String): AuthModeStatus {
+        val url = v1("auth", mode.id, "import").build()
+        return decode(AuthModeStatus.serializer(), execute("POST", url, text.toRequestBody(TEXT), authImportHttp))
+    }
+
     suspend fun logout(mode: Mode) { post<Map<String, String>, Unit>(v1("auth", mode.id, "logout"), emptyMap()) }
 
     /** Tells the core the user passed the [VerifyChallenge] of a `need_verify` error. */
@@ -260,7 +329,7 @@ class CoreClient(
     suspend fun discoverCompanions(): List<CompanionPeer> = get<CompanionPeers>(v1("companion", "discover")).peers
     suspend fun pair(request: PairRequest): PairResult = post(v1("companion", "pair"), request)
     suspend fun companionStatus(): CompanionStatus = get(v1("companion", "status"))
-    suspend fun companionSync() { post<Map<String, String>, Unit>(v1("companion", "sync"), emptyMap()) }
+    suspend fun companionSync(): CompanionSyncResult = post(v1("companion", "sync"), emptyMap<String, String>())
     suspend fun unpair() { send<Unit>("DELETE", v1("companion", "pair")) }
     suspend fun activateCompanion(peerId: String): ActivateCompanionResult =
         post(v1("companion", "activate"), ActivateCompanionRequest(peerId))
@@ -361,6 +430,7 @@ class CoreClient(
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        private val TEXT = "text/plain; charset=utf-8".toMediaType()
         private val EMPTY = ByteArray(0).toRequestBody(null)
 
         fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()

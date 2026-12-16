@@ -113,9 +113,8 @@ class SettingsPaneTest {
         assertEquals(Mode.BILI, nextDefaultMode(Mode.TVBOX, hidden))
 
         val allInfos = Mode.entries.map { ModeInfo(it) }
-        assertEquals(Mode.BILI, startupMode(lastModeId = "tvbox", defaultMode = Mode.DOUYIN, modes = allInfos, hiddenModes = hidden))
-        assertEquals(Mode.XIMALAYA, startupMode(lastModeId = "ximalaya", defaultMode = Mode.BILI, modes = allInfos, hiddenModes = hidden))
-        assertEquals(Mode.XIMALAYA, startupMode(lastModeId = "tiktok", defaultMode = Mode.XIMALAYA, modes = allInfos, hiddenModes = hidden))
+        assertEquals(Mode.BILI, startupMode(Mode.DOUYIN, allInfos, hidden))
+        assertEquals(Mode.XIMALAYA, startupMode(Mode.XIMALAYA, allInfos, hidden))
     }
 
     @Test
@@ -138,8 +137,8 @@ class SettingsPaneTest {
         val novaNoAuth = novaWithAuth.copy(capabilities = listOf("home", "search"))
         assertFalse(nova in platformSettingsVisibility(emptySet(), Mode.entries.map { ModeInfo(it) } + novaNoAuth).accountModes)
 
-        assertEquals(nova, startupMode(lastModeId = "novavod", defaultMode = Mode.TVBOX, modes = allInfos))
-        assertEquals(Mode.TVBOX, startupMode(lastModeId = "novavod", defaultMode = Mode.TVBOX, modes = allInfos, hiddenModes = setOf(nova)))
+        assertEquals(nova, startupMode(nova, allInfos))
+        assertEquals(Mode.TVBOX, startupMode(nova, allInfos, setOf(nova)))
         assertEquals(nova, nextDefaultMode(Mode.DONGPIAN, emptySet(), allInfos))
     }
 

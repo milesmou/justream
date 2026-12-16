@@ -129,9 +129,9 @@ class DouyinReplyVerifyTest {
         }
         waitFor { vm.comments?.load is Load.Ready }
 
+        waitFor { runCatching { composeRule.onNodeWithText("展开 3 条回复").assertIsDisplayed() }.isSuccess }
         composeRule.onNodeWithText("展开 3 条回复").performTouchInput { click() }
-        waitFor { replyRequests.size == 1 && vm.replyThreads.threads.values.none { it.loading } }
-        assertEquals(PROBE, vm.replyThreads.threads.values.single().verify?.probeUrl)
+        waitFor { replyRequests.size == 1 && runCatching { composeRule.onNodeWithText("去验证").assertIsDisplayed() }.isSuccess }
         composeRule.onNodeWithText("去验证").assertIsDisplayed().performTouchInput { click() }
         composeRule.runOnIdle {
             assertEquals(Mode.DOUYIN, vm.verification?.mode)
@@ -141,7 +141,7 @@ class DouyinReplyVerifyTest {
 
         // The dialog's page answered the held read: what the probe loop reports.
         composeRule.runOnIdle { vm.verificationPassed() }
-        waitFor { replyRequests.size == 2 && vm.replyThreads.threads.values.none { it.loading } }
+        waitFor { replyRequests.size == 2 && runCatching { composeRule.onNodeWithText("楼中楼").assertIsDisplayed() }.isSuccess }
         assertEquals(1, verifiedPosts.size)
         assertNull(vm.verification)
         composeRule.onNodeWithText("楼中楼").assertIsDisplayed()

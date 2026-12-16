@@ -15,7 +15,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.CompanionStatus
@@ -67,7 +71,7 @@ import org.robolectric.shadows.ShadowLooper
  * - Unified Porcelain Light / Black Hole Dark tokens, contrast-safe mode accents, 3 reader paper themes
  * - Option A floating capsule bottom dock + Ximalaya background audio minimize-to-orb continuity
  * - Phone Library cross-search filtering and embedded T3 sources
- * - Phone Settings theme segmented control, expandable Danmaku preview, and inline proxy URL editor
+ * - Phone Settings theme segmented control, pushed Danmaku preview subpage, and the proxy URL editor
  * - Phone Companion 2-row peer card width fit at 390dp without overflow
  * - Phone Creator adaptive 2-col (landscape) / 3-col (vertical) grid columns
  */
@@ -312,7 +316,7 @@ class PhoneRedesignUiTest {
         assertTrue(vm.hasMinimizedAudio)
         assertNotNull(vm.playback.session)
 
-        val orb = compose.onNodeWithContentDescription("展开播放器：三体广播剧，长按关闭").assertIsDisplayed()
+        val orb = compose.onNodeWithContentDescription("展开播放器：三体广播剧，长按更多").assertIsDisplayed()
         // Tapping the embedded Audio Orb reopens PhoneAudioPlayerScreen.
         orb.performClick()
         compose.waitForIdle()
@@ -324,6 +328,75 @@ class PhoneRedesignUiTest {
         compose.onNodeWithContentDescription("关闭播放").performClick()
         compose.waitForIdle()
         assertFalse(vm.hasMinimizedAudio)
+    }
+
+    @Test
+    fun audioOrbLongPressOpensAMenuInsteadOfStoppingAudio() {
+        val vm = createReadyVm()
+        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        awaitCondition { vm.channels is Load.Ready }
+        val session = PlaySession(
+            sessionId = "xm-2",
+            source = Mode.XIMALAYA,
+            id = "album-7",
+            title = "明朝那些事儿",
+            streamUrl = server.url("/audio.m4a").toString(),
+        )
+        compose.runOnIdle {
+            vm.intent(UiIntent.PlayLong(live = false))
+            vm.playback.applyOpenedState(session, PlayRequest(Mode.XIMALAYA, "album-7"), startAtSec = 0)
+        }
+        compose.onNodeWithContentDescription("收起播放").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("展开播放器：明朝那些事儿，长按更多").performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertTrue("a long press must not stop the audio", vm.hasMinimizedAudio)
+        compose.onNodeWithText("打开播放器").assertIsDisplayed()
+        compose.onNodeWithText("关闭音频").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertFalse(vm.hasMinimizedAudio)
+        compose.onNodeWithText("打开播放器").assertDoesNotExist()
+    }
+
+    @Test
+    fun dockSearchTabKeepsTheQueryAndHasNoBackArrow() {
+        val vm = createReadyVm()
+        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        awaitCondition { vm.channels is Load.Ready }
+
+        // The header search is mode-locked (with a back arrow) and the query is typed there.
+        compose.onNodeWithContentDescription("搜索").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("三体")
+        compose.waitForIdle()
+        assertEquals(Mode.BILI, vm.search.lockedMode)
+        compose.onNodeWithText("发现").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("搜索").performClick()
+        compose.waitForIdle()
+        assertEquals(Page.SEARCH, vm.page)
+        assertEquals(null, vm.search.lockedMode)
+        assertEquals("三体", vm.search.text)
+        compose.onNode(hasSetTextAction() and hasText("三体")).assertExists()
+        compose.onNodeWithContentDescription("返回").assertDoesNotExist()
+    }
+
+    @Test
+    fun modeDeckLabelsTvboxAndItsQuickNavOpensUnlockedSearch() {
+        val vm = createReadyVm()
+        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        awaitCondition { vm.channels is Load.Ready }
+        compose.onNodeWithText("哔哩哔哩").performClick()
+        compose.onNodeWithText("切换平台").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("TVBox").fetchSemanticsNodes().isNotEmpty())
+
+        // The deck's quick-nav capsule is the last 搜索 in the tree (the dock's sits under the scrim).
+        compose.onAllNodesWithText("搜索").onLast().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("切换平台").assertDoesNotExist()
+        assertEquals(Page.SEARCH, vm.page)
+        assertEquals(null, vm.search.lockedMode)
     }
 
     @Test
@@ -344,10 +417,12 @@ class PhoneRedesignUiTest {
         compose.onNodeWithText("三体动画全集解析").assertIsDisplayed()
         compose.onNodeWithText("权力的游戏第八季").assertDoesNotExist()
 
-        // Switching segment to "影视源" displays T3 sources inline.
+        // Clearing the query brings the tabs back; 影视源 lists the sources as native rows.
+        compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNodeWithText("影视源").performClick()
         awaitCondition { vm.sources is Load.Ready }
-        compose.onNodeWithText("✓ 极速高清影视源").assertIsDisplayed()
+        compose.onNodeWithText("极速高清影视源").assertIsDisplayed()
+        compose.onNodeWithText("使用中").assertIsDisplayed()
     }
 
     @Test
@@ -365,7 +440,7 @@ class PhoneRedesignUiTest {
         compose.waitForIdle()
         assertEquals(AppThemeMode.LIGHT, vm.themeMode)
 
-        // Scroll to Danmaku row and expand the live preview.
+        // Scroll to Danmaku row and push its subpage with the live preview.
         val list = compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
         list.performScrollToNode(hasText("弹幕与双语字幕"))
         compose.onNodeWithText("弹幕与双语字幕").performClick()

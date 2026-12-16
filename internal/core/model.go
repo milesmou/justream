@@ -387,6 +387,7 @@ type ProgressReport struct {
 	Source       Mode      `json:"source"`
 	ID           string    `json:"id"`
 	EpisodeIndex int       `json:"episodeIndex"`
+	EpisodeID    string    `json:"episodeId,omitempty"`
 	Ref          int64     `json:"ref"`
 	PositionSec  int       `json:"positionSec"`
 	DurationSec  int       `json:"durationSec"`

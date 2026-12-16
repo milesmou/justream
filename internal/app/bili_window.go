@@ -52,9 +52,10 @@ func (a *app) setBiliWindowMode(mode string) {
 // multiple videos can play side by side without interfering with one another
 // or with the main browse window.
 type biliWindow struct {
-	id  uint64
-	app *app
-	win *mygo.Window // nil in headless tests; driven directly via bw.view
+	id        uint64
+	lastFocus uint64
+	app       *app
+	win       *mygo.Window // nil in headless tests; driven directly via bw.view
 
 	player *biliPlayer
 	video  nativeSurface
@@ -320,13 +321,14 @@ func (a *app) biliIndicate(bw *biliWindow, label, value string) {
 // Wired in init() to break static package-var init cycles between keyActions,
 // bili player helpers, switchMode, and biliWindow.view.
 var (
-	newBiliOSWindow  func(*biliWindow)
-	biliSwitchToBili func(*app)
+	newBiliOSWindow   func(*biliWindow)
+	focusBiliOSWindow = (*biliWindow).focus
+	biliSwitchToBili  func(*app)
 )
 
 func init() {
 	newBiliOSWindow = (*biliWindow).ensureOSWindow
-	biliSwitchToBili = func(a *app) { a.switchMode(modeBili) }
+	biliSwitchToBili = func(a *app) { a.switchMainMode(modeBili) }
 }
 
 // biliFocusMainForBrowse brings the main window to the foreground on MyBili
@@ -659,6 +661,25 @@ func (bw *biliWindow) invalidate() {
 	}
 }
 
+func (bw *biliWindow) recordFocus() {
+	if b := bw.app.bili; b != nil && !bw.closed {
+		b.focusSeq++
+		bw.lastFocus = b.focusSeq
+	}
+}
+
+// Keep the window manager in creation order. Closing a window removes it
+// from this list, so the previous focus target becomes eligible again.
+func (b *biliApp) recentWindow() *biliWindow {
+	var recent *biliWindow
+	for _, bw := range b.windows {
+		if !bw.closed && bw.player != nil && (recent == nil || bw.lastFocus >= recent.lastFocus) {
+			recent = bw
+		}
+	}
+	return recent
+}
+
 func (bw *biliWindow) focus() {
 	if bw == nil || bw.win == nil {
 		return
@@ -950,6 +971,7 @@ func (bw *biliWindow) ensureOSWindow() {
 		a.syncFollowAway()
 	})
 	w.OnFocus(func() {
+		bw.recordFocus()
 		bw.awayOff = false
 		a.cameBack()
 		a.syncFollowAway()

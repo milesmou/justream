@@ -1,9 +1,12 @@
 package dev.margbug.mydouyin.tv.core
 
 import android.content.MutableContextWrapper
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebView
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Cookie
@@ -18,6 +21,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowWebSettings
+import org.robolectric.shadows.ShadowWebView
 
 /** Verifies Android 9+ WebView cookie and storage setup in NativeReverseBridge (#477). */
 @RunWith(RobolectricTestRunner::class)
@@ -160,6 +166,38 @@ class NativeReverseBridgeTest {
         // Default CookieManager path must also succeed without throwing on Robolectric SDK 28 and 35.
         configureReverseWebView(webView)
         assertTrue(CookieManager.getInstance().acceptCookie())
+    }
+
+    @Implements(WebView::class)
+    class LoadingWebView : ShadowWebView() {
+        init { performSuccessfulPageLoadClientCallbacks() }
+    }
+
+    @Test
+    @Config(sdk = [23], shadows = [LoadingWebView::class])
+    fun douyinDoesNotAdvertiseAudioWorkletToOldWebViews() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val desktop = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)"
+        val usual = "$desktop Chrome/131.0.0.0 Safari/537.36"
+        val feed = "https://www.douyin.com/?recommend=1"
+        for ((version, expected) in listOf("66.0.3359.158" to 66, "69.0.3497.100" to 69, "70.0.3538.110" to 131)) {
+            val system = "Mozilla/5.0 (Linux; Android 6.0.1; MiTV4-ANSM0; wv) Version/4.0 Chrome/$version Mobile Safari/537.36"
+            ShadowWebSettings.setDefaultUserAgent(system)
+            val bridge = NativeReverseBridge(context, CoreClient(CoreEndpoint("http://localhost/", "")), this)
+            suspend fun navigate(url: String, blank: Boolean = false): String {
+                val page = async(start = CoroutineStart.UNDISPATCHED) { bridge.page(url, blank, localLogin = true) }
+                shadowOf(Looper.getMainLooper()).idle()
+                return withTimeout(2000) { page.await() }.settings.userAgentString
+            }
+            val douyin = "$desktop Chrome/$expected.0.0.0 Safari/537.36"
+            assertEquals(douyin, navigate(feed))
+            assertEquals(usual, navigate(feed, blank = true))
+            assertEquals(usual, navigate(WebLoginSite.TIKTOK.loginUrl))
+            assertEquals(douyin, navigate(WebLoginSite.DOUYIN.loginUrl))
+            assertEquals(system, navigate("https://www.youtube.com/robots.txt", blank = true))
+            bridge.stop()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test

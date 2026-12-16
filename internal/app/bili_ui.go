@@ -925,12 +925,12 @@ func (b *biliApp) gridCover(url string) *ui.Bitmap {
 // duration and optional overlay badges/progress, title, compact footer lines,
 // and an optional top-right cover action (such as 稍后再看's remove button).
 type biliWideCard struct {
-	key, title, cover string
-	dur               time.Duration
-	spec              biliGridSpec
-	mark              func() // over the cover
-	foot              func() // under the title
-	aside             func() // top-right cover action overlay
+	key   string
+	video bili.Video
+	spec  biliGridSpec
+	mark  func() // over the cover
+	foot  func() // under the title
+	aside func() // top-right cover action overlay
 }
 
 // biliWideCardView draws wc as a vertical 16:9 grid card matching the active
@@ -945,7 +945,7 @@ func (a *app) biliWideCardView(c *ui.Context, b *biliApp, wc biliWideCard) bool 
 		titleSize = 14
 	}
 	card := ui.Column(c.Key(wc.key)).Grow(1).Basis(0).MinWidth(0).Gap(8).AlignItems(ui.Stretch)
-	a.coverMenu(card, b.img, wc.cover, platformBili, wc.title, "")
+	a.coverMenu(card, b.img, wc.video.Cover, platformBili, wc.video.Title, "")
 	hov := card.Hovered()
 	open := false
 	card.Children(func() {
@@ -955,17 +955,17 @@ func (a *app) biliWideCardView(c *ui.Context, b *biliApp, wc biliWideCard) bool 
 		}
 		cover.Children(func() {
 			coverBtn := ui.ButtonBase(c.Key("open")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				FocusRing(false).Label(tl(wc.title))
+				FocusRing(false).Label(tl(wc.video.Title))
 			coverBtn.Children(func() {
-				if bmp := b.gridCover(wc.cover); bmp != nil {
+				if bmp := b.gridCover(wc.video.Cover); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
 				}
 				if hov {
 					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(255, 255, 255, 0.05)).PassThrough()
 				}
-				if wc.dur > 0 {
+				if wc.video.Duration > 0 {
 					ui.Box(c).Absolute().Right(6).Bottom(6).Padding(2, 6).Radius(4).Background(ui.RGBA(0, 0, 0, 0.72)).PassThrough().Children(func() {
-						ui.Text(c, tl(biliClock(wc.dur))).FontSize(11).FontWeight(600).TextColor(white).SingleLine()
+						ui.Text(c, tl(biliClock(wc.video.Duration))).FontSize(11).FontWeight(600).TextColor(white).SingleLine()
 					})
 				}
 				if wc.mark != nil {
@@ -974,6 +974,8 @@ func (a *app) biliWideCardView(c *ui.Context, b *biliApp, wc biliWideCard) bool 
 			})
 			if coverBtn.Clicked() {
 				open = true
+			} else {
+				a.biliCardPreview(c, b, cover, wc.video)
 			}
 			// Render aside as an overlay sibling after coverBtn so clicking it
 			// (e.g. 稍后再看's 移除 button) does not also open the video.
@@ -986,7 +988,7 @@ func (a *app) biliWideCardView(c *ui.Context, b *biliApp, wc biliWideCard) bool 
 		titleBtn := ui.ButtonBase(c.Key("title")).FillWidth().AlignItems(ui.Start).Justify(ui.Start).FocusRing(false)
 		titleBtn.Children(func() {
 			ui.Box(c).MinHeight(38).Children(func() {
-				ui.Text(c, tl(wc.title)).FontSize(titleSize).FontWeight(500).LineHeight(1.4).
+				ui.Text(c, tl(wc.video.Title)).FontSize(titleSize).FontWeight(500).LineHeight(1.4).
 					TextColor(onOff(hov || titleBtn.Hovered(), pal.accent, pal.strong)).MaxLines(2)
 			})
 		})
@@ -998,6 +1000,9 @@ func (a *app) biliWideCardView(c *ui.Context, b *biliApp, wc biliWideCard) bool 
 			ui.Column(c).Gap(3).Children(wc.foot)
 		}
 	})
+	if open {
+		b.stopPreview()
+	}
 	return open
 }
 
@@ -1062,7 +1067,7 @@ func biliRankMedal(idx int) ui.Color {
 // corner.
 func (a *app) biliRankCard(c *ui.Context, b *biliApp, idx int, v bili.Video, spec biliGridSpec) {
 	if a.biliWideCardView(c, b, biliWideCard{
-		key: fmt.Sprintf("brank:%d:%s", idx, v.BVID), title: v.Title, cover: v.Cover, dur: v.Duration, spec: spec,
+		key: fmt.Sprintf("brank:%d:%s", idx, v.BVID), video: v, spec: spec,
 		mark: func() {
 			ui.Row(c).Absolute().Top(0).Left(0).MinWidth(26).Height(22).PaddingX(6).Radius(spec.coverRadius, 0, 8, 0).Center().
 				Background(biliRankMedal(idx)).PassThrough().Children(func() {
@@ -1379,6 +1384,7 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 		wrap.Padding(biliFramePadding).Radius(8).Background(pal.raised).Border(1, onOff(cardHov, pal.cardHoverBd, pal.cardBorder))
 	}
 	open := func() {
+		b.stopPreview()
 		if v.Dynamic != nil && v.BVID == "" && v.EPID == 0 {
 			a.biliOpenDynamicPost(v)
 		} else if v.Link != "" {
@@ -1460,6 +1466,8 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 			})
 			if coverBtn.Clicked() {
 				open()
+			} else if !spec.batchMode {
+				a.biliCardPreview(c, b, coverWrap, v)
 			}
 			if spec.batchMode {
 				boxBg := onOff(spec.selected, pal.accent, ui.RGBA(0, 0, 0, 0.52))

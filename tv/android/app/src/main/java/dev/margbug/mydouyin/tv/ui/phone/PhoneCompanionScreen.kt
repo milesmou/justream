@@ -118,15 +118,58 @@ internal fun PhoneCompanionScreen(vm: AppViewModel) {
     var manualInput by rememberSaveable { mutableStateOf("") }
     var manualError by rememberSaveable { mutableStateOf("") }
     var manualFocused by remember { mutableStateOf(false) }
+    val manualFocus = remember { FocusRequester() }
+    var focusManual by remember { mutableStateOf(false) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    // A code scanned without an address waits here until a peer is picked or an address is entered.
+    var pendingCode by rememberSaveable { mutableStateOf("") }
+
+    /** Opens the pairing card for [peer] and enters [code] when one is known, which submits it. */
+    fun startPairing(peer: CompanionPeer, code: String = pendingCode) {
+        pendingCode = ""
+        vm.beginPairing(peer)
+        if (code.isNotEmpty()) vm.setPairingCode(code)
+    }
+
+    /** iOS `handleScanned`: a full address pairs at once; a bare code pairs with the one peer found, else waits. */
+    fun handleScanned(qr: CompanionPairQR) {
+        scanning = false
+        val found = (vm.peers as? Load.Ready)?.value
+        when {
+            !qr.isCodeOnly -> startPairing(CompanionPeer(name = qr.name.ifEmpty { qr.host }, host = qr.host, port = qr.port), qr.code)
+            found?.size == 1 -> startPairing(found.single(), qr.code)
+            else -> {
+                pendingCode = qr.code
+                if (vm.peers == null) vm.discoverCompanions()
+            }
+        }
+    }
 
     fun submitManualAddress() {
         when (val res = parseManualCompanionAddress(manualInput)) {
             is ManualAddressResult.Invalid -> manualError = res.message
             is ManualAddressResult.Valid -> {
                 manualError = ""
-                vm.beginPairing(CompanionPeer(name = res.label, host = res.host, port = res.port))
+                startPairing(CompanionPeer(name = res.label, host = res.host, port = res.port))
             }
         }
+    }
+
+    if (scanning) {
+        PhoneRootSheet {
+            PhoneQrScannerScreen(
+                onResult = ::handleScanned,
+                onManualEntry = {
+                    scanning = false
+                    focusManual = true
+                },
+                onClose = { scanning = false },
+            )
+        }
+    }
+    if (focusManual) LaunchedEffect(Unit) {
+        runCatching { manualFocus.requestFocus() }
+        focusManual = false
     }
 
     Column(
@@ -150,7 +193,7 @@ internal fun PhoneCompanionScreen(vm: AppViewModel) {
                         .clip(CircleShape)
                         .background(tokens.surface)
                         .border(1.dp, tokens.hairline, CircleShape)
-                        .clickable(role = Role.Button) { vm.showPage(Page.SETTINGS) }
+                        .clickable(role = Role.Button) { vm.leaveCompanion() }
                         .padding(start = 10.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -240,6 +283,37 @@ internal fun PhoneCompanionScreen(vm: AppViewModel) {
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                PhonePrimaryButton(
+                    label = "扫码配对",
+                    onClick = { scanning = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = ScanGlyphs.Qr,
+                    height = 46.dp,
+                )
+                if (pendingCode.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(MyDouyinRadius.control))
+                            .background(accent.copy(alpha = if (tokens.isDark) 0.16f else 0.08f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "已识别配对码 $pendingCode，选择下方设备或输入地址即可自动配对",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                            color = tokens.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "清除",
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                            color = accent,
+                            modifier = Modifier.clickable(role = Role.Button) { pendingCode = "" }.padding(4.dp),
+                        )
+                    }
+                }
                 PhoneSecondaryButton(
                     label = if (vm.peers == Load.Loading) "正在扫描局域网设备…" else "扫描局域网设备",
                     onClick = {
@@ -277,10 +351,10 @@ internal fun PhoneCompanionScreen(vm: AppViewModel) {
                                     peer = peer,
                                     saved = saved,
                                     onClick = {
-                                        if (saved != null) {
+                                        if (saved != null && pendingCode.isEmpty()) {
                                             vm.activateCompanion(peer.id, peer.name)
                                         } else {
-                                            vm.beginPairing(peer)
+                                            startPairing(peer)
                                         }
                                     },
                                 )
@@ -354,6 +428,7 @@ internal fun PhoneCompanionScreen(vm: AppViewModel) {
                                 keyboardActions = KeyboardActions(onDone = { submitManualAddress() }),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .focusRequester(manualFocus)
                                     .onFocusChanged { manualFocused = it.isFocused },
                             )
                         }
@@ -487,7 +562,7 @@ private fun CompanionHeroCard(
                         )
                     } else if (!c.paired) {
                         Text(
-                            text = "扫描局域网或输入地址以配对桌面 / NAS 伴侣",
+                            text = "扫码、扫描局域网或输入地址以配对桌面 / NAS 伴侣",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                             color = tokens.textSecondary,
                         )

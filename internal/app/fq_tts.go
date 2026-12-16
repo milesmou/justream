@@ -17,6 +17,7 @@ import (
 
 	"douyin/internal/fq"
 	"douyin/internal/fq/tts"
+	"douyin/internal/media"
 )
 
 const (
@@ -28,11 +29,13 @@ const (
 
 var (
 	fqIconTTS      = strokeIcon(`<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>`)
+	fqIconVoice    = strokeIcon(`<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/><path d="M8 22h8"/>`)
 	fqIconSkipPrev = strokeIcon(`<path d="M19 20 9 12l10-8v16Z"/><path d="M5 19V5"/>`)
 	fqIconSkipNext = strokeIcon(`<path d="m5 4 10 8-10 8V4Z"/><path d="M19 5v14"/>`)
 	fqIconRefresh  = strokeIcon(`<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>`)
 
 	fqTTSProviderChoices = []struct{ value, label string }{
+		{tts.ProviderFanqie, "番茄官方智能朗读（多角色 AI）"},
 		{tts.ProviderSystem, "系统离线语音（默认）"},
 		{tts.ProviderOpenAI, "自定义在线 / 本地 TTS（OpenAI 兼容）"},
 	}
@@ -47,28 +50,36 @@ var (
 // settings.json. The OpenAI-compatible API key is NEVER persisted here; it is
 // stored exclusively in fq.SecretStore (OS Keychain).
 type fqTTSSettingsJSON struct {
-	Provider       string  `json:"provider,omitempty"`
-	SystemVoice    string  `json:"systemVoice,omitempty"`
-	OpenAIBaseURL  string  `json:"openAIBaseURL,omitempty"`
-	OpenAIModel    string  `json:"openAIModel,omitempty"`
-	OpenAIVoice    string  `json:"openAIVoice,omitempty"`
-	OpenAIFormat   string  `json:"openAIFormat,omitempty"`
-	Speed          float64 `json:"speed,omitempty"`
-	FallbackSystem *bool   `json:"fallbackSystem,omitempty"`
-	CacheDir       string  `json:"cacheDir,omitempty"`
-	CacheLimitMB   *int    `json:"cacheLimitMB,omitempty"`
+	Provider        string  `json:"provider,omitempty"`
+	FanqieToneID    int64   `json:"fanqieToneID,omitempty"`
+	FanqieStreamTTS bool    `json:"fanqieStreamTTS,omitempty"`
+	SystemVoice     string  `json:"systemVoice,omitempty"`
+	OpenAIBaseURL   string  `json:"openAIBaseURL,omitempty"`
+	OpenAIModel     string  `json:"openAIModel,omitempty"`
+	OpenAIVoice     string  `json:"openAIVoice,omitempty"`
+	OpenAIFormat    string  `json:"openAIFormat,omitempty"`
+	Speed           float64 `json:"speed,omitempty"`
+	FallbackSystem  *bool   `json:"fallbackSystem,omitempty"`
+	CacheDir        string  `json:"cacheDir,omitempty"`
+	CacheLimitMB    *int    `json:"cacheLimitMB,omitempty"`
 }
 
 func (c fqTTSSettingsJSON) normalized() fqTTSSettingsJSON {
+	toneID := c.FanqieToneID
+	if toneID <= 0 {
+		toneID = fq.DefaultAudioToneID
+	}
 	out := fqTTSSettingsJSON{
-		Provider:      tts.NormalizeProvider(c.Provider),
-		SystemVoice:   strings.TrimSpace(c.SystemVoice),
-		OpenAIBaseURL: strings.TrimSpace(c.OpenAIBaseURL),
-		OpenAIModel:   strings.TrimSpace(c.OpenAIModel),
-		OpenAIVoice:   strings.TrimSpace(c.OpenAIVoice),
-		OpenAIFormat:  tts.NormalizeFormat(c.OpenAIFormat),
-		Speed:         tts.ClampSpeed(c.Speed),
-		CacheDir:      strings.TrimSpace(c.CacheDir),
+		Provider:        tts.NormalizeProvider(c.Provider),
+		FanqieToneID:    toneID,
+		FanqieStreamTTS: c.FanqieStreamTTS,
+		SystemVoice:     strings.TrimSpace(c.SystemVoice),
+		OpenAIBaseURL:   strings.TrimSpace(c.OpenAIBaseURL),
+		OpenAIModel:     strings.TrimSpace(c.OpenAIModel),
+		OpenAIVoice:     strings.TrimSpace(c.OpenAIVoice),
+		OpenAIFormat:    tts.NormalizeFormat(c.OpenAIFormat),
+		Speed:           tts.ClampSpeed(c.Speed),
+		CacheDir:        strings.TrimSpace(c.CacheDir),
 	}
 	fb := true
 	if c.FallbackSystem != nil {
@@ -93,6 +104,8 @@ func eqFQTTSSettings(a, b *fqTTSSettingsJSON) bool {
 	}
 	na, nb := va.normalized(), vb.normalized()
 	return na.Provider == nb.Provider &&
+		na.FanqieToneID == nb.FanqieToneID &&
+		na.FanqieStreamTTS == nb.FanqieStreamTTS &&
 		na.SystemVoice == nb.SystemVoice &&
 		na.OpenAIBaseURL == nb.OpenAIBaseURL &&
 		na.OpenAIModel == nb.OpenAIModel &&
@@ -108,6 +121,8 @@ func eqFQTTSSettings(a, b *fqTTSSettingsJSON) bool {
 // eagerly initializing MyFanqie or touching OS Keychain.
 type fqTTSSettings struct {
 	provider          string
+	fanqieToneID      int64
+	fanqieStreamTTS   bool
 	systemVoice       string
 	openAIBaseURL     string
 	openAIModel       string
@@ -144,8 +159,9 @@ type fqTTSSettings struct {
 	statsLoaded   bool
 
 	// Test hooks (nil in production)
-	newProvider func(providerID string, cfg tts.OpenAIConfig) tts.Provider
-	newPlayer   tts.PlayerFactory
+	newProvider      func(providerID string, cfg tts.OpenAIConfig) tts.Provider
+	newPlayer        tts.PlayerFactory
+	newChapterPlayer tts.ChapterPlayerFactory
 }
 
 // fqTTSState holds active MyFanqie TTS playback resources inside fqApp.
@@ -160,11 +176,18 @@ type fqTTSState struct {
 	autoStartSource  string
 	autoStartBook    string
 	autoStartItem    string
+	tonesBookID      string
+	tones            []fq.AudioTone
+	tonesLoading     bool
+	tonesErr         string
+	toneMenuOpen     bool
 }
 
 func (a *app) applyFQTTSSettings(s *fqTTSSettingsJSON) {
 	if s == nil {
 		a.fqTTS.provider = tts.ProviderSystem
+		a.fqTTS.fanqieToneID = fq.DefaultAudioToneID
+		a.fqTTS.fanqieStreamTTS = false
 		a.fqTTS.systemVoice = ""
 		a.fqTTS.openAIBaseURL = ""
 		a.fqTTS.openAIModel = ""
@@ -181,6 +204,8 @@ func (a *app) applyFQTTSSettings(s *fqTTSSettingsJSON) {
 	}
 	n := s.normalized()
 	a.fqTTS.provider = n.Provider
+	a.fqTTS.fanqieToneID = n.FanqieToneID
+	a.fqTTS.fanqieStreamTTS = n.FanqieStreamTTS
 	a.fqTTS.systemVoice = n.SystemVoice
 	a.fqTTS.openAIBaseURL = n.OpenAIBaseURL
 	a.fqTTS.openAIModel = n.OpenAIModel
@@ -197,6 +222,8 @@ func (a *app) applyFQTTSSettings(s *fqTTSSettingsJSON) {
 
 func (a *app) exportFQTTSSettings() *fqTTSSettingsJSON {
 	prov := a.fqTTSProviderValue()
+	toneID := a.fqTTSFanqieToneIDValue()
+	streamTTS := a.fqTTS.fanqieStreamTTS
 	sysVoice := strings.TrimSpace(a.fqTTS.systemVoice)
 	baseURL := strings.TrimSpace(a.fqTTS.openAIBaseURL)
 	model := strings.TrimSpace(a.fqTTS.openAIModel)
@@ -218,18 +245,20 @@ func (a *app) exportFQTTSSettings() *fqTTSSettingsJSON {
 		limPtr = &v
 	}
 	out := fqTTSSettingsJSON{
-		Provider:       onOff(prov == tts.ProviderSystem, "", prov),
-		SystemVoice:    sysVoice,
-		OpenAIBaseURL:  baseURL,
-		OpenAIModel:    model,
-		OpenAIVoice:    voice,
-		OpenAIFormat:   onOff(format == tts.DefaultOpenAIFormat, "", format),
-		Speed:          onOff(speed == tts.DefaultSpeed, 0.0, speed),
-		FallbackSystem: fbPtr,
-		CacheDir:       cacheDir,
-		CacheLimitMB:   limPtr,
+		Provider:        onOff(prov == tts.ProviderSystem, "", prov),
+		FanqieToneID:    onOff(toneID == fq.DefaultAudioToneID, int64(0), toneID),
+		FanqieStreamTTS: streamTTS,
+		SystemVoice:     sysVoice,
+		OpenAIBaseURL:   baseURL,
+		OpenAIModel:     model,
+		OpenAIVoice:     voice,
+		OpenAIFormat:    onOff(format == tts.DefaultOpenAIFormat, "", format),
+		Speed:           onOff(speed == tts.DefaultSpeed, 0.0, speed),
+		FallbackSystem:  fbPtr,
+		CacheDir:        cacheDir,
+		CacheLimitMB:    limPtr,
 	}
-	if out.Provider == "" && out.SystemVoice == "" && out.OpenAIBaseURL == "" &&
+	if out.Provider == "" && out.FanqieToneID == 0 && !out.FanqieStreamTTS && out.SystemVoice == "" && out.OpenAIBaseURL == "" &&
 		out.OpenAIModel == "" && out.OpenAIVoice == "" && out.OpenAIFormat == "" &&
 		out.Speed == 0 && out.FallbackSystem == nil && out.CacheDir == "" && out.CacheLimitMB == nil {
 		return nil
@@ -239,6 +268,13 @@ func (a *app) exportFQTTSSettings() *fqTTSSettingsJSON {
 
 func (a *app) fqTTSProviderValue() string {
 	return tts.NormalizeProvider(a.fqTTS.provider)
+}
+
+func (a *app) fqTTSFanqieToneIDValue() int64 {
+	if a.fqTTS.fanqieToneID > 0 {
+		return a.fqTTS.fanqieToneID
+	}
+	return fq.DefaultAudioToneID
 }
 
 func (a *app) fqTTSFormatValue() string {
@@ -293,6 +329,262 @@ func fqTTSNextSpeed(cur float64) float64 {
 		}
 	}
 	return tts.SpeedPresets[0]
+}
+
+func fqTTSFormatClock(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	totalSec := int64(d / time.Second)
+	hrs := totalSec / 3600
+	mins := (totalSec % 3600) / 60
+	secs := totalSec % 60
+	if hrs > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", hrs, mins, secs)
+	}
+	return fmt.Sprintf("%02d:%02d", mins, secs)
+}
+
+// --- Fanqie official whole-chapter AI reading adapter ---
+
+type fqFanqieChapterSource struct {
+	svc *fq.Service
+}
+
+func (s fqFanqieChapterSource) ID() string { return tts.ProviderFanqie }
+
+func (s fqFanqieChapterSource) ResolveChapter(ctx context.Context, ch tts.ChapterInput, toneID int64) (tts.ChapterAudio, error) {
+	if ch.SourceID != "" && ch.SourceID != fq.BuiltinSourceID {
+		return tts.ChapterAudio{}, errors.New("仅番茄小说书库支持官方智能朗读")
+	}
+	if s.svc == nil {
+		return tts.ChapterAudio{}, fq.ErrUnavailable
+	}
+	if toneID <= 0 {
+		toneID = fq.DefaultAudioToneID
+	}
+
+	tpCh := make(chan *fq.AudioTimePointSet, 1)
+	tpCtx, tpCancel := context.WithTimeout(ctx, 4*time.Second)
+	defer tpCancel()
+	go func() {
+		set, err := s.svc.AudioTimePoints(tpCtx, ch.BookID, ch.ItemID, toneID)
+		if err != nil {
+			tpCh <- nil
+			return
+		}
+		tpCh <- set
+	}()
+
+	info, err := s.svc.AudioPlayInfo(ctx, ch.BookID, ch.ItemID, toneID)
+	if err != nil {
+		return tts.ChapterAudio{}, err
+	}
+
+	var paraStartMS map[int]int64
+	select {
+	case set := <-tpCh:
+		paraStartMS = fqExtractParaStartMS(ch.BookID, set)
+	case <-time.After(300 * time.Millisecond):
+	case <-ctx.Done():
+	}
+
+	return tts.ChapterAudio{
+		StreamURL:   info.MainURL,
+		BackupURL:   info.BackupURL,
+		DecryptKey:  info.DecryptKey,
+		Duration:    info.Duration,
+		Loudness:    info.Loudness,
+		Peak:        info.Peak,
+		ToneID:      info.ToneID,
+		ToneLabel:   info.ToneTitle,
+		ParaStartMS: paraStartMS,
+	}, nil
+}
+
+func fqExtractParaStartMS(bookID string, tp *fq.AudioTimePointSet) map[int]int64 {
+	if tp == nil || len(tp.Points) == 0 {
+		return nil
+	}
+	if tp.AudioBookID != "" && tp.AudioBookID != strings.TrimSpace(bookID) {
+		return nil
+	}
+	out := make(map[int]int64, len(tp.Points))
+	for _, pt := range tp.Points {
+		if pt.Para < 0 || pt.StartTimeMS < 0 {
+			continue
+		}
+		if _, exists := out[pt.Para]; !exists {
+			out[pt.Para] = pt.StartTimeMS
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+type fqStreamFallbackError struct {
+	reason string
+	err    error
+}
+
+func (e fqStreamFallbackError) Error() string {
+	if e.err != nil {
+		return e.err.Error()
+	}
+	return e.reason
+}
+
+func (e fqStreamFallbackError) Unwrap() error { return e.err }
+
+func (e fqStreamFallbackError) StreamFallbackReason() string { return e.reason }
+
+type fqFanqieStreamSource struct {
+	svc *fq.Service
+}
+
+func (s fqFanqieStreamSource) ID() string { return tts.ProviderFanqie }
+
+func (s fqFanqieStreamSource) FetchBatch(ctx context.Context, ch tts.ChapterInput, toneID int64, taskID string) (tts.StreamBatch, error) {
+	if ch.SourceID != "" && ch.SourceID != fq.BuiltinSourceID {
+		return tts.StreamBatch{}, errors.New("仅番茄小说书库支持官方智能朗读")
+	}
+	if s.svc == nil {
+		return tts.StreamBatch{}, fq.ErrUnavailable
+	}
+	if toneID <= 0 {
+		toneID = fq.DefaultAudioToneID
+	}
+
+	resp, err := s.svc.StreamTTSItem(ctx, fq.StreamTTSRequest{
+		BookID: ch.BookID,
+		ItemID: ch.ItemID,
+		ToneID: toneID,
+		TaskID: taskID,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, fq.ErrAuthRequired):
+			return tts.StreamBatch{}, fqStreamFallbackError{reason: tts.StreamFallbackAuth, err: err}
+		case errors.Is(err, fq.ErrStreamTTSAccountGate):
+			return tts.StreamBatch{}, fqStreamFallbackError{reason: tts.StreamFallbackGate, err: err}
+		default:
+			return tts.StreamBatch{}, err
+		}
+	}
+
+	batch := tts.StreamBatch{
+		ToneID:    resp.ToneID,
+		ToneLabel: resp.ToneTitle,
+	}
+	if resp.OffAudio != nil && strings.TrimSpace(resp.OffAudio.MainURL) != "" {
+		off := resp.OffAudio
+		offToneID := off.ToneID
+		if offToneID <= 0 {
+			offToneID = resp.ToneID
+		}
+		offToneLabel := off.ToneTitle
+		if offToneLabel == "" {
+			offToneLabel = resp.ToneTitle
+		}
+		batch.OffAudio = &tts.ChapterAudio{
+			StreamURL:  off.MainURL,
+			BackupURL:  off.BackupURL,
+			DecryptKey: off.DecryptKey,
+			Duration:   off.Duration,
+			Loudness:   off.Loudness,
+			Peak:       off.Peak,
+			ToneID:     offToneID,
+			ToneLabel:  offToneLabel,
+		}
+	}
+	if sa := resp.StreamAudio; sa != nil {
+		batch.TaskID = sa.TaskID
+		batch.DecryptKey = sa.DecryptKey
+		batch.IsEnd = sa.IsEnd
+		if sa.ReqGapMS > 0 {
+			batch.ReqGap = time.Duration(sa.ReqGapMS) * time.Millisecond
+		}
+		if sa.PredictAudioDurationMS > 0 {
+			batch.PredictTotalDuration = time.Duration(sa.PredictAudioDurationMS) * time.Millisecond
+		}
+		if len(sa.Segments) > 0 {
+			batch.Segments = make([]tts.StreamSegment, 0, len(sa.Segments))
+			for _, seg := range sa.Segments {
+				durMS := seg.DurationMS
+				if durMS <= 0 {
+					durMS = seg.PredictDurationMS
+				}
+				if durMS < 0 {
+					durMS = 0
+				}
+				ts := tts.StreamSegment{
+					PartNo:        seg.PartNo,
+					SentenceIndex: seg.SentenceIndex,
+					URL:           seg.URL,
+					Duration:      time.Duration(durMS) * time.Millisecond,
+				}
+				if seg.SentencePart != nil {
+					ts.ParaIndex = seg.SentencePart.ParaIndex
+					ts.HasParaIndex = seg.SentencePart.HasParaIndex
+					ts.Text = seg.SentencePart.Text
+				}
+				batch.Segments = append(batch.Segments, ts)
+			}
+		}
+	}
+	if resp.UserSelectPoint != nil && resp.UserSelectPoint.TTSSentenceIndex > 0 {
+		batch.StartSentenceIndex = resp.UserSelectPoint.TTSSentenceIndex
+	}
+	return batch, nil
+}
+
+type fqMusicChapterPlayer struct {
+	m *media.Music
+}
+
+func (p fqMusicChapterPlayer) Play()                   { p.m.Play() }
+func (p fqMusicChapterPlayer) Pause()                  { p.m.Pause() }
+func (p fqMusicChapterPlayer) Close()                  { p.m.Close() }
+func (p fqMusicChapterPlayer) Seek(at time.Duration)   { p.m.Seek(at) }
+func (p fqMusicChapterPlayer) SetSpeed(rate float64)   { p.m.SetSpeed(rate) }
+func (p fqMusicChapterPlayer) SetVolume(v float64)     { p.m.SetVolume(v) }
+func (p fqMusicChapterPlayer) Position() time.Duration { return p.m.Position() }
+func (p fqMusicChapterPlayer) Duration() time.Duration { return p.m.Duration() }
+func (p fqMusicChapterPlayer) Ended() bool             { return p.m.Ended() }
+func (p fqMusicChapterPlayer) Err() error              { return p.m.Err() }
+
+func (a *app) fqTTSChapterPlayerFactory(f *fqApp) tts.ChapterPlayerFactory {
+	if a.fqTTS.newChapterPlayer != nil {
+		return a.fqTTS.newChapterPlayer
+	}
+	loudnessNorm := a.loudnessNorm
+	var svc *fq.Service
+	if f != nil {
+		svc = f.svc
+	}
+	return func(ctx context.Context, audio tts.ChapterAudio) (tts.ChapterPlayer, error) {
+		opts := media.StreamOptions{
+			Headers:      audio.Headers,
+			DecryptKey:   audio.DecryptKey,
+			LoudnessNorm: loudnessNorm,
+		}
+		if svc != nil {
+			opts.Client = svc.MediaClient()
+		}
+		if backup := strings.TrimSpace(audio.BackupURL); backup != "" {
+			opts.FallbackSources = []string{backup}
+		}
+		if audio.Loudness != 0 || audio.Peak != 0 {
+			opts.Loudness = media.NewLoudnessMeta(audio.Loudness, audio.Peak)
+		}
+		m, err := media.OpenAudio(ctx, audio.StreamURL, opts)
+		if err != nil {
+			return nil, err
+		}
+		return fqMusicChapterPlayer{m: m}, nil
+	}
 }
 
 // --- SecretStore helpers (OpenAI TTS API key stays out of settings.json) ---
@@ -509,12 +801,138 @@ func (a *app) fqTTSLoadSystemVoices(force bool) {
 	}()
 }
 
+func (a *app) fqTTSLoadBookTones(f *fqApp, bookID string, force bool) {
+	if f == nil || f.svc == nil {
+		return
+	}
+	bookID = strings.TrimSpace(bookID)
+	if bookID == "" {
+		return
+	}
+	if f.tts.tonesLoading && f.tts.tonesBookID == bookID {
+		return
+	}
+	if !force && f.tts.tonesBookID == bookID && len(f.tts.tones) > 0 {
+		return
+	}
+	if f.tts.tonesBookID != bookID {
+		f.tts.tones = nil
+	}
+	f.tts.tonesBookID = bookID
+	f.tts.tonesLoading = true
+	f.tts.tonesErr = ""
+	svc := f.svc
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), fqTTSVoiceTimeout)
+		defer cancel()
+		info, err := svc.AudioToneInfo(ctx, bookID)
+		a.post(func() {
+			if a.fq != f || f.reader.bookID != bookID || f.tts.tonesBookID != bookID {
+				return
+			}
+			f.tts.tonesLoading = false
+			if err != nil {
+				f.tts.tonesErr = err.Error()
+				return
+			}
+			f.tts.tonesErr = ""
+			if info != nil && len(info.TTSTones) > 0 {
+				f.tts.tones = info.TTSTones
+			} else {
+				f.tts.tones = nil
+			}
+		})
+	}()
+}
+
+func (a *app) fqTTSSelectFanqieTone(f *fqApp, toneID int64) {
+	if toneID <= 0 {
+		toneID = fq.DefaultAudioToneID
+	}
+	sameActive := a.fqTTSProviderValue() == tts.ProviderFanqie &&
+		a.fqTTSFanqieToneIDValue() == toneID &&
+		f != nil && f.tts.state.Active && f.tts.state.ChapterAudio &&
+		f.tts.state.ToneID == toneID && f.tts.state.ErrMsg == "" && !f.tts.state.UsingFallback
+	a.fqTTS.provider = tts.ProviderFanqie
+	a.fqTTS.fanqieToneID = toneID
+	if f != nil {
+		f.tts.toneMenuOpen = false
+	}
+	a.saveSettings()
+	if sameActive {
+		return
+	}
+	if f != nil && a.fq == f && a.fqTTSActiveForReader(f, &f.reader) {
+		para := f.tts.state.ParaIdx
+		if !f.tts.state.Active {
+			para = f.reader.currentParagraphIndex()
+		}
+		a.fqTTSStartFromReader(para)
+		return
+	}
+	a.fqTTSReconfigureIfReady()
+}
+
+func (a *app) fqTTSSelectSystemProvider(f *fqApp) {
+	sameActive := a.fqTTSProviderValue() == tts.ProviderSystem &&
+		f != nil && f.tts.state.Active && !f.tts.state.ChapterAudio && f.tts.state.ErrMsg == ""
+	a.fqTTS.provider = tts.ProviderSystem
+	if f != nil {
+		f.tts.toneMenuOpen = false
+	}
+	a.saveSettings()
+	if sameActive {
+		return
+	}
+	if f != nil && a.fq == f && a.fqTTSActiveForReader(f, &f.reader) {
+		para := f.tts.state.ParaIdx
+		if !f.tts.state.Active {
+			para = f.reader.currentParagraphIndex()
+		}
+		a.fqTTSStartFromReader(para)
+		return
+	}
+	a.fqTTSReconfigureIfReady()
+}
+
+func (a *app) fqTTSSetFanqieStreamTTS(f *fqApp, enabled bool) {
+	if a.fqTTS.fanqieStreamTTS == enabled {
+		return
+	}
+	a.fqTTS.fanqieStreamTTS = enabled
+	a.saveSettings()
+	if f != nil && a.fq == f && a.fqTTSProviderValue() == tts.ProviderFanqie && a.fqTTSActiveForReader(f, &f.reader) {
+		para := f.tts.state.ParaIdx
+		if !f.tts.state.Active {
+			para = f.reader.currentParagraphIndex()
+		}
+		a.fqTTSStartFromReader(para)
+		return
+	}
+	a.fqTTSReconfigureIfReady()
+}
+
 func (a *app) fqTTSEngineOptions(f *fqApp) tts.EngineOptions {
 	provID := a.fqTTSProviderValue()
-	primary := a.fqTTSBuildProvider(provID)
+	var primary tts.Provider
 	var fallback tts.Provider
-	if provID != tts.ProviderSystem {
+	var streamSource tts.StreamAudioSource
+	var chapterSource tts.ChapterAudioSource
+	var newChapterPlayer tts.ChapterPlayerFactory
+	var toneID int64
+	if provID == tts.ProviderFanqie && f != nil && f.svc != nil {
+		chapterSource = fqFanqieChapterSource{svc: f.svc}
+		if a.fqTTS.fanqieStreamTTS {
+			streamSource = fqFanqieStreamSource{svc: f.svc}
+		}
+		newChapterPlayer = a.fqTTSChapterPlayerFactory(f)
+		toneID = a.fqTTSFanqieToneIDValue()
 		fallback = a.fqTTSBuildProvider(tts.ProviderSystem)
+	} else {
+		primary = a.fqTTSBuildProvider(provID)
+		if provID != tts.ProviderSystem {
+			fallback = a.fqTTSBuildProvider(tts.ProviderSystem)
+		}
 	}
 	voice := strings.TrimSpace(a.fqTTS.systemVoice)
 	format := tts.FormatWAV
@@ -523,15 +941,19 @@ func (a *app) fqTTSEngineOptions(f *fqApp) tts.EngineOptions {
 		format = a.fqTTSFormatValue()
 	}
 	return tts.EngineOptions{
-		Primary:        primary,
-		Fallback:       fallback,
-		FallbackSystem: a.fqTTSFallbackEnabled(),
-		Voice:          voice,
-		FallbackVoice:  strings.TrimSpace(a.fqTTS.systemVoice),
-		Format:         format,
-		Cache:          a.fqTTSEnsureCache(f),
-		NewPlayer:      a.fqTTS.newPlayer,
-		Speed:          a.fqTTSSpeedValue(),
+		Primary:          primary,
+		Fallback:         fallback,
+		FallbackSystem:   a.fqTTSFallbackEnabled(),
+		Voice:            voice,
+		FallbackVoice:    strings.TrimSpace(a.fqTTS.systemVoice),
+		Format:           format,
+		Cache:            a.fqTTSEnsureCache(f),
+		NewPlayer:        a.fqTTS.newPlayer,
+		StreamSource:     streamSource,
+		ChapterSource:    chapterSource,
+		NewChapterPlayer: newChapterPlayer,
+		ToneID:           toneID,
+		Speed:            a.fqTTSSpeedValue(),
 		OnState: func(st tts.State) {
 			a.post(func() {
 				a.fqTTSHandleState(f, st)
@@ -568,8 +990,22 @@ func (a *app) fqTTSHandleState(f *fqApp, st tts.State) {
 		a.fqTTS.stats = f.tts.cache.Stats()
 		a.fqTTS.statsLoaded = true
 	}
+	if st.StreamFallbackNotice {
+		switch st.StreamFallbackReason {
+		case tts.StreamFallbackAuth:
+			a.toast = "未登录番茄账号，已切换整章官方朗读"
+		case tts.StreamFallbackGate:
+			a.toast = "当前账号暂未开放逐句流式合成，已切换整章官方朗读"
+		default:
+			a.toast = "逐句流式合成暂不可用，已切换整章官方朗读"
+		}
+	}
 	if st.FallbackNotice {
-		a.toast = "自定义音色失败，已自动降级系统语音"
+		if a.fqTTSProviderValue() == tts.ProviderFanqie {
+			a.toast = "官方智能朗读失败，已自动降级系统语音"
+		} else {
+			a.toast = "自定义音色失败，已自动降级系统语音"
+		}
 	}
 
 	rd := &f.reader
@@ -635,6 +1071,9 @@ func (a *app) fqTTSStartFromReader(startPara int) {
 		f.tts.autoStartItem = ""
 		f.tts.lastFollowedKey = ""
 		f.tts.lastFollowedPara = -1
+		if a.fqTTSProviderValue() == tts.ProviderFanqie && (rd.sourceID == "" || rd.sourceID == fq.BuiltinSourceID) {
+			a.fqTTSLoadBookTones(f, rd.bookID, false)
+		}
 		eng := a.fqTTSEnsureEngine(f)
 		eng.Start(tts.ChapterInput{
 			SourceID:   rd.sourceID,
@@ -685,6 +1124,7 @@ func (a *app) fqTTSStop() {
 	a.fq.tts.autoStartItem = ""
 	a.fq.tts.lastFollowedKey = ""
 	a.fq.tts.lastFollowedPara = -1
+	a.fq.tts.toneMenuOpen = false
 	if a.fq.tts.engine != nil {
 		a.fq.tts.engine.Stop()
 	}
@@ -743,6 +1183,7 @@ func (a *app) fqTTSOnChapterChanging(sourceID, bookID, itemID string) {
 	a.fq.tts.state = tts.State{Speed: a.fqTTSSpeedValue()}
 	a.fq.tts.lastFollowedKey = ""
 	a.fq.tts.lastFollowedPara = -1
+	a.fq.tts.toneMenuOpen = false
 	if !auto {
 		a.fq.tts.autoStartSource = ""
 		a.fq.tts.autoStartBook = ""
@@ -910,8 +1351,10 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 		return
 	}
 	st := f.tts.state
-	stacked := winW < 540
-	barW := min(float32(504), max(272, winW-24))
+	isBuiltinFanqie := rd.sourceID == "" || rd.sourceID == fq.BuiltinSourceID
+	stacked := winW < 580
+	maxBarW := onOff(st.StreamTTS, float32(636), float32(588))
+	barW := min(maxBarW, max(272, winW-24))
 	leftX := max(float32(12), (winW-barW)/2)
 
 	hasPrevPara, hasNextPara := fqTTSNeighborSpeakable(rd.trimmedParas, st.ParaIdx)
@@ -941,6 +1384,10 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 			ui.Box(c).Size(7, 7).Radius(3.5).Background(dotCol).Shrink(0)
 			ui.Text(c, tl(fmt.Sprintf("第 %d / %d 段", curPara, totalParas))).
 				FontSize(12).FontWeight(600).TextColor(rp.strong).SingleLine().Shrink(0)
+			if st.ChapterAudio && st.Duration > 0 && st.ErrMsg == "" {
+				clock := fqTTSFormatClock(st.Position) + " / " + fqTTSFormatClock(st.Duration)
+				rawText(c, clock).FontSize(11).TextColor(rp.muted).SingleLine().Shrink(0)
+			}
 			if statusTag != "" {
 				ui.Text(c, tl(statusTag)).FontSize(11).
 					TextColor(onOff(st.ErrMsg != "", fqErrColor, rp.muted)).SingleLine().Shrink(1).MinWidth(0)
@@ -949,6 +1396,19 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 					Background(fqWarnColor.Alpha(0.14)).Shrink(0).Children(func() {
 					ui.Text(c, tl("系统降级")).FontSize(10).FontWeight(600).TextColor(fqWarnColor).SingleLine()
 				})
+			} else if st.ChapterAudio && !st.Loading && !st.Paused && !stacked {
+				if st.StreamTTS {
+					ui.Row(c).Height(18).PaddingX(5).Radius(4).AlignItems(ui.Center).
+						Background(rp.accent.Alpha(0.16)).Shrink(0).Children(func() {
+						ui.Text(c, tl("流式")).FontSize(10).FontWeight(600).TextColor(rp.accent).SingleLine()
+					})
+				}
+				if st.ToneLabel != "" {
+					ui.Row(c).Height(18).PaddingX(6).Radius(4).AlignItems(ui.Center).
+						Background(rp.accent.Alpha(0.12)).MinWidth(0).Shrink(1).Children(func() {
+						rawText(c, st.ToneLabel).FontSize(10.5).FontWeight(600).TextColor(rp.accent).SingleLine().MinWidth(0).Shrink(1)
+					})
+				}
 			}
 		})
 	}
@@ -999,6 +1459,26 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 				a.fqTTSStepChapter(nb.nextID, nb.nextOrder)
 			})
 
+			if isBuiltinFanqie {
+				tb := ui.ButtonBase(c.Key("fq-tts-tone-btn")).Size(28, 28).Radius(7).Center().FocusRing(false).
+					Label(tl("切换音色")).Tooltip(tl("切换音色"))
+				if f.tts.toneMenuOpen {
+					tb.Background(rp.accent.Alpha(0.14))
+				} else if tb.Hovered() {
+					tb.Background(rp.hover)
+				}
+				ic := onOff(f.tts.toneMenuOpen, rp.accent, onOff(tb.Hovered(), rp.strong, rp.text))
+				tb.Children(func() {
+					ui.Icon(c, fqIconVoice).Size(13.5, 13.5).TextColor(ic)
+				})
+				if tb.Clicked() {
+					f.tts.toneMenuOpen = !f.tts.toneMenuOpen
+					if f.tts.toneMenuOpen {
+						a.fqTTSLoadBookTones(f, rd.bookID, false)
+					}
+				}
+			}
+
 			speedText := fqTTSSpeedLabel(a.fqTTSSpeedValue())
 			spd := ui.ButtonBase(c.Key("fq-tts-speed")).Size(54, 26).Radius(13).
 				Center().FocusRing(false).Border(1, rp.hairline).Background(rp.chrome).
@@ -1038,6 +1518,116 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 			rawText(c, st.ErrMsg).FontSize(11).TextColor(fqErrColor).MaxLines(2)
 		}
 	})
+
+	if isBuiltinFanqie && f.tts.toneMenuOpen {
+		a.fqTTSTonePopover(c, f, rd, rp, leftX, barW, winW, stacked)
+	}
+}
+
+func (a *app) fqTTSTonePopover(c *ui.Context, f *fqApp, rd *fqReaderState, rp fqReaderPalette, leftX, barW, winW float32, stacked bool) {
+	st := f.tts.state
+	popW := min(float32(272), max(220, winW-24))
+	popLeft := max(float32(12), leftX+barW-popW)
+	popBottom := onOff(stacked, float32(98), float32(66))
+
+	tones := fq.DefaultAudioTones()
+	if f.tts.tonesBookID == rd.bookID && len(f.tts.tones) > 0 {
+		tones = f.tts.tones
+	}
+	prov := a.fqTTSProviderValue()
+	activeToneID := a.fqTTSFanqieToneIDValue()
+	if st.Active && st.ChapterAudio && st.ToneID > 0 {
+		activeToneID = st.ToneID
+	}
+
+	ui.Column(c.Key("fq-tts-tone-popover")).Absolute().Bottom(popBottom).Left(popLeft).Width(popW).ZIndex(35).
+		Padding(10).Gap(6).Radius(12).Background(rp.popover).Border(1, rp.hairline).
+		Shadow(0, 10, 28, -6, rp.shadow).Children(func() {
+		ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, tl("番茄官方智能朗读")).FontSize(12).FontWeight(600).TextColor(rp.strong).SingleLine()
+			rb := ui.ButtonBase(c.Key("fq-tts-tone-refresh")).Size(24, 24).Radius(6).Center().FocusRing(false).
+				Disabled(f.tts.tonesLoading).Label(tl("刷新官方音色")).Tooltip(tl("刷新官方音色"))
+			if rb.Hovered() && !f.tts.tonesLoading {
+				rb.Background(rp.hover)
+			}
+			rb.Children(func() {
+				ui.Icon(c, fqIconRefresh).Size(12.5, 12.5).TextColor(onOff(f.tts.tonesLoading, rp.faint, rp.muted))
+			})
+			if !f.tts.tonesLoading && rb.Clicked() {
+				a.fqTTSLoadBookTones(f, rd.bookID, true)
+			}
+		})
+
+		if f.tts.tonesLoading {
+			ui.Text(c, tl("正在加载本书可用音色…")).FontSize(11).TextColor(rp.muted).SingleLine()
+		} else if f.tts.tonesErr != "" {
+			ui.Text(c, tl("加载失败，显示默认音色")).FontSize(11).TextColor(fqWarnColor).SingleLine()
+		}
+
+		ui.Scroll(c.Key("fq-tts-tone-list")).MaxHeight(240).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				for _, t := range tones {
+					tone := t
+					selected := prov == tts.ProviderFanqie && activeToneID == tone.ID && !st.UsingFallback
+					name := tone.DisplayName()
+					rowBtn := ui.ButtonBase(c.Key(fmt.Sprintf("fq-tts-tone-%d", tone.ID))).
+						FillWidth().MinHeight(30).Padding(5, 8).Radius(7).
+						AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).FocusRing(false).
+						Label(rawStr(name))
+					if selected {
+						rowBtn.Background(rp.accent.Alpha(0.12))
+					} else if rowBtn.Hovered() {
+						rowBtn.Background(rp.hover)
+					}
+					rowBtn.Children(func() {
+						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+							rawText(c, name).FontSize(12).FontWeight(onOff(selected, 600, 500)).
+								TextColor(onOff(selected, rp.accent, rp.strong)).SingleLine()
+							if tone.Description != "" {
+								rawText(c, tone.Description).FontSize(10.5).TextColor(rp.muted).SingleLine()
+							}
+						})
+						if selected {
+							ui.Icon(c, iconCheck).Size(12.5, 12.5).TextColor(rp.accent).Shrink(0)
+						}
+					})
+					if rowBtn.Clicked() {
+						a.fqTTSSelectFanqieTone(f, tone.ID)
+					}
+				}
+			})
+		})
+
+		ui.Row(c.Key("fq-tts-stream-row")).FillWidth().Padding(2, 6).AlignItems(ui.Center).Children(func() {
+			streamOn := a.fqTTS.fanqieStreamTTS
+			if ui.Checkbox(c.Key("fq-tts-stream-toggle"), &streamOn, tl("逐句流式合成（需登录）")).Changed() {
+				a.fqTTSSetFanqieStreamTTS(f, streamOn)
+			}
+		})
+
+		ui.Box(c).FillWidth().Height(1).Background(rp.hairline)
+
+		sysSelected := prov == tts.ProviderSystem
+		sysBtn := ui.ButtonBase(c.Key("fq-tts-tone-system")).
+			FillWidth().MinHeight(30).Padding(5, 8).Radius(7).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).FocusRing(false).
+			Label(tl("系统离线语音"))
+		if sysSelected {
+			sysBtn.Background(rp.accent.Alpha(0.12))
+		} else if sysBtn.Hovered() {
+			sysBtn.Background(rp.hover)
+		}
+		sysBtn.Children(func() {
+			ui.Text(c, tl("系统离线语音")).FontSize(12).FontWeight(onOff(sysSelected, 600, 500)).
+				TextColor(onOff(sysSelected, rp.accent, rp.strong)).SingleLine()
+			if sysSelected {
+				ui.Icon(c, iconCheck).Size(12.5, 12.5).TextColor(rp.accent).Shrink(0)
+			}
+		})
+		if sysBtn.Clicked() {
+			a.fqTTSSelectSystemProvider(f)
+		}
+	})
 }
 
 // --- Settings UI (设置 → 频道与账号 → 番茄小说 → 听书) ---
@@ -1050,7 +1640,11 @@ func (a *app) fqTTSSettingsDisclosure(
 	prov := a.fqTTSProviderValue()
 	pill := "系统语音"
 	pillOK := true
-	if prov == tts.ProviderOpenAI {
+	switch prov {
+	case tts.ProviderFanqie:
+		pill = "番茄智能朗读"
+		pillOK = true
+	case tts.ProviderOpenAI:
 		if strings.TrimSpace(a.fqTTS.openAIBaseURL) != "" {
 			pill = "自定义 TTS"
 			pillOK = true
@@ -1059,7 +1653,7 @@ func (a *app) fqTTSSettingsDisclosure(
 			pillOK = false
 		}
 	}
-	disclosure("fq-tts", "听书（语音朗读）", "离线系统朗读或 OpenAI 兼容在线 / 本地音色", pill, pillOK, &a.settingsFQTTSOpen, func() {
+	disclosure("fq-tts", "听书（语音朗读）", "番茄官方多角色 AI 朗读、离线系统朗读或 OpenAI 兼容音色", pill, pillOK, &a.settingsFQTTSOpen, func() {
 		a.fqTTSSettingsRows(c, row)
 	})
 }
@@ -1108,7 +1702,7 @@ func (a *app) fqTTSSettingsRows(c *ui.Context, row func(string, string, func()))
 		})
 	}
 
-	row("朗读来源", "默认使用本机离线系统语音；也可切换为自建或第三方 OpenAI 兼容接口", func() {
+	row("朗读来源", "可选番茄官方多角色 AI 智能朗读、本机离线系统语音或 OpenAI 兼容接口", func() {
 		labels := make([]string, len(fqTTSProviderChoices))
 		cur := fqTTSProviderChoices[0].label
 		for i, ch := range fqTTSProviderChoices {
@@ -1127,6 +1721,45 @@ func (a *app) fqTTSSettingsRows(c *ui.Context, row func(string, string, func()))
 			}
 		}
 	})
+
+	if prov == tts.ProviderFanqie {
+		row("官方默认音色", "部分书籍仅开放部分音色，不支持所选音色时会自动匹配该书可用音色", func() {
+			presets := fq.DefaultAudioTones()
+			opts := make([]string, 0, len(presets)+1)
+			ids := make([]int64, 0, len(presets)+1)
+			curID := a.fqTTSFanqieToneIDValue()
+			selected := ""
+			for _, t := range presets {
+				lbl := t.DisplayName()
+				if t.Description != "" {
+					lbl = fmt.Sprintf("%s（%s）", lbl, t.Description)
+				}
+				opts = append(opts, lbl)
+				ids = append(ids, t.ID)
+				if t.ID == curID {
+					selected = lbl
+				}
+			}
+			if selected == "" {
+				selected = fq.AudioToneLabel(presets, curID)
+				opts = append(opts, selected)
+				ids = append(ids, curID)
+			}
+			if trSelect(c.Key("fq-tts-fanqie-tone"), &selected, opts).Width(236).Label(tl("官方默认音色")).Changed() {
+				if idx := slices.Index(opts, selected); idx >= 0 {
+					a.fqTTS.fanqieToneID = ids[idx]
+					a.fqTTSReconfigureIfReady()
+				}
+			}
+		})
+		row("逐句流式合成", "登录番茄账号后按句实时流式合成并支持原生段落对齐；未登录或未开放时自动切回整章朗读", func() {
+			streamOn := a.fqTTS.fanqieStreamTTS
+			if ui.Checkbox(c.Key("fq-tts-fanqie-stream"), &streamOn, tl("优先使用逐句流式合成（需登录）")).Changed() {
+				a.fqTTS.fanqieStreamTTS = streamOn
+				a.fqTTSReconfigureIfReady()
+			}
+		})
+	}
 
 	if prov == tts.ProviderOpenAI {
 		ui.Box(c.Key("fq-tts-privacy-wrap")).Padding(6, 16, 8, 16).Children(func() {
@@ -1324,7 +1957,8 @@ func (a *app) fqTTSSettingsRows(c *ui.Context, row func(string, string, func()))
 
 	ui.Row(c.Key("fq-tts-fallback-row")).Padding(10, 16, 12, 16).AlignItems(ui.Center).Children(func() {
 		fb := a.fqTTSFallbackEnabled()
-		if ui.Checkbox(c.Key("fq-tts-fallback"), &fb, tl("自定义音色失败时自动降级系统语音")).Changed() {
+		fbLabel := onOff(prov == tts.ProviderFanqie, "官方朗读失败时自动降级系统语音", "自定义音色失败时自动降级系统语音")
+		if ui.Checkbox(c.Key("fq-tts-fallback"), &fb, tl(fbLabel)).Changed() {
 			a.fqTTS.fallbackSystemOff = !fb
 			a.fqTTSReconfigureIfReady()
 		}

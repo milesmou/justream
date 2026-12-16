@@ -277,6 +277,7 @@ func (h *hongguoMode) rank(ctx context.Context, q FeedQuery) (FeedPage, error) {
 
 type hgMergedFav struct {
 	entry       hg.WatchEntry
+	shelfIndex  int
 	contentType int
 	inHG        bool
 	inFQ        bool
@@ -393,8 +394,8 @@ func (h *hongguoMode) track(ctx context.Context, filter url.Values) (FeedPage, e
 func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, sourceFilter string) ([]MediaCard, []FilterGroup, error) {
 	local := h.hist.Favorites()
 	records := make(map[string]hgMergedFav, len(local))
-	for _, e := range local {
-		records[e.SeriesID] = hgMergedFav{entry: e, inHG: true}
+	for i, e := range local {
+		records[e.SeriesID] = hgMergedFav{entry: e, inHG: true, shelfIndex: i}
 	}
 	var cloudErr error
 	if signedIn {
@@ -412,11 +413,12 @@ func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, sourceF
 			h.mu.Lock()
 			h.cloudFavs = favSet
 			h.mu.Unlock()
-			for _, f := range cloud {
+			for i, f := range cloud {
 				if f.Series.ID == "" {
 					continue
 				}
 				rec := records[f.Series.ID]
+				rec.shelfIndex = i - len(cloud) // Phone shelf precedes device-only favorites.
 				if !rec.inHG {
 					rec.entry, _ = h.hist.Get(f.Series.ID)
 				}
@@ -440,6 +442,7 @@ func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, sourceF
 		}
 		rec, exists := records[vf.SeriesID]
 		if !exists {
+			rec.shelfIndex = len(local)
 			rec.entry, _ = h.hist.Get(vf.SeriesID)
 		}
 		vfTime := vf.UpdatedAt
@@ -462,6 +465,9 @@ func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, sourceF
 
 	ordered := slices.Collect(maps.Values(records))
 	slices.SortFunc(ordered, func(a, b hgMergedFav) int {
+		if sourceFilter != "fanqie" && a.shelfIndex != b.shelfIndex {
+			return cmp.Compare(a.shelfIndex, b.shelfIndex)
+		}
 		return cmp.Or(b.entry.UpdatedAt.Compare(a.entry.UpdatedAt), strings.Compare(a.entry.SeriesID, b.entry.SeriesID))
 	})
 	hasFQ := slices.ContainsFunc(ordered, func(r hgMergedFav) bool { return r.inFQ })
@@ -885,13 +891,14 @@ func (h *hongguoMode) Detail(ctx context.Context, q DetailQuery) (Detail, error)
 	if !s.PublishAt.IsZero() {
 		d.Year = strconv.Itoa(s.PublishAt.Year())
 	}
-	if e, ok := h.hist.Get(s.ID); ok {
-		if i := slices.IndexFunc(eps, func(ep hg.Episode) bool { return ep.ID == e.EpisodeID }); i >= 0 {
-			d.ResumeEpisodeIndex = i
-		} else if e.EpisodeIndex > 0 && e.EpisodeIndex <= len(eps) {
-			d.ResumeEpisodeIndex = e.EpisodeIndex - 1
-		}
-		d.ResumePositionSec = int(e.Position.Seconds())
+	idx := slices.IndexFunc(eps, func(ep hg.Episode) bool { return ep.ID == hist.EpisodeID })
+	if idx < 0 {
+		idx = hist.EpisodeIndex - 1
+	}
+	if idx >= 0 && idx < len(eps) {
+		d.ResumeEpisodeIndex = idx
+		d.ResumePositionSec = int(hist.ResumePosition(eps[idx]).Seconds())
+		d.Card.Episode, d.Card.ProgressSec = idx+1, d.ResumePositionSec
 	}
 	d.Related, d.SeasonLabel, d.Seasons = h.relatedWorks(ctx, s)
 	return d, nil
@@ -1170,14 +1177,8 @@ func (h *hongguoMode) Play(ctx context.Context, scope *PlayScope, req PlayReques
 		seen[def] = true
 		out.Qualities = append(out.Qualities, Quality{ID: def, Label: def, Active: def == adaptFirst(chosen.Definition, chosen.Quality)})
 	}
-	if e, ok := h.hist.Get(s.ID); ok {
-		epNum := max(ep.Index, idx+1)
-		if pos, ok := e.Positions[ep.ID]; ok {
-			out.ResumePositionSec = int(pos.Seconds())
-		} else if e.EpisodeID == ep.ID || (e.EpisodeID == "" && e.EpisodeIndex == epNum) {
-			out.ResumePositionSec = int(e.Position.Seconds())
-		}
-	}
+	ep.Duration = adaptFirstDur(pb.Duration, ep.Duration)
+	out.ResumePositionSec = int(hist.ResumePosition(ep).Seconds())
 	if idx+1 < len(eps) {
 		next := h.card(s)
 		next.Episode, next.Subtitle = idx+2, out.Episodes[idx+1].Title
@@ -1570,7 +1571,7 @@ func (h *hongguoMode) Recent(ctx context.Context) ([]hub.Item, error) {
 	out := make([]hub.Item, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, hub.Item{
-			Source: hub.Hongguo, ID: e.SeriesID, Episode: e.EpisodeIndex, Title: e.Title,
+			Source: hub.Hongguo, ID: e.SeriesID, Episode: e.EpisodeIndex, TotalEpisodes: e.EpisodeCount, Title: e.Title,
 			Cover: e.CoverURL, Duration: e.Duration, Progress: e.Position, WatchedAt: e.UpdatedAt,
 		})
 	}

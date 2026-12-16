@@ -547,7 +547,8 @@ func TestHongguoTrackShowsSignedInTabsAndAccountItems(t *testing.T) {
 	if len(favorites.Filters) != 1 || !slices.Equal(favorites.Filters[0].Options, wantTabs) {
 		t.Fatalf("track tabs = %+v", favorites.Filters)
 	}
-	if items := favorites.Items; len(items) != 2 || items[0].ID != "s2" || items[1].ID != "s1" || items[1].ProgressSec != 12 {
+	// The shelf returns s1 before s2, even though only s2 has a collection time.
+	if items := favorites.Items; len(items) != 2 || items[0].ID != "s1" || items[1].ID != "s2" || items[0].ProgressSec != 12 {
 		t.Fatalf("favorites = %+v", items)
 	}
 	if items := get("recent").Items; len(items) != 2 || items[0].ID != "s1" || items[0].Episode != 2 || items[0].ProgressSec != 42 || items[1].ID != "s3" {

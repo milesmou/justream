@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +38,6 @@ import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.ModeGroup
 import dev.margbug.mydouyin.tv.ui.ModeIcon
-import dev.margbug.mydouyin.tv.ui.Page
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
@@ -59,17 +57,14 @@ internal fun PhoneModeDeckSheet(
     val tokens = MyDouyinColors.current
     val groups = ModeGroup.visibleGroups(vm.hiddenModes, vm.modes)
 
-    fun pickMode(mode: Mode) {
-        vm.chooseMode(mode)
-        vm.intent(UiIntent.ModeChosen)
-    }
+    // iOS presents the deck at min(78% of the window, 620pt).
+    PhoneBottomSheet(onDismiss = onDismiss, detent = 0.78f) {
+        val sheet = this
+        fun pickMode(mode: Mode) = sheet.dismiss {
+            vm.chooseMode(mode)
+            vm.intent(UiIntent.ModeChosen)
+        }
 
-    PhoneBottomSheet(
-        onDismiss = onDismiss,
-        modifier = Modifier
-            .statusBarsPadding()
-            .padding(top = 32.dp),
-    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -101,7 +96,7 @@ internal fun PhoneModeDeckSheet(
             PhoneIconButton(
                 icon = PhoneIcons.Close,
                 contentDescription = "关闭",
-                onClick = onDismiss,
+                onClick = { sheet.dismiss() },
                 size = 34.dp,
                 iconSize = 16.dp,
                 containerColor = tokens.surfaceElevated,
@@ -117,33 +112,14 @@ internal fun PhoneModeDeckSheet(
                 .padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuickNavCapsule(
-                label = "搜索",
-                icon = PhoneIcons.Search,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    onDismiss()
-                    vm.showPage(Page.SEARCH)
-                },
-            )
-            QuickNavCapsule(
-                label = "片库",
-                icon = PhoneIcons.Library,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    onDismiss()
-                    vm.showPage(Page.HISTORY)
-                },
-            )
-            QuickNavCapsule(
-                label = "设置",
-                icon = PhoneIcons.Settings,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    onDismiss()
-                    vm.showPage(Page.SETTINGS)
-                },
-            )
+            listOf(ShellTab.SEARCH, ShellTab.LIBRARY, ShellTab.SETTINGS).forEach { tab ->
+                QuickNavCapsule(
+                    label = tab.label,
+                    icon = tab.icon,
+                    modifier = Modifier.weight(1f),
+                    onClick = { sheet.dismiss { vm.selectShellTab(tab) } },
+                )
+            }
         }
 
         PhoneHairlineDivider(Modifier)
@@ -166,7 +142,7 @@ internal fun PhoneModeDeckSheet(
                             vm = vm,
                             group = group,
                             modifier = Modifier.weight(1f),
-                            onPick = ::pickMode,
+                            onPick = { pickMode(it) },
                         )
                     }
                     if (rowGroups.size == 1) {
@@ -393,7 +369,7 @@ private fun deckModeStatusText(info: ModeInfo, signedIn: Boolean): String = when
 private fun compactSubModeLabel(mode: Mode, info: ModeInfo): String = when (mode) {
     Mode.BILI -> "B站"
     Mode.RENREN -> "人人"
-    Mode.TVBOX -> "影视"
+    Mode.TVBOX -> "TVBox"
     Mode.DONGPIAN -> "懂片帝"
     Mode.FANQIE -> "番茄"
     Mode.XIMALAYA -> "喜马拉雅"

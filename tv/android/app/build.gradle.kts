@@ -44,8 +44,8 @@ android {
         minSdk = if (api22) 22 else 23
         if (api22) applicationIdSuffix = ".legacy"
         targetSdk = 35
-        versionCode = explicitVersionCode ?: 30
-        versionName = "0.1.25" + if (api22) "-api22" else ""
+        versionCode = explicitVersionCode ?: 31
+        versionName = "0.1.26" + if (api22) "-api22" else ""
         // Package arm64-v8a only.
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -111,6 +111,8 @@ dependencies {
     val lifecycle = if (api22) "2.9.4" else "2.10.0"
     val media3 = if (api22) "1.8.0" else "1.11.1"
     val coil = if (api22) "3.4.0" else "3.6.3"
+    // CameraX 1.5+ needs API 23 (1.7 needs 24); 1.4.2 is the last line for API 21/22.
+    val camerax = if (api22) "1.4.2" else "1.6.2"
 
     implementation(platform("androidx.compose:compose-bom:$composeBom"))
     implementation("androidx.compose.ui:ui")
@@ -125,12 +127,19 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
+    implementation("androidx.media3:media3-session:$media3")
+
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt.coil3:coil-compose:$coil")
     implementation("io.coil-kt.coil3:coil-network-okhttp:$coil")
+    implementation("io.coil-kt.coil3:coil-gif:$coil")
     implementation("com.google.zxing:core:3.5.4")
 
     testImplementation("junit:junit:4.13.2")

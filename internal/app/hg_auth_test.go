@@ -517,6 +517,32 @@ func TestHGSettingsShowsHongguoAccount(t *testing.T) {
 	}
 }
 
+func TestHGTrackKeepsPhoneShelfOrder(t *testing.T) {
+	newest := hg.Series{ID: "7300000000000000101", Title: "手机新收藏"}
+	older := hg.Series{ID: "7300000000000000102", Title: "最近重看"}
+	local := hg.Series{ID: "7300000000000000103", Title: "仅在电脑收藏"}
+	acct := &fakeHGAccount{loggedIn: true, account: hg.Account{BizUserID: "1"}, favs: []hg.CloudFavorite{
+		{Series: newest}, {Series: older, CollectedAt: time.Now().Add(-time.Hour)},
+	}}
+	a, tt := newHGAuthTestApp(t, acct)
+	for _, s := range []hg.Series{older, local} {
+		if _, err := a.hg.hist.ToggleFavorite(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.hg.hist.RecordProgress(older, hg.Episode{ID: "ep", Index: 3}, 12*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	a.hgSelectRoot(hgRootTrack)
+	waitUntil(t, a, tt, "phone shelf", func() bool { return tt.HasText(newest.Title) })
+	first, ok1 := tt.Find(newest.Title)
+	second, ok2 := tt.Find(older.Title)
+	third, ok3 := tt.Find(local.Title)
+	if !ok1 || !ok2 || !ok3 || first.Y >= second.Y || second.Y >= third.Y || !tt.HasText("我的追剧 (3)") {
+		t.Fatalf("phone shelf then local: %q", tt.Texts())
+	}
+}
+
 // Signed in, 追剧 is one page: each tab lists this device's and the
 // account's entries together, a series once, and logging out leaves only
 // this device's.

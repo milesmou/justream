@@ -26,23 +26,12 @@ func (p *Provider) ConnectDanmaku(ctx context.Context, roomID string, onMsg func
 		return errors.New("huya: empty room id")
 	}
 
-	numericRID, err := p.ResolveNumericRID(ctx, cleanID)
-	if err != nil && numericRID == "" {
-		return err
-	}
-	d, err := p.fetchMobileRoom(ctx, numericRID)
+	presenter, err := p.presenterUID(ctx, cleanID)
 	if err != nil {
 		return err
 	}
-	var ayyuid string
-	if d != nil {
-		ayyuid = firstNonEmpty(string(d.LiveData.UID), string(d.ProfileInfo.UID))
-	}
-	if ayyuid == "" || ayyuid == "0" {
-		return ErrMissingAnchorUID
-	}
 
-	joinPayload := EncodeJoin(ayyuid)
+	joinPayload := EncodeJoin(strconv.FormatInt(presenter, 10))
 	hbPayload := EncodeHeartbeat()
 
 	var msgSeq atomic.Uint64

@@ -1151,10 +1151,11 @@ func (a *app) pluginHubOpen(id string, it hub.Item) {
 		return
 	}
 	card := plugin.CatalogCard{
-		ID:        it.ID,
-		Title:     it.Title,
-		PosterURL: it.Cover,
-		Remarks:   it.Author,
+		ID:          it.ID,
+		Title:       it.Title,
+		PosterURL:   it.Cover,
+		ContentKind: it.ContentKind,
+		Remarks:     it.Author,
 	}
 	epID := ""
 	epTok := ""
@@ -1191,6 +1192,18 @@ func (a *app) pluginOpenWorkWithEpisodeID(p *pluginApp, card plugin.CatalogCard,
 	}
 	card.ID = strings.TrimSpace(card.ID)
 	if card.ID == "" && strings.TrimSpace(epToken) == "" {
+		return
+	}
+	if top := p.top(); top != nil && top.kind == pluginPageGallery {
+		a.pluginPopFor(p)
+	}
+	if card.ContentKind == plugin.ContentKindGallery {
+		if a.pluginPlayingFor(p) {
+			a.pluginPopFor(p)
+		}
+		pg := &pluginPage{kind: pluginPageGallery, gallery: &pluginGallery{card: card}}
+		p.push(pg)
+		a.pluginLoadGallery(p, pg)
 		return
 	}
 

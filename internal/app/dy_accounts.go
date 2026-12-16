@@ -93,16 +93,14 @@ func (a *app) enterSession(session string) {
 
 // resetAccount drops what the account in use showed and kept: its profile,
 // lists and follows, the state of its videos, and the lists loaded for it,
-// which load anew for the next.
+// which load anew for the next. The next account opens as a launch does, on
+// the settings' 默认首页 (#836).
 func (a *app) resetAccount() {
 	a.acctGen++
 	a.stopDMWatch()
 	a.signedIn = false
 	if !a.isTikTok() && len(a.pages) > 0 {
-		r := a.pages[0]
-		if a.isMine(r) {
-			r = a.picks
-		}
+		r := a.launchRoot()
 		if a.held != nil {
 			a.release(a.held)
 		}

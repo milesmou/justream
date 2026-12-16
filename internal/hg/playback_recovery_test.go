@@ -101,8 +101,14 @@ func TestResolvePlaybackRecoveryGuards(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 2 {
-				if _, err := c.ResolvePlayback(t.Context(), "7100000000000704"); !errors.Is(err, tc.wantErr) {
+				_, err := c.ResolvePlayback(t.Context(), "7100000000000704")
+				if !errors.Is(err, tc.wantErr) {
 					t.Errorf("ResolvePlayback error = %v, want %v", err, tc.wantErr)
+				}
+				if tc.status == http.StatusBadGateway {
+					if info := ClassifyError(err); info.Kind != ErrKindNetwork || info.CanResetDevice || !info.Retryable {
+						t.Errorf("mixed HTTP 502 and empty responses should suggest retrying: %+v", info)
+					}
 				}
 			}
 			if n := registrations.Load(); n != tc.wantRegistrations {

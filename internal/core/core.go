@@ -95,6 +95,16 @@ type Core struct {
 // playing, the one before (a quick back), and one preloaded.
 const keepSessions = 3
 
+// maxKeepSessions returns the session retention budget for the current OS.
+// The iOS and Android phone apps keep 4 sessions so [prev, current, next1,
+// next2] coexist during 3-slot warm preloading without evicting one another.
+func maxKeepSessions() int {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		return 4
+	}
+	return keepSessions
+}
+
 // maxMultiLiveSessions is how many live sessions a KeepLive play keeps
 // pulling at once: the iOS app's 1+2 and 2x2 live grids.
 const maxMultiLiveSessions = 4
@@ -624,7 +634,7 @@ func (c *Core) addSession(s *PlayScope, keepLive bool) {
 	}
 	c.sessions = append(c.sessions, s)
 	if !grid {
-		for len(c.sessions) > keepSessions {
+		for len(c.sessions) > maxKeepSessions() {
 			i := 0
 			if c.sessions[0].id == c.activeSession {
 				i++

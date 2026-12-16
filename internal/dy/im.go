@@ -801,7 +801,7 @@ func (c *Client) names(chats []Chat) error {
 	users, err := c.imUsers(ids)
 	name := func(u *User) {
 		if got, ok := users[u.ID]; ok {
-			u.Name, u.Avatar = got.Nickname, got.Avatar.first()
+			u.Name, u.Nickname, u.Avatar = got.name(), got.Nickname, got.Avatar.first()
 			u.UID, u.FollowStatus = string(got.UID), got.FollowStatus
 		}
 	}
@@ -921,18 +921,26 @@ func (s *flexID) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// imUser is an account as im/user/info and the share panel's list carry it.
+// imUser is an account as im/user/info and the share panel's list carry it,
+// with the remark the user gave it in Douyin, if any (#830).
 type imUser struct {
 	UID          flexID `json:"uid"`
 	SecUID       string `json:"sec_uid"`
 	Nickname     string
-	Avatar       addr `json:"avatar_thumb"`
-	FollowStatus int  `json:"follow_status"`
-	Blocked      bool `json:"is_block"`
+	Remark       string `json:"remark_name"`
+	Avatar       addr   `json:"avatar_thumb"`
+	FollowStatus int    `json:"follow_status"`
+	Blocked      bool   `json:"is_block"`
+}
+
+// name is what Douyin shows the user for the account: their remark for it,
+// else its nickname.
+func (u imUser) name() string {
+	return cmp.Or(strings.TrimSpace(u.Remark), u.Nickname)
 }
 
 func (u imUser) sharee() Sharee {
-	return Sharee{ID: u.SecUID, UID: string(u.UID), Name: u.Nickname, Avatar: u.Avatar.first()}
+	return Sharee{ID: u.SecUID, UID: string(u.UID), Name: u.name(), Nickname: u.Nickname, Avatar: u.Avatar.first()}
 }
 
 // imUsers asks for the accounts with the given sec_uids, 40 at a time as the

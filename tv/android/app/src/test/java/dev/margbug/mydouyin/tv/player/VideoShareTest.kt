@@ -72,7 +72,10 @@ class VideoShareTest {
     }
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        server.shutdown()
+        ShadowLooper.idleMainLooper()
+    }
 
     private fun session(sessionId: String = "playing", live: Boolean = false, streamType: String = "mp4") = PlaySession(
         sessionId = sessionId, source = Mode.DOUYIN, id = "7300000000000000001", title = "街头/夜景: 合集?",

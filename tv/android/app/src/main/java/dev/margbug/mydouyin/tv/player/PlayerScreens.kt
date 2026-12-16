@@ -195,8 +195,9 @@ import dev.margbug.mydouyin.tv.ui.tvPointerClick
 import dev.margbug.mydouyin.tv.ui.valueOrNull
 import dev.margbug.mydouyin.tv.ui.CompactTouchWidth
 import dev.margbug.mydouyin.tv.ui.phone.PhoneAudioPlayerScreen
-import dev.margbug.mydouyin.tv.ui.phone.PhoneShortActionRail
-import dev.margbug.mydouyin.tv.ui.phone.PhoneShortBottomSheet
+import dev.margbug.mydouyin.tv.ui.phone.PhoneLongPlayerScreen
+import dev.margbug.mydouyin.tv.ui.phone.PhoneShortFeedScreen
+import dev.margbug.mydouyin.tv.ui.phone.ShortStageSlots
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
@@ -222,24 +223,35 @@ internal fun danmakuLanes(heightPx: Float, lineHeightPx: Float, maxLines: Int): 
     return if (maxLines > 0) minOf(fit, maxLines) else fit
 }
 
-/** Canvas danmaku in the top [TvSettings.danmakuArea] of the video; only draw invalidates per frame. */
+/**
+ * Canvas danmaku in the top [TvSettings.danmakuArea] of the video; only draw invalidates per frame.
+ * [baseSp] is the TV's 22 sp unless a phone passes its compact size; [paused] holds the bullets still.
+ */
 @Composable
-fun DanmakuLayer(pb: PlaybackController, settings: TvSettings, live: Boolean, modifier: Modifier = Modifier) {
+fun DanmakuLayer(
+    pb: PlaybackController,
+    settings: TvSettings,
+    live: Boolean,
+    modifier: Modifier = Modifier,
+    baseSp: Float = 22f,
+    paused: Boolean = false,
+) {
     if (!settings.danmakuEnabled) return
     val session = pb.session ?: return
     if (!session.danmaku.supported) return
     var bullets by remember { mutableStateOf(emptyList<Bullet>()) }
     var now by remember { mutableLongStateOf(0L) }
     val measurer = rememberTextMeasurer(cacheSize = 256)
+    val held by rememberUpdatedState(paused && !live)
     LaunchedEffect(session.sessionId, live) {
         while (true) {
             withFrameMillis { }
             val pos = if (live) SystemClock.uptimeMillis() else pb.positionMs()
-            now = pos
-            bullets = pb.danmaku.tick(pos)
+            if (!held) now = pos
+            bullets = pb.danmaku.tick(pos, held)
         }
     }
-    val baseSp = 22f * settings.danmakuFontScale
+    val baseSp = baseSp * settings.danmakuFontScale
     Canvas(modifier.fillMaxWidth().fillMaxHeight(settings.danmakuArea).clipToBounds()) {
         val lineH = baseSp.sp.toPx() * 1.45f
         pb.danmaku.laneCount = danmakuLanes(size.height, lineH, settings.danmakuLines)
@@ -263,29 +275,43 @@ fun DanmakuLayer(pb: PlaybackController, settings: TvSettings, live: Boolean, mo
     }
 }
 
-/** Current subtitle lines, bilingual when the setting allows. */
+/**
+ * The current caption, its translation under it when the setting allows. TV draws shadowed text at
+ * 24/18 sp; a phone passes compact sizes and [pillBackdrop] for a dark pill behind each line.
+ */
 @Composable
-fun SubtitleLayer(pb: PlaybackController, settings: TvSettings, modifier: Modifier = Modifier) {
+fun SubtitleLayer(
+    pb: PlaybackController,
+    settings: TvSettings,
+    modifier: Modifier = Modifier,
+    primarySp: Float = 24f,
+    secondarySp: Float = 18f,
+    pillBackdrop: Boolean = false,
+) {
     val cues = pb.cues ?: return
     if (!settings.subtitlesEnabled) return
-    var lines by remember { mutableStateOf(emptyList<String>()) }
+    var cue by remember { mutableStateOf<SubtitleDisplayCue?>(null) }
     LaunchedEffect(cues, settings.subtitlesBilingual) {
         while (true) {
-            lines = cues.linesAt(pb.positionMs(), settings.subtitlesBilingual)
+            cue = cues.displayAt(pb.positionMs(), settings.subtitlesBilingual)
             delay(100)
         }
     }
-    if (lines.isEmpty()) return
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        lines.forEachIndexed { i, line ->
+    val shown = cue ?: return
+    val backdrop = if (pillBackdrop) {
+        Modifier.background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp)
+    } else Modifier
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (pillBackdrop) 3.dp else 0.dp)) {
+        listOfNotNull(shown.primary to true, shown.secondary?.let { it to false }).forEach { (line, primary) ->
             Text(
                 line,
+                modifier = backdrop,
                 textAlign = TextAlign.Center,
                 style = TextStyle(
-                    fontSize = (if (i == 0) 24f else 18f).times(settings.subtitleFontScale).sp,
-                    color = if (i == 0) Color.White else Color(0xFFE5E5EA),
+                    fontSize = (if (primary) primarySp else secondarySp).times(settings.subtitleFontScale).sp,
+                    color = if (primary) Color.White else Color(0xFFE5E5EA),
                     fontWeight = FontWeight.Medium,
-                    shadow = Shadow(Color.Black, Offset(2f, 2f), 4f),
+                    shadow = if (pillBackdrop) null else Shadow(Color.Black, Offset(2f, 2f), 4f),
                 ),
             )
         }
@@ -349,7 +375,7 @@ private fun rememberChromeVisible(vm: AppViewModel, pinned: Boolean): Boolean {
 }
 
 @Composable
-private fun Modifier.playerWheel(vm: AppViewModel, blocked: () -> Boolean): Modifier {
+internal fun Modifier.playerWheel(vm: AppViewModel, blocked: () -> Boolean): Modifier {
     val isBlocked by rememberUpdatedState(blocked)
     // Keep the cooldown across session changes caused by the wheel itself.
     return pointerInput(vm) {
@@ -517,84 +543,15 @@ private fun TouchLongPlayer(vm: AppViewModel, state: RemoteState.LongPlayer) {
         PhoneAudioPlayerScreen(vm, session)
         return
     }
+    // A Ximalaya album still resolving keeps its audio stage rather than flashing the video player.
     val audio = audioStageInfo(session, vm.playOrigin, vm.sessionCoverUrl(session), pb.isPlaying, pb.buffering)
-    val phase = state.phase
-    val showPanel = phase == LongPhase.BottomDrawer || phase == LongPhase.ChannelList
-    var chrome by rememberSaveable { mutableStateOf(true) }
-    var activeTab by rememberSaveable { mutableStateOf<DrawerTab?>(null) }
-    var lock by rememberSaveable { mutableStateOf(TouchLock.OPEN) }
-    val seekPreview = remember { mutableStateOf<Long?>(null) }
-    Box(Modifier.fillMaxSize().background(Color.Black).playerWheel(vm) { lock.locked || seekPreview.value != null }) {
-        if (audio == null) {
-            TouchPlayerSurface(pb, Modifier.matchParentSize())
-        } else {
+    if (session == null && audio != null) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
             AudioPlayerStage(audio, vm.settings.oledPureBlack, Modifier.matchParentSize())
         }
-        DanmakuLayer(
-            pb, vm.settings, state.live,
-            Modifier.align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
-        )
-        SubtitleLayer(
-            pb, vm.settings,
-            Modifier.align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(bottom = if (showPanel) 180.dp else if (chrome) 132.dp else 16.dp, start = 16.dp, end = 16.dp),
-        )
-        if (!showPanel && vm.remote is RemoteState.LongPlayer && !lock.locked) {
-            TouchStageGestures(
-                pb, shortFeed = false, live = state.live, tapToPause = vm.settings.tapToPause,
-                onTap = { chrome = !chrome },
-                onStep = { step -> vm.onKey(KeyInput(if (step > 0) RemoteKey.DOWN else RemoteKey.UP)) },
-            )
-        }
-        if (session == null) {
-            if (audio == null) StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
-            if (phase == LongPhase.BottomDrawer) {
-                LoadingPlayerDrawer(vm, Modifier.align(Alignment.BottomCenter))
-            }
-        } else {
-            if (pb.buffering && audio == null) Text("缓冲中…", color = TvColors.textDim, modifier = Modifier.align(Alignment.Center))
-            pb.error?.let {
-                if (state.live && audio == null) {
-                    LiveErrorOverlay(
-                        message = it,
-                        isTv = false,
-                        onRetry = vm::reconnectLive,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                } else {
-                    val errMod = if (audio != null) {
-                        Modifier.align(Alignment.BottomCenter)
-                            .safeDrawingPadding()
-                            .padding(bottom = if (showPanel || chrome) 148.dp else 28.dp)
-                            .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    } else {
-                        Modifier.align(Alignment.Center).padding(top = 60.dp)
-                    }
-                    Text(it, color = TvColors.danger, modifier = errMod)
-                }
-            }
-            when (phase) {
-                LongPhase.BottomDrawer -> {
-                    Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { vm.intent(UiIntent.PickedFromList) } })
-                    BottomDrawer(vm, session, Modifier.align(Alignment.BottomCenter), activeTab)
-                }
-                LongPhase.ChannelList -> ChannelList(vm, Modifier.align(Alignment.CenterStart))
-                else -> if (chrome && !lock.locked) TouchLongControls(vm, session, seekPreview, Modifier.align(Alignment.BottomCenter)) { tab ->
-                    activeTab = tab
-                    vm.onKey(KeyInput(RemoteKey.MENU))
-                }
-            }
-        }
-        TouchPlayerHeader(pb, (session?.title ?: audio?.albumTitle).orEmpty(), (chrome || showPanel || session == null) && !lock.locked,
-            Modifier.align(Alignment.TopCenter), orientationPref = vm.touchOrientation) { vm.onKey(KeyInput(RemoteKey.BACK)) }
-        TouchLockLayer(lock, controlsShown = chrome && !showPanel && session != null) { next ->
-            if (next.locked != lock.locked) chrome = !next.locked
-            lock = next
-        }
+        return
     }
+    PhoneLongPlayerScreen(vm, state)
 }
 
 internal data class AudioStageInfo(
@@ -847,49 +804,6 @@ private fun XimalayaArtworkFallback(modifier: Modifier = Modifier) {
         drawLine(Color(0xEBFFFFFF), Offset(cx - barGap, cy + unit * 0.03f), Offset(cx - barGap, cy + unit * 0.14f), barStroke, StrokeCap.Round)
         drawLine(Color.White, Offset(cx, cy - unit * 0.03f), Offset(cx, cy + unit * 0.20f), barStroke, StrokeCap.Round)
         drawLine(Color(0xEBFFFFFF), Offset(cx + barGap, cy + unit * 0.03f), Offset(cx + barGap, cy + unit * 0.14f), barStroke, StrokeCap.Round)
-    }
-}
-
-@Composable
-private fun TouchLongControls(vm: AppViewModel, s: PlaySession, seekPreview: MutableState<Long?>, modifier: Modifier, openTab: (DrawerTab) -> Unit) {
-    val pb = vm.playback
-    Column(
-        modifier.fillMaxWidth().background(BottomScrim)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (!s.isLive) {
-            TouchSeekBar(rememberPlaybackPosition(pb, s.sessionId), pb.durationMs(), seekPreview, s.chapters, pb::seekTo)
-        } else {
-            Text("● 直播中", color = TvColors.danger, style = MaterialTheme.typography.titleSmall)
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { PillButton(if (pb.isPlaying) "暂停" else "播放", pb::togglePlayPause, Modifier.heightIn(min = 48.dp)) }
-            if (s.isLive && vm.liveList != null) {
-                item { PillButton("频道列表", { vm.onKey(KeyInput(RemoteKey.LEFT)) }, Modifier.heightIn(min = 48.dp)) }
-            }
-            items(drawerTabs(s, touch = true)) { tab ->
-                val tabLabel = tab.labelFor(s.source)
-                val text = when (tab) {
-                    DrawerTab.ROUTES -> s.routes.firstOrNull { it.active }?.let { "$tabLabel ${it.name}" } ?: tabLabel
-                    DrawerTab.COLLECTION -> drawerEpisodes(s, tab).let { if (it.current >= 0) "$tabLabel ${it.current + 1}/${it.episodes.size}" else tabLabel }
-                    DrawerTab.QUALITY -> s.qualities.firstOrNull { it.active }?.let { "$tabLabel ${it.label}" } ?: tabLabel
-                    DrawerTab.AUDIO_QUALITY -> s.audioQualities.firstOrNull { it.active }?.let { "$tabLabel ${it.label}" } ?: tabLabel
-                    DrawerTab.AUDIO_TRACK -> s.audioTracks.firstOrNull { it.active }?.let { "$tabLabel ${it.label}" } ?: tabLabel
-                    DrawerTab.SPEED -> "倍速 ${speedText(pb.speed)}"
-                    DrawerTab.COMMENTS -> commentTabLabel(s.actions.commentCount)
-                    DrawerTab.SLEEP -> sleepTimerButtonLabel(vm.sleepTimer.state)
-                    else -> tabLabel
-                }
-                PillButton(
-                    text,
-                    { openTab(tab) },
-                    Modifier.heightIn(min = 48.dp),
-                    selected = tab == DrawerTab.SLEEP && vm.sleepTimer.state.isActive,
-                )
-            }
-        }
     }
 }
 
@@ -1435,7 +1349,19 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 (vm.remote as? RemoteState.ShortFeed)?.phase == ShortPhase.FEED_PLAYING
         },
     ) {
-        if (tv) TvShortFeed(vm, state) else TouchShortFeed(vm, state)
+        if (tv) {
+            TvShortFeed(vm, state)
+        } else {
+            PhoneShortFeedScreen(
+                vm, state,
+                ShortStageSlots(
+                    stage = { coverUrl, modifier, raised, layout ->
+                        ShortVideoStage(vm, coverUrl, modifier, raisedSubtitles = raised, touchLayout = layout)
+                    },
+                    wheel = { blocked -> Modifier.playerWheel(vm, blocked) },
+                ),
+            )
+        }
     }
 }
 
@@ -1585,273 +1511,6 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
         if (!overlayBlocking && state.phase == ShortPhase.FEED_PLAYING) {
             withFrameNanos { }
             runCatching { root.requestFocus() }
-        }
-    }
-}
-
-@Composable
-private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
-    val pb = vm.playback
-    val session = pb.session
-    val card = vm.playbackQueue?.current
-    val coverUrl = card?.let { LocalCoverUrl.current(it) } ?: session?.cover.orEmpty()
-    val drawer = state.phase == ShortPhase.SIDE_DRAWER && session != null
-    val options = state.phase == ShortPhase.OPTIONS && session != null
-    var chrome by rememberSaveable { mutableStateOf(true) }
-    var clean by rememberSaveable { mutableStateOf(false) }
-    var lock by rememberSaveable { mutableStateOf(TouchLock.OPEN) }
-    val showControls = !lock.locked && !drawer && !options && (chrome || state.phase == ShortPhase.ACTION_DOCK)
-    val canShowProgress = session != null && !session.isLive
-    val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, showControls) else PlaybackProgress(0L, 0L)
-    val positionMs = progress.positionMs
-    val durationMs = progress.durationMs
-    val hasProgress = canShowProgress && durationMs > 0L
-    fun seekToPosition(targetMs: Long) {
-        pb.seekTo(targetMs)
-    }
-    val seekPreview = remember(durationMs) { mutableStateOf<Long?>(null) }
-    val slideScope = rememberCoroutineScope()
-    val slide = remember(vm) {
-        ShortSlide(slideScope, { vm.playbackQueue }) { dir ->
-            (vm.playback.session?.episodes?.size ?: 0) <= 1 &&
-                vm.playbackQueue?.let { it.cards.getOrNull(it.index + dir) } != null
-        }
-    }
-    LaunchedEffect(vm.playbackQueue?.index, card) { slide.follow() }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).playerWheel(vm) { lock.locked || seekPreview.value != null }) {
-        val portrait = maxHeight >= maxWidth
-        slide.height = constraints.maxHeight.toFloat()
-        val density = LocalDensity.current
-        val topSafeInset = with(density) {
-            WindowInsets.statusBars.union(WindowInsets.displayCutout).getTop(this).toDp()
-        }
-        val touchLayout = resolveTouchStageLayout(
-            mode = vm.settings.shortVideoScale,
-            stageWidth = maxWidth,
-            stageHeight = maxHeight,
-            videoAspect = pb.videoAspect,
-            topSafeInset = topSafeInset,
-        )
-        if (!portrait && !touchLayout.fillsParent && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
-            Cover(coverUrl, Modifier.matchParentSize().blur(48.dp), alpha = 0.32f)
-            Box(Modifier.matchParentSize().background(Color(0x66000000)))
-        }
-        if (slide.moving) {
-            val queue = vm.playbackQueue
-            for (side in listOf(-1, 1)) {
-                val neighbor = queue?.cards?.getOrNull(queue.index + side) ?: continue
-                Box(
-                    Modifier.matchParentSize()
-                        .offset { IntOffset(0, (slide.offset + side * slide.height).roundToInt()) }
-                        .testTag(SHORT_SLIDE_NEIGHBOR_TAG)
-                        .background(Color.Black),
-                ) {
-                    Cover(LocalCoverUrl.current(neighbor), Modifier.fillMaxSize(), contentScale = touchLayout.coverScale)
-                }
-            }
-        }
-        ShortVideoStage(
-            vm, coverUrl,
-            Modifier.matchParentSize().offset { IntOffset(0, slide.offset.roundToInt()) },
-            raisedSubtitles = showControls, touchLayout = touchLayout,
-        )
-        if (state.phase == ShortPhase.FEED_PLAYING && vm.remote is RemoteState.ShortFeed && !lock.locked) {
-            // Keep hold-to-boost. Releasing a hold in the middle opens the menu, the edges only boost.
-            val menu = if (session?.isDouyinShortVideo == true) Modifier.pointerInput(session.sessionId) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                    if (down.position.x !in size.width / 3f..size.width * 2f / 3f) return@awaitEachGesture
-                    val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
-                    if (pb.boosted && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
-                        vm.intent(UiIntent.OpenModal(ModalKind.CONTEXT_MENU))
-                    }
-                }
-            } else Modifier
-            Box(Modifier.matchParentSize().then(menu)) {
-                TouchStageGestures(
-                    pb, shortFeed = true, live = session?.isLive == true, tapToPause = vm.settings.tapToPause,
-                    onTap = { chrome = !chrome },
-                    onStep = { step -> vm.onKey(KeyInput(if (step > 0) RemoteKey.DOWN else RemoteKey.UP)) },
-                    onSeek = ::seekToPosition,
-                    slide = slide,
-                )
-            }
-        }
-        val compactPhoneShort = portrait && maxWidth < CompactTouchWidth
-        if (drawer) {
-            if (compactPhoneShort) {
-                val sheetTitle = when {
-                    vm.shortDrawerTab == ShortDrawerTab.COMMENTS -> "评论"
-                    vm.shortDrawerTab == ShortDrawerTab.RELATED -> "相关推荐"
-                    session.episodes.size > 1 -> "选集"
-                    else -> "合集与评论"
-                }
-                PhoneShortBottomSheet(
-                    title = sheetTitle,
-                    onDismiss = { vm.intent(UiIntent.PickedFromList) },
-                ) {
-                    Box(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-                        SideDrawer(vm, session)
-                    }
-                }
-            } else {
-                Box(Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(start = 12.dp, end = 12.dp, top = 64.dp, bottom = 12.dp).widthIn(max = 360.dp)) {
-                    SideDrawer(vm, session)
-                }
-            }
-        } else if (options) {
-            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { vm.intent(UiIntent.PickedFromList) } })
-            PlaybackOptionsPanel(
-                vm, session,
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(12.dp),
-            )
-        } else if (showControls) {
-            if (compactPhoneShort && session != null && !clean) {
-                PhoneShortActionRail(
-                    vm = vm,
-                    session = session,
-                    clean = clean,
-                    onToggleClean = {
-                        clean = !clean
-                        chrome = !clean
-                        if (state.phase == ShortPhase.ACTION_DOCK) vm.intent(UiIntent.PickedFromList)
-                    },
-                    onOpenComments = { vm.openShortDrawer(ShortDrawerTab.COMMENTS) },
-                    onOpenEpisodes = { vm.openShortDrawer(ShortDrawerTab.EPISODES) },
-                    onOpenOptions = { vm.intent(UiIntent.OpenPlaybackOptions) },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                        .padding(end = 10.dp, bottom = 78.dp),
-                )
-            }
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(BottomScrim)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(
-                        start = 16.dp,
-                        end = if (compactPhoneShort && session != null && !clean) 82.dp else 16.dp,
-                        top = 28.dp,
-                        bottom = 12.dp,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val canOpenCreator = canOpenCreatorPage(session, card)
-                val avatarUrl = authorAvatarForPlayer(vm, session, card)
-                if (!clean) ShortInfo(
-                    session,
-                    card?.author.orEmpty(),
-                    card?.title.orEmpty(),
-                    avatarUrl = avatarUrl,
-                    onOpenCreator = if (canOpenCreator) vm::openCurrentPlayerCreator else null,
-                    onFollowToggle = { vm.interact(InteractAction.FOLLOW) },
-                )
-                if (!clean && session != null && session.description.isNotBlank()) {
-                    var introOpen by rememberSaveable(session.sessionId) { mutableStateOf(false) }
-                    if (introOpen) {
-                        VideoDescription(
-                            session.description,
-                            Modifier.fillMaxWidth().heightIn(max = 240.dp)
-                                .background(Color(0x99000000), RoundedCornerShape(12.dp)).padding(start = 12.dp, bottom = 10.dp),
-                            onCollapse = { introOpen = false },
-                        )
-                    } else {
-                        Text(
-                            "简介 ▾",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xD9FFFFFF),
-                            modifier = Modifier.clip(CircleShape).background(Color(0x55000000))
-                                .clickable { introOpen = true }.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-                if (compactPhoneShort && session != null && !clean) {
-                    val optionsLabel = playbackOptionsText(session, pb.speed, vm.settings.shortVideoScale)
-                    if (optionsLabel != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = optionsLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xD9FFFFFF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0x55000000))
-                                    .border(1.dp, Color(0x28FFFFFF), CircleShape)
-                                    .clickable { vm.intent(UiIntent.OpenPlaybackOptions) }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                }
-                if (hasProgress) {
-                    TouchShortSeekBar(positionMs, durationMs, seekPreview, ::seekToPosition)
-                }
-                if (!compactPhoneShort) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { PillButton(if (pb.isPlaying) "暂停" else "播放", pb::togglePlayPause, Modifier.heightIn(min = 48.dp)) }
-                    if (session != null) {
-                        item {
-                            val label = when {
-                                session.episodes.size > 1 -> "选集"
-                                session.douyinMix() != null -> "合集 / 评论"
-                                session.source == Mode.TIKTOK && pb.cues != null -> "双语文案"
-                                else -> "评论"
-                            }
-                            PillButton(label, {
-                                vm.openShortDrawer(if (session.episodes.size > 1) ShortDrawerTab.EPISODES else ShortDrawerTab.COMMENTS)
-                            }, Modifier.heightIn(min = 48.dp))
-                        }
-                    }
-                    val relatedCount = vm.shortDetail?.valueOrNull?.related?.size ?: 0
-                    items(
-                        shortFeedButtons(
-                            session = session,
-                            clean = clean,
-                            speed = pb.speed,
-                            relatedCount = relatedCount,
-                            sleepState = vm.sleepTimer.state,
-                            canOpenCreator = canOpenCreator,
-                            videoScale = vm.settings.shortVideoScale,
-                            touch = true,
-                            download = vm.videoDownload,
-                        ),
-                    ) { button ->
-                        PillButton(
-                            button.text,
-                            {
-                                vm.pressDock(button.action) {
-                                    clean = !clean
-                                    chrome = !clean
-                                    if (state.phase == ShortPhase.ACTION_DOCK) vm.intent(UiIntent.PickedFromList)
-                                }
-                            },
-                            Modifier.heightIn(min = 48.dp),
-                            leading = button.icon,
-                            selected = button.selected,
-                        )
-                    }
-                }
-            }
-        } else if (hasProgress && !clean) {
-            AmbientProgressBar(
-                positionMs = positionMs,
-                durationMs = durationMs,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
-            )
-        }
-        TouchPlayerHeader(
-            pb, "", (showControls || drawer || options || session == null) && !lock.locked,
-            Modifier.align(Alignment.TopCenter),
-            autoLandscape = session?.isDouyinShortVideo != true,
-            orientationPref = vm.touchOrientation,
-        ) { vm.onKey(KeyInput(RemoteKey.BACK)) }
-        TouchLockLayer(lock, controlsShown = showControls && session != null) { next ->
-            if (next.locked != lock.locked) chrome = !next.locked
-            lock = next
         }
     }
 }

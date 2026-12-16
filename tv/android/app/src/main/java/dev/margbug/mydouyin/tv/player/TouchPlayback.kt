@@ -217,15 +217,17 @@ internal fun touchPlayerOrientation(
     else -> original
 }
 
+/**
+ * Drives the activity's orientation while a touch player shows and gives the user's base back when
+ * it leaves. With [autoLandscape] a landscape video turns the phone on entry (the short feed); the
+ * phone long player passes false, opening in portrait and turning only for its fullscreen button
+ * ([PlaybackController.manualLandscape]).
+ */
 @Composable
-internal fun TouchPlayerHeader(
+internal fun TouchPlayerOrientation(
     pb: PlaybackController,
-    title: String,
-    visible: Boolean,
-    modifier: Modifier,
-    autoLandscape: Boolean = true,
-    orientationPref: TouchScreenOrientation = TouchScreenOrientation.AUTO,
-    onBack: () -> Unit,
+    autoLandscape: Boolean,
+    orientationPref: TouchScreenOrientation,
 ) {
     val activity = LocalActivity.current
     val config = LocalConfiguration.current
@@ -255,6 +257,21 @@ internal fun TouchPlayerHeader(
             activity.requestedOrientation = target
         }
     }
+}
+
+@Composable
+internal fun TouchPlayerHeader(
+    pb: PlaybackController,
+    title: String,
+    visible: Boolean,
+    modifier: Modifier,
+    autoLandscape: Boolean = true,
+    orientationPref: TouchScreenOrientation = TouchScreenOrientation.AUTO,
+    onBack: () -> Unit,
+) {
+    val activity = LocalActivity.current
+    val config = LocalConfiguration.current
+    TouchPlayerOrientation(pb, autoLandscape, orientationPref)
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (!visible) {
         if (shouldShowTouchStatusBarScrim(landscape)) {
@@ -347,40 +364,6 @@ internal fun DrawScope.drawChapterMarks(chapters: List<Chapter>, durationMs: Lon
         val half = 4.dp.toPx()
         drawLine(Color.White, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx())
     }
-}
-
-@Composable
-internal fun TouchSeekBar(positionMs: Long, durationMs: Long, preview: MutableState<Long?>, chapters: List<Chapter>, onSeek: (Long) -> Unit) {
-    var previewMs by preview
-    val displayMs = previewMs ?: positionMs
-    val fraction = (displayMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val accent = LocalAccent.current
-    Canvas(
-        Modifier.fillMaxWidth().height(48.dp)
-            .semantics {
-                contentDescription = "播放进度"
-                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                if (durationMs > 0) setProgress {
-                    onSeek(touchSeekPosition(it, durationMs))
-                    true
-                }
-            }
-            .seekBarInput(durationMs, 8.dp, { previewMs = it }, onSeek),
-    ) {
-        val inset = 8.dp.toPx()
-        val start = Offset(inset, center.y)
-        val end = Offset(size.width - inset, center.y)
-        val thumb = Offset(inset + (end.x - inset) * fraction, center.y)
-        drawLine(Color(0x66FFFFFF), start, end, 4.dp.toPx(), StrokeCap.Round)
-        drawLine(accent, start, thumb, 4.dp.toPx(), StrokeCap.Round)
-        drawChapterMarks(chapters, durationMs, inset)
-        drawCircle(accent, 7.dp.toPx(), thumb)
-    }
-    val chapter = chapters.getOrNull(chapters.activeChapterIndex(displayMs))
-    Text(
-        "${formatTime(displayMs / 1000)} / ${formatTime(durationMs / 1000)}" + (chapter?.let { " · ${it.title}" } ?: ""),
-        style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
 }
 
 /** Compact single-row seek bar + inline timestamp for the mobile short-feed controls. */

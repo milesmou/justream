@@ -5,10 +5,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
@@ -147,6 +152,7 @@ class SleepTimerUiTest {
         }
         composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
         composeRule.waitForIdle()
+        composeRule.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("定时关闭"))
 
         composeRule.onNodeWithText("定时关闭").assertExists()
         composeRule.onNodeWithText("已关闭").assertExists()
@@ -198,15 +204,19 @@ class SleepTimerUiTest {
         }
         composeRule.waitForIdle()
 
-        // Tablet short-drama overlay exposes 定时 pill.
-        composeRule.onNodeWithText("定时").performClick()
+        // The share / more sheet carries the sleep timer.
+        composeRule.onNodeWithContentDescription("分享和更多").performClick()
+        composeRule.onNodeWithText("定时关闭").performClick()
         composeRule.waitForIdle()
         assertEquals(ModalKind.SLEEP_TIMER, (vm.remote as? RemoteState.Modal)?.kind)
 
         composeRule.onNodeWithText("播完本集").performClick()
         composeRule.waitForIdle()
         assertEquals(SleepTimerState.EndOfEpisode, vm.sleepTimer.state)
+        composeRule.onNodeWithContentDescription("分享和更多").performClick()
         composeRule.onNodeWithText("定时 · 播完本集").assertExists()
+        composeRule.runOnIdle { vm.intent(UiIntent.PickedFromList) }
+        composeRule.waitForIdle()
 
         // Episode ends: sleep timer intercepts auto-next (zero /api/v1/play calls for ep2) and pauses.
         val beforeCalls = playRequests.get()
@@ -255,12 +265,11 @@ class SleepTimerUiTest {
         }
         composeRule.waitForIdle()
 
-        // TouchLongControls exposes 定时 pill -> opens BottomDrawer on 定时 tab.
-        composeRule.onNodeWithText("定时").performClick()
+        // The phone long player keeps the sleep timer in its ⋯ sheet.
+        composeRule.onNodeWithContentDescription("更多").performClick()
         composeRule.waitForIdle()
-        assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
 
-        composeRule.onNodeWithText("15 分钟").performClick()
+        composeRule.onNodeWithText("15 分钟").performScrollTo().performClick()
         composeRule.runOnIdle { sleepScope.testScheduler.runCurrent() }
         composeRule.waitForIdle()
         assertEquals(SleepTimerPreset.MIN_15, vm.sleepTimer.state.activePreset)

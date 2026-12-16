@@ -50,6 +50,7 @@ import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.BuildConfig
 import dev.margbug.mydouyin.tv.core.DiagnosticsSnapshot
 import dev.margbug.mydouyin.tv.core.Mode
+import dev.margbug.mydouyin.tv.ui.phone.PhoneDiagnosticsSheet
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
 import java.net.URLEncoder
@@ -148,6 +149,26 @@ private fun copyDiagnosticsToClipboard(context: Context, text: String): Boolean 
     clipboard.setPrimaryClip(ClipData.newPlainText("诊断信息", text))
 }.isSuccess
 
+/** Copies the report and opens a prefilled GitHub bug issue (touch only: a TV has no browser to hand it to). */
+private fun openFeedbackIssue(context: Context, mode: Mode, report: String) {
+    copyDiagnosticsToClipboard(context, report)
+    val issueUrl = buildAndroidFeedbackIssueUrl(
+        versionName = BuildConfig.VERSION_NAME,
+        isTv = false,
+        osDetail = androidBugOsDetail(),
+        mode = mode,
+        report = report,
+    )
+    val opened = runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(issueUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+    Toast.makeText(
+        context,
+        if (opened) "已打开问题反馈页，完整诊断信息也已复制" else "已复制诊断信息，但未找到可用浏览器",
+        Toast.LENGTH_SHORT,
+    ).show()
+}
+
 @Composable
 internal fun DiagnosticsDialog(vm: AppViewModel) {
     if (!vm.diagnosticsOpen) return
@@ -172,6 +193,26 @@ internal fun DiagnosticsDialog(vm: AppViewModel) {
         )
     }
 
+    if (!isTv) {
+        return PhoneDiagnosticsSheet(
+            report = report,
+            summary = listOf(
+                "版本" to BuildConfig.VERSION_NAME,
+                "设备" to androidBugOsDetail(),
+                "模式" to androidBugModeLabel(vm.mode),
+            ),
+            onCopy = {
+                val copied = copyDiagnosticsToClipboard(context, report)
+                Toast.makeText(context, if (copied) "已复制诊断信息" else "无法访问剪贴板", Toast.LENGTH_SHORT).show()
+            },
+            onFeedback = { openFeedbackIssue(context, vm.mode, report) },
+            onRefresh = {
+                revision++
+                vm.refreshRemoteUrl()
+            },
+            onDismiss = vm::closeDiagnostics,
+        )
+    }
     Dialog(onDismissRequest = vm::closeDiagnostics, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val focus = remember { FocusRequester() }
         val scroll = rememberScrollState()
@@ -255,28 +296,6 @@ internal fun DiagnosticsDialog(vm: AppViewModel) {
                     val copied = copyDiagnosticsToClipboard(context, report)
                     Toast.makeText(context, if (copied) "已复制诊断信息" else "无法访问剪贴板", Toast.LENGTH_SHORT).show()
                 }, Modifier.focusRequester(focus))
-                if (!isTv) {
-                    PillButton("一键反馈", {
-                        copyDiagnosticsToClipboard(context, report)
-                        val issueUrl = buildAndroidFeedbackIssueUrl(
-                            versionName = BuildConfig.VERSION_NAME,
-                            isTv = false,
-                            osDetail = androidBugOsDetail(),
-                            mode = vm.mode,
-                            report = report,
-                        )
-                        val opened = runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(issueUrl))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                        }.isSuccess
-                        Toast.makeText(
-                            context,
-                            if (opened) "已打开问题反馈页，完整诊断信息也已复制" else "已复制诊断信息，但未找到可用浏览器",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    })
-                }
                 PillButton("刷新", {
                     revision++
                     vm.refreshRemoteUrl()

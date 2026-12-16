@@ -33,7 +33,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.CoreJson
-import dev.margbug.mydouyin.tv.core.DESKTOP_CHROME_USER_AGENT
 import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.configureReverseWebView
 import dev.margbug.mydouyin.tv.core.verifyProbePassed
@@ -82,7 +81,7 @@ fun VerifyDialog(vm: AppViewModel) {
                         view?.apply {
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             configureReverseWebView(this)
-                            settings.userAgentString = DESKTOP_CHROME_USER_AGENT
+                            settings.userAgentString = WebLoginSite.DOUYIN.desktopUserAgent(settings.userAgentString)
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             webChromeClient = WebChromeClient()

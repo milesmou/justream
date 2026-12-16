@@ -328,10 +328,10 @@ func TestLiveQualityMenuAndSwitch(t *testing.T) {
 	if a.liveQuality != "超清" || s.vp == nil {
 		t.Fatalf("VOD setQuality affected live slot: liveQuality=%q vp=%v", a.liveQuality, s.vp)
 	}
-	// If the current room lacks the chosen liveQuality, the chip shows 智能 while preserving a.liveQuality.
-	s.v.Qualities = []dy.Quality{{Name: "高清", URL: "https://cdn.test/sd.m3u8"}}
+	s.v.Live.Streams = s.v.Live.Streams[3:]
+	s.v.Qualities = s.v.Qualities[3:]
 	tt.Frame()
-	if err := tt.Click("清晰度：智能"); err != nil || a.liveQuality != "超清" {
+	if err := tt.Click("清晰度：高清"); err != nil || a.liveQuality != "超清" {
 		t.Fatalf("fallback chip: err=%v liveQuality=%q", err, a.liveQuality)
 	}
 }
