@@ -208,10 +208,8 @@ class DouyinPicksUiTest {
             CompositionLocalProvider(LocalIsTv provides !phone, LocalCompactTouch provides phone) { SettingsPane(vm) }
         }
         fun click(label: String) {
-            // On phones all rows in this card share a single LazyColumn item.
-            if (!phone || label == "精选分类管理") {
-                composeRule.onAllNodes(hasScrollToIndexAction())[if (phone) 0 else 1].performScrollToNode(hasText(label))
-            }
+            // Both layouts have a category row followed by the settings list.
+            composeRule.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText(label))
             composeRule.onNodeWithText(label).performScrollTo().performClick()
         }
         fun expectOptions(vararg labels: String) {

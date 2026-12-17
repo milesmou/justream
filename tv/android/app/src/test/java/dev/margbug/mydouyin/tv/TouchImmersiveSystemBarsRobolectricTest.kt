@@ -204,7 +204,7 @@ class TouchImmersiveSystemBarsRobolectricTest {
         }
         composeRule.runOnIdle {
             activity.pressScreen(InputDevice.SOURCE_MOUSE)
-            assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, activity.requestedOrientation)
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, activity.requestedOrientation)
             assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as RemoteState.ShortFeed).phase)
             activity.window.decorView.systemUiVisibility = 0
             activity.pressScreen(InputDevice.SOURCE_TOUCHSCREEN)
@@ -239,7 +239,7 @@ class TouchImmersiveSystemBarsRobolectricTest {
             }
             composeRule.runOnIdle {
                 assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as RemoteState.ShortFeed).phase)
-                assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, activity.requestedOrientation)
+                assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, activity.requestedOrientation)
                 activity.pressScreen(InputDevice.SOURCE_TOUCHSCREEN)
                 assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as RemoteState.ShortFeed).phase)
             }

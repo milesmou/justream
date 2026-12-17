@@ -21,6 +21,7 @@ import (
 	"douyin/internal/listener"
 	"douyin/internal/netproxy"
 	"douyin/internal/plugin"
+	"douyin/internal/tvbox"
 )
 
 const (
@@ -518,6 +519,16 @@ func (s *Server) exportCompanionFiles(_ context.Context, parts []string) (compan
 		raw, err := os.ReadFile(filepath.Join(s.dataDir, filepath.FromSlash(rel)))
 		if err != nil || len(raw) == 0 {
 			return
+		}
+		if rel == "Douyin/tvbox/tvbox-state.json" {
+			state, extra, err := tvbox.PortableState(filepath.Join(s.dataDir, "Douyin", "tvbox"), raw)
+			if err != nil {
+				return
+			}
+			raw = state
+			for _, f := range extra {
+				out.Files = append(out.Files, companion.File{Path: "Douyin/tvbox/" + f.Path, Data: f.Data})
+			}
 		}
 		seen[rel] = struct{}{}
 		out.Files = append(out.Files, companion.File{

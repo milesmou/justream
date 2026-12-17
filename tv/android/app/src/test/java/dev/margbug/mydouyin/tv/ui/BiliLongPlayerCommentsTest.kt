@@ -374,6 +374,7 @@ class BiliLongPlayerCommentsTest {
         }
         // The phone long player shows comments inline in its 评论 tab; a long press offers the comments
         // sheet's 复制 / 复制全部评论, as the old touch drawer did.
+        composeRule.onNodeWithContentDescription("退出全屏").performClick()
         composeRule.onNode(hasText("评论 12") and hasClickAction()).performClick()
         waitForCondition { composeRule.onAllNodes(hasText("第二页评论-BV123", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -530,6 +531,7 @@ class BiliLongPlayerCommentsTest {
         pumpFrames()
 
         // The phone long player's 评论 tab pages comments in place under the video.
+        composeRule.onNodeWithContentDescription("退出全屏").performClick()
         composeRule.onNode(hasText("评论 12") and hasClickAction()).performClick()
         waitForCondition { "next-BV1xx411c7mD-2" in commentRequests.map { it.second } }
         pumpFrames()

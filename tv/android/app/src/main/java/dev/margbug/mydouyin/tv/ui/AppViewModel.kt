@@ -88,6 +88,9 @@ import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.image.CoverImages
 import dev.margbug.mydouyin.tv.player.AudioLaneKind
+import dev.margbug.mydouyin.tv.player.PREF_MOBILE_DATA_MAX_HEIGHT
+import dev.margbug.mydouyin.tv.player.mobileDataCap
+import dev.margbug.mydouyin.tv.player.onMobileData
 import dev.margbug.mydouyin.tv.player.AudioPlaybackService
 import dev.margbug.mydouyin.tv.player.AudioTrack
 import dev.margbug.mydouyin.tv.player.PhoneAudioManager
@@ -127,6 +130,7 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneNavStack
 import dev.margbug.mydouyin.tv.ui.phone.PhoneRoute
 import dev.margbug.mydouyin.tv.ui.theme.AppThemeMode
 import java.io.File
+import java.util.Calendar
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -134,11 +138,14 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -349,6 +356,7 @@ const val READER_TOUCH_FONT_DEFAULT = 18
 private const val PREF_HONGGUO_LIST = "hongguoList"
 private const val PREF_YOUTUBE_LIST = "youtubeList"
 private const val PREF_SHORT_COVERS_LARGE = "shortCoversLarge"
+private const val PREF_TABLET_SIDEBAR_COLLAPSED = "tabletSidebarCollapsed"
 
 /** The id of 媒体库's 稍后观看 shelf (yt.BrowseWatchLater). */
 internal const val YOUTUBE_WATCH_LATER = "VLWL"
@@ -696,6 +704,9 @@ data class SearchSubmission(
     val loadingMoreKeys: Set<String> = emptySet(),
 )
 
+/** The core's answer for a list's cursor whose pager it no longer keeps. */
+internal fun Throwable?.isCursorExpired(): Boolean = (this as? CoreException)?.detail?.code == "cursor_expired"
+
 internal fun dedupCards(base: List<MediaCard>, extra: List<MediaCard>): List<MediaCard> {
     if (extra.isEmpty()) return base
     val seen = base.mapTo(HashSet(base.size + extra.size)) { "${it.source.id}:${it.id}" }
@@ -887,6 +898,7 @@ class AppViewModel internal constructor(
     app: Application,
     sleepScope: CoroutineScope? = null,
     sleepClockMs: () -> Long = SystemClock::elapsedRealtime,
+    private val localTime: () -> Calendar = { Calendar.getInstance() },
     private val startRuntime: suspend (Context) -> CoreStart = CoreRuntime::start,
 ) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, null, SystemClock::elapsedRealtime)
@@ -910,8 +922,9 @@ class AppViewModel internal constructor(
     private val _injectKeys = MutableSharedFlow<String>(extraBufferCapacity = 8)
     /** Phone-remote keys (`remote.key`) the activity replays as real key events. */
     val injectKeys: SharedFlow<String> = _injectKeys
-    private val _exit = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val exitRequests: SharedFlow<Unit> = _exit
+    enum class ExitReason { BACK, SLEEP }
+    private val _exit = Channel<ExitReason>(Channel.BUFFERED)
+    val exitRequests = _exit.receiveAsFlow()
     private var lastBackAt = 0L
 
     // --- browsing ---
@@ -1001,6 +1014,15 @@ class AppViewModel internal constructor(
         modePreferences.edit().putBoolean(PREF_HONGGUO_LIST, hongguoList).apply()
     }
 
+    /** The tablet sidebar folded away by its 收起 button, so the content takes the whole width (#894). */
+    var tabletSidebarCollapsed by mutableStateOf(modePreferences.getBoolean(PREF_TABLET_SIDEBAR_COLLAPSED, false))
+        private set
+
+    fun toggleTabletSidebar() {
+        tabletSidebarCollapsed = !tabletSidebarCollapsed
+        modePreferences.edit().putBoolean(PREF_TABLET_SIDEBAR_COLLAPSED, tabletSidebarCollapsed).apply()
+    }
+
     /** YouTube's browse grid as one column of full-width rows (#758), switched in its header or in settings. */
     var youtubeList by mutableStateOf(modePreferences.getBoolean(PREF_YOUTUBE_LIST, false))
         private set
@@ -1039,6 +1061,15 @@ class AppViewModel internal constructor(
     }
 
     fun cycleTouchOrientation() = chooseTouchOrientation(TouchScreenOrientation.next(touchOrientation))
+
+    /** The most lines a video starts in on mobile data, 0 for no cap (#875); this phone's own choice. */
+    var mobileDataMaxHeight by mutableStateOf(modePreferences.getInt(PREF_MOBILE_DATA_MAX_HEIGHT, 0))
+        private set
+
+    fun chooseMobileDataMaxHeight(height: Int) {
+        modePreferences.edit().putInt(PREF_MOBILE_DATA_MAX_HEIGHT, height).apply()
+        mobileDataMaxHeight = height
+    }
 
     var tvPlayerClockMode by mutableStateOf(loadTvPlayerClockMode(modePreferences))
         private set
@@ -1097,7 +1128,16 @@ class AppViewModel internal constructor(
         onSkip = ::skipFromNotification,
         onVodDecodeFailure = ::onVodDecodeFailure,
     )
-    val sleepTimer = SleepTimerController(sleepScope ?: viewModelScope, sleepClockMs, ::onSleepTimerExpired)
+    private val sleepPrefs = app.getSharedPreferences("sleep", Context.MODE_PRIVATE)
+    internal var sleepSettings by mutableStateOf(SleepSettings.load(sleepPrefs))
+        private set
+    private val timerScope = sleepScope ?: viewModelScope
+    private var dailyJob: Job? = null
+    private var started = false
+    val sleepTimer = SleepTimerController(
+        timerScope, sleepClockMs, ::onSleepTimerExpired,
+        autoExit = { sleepSettings.autoExit }, onExit = ::exitForSleep,
+    )
     private val readerPrefs = app.getSharedPreferences("reader", Context.MODE_PRIVATE)
     var readerAudioToneId by mutableLongStateOf(loadReaderAudioToneId(readerPrefs))
         private set
@@ -1304,6 +1344,7 @@ class AppViewModel internal constructor(
                 is CoreStart.Failed -> core = CoreUi.Failed(r.message)
                 is CoreStart.Ready -> {
                     val c = CoreClient(r.endpoint)
+                    c.playMaxHeight = { mobileDataCap(mobileDataMaxHeight, onMobileData(app)) }
                     client = c
                     imageLoader = CoverImages.loader(app, c)
                     remoteWebUrl = r.endpoint.remoteWebUrl
@@ -1421,8 +1462,9 @@ class AppViewModel internal constructor(
         return apply(RemoteMachine.onKey(remote, input))
     }
 
-    /** Back inside a pane with its own depth steps back there first. */
+    /** Back inside a pane with its own depth (disk folders, the pairing pad, the T9 letter picker, single-mode search, 批量删除) steps back there first. */
     private fun backInsidePage(): Boolean = when {
+        page == Page.HISTORY && historyPicks != null -> { endHistoryPicks(); true }
         page == Page.COMPANION && pairing != null -> { cancelPairing(); true }
         page == Page.COMPANION && companionManualOpen -> { closeCompanionManual(); true }
         page == Page.COMPANION -> {
@@ -1473,7 +1515,7 @@ class AppViewModel internal constructor(
             }
             Effect.RequestExit -> {
                 val now = SystemClock.uptimeMillis()
-                if (now - lastBackAt < 2_000) _exit.tryEmit(Unit) else showToast("再按一次返回键退出")
+                if (now - lastBackAt < 2_000) _exit.trySend(ExitReason.BACK) else showToast("再按一次返回键退出")
                 lastBackAt = now
             }
             Effect.ClosePlayer -> {
@@ -1634,8 +1676,19 @@ class AppViewModel internal constructor(
         }
     }
 
+    /**
+     * After a plugin is installed, updated or removed: the core has already dropped a removed
+     * mode from its settings, so take its settings too, or the next save would send the removed
+     * mode back and be refused with 未知模式 (#879). A mode that is gone is left for the default.
+     */
     internal fun reloadModes() {
-        viewModelScope.launch { loadModes() }
+        val c = client ?: return
+        viewModelScope.launch {
+            loadModes()
+            val prevSettings = settings
+            runCatching { c.settings() }.onSuccess { applySavedSettings(prevSettings, it) }
+            if (modes.none { it.id == mode }) switchActiveModeInBackground(settings.defaultMode)
+        }
     }
 
     val hiddenModes: Set<Mode> get() = settings.hiddenModes.toSet() + (Mode.entries.toSet() - Mode.available.toSet())
@@ -1745,6 +1798,7 @@ class AppViewModel internal constructor(
             focusedTarget = FocusedTarget.ContentOther
         }
         page = p
+        historyPicks = null
         when (p) {
             Page.HISTORY -> refreshHistory()
             Page.SETTINGS -> {
@@ -1902,7 +1956,16 @@ class AppViewModel internal constructor(
         feeds[key] = pending
         viewModelScope.launch {
             val filter = if (m == Mode.TVBOX && channel == "library") st.libraryFilter() else st.filter
-            val next = runCatching { c.feed(m, channel, pageNow.nextCursor, filter) }.getOrNull()
+            var fetched = runCatching { c.feed(m, channel, pageNow.nextCursor, filter) }
+            if (fetched.exceptionOrNull().isCursorExpired()) {
+                // The core dropped this list's pager (its memory trim when the app went to the
+                // background, or a restart): start the list over, as the merge leaves out what is
+                // shown already. Without this, 正在加载更多 stayed for good (#874).
+                fetched = runCatching { c.feed(m, channel, "", filter) }
+            }
+            val next = fetched.getOrNull()
+            // A failure was silent, so the feed being played just stopped at its end.
+            if (next == null && key == playbackQueue?.feedKey) fetched.exceptionOrNull()?.let(::showError)
             val current = feeds[key] ?: return@launch
             val base = current.load.valueOrNull ?: return@launch
             // A dislike can remove cards while this one-use cursor is in flight.
@@ -2036,6 +2099,12 @@ class AppViewModel internal constructor(
 
     /** Set by an embedded swipe-feed tab (推荐 / For You / 刷剧): the phone shell hides its dock and floats a dark header. */
     var immersiveBrowseChrome by mutableStateOf(false)
+
+    /**
+     * Set while the embedded swipe feed is in clean screen (iOS `setCleanScreenChromeHidden`): the
+     * shell hides its header, and the tablet its sidebar, so the video goes full screen (#866).
+     */
+    var cleanScreenChromeHidden by mutableStateOf(false)
 
     /** The Discover channel (its feed key) whose swipe feed plays on [playback] inside the tabs. */
     internal var embeddedFeedKey by mutableStateOf<String?>(null)
@@ -2853,12 +2922,39 @@ class AppViewModel internal constructor(
         playEpisode(next.index)
     }
 
+    internal fun updateSleepSettings(settings: SleepSettings) {
+        sleepSettings = settings
+        settings.save(sleepPrefs)
+        scheduleDailySleep()
+    }
+
+    private fun scheduleDailySleep() {
+        dailyJob?.cancel()
+        if (!sleepSettings.daily) return
+        dailyJob = timerScope.launch {
+            while (true) {
+                val now = localTime()
+                val wait = dailySleepDelayMs(now, sleepSettings.minuteOfDay, sleepPrefs.getInt("lastDate", 0))
+                if (wait == 0L && (started || playback.isPlaying || audio.isPlaying || readerAudio.playing)) {
+                    sleepPrefs.edit().putInt("lastDate", now.sleepDate).apply()
+                    sleepTimer.expire()
+                }
+                // Recheck the local clock after timezone and system time changes.
+                delay(if (wait > 0) minOf(wait, 60_000L) else 60_000L)
+            }
+        }
+    }
+
     fun selectSleepTimer(preset: SleepTimerPreset) {
         val wasActive = sleepTimer.state.isActive
         sleepTimer.select(preset)
         syncSeamlessAutoAdvance()
         if (preset != SleepTimerPreset.OFF || wasActive) {
-            showToast(sleepTimerSelectedToast(preset))
+            showToast(when {
+                preset == SleepTimerPreset.OFF && sleepSettings.daily -> "已关闭单次定时，每天 ${sleepSettings.timeLabel} 仍生效"
+                preset != SleepTimerPreset.OFF && sleepSettings.autoExit -> "已设置：${preset.label}后倒计时退出"
+                else -> sleepTimerSelectedToast(preset)
+            })
         }
     }
 
@@ -2891,8 +2987,11 @@ class AppViewModel internal constructor(
         resolveJob?.cancel()
         clearPrefetched()
         stopReaderAudio()
+        dailyJob?.cancel()
+        audio.stop()
         playback.close()
-        _exit.tryEmit(Unit)
+        CoreRuntime.stop()
+        _exit.trySend(ExitReason.SLEEP)
     }
 
     private fun onSleepTimerExpired() {
@@ -4035,27 +4134,84 @@ class AppViewModel internal constructor(
         }
     }
 
-    fun deleteHistory(card: MediaCard) {
+    fun deleteHistory(card: MediaCard) = deleteHistory(listOf(card))
+
+    /**
+     * Deletes [cards]' records one by one, stopping at the first failure; those deleted leave 继续观看
+     * either way, and [done] runs when all are.
+     */
+    private fun deleteHistory(cards: List<MediaCard>, done: () -> Unit = {}) {
         val c = client ?: return
         viewModelScope.launch {
-            runCatching { c.deleteHistory(card.source, card.id) }
-                .onSuccess {
-                    history = history.valueOrNull?.let { list -> Load.Ready(list.filterNot { it.source == card.source && it.id == card.id }) } ?: history
-                    if (card.source == Mode.HONGGUO) {
-                        val key = feedKey(Mode.HONGGUO, "track")
-                        feeds[key]?.let { st ->
-                            val ready = st.load.valueOrNull
-                            if (ready != null && st.filter["track"] == "recent") {
-                                feeds[key] = st.copy(
-                                    load = Load.Ready(ready.copy(items = ready.items.filterNot { it.id == card.id })),
-                                )
-                            }
-                        }
+            val deleted = mutableListOf<MediaCard>()
+            val failure = cards.firstNotNullOfOrNull { card ->
+                runCatching { c.deleteHistory(card.source, card.id) }
+                    .onSuccess { deleted += card }
+                    .exceptionOrNull()
+            }
+            val gone = deleted.mapTo(HashSet(), ::historyPickKey)
+            history = history.valueOrNull?.let { list -> Load.Ready(list.filterNot { historyPickKey(it) in gone }) } ?: history
+            historyPicks = historyPicks?.minus(gone)
+            val hongguo = deleted.filter { it.source == Mode.HONGGUO }.mapTo(HashSet()) { it.id }
+            if (hongguo.isNotEmpty()) {
+                val key = feedKey(Mode.HONGGUO, "track")
+                feeds[key]?.let { st ->
+                    val ready = st.load.valueOrNull
+                    if (ready != null && st.filter["track"] == "recent") {
+                        feeds[key] = st.copy(
+                            load = Load.Ready(ready.copy(items = ready.items.filterNot { it.id in hongguo })),
+                        )
                     }
-                    showToast("已删除「${card.title}」的观看记录")
                 }
-                .onFailure(::showError)
+            }
+            if (failure != null) return@launch showError(failure)
+            showToast(if (deleted.size == 1) "已删除「${deleted[0].title}」的观看记录" else "已删除 ${deleted.size} 条观看记录")
+            done()
         }
+    }
+
+    /**
+     * 继续观看's 批量删除 (#887): the records picked, by [historyPickKey], or null outside it.
+     * OK on a card picks or unpicks it there; Back leaves it.
+     */
+    var historyPicks by mutableStateOf<Set<String>?>(null)
+        private set
+
+    internal fun historyPickKey(card: MediaCard) = "${card.source.id}:${card.id}"
+
+    fun startHistoryPicks(first: MediaCard? = null) {
+        historyPicks = setOfNotNull(first?.let(::historyPickKey))
+    }
+
+    /**
+     * Leaves 批量删除 with focus on the card last focused, the first after a delete moved them:
+     * the pick buttons that may hold it leave with the mode, and the rail would take it.
+     */
+    fun endHistoryPicks(afterDelete: Boolean = false) {
+        if (historyPicks == null) return
+        historyPicks = null
+        val last = (focusedTarget as? FocusedTarget.Card)?.takeIf { it.fromPage == Page.HISTORY && !afterDelete }
+        restoreFocusKey = last?.focusKey ?: FOCUS_FIRST
+    }
+
+    fun toggleHistoryPick(card: MediaCard) {
+        val picks = historyPicks ?: return
+        val key = historyPickKey(card)
+        historyPicks = if (key in picks) picks - key else picks + key
+    }
+
+    /** Picks every record shown, or none when all are picked already. */
+    fun toggleAllHistoryPicks() {
+        val picks = historyPicks ?: return
+        val all = history.valueOrNull.orEmpty().mapTo(LinkedHashSet(), ::historyPickKey)
+        historyPicks = if (picks.containsAll(all)) emptySet() else all
+    }
+
+    fun deletePickedHistory() {
+        val picks = historyPicks ?: return
+        val cards = history.valueOrNull.orEmpty().filter { historyPickKey(it) in picks }.distinctBy(::historyPickKey)
+        if (cards.isEmpty()) return showToast("请先选择要删除的记录")
+        deleteHistory(cards) { endHistoryPicks(afterDelete = true) }
     }
 
     // ---------------------------------------------------------------- app update (#304)
@@ -5249,6 +5405,8 @@ class AppViewModel internal constructor(
     // ---------------------------------------------------------------- lifecycle
 
     fun onStart() {
+        started = true
+        scheduleDailySleep()
         background = false
         val reopen = interruptedOpen ?: playback.reopenRequestAfterSuspend()
         interruptedOpen = null
@@ -5259,6 +5417,7 @@ class AppViewModel internal constructor(
         }
     }
     fun onStop() {
+        started = false
         background = true
         if (resolveJob?.isActive == true && playback.session?.source != Mode.XIMALAYA) {
             interruptedOpen = pendingOpen
@@ -5300,6 +5459,7 @@ class AppViewModel internal constructor(
 
     override fun onCleared() {
         hongguoCloudSyncJob?.cancel()
+        dailyJob?.cancel()
         sleepTimer.clear()
         readerAudio.release()
         audio.stop()

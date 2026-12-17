@@ -149,7 +149,7 @@ class TvFocusVisibilityTest {
     }
 
     @Test
-    fun mainActivityPromotesAospBoxWithTouchscreenOnFirstDpadKey() {
+    fun mainActivityKeepsTouchLayoutOnFirstDpadKey() {
         val app = RuntimeEnvironment.getApplication()
         if (app.applicationInfo.nativeLibraryDir == null) {
             app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
@@ -175,9 +175,9 @@ class TvFocusVisibilityTest {
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP))
             assertFalse(readIsTv())
 
-            // First D-pad press promotes the activity into full TV mode.
+            // A D-pad on a touch device must keep the current layout.
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
-            assertTrue("D-pad key must promote undetected AOSP box to TV mode", readIsTv())
+            assertFalse("D-pad key must preserve the touch layout", readIsTv())
         } finally {
             controller.destroy()
         }

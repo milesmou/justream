@@ -99,6 +99,11 @@ type liveCell struct {
 	danmakuOn   bool
 	dm          dmField
 	bullets     []dmBullet
+	sc          livepkg.SuperChatStore
+	scOpen      bool
+	scList      ui.ListState
+	delaySec    int
+	dmDelay     liveDanmakuDelayQueue
 	msgSeq      uint64
 	messages    []liveChatItem
 	chatList    ui.ListState
@@ -296,6 +301,11 @@ func (cell *liveCell) clearRoom() {
 	cell.occludedSince = time.Time{}
 	cell.occludedSuspended = false
 	cell.clearBullets()
+	cell.sc.Reset()
+	cell.scOpen = false
+	cell.scList = ui.ListState{}
+	cell.delaySec = 0
+	cell.dmDelay.reset()
 	cell.messages = nil
 	cell.chatList = ui.ListState{}
 	cell.chatDraft = ""
@@ -945,12 +955,17 @@ func (a *app) liveOpenRoomForCell(cell *liveCell, platform livepkg.Platform, roo
 		cell.fallbackStage = 0
 		cell.forceFlvFallback = false
 		cell.clearBullets()
+		cell.sc.Reset()
+		cell.scOpen = false
+		cell.scList = ui.ListState{}
+		cell.dmDelay.reset()
 		cell.messages = nil
 		cell.chatList = ui.ListState{}
 		cell.chatDraft = ""
 		cell.chatSending = false
 		cell.echoed = nil
 	}
+	cell.delaySec = a.liveRoomDelaySec(platform, roomID)
 	cell.errMsg = ""
 	cell.paused = false
 	cell.pausedAt = time.Time{}
@@ -1107,6 +1122,8 @@ func (a *app) liveStartStream(cell *liveCell, cands []liveStreamCand) {
 	cell.cancel = cancel
 	cell.loading = true
 	cell.errMsg = ""
+	cell.dmDelay.reset()
+	liveDelay := time.Duration(cell.delaySec) * time.Second
 
 	gen := cell.loadGen
 	req := livepkg.StreamRequest{
@@ -1146,7 +1163,11 @@ func (a *app) liveStartStream(cell *liveCell, cands []liveStreamCand) {
 			if headers["User-Agent"] == "" {
 				headers["User-Agent"] = livepkg.DesktopUA
 			}
-			opts := media.StreamOptions{Headers: headers, Client: hc}
+			opts := media.StreamOptions{
+				Headers:   headers,
+				Client:    hc,
+				LiveDelay: liveDelay,
+			}
 			err = fmt.Errorf("当前房间暂无可用直播流")
 			for i, cand := range cands {
 				if ctx.Err() != nil {
@@ -1350,12 +1371,7 @@ func (a *app) liveHandleCellDanmaku(slotIdx int, msg livepkg.DanmakuMsg) {
 }
 
 func (a *app) liveHandleDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
-	l := a.ml
 	if cell == nil {
-		return
-	}
-	txt := strings.TrimSpace(msg.Text)
-	if txt == "" {
 		return
 	}
 	if msg.ID != "" {
@@ -1364,17 +1380,48 @@ func (a *app) liveHandleDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
 			return
 		}
 	}
+	if cell.delaySec > 0 {
+		cell.dmDelay.enqueue(msg, time.Duration(cell.delaySec)*time.Second, a.clockNow())
+		return
+	}
+	a.liveDeliverDanmakuForCell(cell, msg)
+}
+
+func (a *app) liveDeliverDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
+	l := a.ml
+	if cell == nil {
+		return
+	}
+	if msg.SuperChatDelete {
+		cell.sc.Delete(msg.ID)
+		return
+	}
+	txt := strings.TrimSpace(msg.Text)
+	if txt == "" {
+		return
+	}
+	if msg.SuperChat {
+		added := cell.sc.Upsert(msg, a.clockNow())
+		if msg.SuperChatBackfill || !added {
+			return
+		}
+	}
 	cell.msgSeq++
 	kind := liveChatMessage
 	badge := livePlatformLabel(cell.platform)
+	priceCNY := livepkg.NormalizeSuperChatPrice(msg.PriceCNY)
+	if priceCNY <= 0 && msg.Price > 0 {
+		priceCNY = float64(msg.Price)
+	}
 	if msg.SuperChat {
 		kind = liveChatSuperChat
 		badge = "[SC]"
-		if msg.Price > 0 {
-			badge = fmt.Sprintf("[SC ¥%d]", msg.Price)
+		if priceCNY > 0 {
+			badge = fmt.Sprintf("[SC %s]", livepkg.FormatSuperChatPrice(priceCNY))
 		}
 		// The Douyu and Bilibili adapters already prepend this tag.
 		txt = strings.TrimSpace(strings.TrimPrefix(txt, badge))
+		txt = strings.TrimSpace(strings.TrimPrefix(txt, "[SC]"))
 	}
 	cell.messages = append(cell.messages, liveChatItem{
 		Key:   cell.msgSeq,
@@ -1386,7 +1433,7 @@ func (a *app) liveHandleDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
 			uint32(livePlatformColor(cell.platform).B),
 		Text:  txt,
 		Color: msg.Color,
-		Price: float64(msg.Price),
+		Price: priceCNY,
 	})
 	if len(cell.messages) > liveMaxCellMessages {
 		cell.messages = cell.messages[len(cell.messages)-liveMaxCellMessages:]
@@ -1484,7 +1531,7 @@ func (a *app) liveSendDanmakuForCell(cell *liveCell) {
 			}
 			sent.Platform, sent.User, sent.Color, sent.At = plat, firstNonEmptyStr(sent.User, "我"), 0x10b981, a.clockNow()
 			sent.Text = firstNonEmptyStr(sent.Text, txt)
-			a.liveHandleDanmakuForCell(cell, sent)
+			a.liveDeliverDanmakuForCell(cell, sent)
 			if sent.ID != "" {
 				cell.echoed = append(cell.echoed, sent.ID)
 				if len(cell.echoed) > 16 {
@@ -1528,6 +1575,13 @@ func (a *app) liveTick(c *ui.Context) {
 func (a *app) liveTickCell(c *ui.Context, cell *liveCell, now time.Time) {
 	if s, ok := cell.pl.vp.(*streamPlayer); ok {
 		s.update()
+	}
+	ready, nextWait := cell.dmDelay.drainDue(now, cell.paused)
+	for _, msg := range ready {
+		a.liveDeliverDanmakuForCell(cell, msg)
+	}
+	if nextWait > 0 && c != nil {
+		c.After(nextWait)
 	}
 	a.liveCheckCell(c, cell, now)
 }
@@ -2229,12 +2283,24 @@ func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey s
 					rawText(c, liveTxt).FontSize(9.5).FontWeight(800).TextColor(white).SingleLine()
 				})
 			}
+			if cell.delaySec > 0 && cell.state != livepkg.StateOffline {
+				delayLabel := fmt.Sprintf("+%ds", cell.delaySec)
+				if s, ok := cell.pl.vp.(*streamPlayer); ok && s.isDelayBuffering() {
+					delayLabel = tl(fmt.Sprintf("延迟缓冲 +%ds", cell.delaySec))
+				}
+				ui.Row(c).Height(20).PaddingX(7).Radius(4).AlignItems(ui.Center).Background(pal.accent.Alpha(0.82)).Children(func() {
+					rawText(c, delayLabel).FontSize(10.5).FontWeight(700).TextColor(white).SingleLine()
+				})
+			}
 			if cell.category != "" {
 				ui.Row(c).Height(20).PaddingX(7).Radius(4).AlignItems(ui.Center).Background(ui.RGBA(0, 0, 0, 0.55)).Children(func() {
 					rawText(c, cell.category).FontSize(10.5).TextColor(ui.RGBA(255, 255, 255, 0.9)).SingleLine()
 				})
 			}
 		})
+
+		// Floating SuperChat overlay pill / expandable card panel (hidden when 0 active SCs).
+		a.liveCellSuperChatOverlay(c, l, cell, paneKey, inFullScreen && (alpha > 0.01 || wantControls), bounds.W, bounds.H)
 
 		// Center state overlays: Loading / Offline / Error / Paused Resume Button
 		switch {
@@ -2471,6 +2537,9 @@ func (a *app) liveCellBar(c *ui.Context, l *liveApp, cell *liveCell, paneKey str
 			if lw == nil && !inPip && w >= 300 {
 				a.liveCellSubtitleMenu(c, l, cell, paneKey)
 			}
+			if !inPip && (w >= 340 || cell.menuOpen == "delay") {
+				a.liveCellDelayMenu(c, l, cell, paneKey)
+			}
 		}
 		ui.Box(c).Grow(1)
 		if live && lw != nil {
@@ -2601,6 +2670,7 @@ func (a *app) liveCellMenu(m *ui.Menu, slotIdx int) {
 		return
 	}
 	a.liveStreamMenu(m, cell)
+	a.liveDelaySubmenu(m, cell)
 	m.Separator()
 	full := a.fullScreen()
 	if m.Item(tl(onOff(full, "退出全屏", "全屏播放"))).Shortcut(0, ui.KeyF).Chosen() {

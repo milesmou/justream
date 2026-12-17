@@ -181,6 +181,7 @@ type fqTTSState struct {
 	tonesLoading     bool
 	tonesErr         string
 	toneMenuOpen     bool
+	volumeOpen       bool
 }
 
 func (a *app) applyFQTTSSettings(s *fqTTSSettingsJSON) {
@@ -1125,6 +1126,7 @@ func (a *app) fqTTSStop() {
 	a.fq.tts.lastFollowedKey = ""
 	a.fq.tts.lastFollowedPara = -1
 	a.fq.tts.toneMenuOpen = false
+	a.fq.tts.volumeOpen = false
 	if a.fq.tts.engine != nil {
 		a.fq.tts.engine.Stop()
 	}
@@ -1184,6 +1186,7 @@ func (a *app) fqTTSOnChapterChanging(sourceID, bookID, itemID string) {
 	a.fq.tts.lastFollowedKey = ""
 	a.fq.tts.lastFollowedPara = -1
 	a.fq.tts.toneMenuOpen = false
+	a.fq.tts.volumeOpen = false
 	if !auto {
 		a.fq.tts.autoStartSource = ""
 		a.fq.tts.autoStartBook = ""
@@ -1353,7 +1356,7 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 	st := f.tts.state
 	isBuiltinFanqie := rd.sourceID == "" || rd.sourceID == fq.BuiltinSourceID
 	stacked := winW < 580
-	maxBarW := onOff(st.StreamTTS, float32(636), float32(588))
+	maxBarW := onOff(st.StreamTTS, float32(668), float32(620))
 	barW := min(maxBarW, max(272, winW-24))
 	leftX := max(float32(12), (winW-barW)/2)
 
@@ -1474,8 +1477,31 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 				if tb.Clicked() {
 					f.tts.toneMenuOpen = !f.tts.toneMenuOpen
 					if f.tts.toneMenuOpen {
+						f.tts.volumeOpen = false
 						a.fqTTSLoadBookTones(f, rd.bookID, false)
 					}
+				}
+			}
+
+			vol, _ := a.sound(modeFanqie)
+			vb := ui.ButtonBase(c.Key("fq-tts-volume-btn")).Size(28, 28).Radius(7).Center().FocusRing(false).
+				Label(tl("音量")).Tooltip(tl("音量"))
+			if f.tts.volumeOpen {
+				vb.Background(rp.accent.Alpha(0.14))
+			} else if vb.Hovered() {
+				vb.Background(rp.hover)
+			}
+			vic := onOff(f.tts.volumeOpen, rp.accent, onOff(vb.Hovered(), rp.strong, rp.text))
+			if vol <= 0.001 && !f.tts.volumeOpen {
+				vic = fqWarnColor
+			}
+			vb.Children(func() {
+				ui.Icon(c, onOff(vol <= 0.001, iconMuted, iconVolume)).Size(15, 15).TextColor(vic)
+			})
+			if vb.Clicked() {
+				f.tts.volumeOpen = !f.tts.volumeOpen
+				if f.tts.volumeOpen {
+					f.tts.toneMenuOpen = false
 				}
 			}
 
@@ -1522,6 +1548,60 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 	if isBuiltinFanqie && f.tts.toneMenuOpen {
 		a.fqTTSTonePopover(c, f, rd, rp, leftX, barW, winW, stacked)
 	}
+	if f.tts.volumeOpen {
+		a.fqTTSVolumePopover(c, rp, leftX, barW, winW, stacked)
+	}
+}
+
+// fqTTSSetVolume sets the sound of the pane 番茄 shows in: the side pane's
+// while 分屏 puts it there, else the window's.
+func (a *app) fqTTSSetVolume(v float64, muted bool) {
+	if a.split.on && a.split.side == modeFanqie {
+		a.setSideVolume(v, muted)
+		return
+	}
+	a.setVolume(v, muted)
+}
+
+func (a *app) fqTTSVolumePopover(c *ui.Context, rp fqReaderPalette, leftX, barW, winW float32, stacked bool) {
+	popW := min(float32(240), max(200, winW-24))
+	popLeft := max(float32(12), leftX+barW-popW)
+	popBottom := onOff(stacked, float32(98), float32(66))
+	vol, muted := a.sound(modeFanqie)
+	silent := muted || vol <= 0.001
+
+	ui.Row(c.Key("fq-tts-volume-popover")).Absolute().Bottom(popBottom).Left(popLeft).Width(popW).ZIndex(35).
+		Padding(8, 10).Gap(8).Radius(12).AlignItems(ui.Center).Background(rp.popover).Border(1, rp.hairline).
+		Shadow(0, 10, 28, -6, rp.shadow).Children(func() {
+		mb := ui.ButtonBase(c.Key("fq-tts-volume-mute")).Size(26, 26).Radius(6).Center().FocusRing(false).Shrink(0).
+			Label(tl(onOff(silent, "取消静音", "静音"))).Tooltip(tl(onOff(silent, "取消静音", "静音")))
+		if mb.Hovered() {
+			mb.Background(rp.hover)
+		}
+		mb.Children(func() {
+			ui.Icon(c, onOff(silent, iconMuted, iconVolume)).Size(15, 15).TextColor(onOff(silent, fqWarnColor, rp.text))
+		})
+		if mb.Clicked() {
+			if silent {
+				v := a.volume
+				if a.split.on && a.split.side == modeFanqie {
+					v = a.sideVolume()
+				}
+				if v <= 0.01 {
+					v = 0.7
+				}
+				a.fqTTSSetVolume(v, false)
+			} else {
+				a.fqTTSSetVolume(vol, true)
+			}
+		}
+		v := vol
+		if ui.Slider(c.Key("fq-tts-volume-slider"), &v, 0, 1).Step(0.01).Grow(1).MinWidth(0).Label(tl("音量大小")).Changed() {
+			a.fqTTSSetVolume(v, false)
+		}
+		rawText(c, fmt.Sprint(int(math.Round(vol*100)))).FontSize(11.5).FontWeight(600).TextColor(rp.strong).
+			SingleLine().Width(26).Shrink(0)
+	})
 }
 
 func (a *app) fqTTSTonePopover(c *ui.Context, f *fqApp, rd *fqReaderState, rp fqReaderPalette, leftX, barW, winW float32, stacked bool) {

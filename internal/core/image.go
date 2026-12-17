@@ -3,10 +3,13 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/jpeg"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -28,8 +31,98 @@ var imageReferer = map[Mode]string{
 
 const maxImageBytes = 12 << 20
 
-// imageClient fetches covers the modes leave to the plain fetch directly.
-var imageClient = &http.Client{Timeout: 20 * time.Second, Transport: netproxy.NewTransport()}
+// directImageClient fetches domestic covers directly without routing through
+// an overseas or system proxy. It dials only the public addresses it checked.
+var directImageClient = &http.Client{Timeout: 20 * time.Second, Transport: publicImageTransport(), CheckRedirect: checkImageRedirect}
+
+const maxImageRedirects = 5
+
+var (
+	awsIPv6Metadata  = netip.MustParseAddr("fd00:ec2::254")
+	cloudIPv4MetaAlt = netip.MustParseAddr("100.100.100.200")
+	errImageBlocked  = errBadRequest("图片地址指向本机或内网，已拒绝")
+)
+
+// imageAddrOK is the address policy of GET /api/v1/image. Covers live on
+// public CDNs; lan admits loopback and private ranges, which TVBox needs for
+// its local engine and NAS libraries. Link-local (cloud metadata), multicast
+// and unspecified addresses are never fetched. Tests swap it to reach
+// httptest servers.
+var imageAddrOK = func(a netip.Addr, lan bool) bool {
+	a = a.Unmap()
+	if !a.IsValid() || a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
+		a.IsMulticast() || a == awsIPv6Metadata || a == cloudIPv4MetaAlt {
+		return false
+	}
+	return lan || !(a.IsLoopback() || a.IsPrivate() || cgnatPrefix.Contains(a))
+}
+
+// imageLookup resolves cover hosts; tests swap it to fake DNS answers.
+var imageLookup = net.DefaultResolver.LookupNetIP
+
+// imageHostAddrs resolves host and returns its addresses only if every one
+// passes imageAddrOK, so a name cannot mix a public and a private answer.
+func imageHostAddrs(ctx context.Context, host string, lan bool) ([]netip.Addr, error) {
+	var addrs []netip.Addr
+	if a, err := netip.ParseAddr(host); err == nil {
+		addrs = []netip.Addr{a}
+	} else if addrs, err = imageLookup(ctx, "ip", host); err != nil {
+		return nil, err
+	}
+	if len(addrs) == 0 {
+		return nil, errImageBlocked
+	}
+	for _, a := range addrs {
+		if !imageAddrOK(a, lan) {
+			return nil, errImageBlocked
+		}
+	}
+	return addrs, nil
+}
+
+// checkImageURL admits an http(s) URL whose host resolves only to addresses
+// imageAddrOK allows.
+func checkImageURL(ctx context.Context, u *url.URL, lan bool) error {
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return errBadRequest("图片地址无效")
+	}
+	_, err := imageHostAddrs(ctx, u.Hostname(), lan)
+	return err
+}
+
+func checkImageRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxImageRedirects {
+		return errBadRequest("图片地址跳转次数过多")
+	}
+	return checkImageURL(req.Context(), req.URL, false)
+}
+
+// publicImageTransport dials only the addresses its own lookup checked, so a
+// name that rebinds after the route's check still cannot reach a private one.
+func publicImageTransport() *http.Transport {
+	tr := netproxy.NewTransport()
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		addrs, err := imageHostAddrs(ctx, host, false)
+		if err != nil {
+			return nil, err
+		}
+		var last error
+		for _, a := range addrs {
+			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+			last = err
+		}
+		return nil, last
+	}
+	return tr
+}
 
 // image is GET /api/v1/image: the mode fetches a cover it guards, else a
 // plain GET with its site's Referer. Both paths negotiate HEIC before caching.
@@ -45,6 +138,12 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 	m, _ := c.parseMode(q.Get("source"))
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	// Mode fetchers use their own clients, so the target is checked here
+	// before any of them.
+	if err := checkImageURL(ctx, u, m == ModeTVBox); err != nil {
+		writeError(w, asError(err))
+		return
+	}
 	if m != "" {
 		if a, err := c.mode(m); err == nil {
 			data, ct, ok, err := a.Image(ctx, raw)
@@ -68,9 +167,13 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 	if ref != "" {
 		req.Header.Set("Referer", ref)
 	}
-	resp, err := imageClient.Do(req)
+	resp, err := directImageClient.Do(req)
 	if err != nil {
-		writeError(w, ErrUpstream(err))
+		if e := (*Error)(nil); errors.As(err, &e) {
+			writeError(w, e)
+		} else {
+			writeError(w, ErrUpstream(err))
+		}
 		return
 	}
 	defer resp.Body.Close()

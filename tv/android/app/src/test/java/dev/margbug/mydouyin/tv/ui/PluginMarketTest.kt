@@ -134,6 +134,7 @@ class PluginMarketTest {
         val vm = createReadyVm()
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         compose.runOnIdle { vm.showPage(Page.SETTINGS) }
+        compose.onNodeWithText("更多设置").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("插件市场"))
         compose.onNodeWithText("插件市场").performClick()
         awaitCondition { compose.onAllNodesWithText(longName).fetchSemanticsNodes().isNotEmpty() }

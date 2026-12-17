@@ -178,15 +178,15 @@ class ThemeModeTest {
         composeRule.onNodeWithText("外观主题").assertExists()
         composeRule.onNodeWithText("跟随系统").assertExists()
 
-        // The touch theme row is a segmented control: 跟随系统 -> 深色
-        composeRule.onNodeWithText("深色").performClick()
+        // The shared theme row cycles on tap: 跟随系统 -> 深色
+        composeRule.onNodeWithText("外观主题").performClick()
         composeRule.waitForIdle()
         assertEquals(AppThemeMode.DARK, vm.themeMode)
         assertTrue(renderedDark)
         composeRule.onNodeWithText("深色").assertExists()
 
         // 深色 -> 浅色
-        composeRule.onNodeWithText("浅色").performClick()
+        composeRule.onNodeWithText("外观主题").performClick()
         composeRule.waitForIdle()
         assertEquals(AppThemeMode.LIGHT, vm.themeMode)
         assertFalse(renderedDark)
@@ -197,7 +197,7 @@ class ThemeModeTest {
         assertEquals(AppThemeMode.LIGHT, reloaded.themeMode)
 
         // 浅色 -> 跟随系统
-        composeRule.onNodeWithText("跟随系统").performClick()
+        composeRule.onNodeWithText("外观主题").performClick()
         composeRule.waitForIdle()
         assertEquals(AppThemeMode.SYSTEM, vm.themeMode)
         composeRule.onNodeWithText("跟随系统").assertExists()

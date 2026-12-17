@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"douyin/internal/plugin"
 )
 
 // The players' keys are Douyin's web player's, as its list under ? has them
@@ -32,6 +34,7 @@ const (
 	scopeHG                         // 红果短剧's episodes
 	scopeBili                       // MyBili's videos and live rooms
 	scopeFanqie                     // 番茄小说阅读
+	scopeSearch                     // the window outside the Fanqie reader
 	scopeWindow                     // the window, whatever it shows: 循环切换模式
 	scopeGlobal                     // system wide, the app focused or not: 老板键
 )
@@ -43,7 +46,7 @@ func (s keyScope) overlaps(o keyScope) bool {
 	if s == scopeFanqie || o == scopeFanqie {
 		return false
 	}
-	return s == scopePlayer || o == scopePlayer ||
+	return s == scopeSearch || o == scopeSearch || s == scopePlayer || o == scopePlayer ||
 		s == scopeDouyin && o == scopeDouyinOnly || s == scopeDouyinOnly && o == scopeDouyin
 }
 
@@ -112,6 +115,7 @@ const (
 	actFQParaBubbles
 	actStealth
 	actGlobalPlay
+	actFocusSearch
 	actCount
 	actNone keyActionID = -1
 )
@@ -253,8 +257,9 @@ var keyActions = [actCount]keyAction{
 	actFQComments:    {"fq_comments", scopeFanqie, "打开/收起评论面板", key1(ui.KeyC), nil},
 	actFQParaBubbles: {"fq_para_bubbles", scopeFanqie, "开启/关闭段评气泡", []keyCombo{{ui.Shift, ui.KeyC}}, nil},
 
-	actCycleMode: {"cycleMode", scopeWindow, "循环切换模式", key1(ui.KeyM), nil},
-	actSplit:     {"split", scopeWindow, "分屏：打开；主栏在播长视频时固定到分屏，否则退出分屏", key1(ui.KeyT), nil},
+	actFocusSearch: {"focusSearch", scopeSearch, "聚焦搜索栏", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
+	actCycleMode:   {"cycleMode", scopeWindow, "循环切换模式", key1(ui.KeyM), nil},
+	actSplit:       {"split", scopeWindow, "分屏：打开；主栏在播长视频时固定到分屏，否则退出分屏", key1(ui.KeyT), nil},
 
 	// None by default: a key taken system wide is taken from every app.
 	actBoss:       {"boss", scopeGlobal, "老板键", nil, nil},
@@ -321,7 +326,7 @@ var keyGroups = []struct {
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
-	}, []keyActionID{actCycleMode, actSplit, actBoss, actStealth, actGlobalPlay}},
+	}, []keyActionID{actCycleMode, actFocusSearch, actSplit, actBoss, actStealth, actGlobalPlay}},
 	{"抖音", nil, []keyActionID{actLike, actComments, actCollect, actAuthor, actFollow, actLater, actDownload, actAutoNext, actDanmaku, actNotInterested, actRecommend}},
 	{"本地视频", nil, []keyActionID{actLocalCategory, actLocalTrash}},
 	{"红果短剧", nil, []keyActionID{actHGComments, actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason, actHGDownload}},
@@ -518,7 +523,7 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 	for _, id := range []keyActionID{
 		actSeekStart, actNotInterested, actRecommend, actRotateVideo, actResetRotation,
 		actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason,
-		actCycleMode, actDownload, actLocalCategory, actLocalTrash, actSplit, actHGDownload,
+		actFocusSearch, actCycleMode, actDownload, actLocalCategory, actLocalTrash, actSplit, actHGDownload,
 		actBiliFullscreen, actBiliTheater, actBiliLike, actBiliTriple,
 		actBiliCoin, actBiliFav, actBiliDanmaku, actBiliMute,
 		actBiliLater, actBiliFollow, actBiliPrev, actBiliNext, actBiliBack,
@@ -683,6 +688,81 @@ func (a *app) resetKeys() {
 	a.setKeyBindings(defaultBindings)
 	a.keyRec = nil
 	a.toast = "已恢复默认快捷键"
+}
+
+func (a *app) searchKeys(c *ui.Context, textFocused bool) {
+	zoomed := a.split.on && !a.split.detached && a.split.zoomed
+	mode := a.mode
+	if zoomed {
+		mode = a.split.side
+	}
+	if mode == modeNone {
+		return
+	}
+	if mode == modeFanqie {
+		if top := a.fq.top(); top != nil && top.kind == fqPageReader {
+			return // The reader owns actFQFind.
+		}
+	}
+	for _, k := range a.bound(actFocusSearch).combos {
+		if textFocused && k.mods&(ui.Ctrl|ui.Alt|ui.Super) == 0 {
+			continue
+		}
+		c.OnShortcut(k.mods, k.key, func() {
+			if c.ShortcutRepeated() {
+				return
+			}
+			if zoomed && mode != modeFanqie {
+				p := &a.split.picker
+				p.open, p.tvTab = true, splitTVVod
+				p.searchBox.SelectAll(c)
+				return
+			}
+			a.focusSearch(c, mode)
+		})
+	}
+}
+
+func (a *app) focusSearch(c *ui.Context, mode appMode) {
+	var box *ui.Handle
+	switch mode {
+	case modeDouyin, modeTikTok:
+		box = &a.searchBox
+	case modeHongguo:
+		box = &a.hg.searchBox
+	case modeBili:
+		box = &a.bili.searchBox
+	case modeYouTube:
+		box = &a.yt.searchBox
+	case modeRenren:
+		box = &a.rr.searchBox
+	case modeTVBox:
+		box = &a.tv.searchBox
+	case modeFanqie:
+		box = &a.fq.searchBox
+	case modeLive:
+		a.ml.sidebarCollapsed = false
+		box = &a.ml.inputBox
+	case modeXimalaya:
+		box = &a.xm.searchBox
+	default:
+		p := a.activePlugin()
+		if p == nil || !p.hasCap(plugin.CapSearch) && !p.hasCap(plugin.CapAISearch) {
+			return
+		}
+		box = &p.searchBox
+	}
+	if a.theater || a.fullScreen() {
+		if mode == modeLive {
+			a.liveExitFullScreen()
+		} else {
+			a.setFullScreen(false)
+		}
+	}
+	if mode == modeBili && a.biliImmersiveStage(nil) {
+		a.bili.revealSearch = true
+	}
+	box.SelectAll(c)
 }
 
 // Only a non-arrow shortcut can sustain a temporary playback boost.

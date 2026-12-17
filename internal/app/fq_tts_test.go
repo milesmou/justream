@@ -232,6 +232,42 @@ func TestFQTTSReaderPlaybackControlsHighlightAndAutoAdvance(t *testing.T) {
 	}
 	curP.mu.Unlock()
 
+	// The bar's own 音量 popover mutes and restores the reading.
+	if err := tt.Click("音量"); err != nil {
+		t.Fatalf("click volume: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("47") {
+		t.Fatalf("volume popover missing 47; texts=%q", tt.Texts())
+	}
+	if shotPath := os.Getenv("FQ_TTS_VOLUME_SHOT_PATH"); shotPath != "" {
+		f, err := os.Create(shotPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = png.Encode(f, tt.Image())
+		_ = f.Close()
+	}
+	for _, step := range []struct {
+		click string
+		want  float64
+	}{{"静音", 0}, {"取消静音", .47}} {
+		if err := tt.Click(step.click); err != nil {
+			t.Fatalf("click %s: %v", step.click, err)
+		}
+		tt.Frame()
+		curP.mu.Lock()
+		got := curP.volume
+		curP.mu.Unlock()
+		if got != step.want {
+			t.Errorf("TTS volume after %s = %g, want %g", step.click, got, step.want)
+		}
+	}
+	if err := tt.Click("音量"); err != nil {
+		t.Fatalf("close volume: %v", err)
+	}
+	tt.Frame()
+
 	// Pause via floating bar toggle, then resume via toolbar button 「听书」.
 	if err := tt.Click("暂停朗读"); err != nil {
 		t.Fatalf("click pause: %v", err)

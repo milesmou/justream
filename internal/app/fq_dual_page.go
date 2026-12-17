@@ -1008,7 +1008,9 @@ func (a *app) fqReaderDualLeaf(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 									}
 									stripH := min(max(fontSize+4, ln.Rect.H-3), fontSize*1.40)
 									stripTop := ln.Rect.Y + (ln.Rect.H-stripH)*0.5
-									ui.Box(c).Absolute().
+									// Absolute children paint over the flow; -1 keeps the
+									// strip under the glyphs and their selection hits.
+									ui.Box(c).Absolute().ZIndex(-1).
 										Left(startX - fqDualHighlightPadX).
 										Top(stripTop).
 										Width((endX - startX) + 2*fqDualHighlightPadX).

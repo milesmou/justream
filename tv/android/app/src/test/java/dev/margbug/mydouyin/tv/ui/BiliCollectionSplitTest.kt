@@ -1,6 +1,7 @@
 package dev.margbug.mydouyin.tv.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -151,6 +152,7 @@ class BiliCollectionSplitTest {
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(session(parts.take(1)), PlayRequest(Mode.BILI, "BVme"), startAtSec = 0)
         }
+        composeRule.onNodeWithContentDescription("退出全屏").performClick()
         composeRule.onNode(hasText("线路", substring = true) and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("合集 2/3") and hasClickAction()).performClick()
         composeRule.onNodeWithText("合集第三个").performClick()

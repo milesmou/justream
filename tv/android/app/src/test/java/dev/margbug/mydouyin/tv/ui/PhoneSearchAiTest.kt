@@ -84,6 +84,7 @@ class PhoneSearchAiTest {
         compose.onNodeWithText("抖音热搜").assertIsDisplayed()
         compose.onNodeWithText("抖热5").assertExists()
         compose.onNodeWithText("抖热6").assertDoesNotExist()
+        core.await { compose.onAllNodesWithText("B热2").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("B热2").assertExists()
 
         compose.onAllNodesWithText("查看全部").onFirst().performClick()

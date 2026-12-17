@@ -140,7 +140,11 @@ class MainActivity : ComponentActivity() {
                 AppRoot(vm)
             }
         }
-        lifecycleScope.launch { vm.exitRequests.collect { finish() } }
+        lifecycleScope.launch {
+            vm.exitRequests.collect { reason ->
+                if (reason == AppViewModel.ExitReason.SLEEP) finishAndRemoveTask() else finish()
+            }
+        }
         lifecycleScope.launch {
             vm.injectKeys.collect { name ->
                 val code = PHONE_KEYS[name] ?: return@collect
@@ -216,10 +220,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (isTv && shouldRestoreTouchMode(touchscreen, ev.actionMasked, ev.source, ev.getToolType(0))) {
+        val dockOpen = (vm.remote as? RemoteState.ShortFeed)?.phase == ShortPhase.ACTION_DOCK
+        if ((isTv || dockOpen) && shouldRestoreTouchMode(touchscreen, ev.actionMasked, ev.source, ev.getToolType(0))) {
             isTv = false
             // The remote action dock pins the short feed and intercepts vertical steps.
-            if ((vm.remote as? RemoteState.ShortFeed)?.phase == ShortPhase.ACTION_DOCK) {
+            if (dockOpen) {
                 vm.intent(UiIntent.PickedFromList)
             }
             requestedOrientation = vm.touchOrientation.baseActivityOrientation()

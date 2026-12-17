@@ -242,8 +242,8 @@ class TouchShortVideoScaleUiTest {
             pb.applyOpenedState(bili, PlayRequest(bili.source, bili.id))
             pb.onVideoSize(VideoSize(1920, 1080))
         }
-        // The phone long player opens in portrait; only its fullscreen button turns the phone.
-        expect(original)
+        // The phone opens the long player fullscreen and follows the measured video.
+        expect(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         composeRule.runOnIdle { pb.manualLandscape = true }
         expect(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         composeRule.runOnIdle { vm.intent(UiIntent.ClosePlayer) }
@@ -317,7 +317,7 @@ class TouchShortVideoScaleUiTest {
 
         val expectedOrder = listOf(
             VideoScaleMode.FIT_TOP to AspectRatioFrameLayout.RESIZE_MODE_FIT,
-            VideoScaleMode.CROP_ZOOM to AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            VideoScaleMode.CROP_ZOOM to AspectRatioFrameLayout.RESIZE_MODE_FILL,
             VideoScaleMode.STRETCH_FILL to AspectRatioFrameLayout.RESIZE_MODE_FILL,
             VideoScaleMode.FIT_CENTER to AspectRatioFrameLayout.RESIZE_MODE_FIT,
         )
@@ -398,8 +398,7 @@ class TouchShortVideoScaleUiTest {
         for (expected in cycleTargets) {
             val beforeSaves = savedSettings.size
             composeRule.onNodeWithText("短视频画面缩放").performClick()
-            // Touch settings pick from an option sheet.
-            composeRule.onNodeWithText(expected.label).performClick()
+            // The shared settings row advances one step per tap.
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 ShadowLooper.idleMainLooper()
                 savedSettings.size > beforeSaves

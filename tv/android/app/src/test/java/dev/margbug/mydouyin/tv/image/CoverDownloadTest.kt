@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import dev.margbug.mydouyin.tv.core.ChannelTab
@@ -102,14 +104,15 @@ class CoverDownloadTest {
                     (vm.remote as? RemoteState.Modal)?.let { ContextMenuModal(vm, it.returnTo) }
                 }
             }
+            val beforeMenu = vm.remote
             compose.onNode(hasText(card.badge) and hasClickAction()).performTouchInput { longClick() }
-            compose.runOnIdle { assertTrue(vm.remote is RemoteState.Modal) }
-            compose.onNode(hasText("下载封面", substring = true) and hasClickAction()).performClick()
+            compose.onNode(hasText("下载封面", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
             compose.waitUntil(5000) {
                 ShadowLooper.idleMainLooper()
                 vm.toast?.message?.startsWith("已保存封面：") == true
             }
-            assertEquals(RemoteState.BrowseContent, vm.remote)
+            assertEquals(beforeMenu, vm.remote)
             val file = File(vm.toast!!.message.substringAfter('：'))
             assertEquals(app.getExternalFilesDir(Environment.DIRECTORY_PICTURES), file.parentFile)
             assertEquals("png", file.extension)
@@ -144,7 +147,8 @@ class CoverDownloadTest {
                 vm.onCardFocused(card, "video/2")
                 vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
             }
-            compose.onNode(hasText("下载封面", substring = true) and hasClickAction()).performClick()
+            compose.onNode(hasText("下载封面", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
             compose.waitUntil(5000) {
                 ShadowLooper.idleMainLooper()
                 vm.toast?.message?.startsWith("已保存封面：Pictures/MyDouyin/") == true

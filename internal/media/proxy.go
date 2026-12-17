@@ -94,6 +94,10 @@ type StreamOptions struct {
 	Loudness     LoudnessMeta
 	LoudnessNorm bool
 
+	// LiveDelay holds back live playlist publication by up to MaxLiveDelay
+	// (30 s) for multi-room delay alignment; zero keeps default live-edge playback.
+	LiveDelay time.Duration
+
 	// onSegmentAudio receives, now and then, the head of an HLS segment the
 	// proxy served (kind "ts" or "adts"), on a goroutine of its own, for the
 	// macOS player to measure loudness AVPlayer gives no access to.
@@ -117,26 +121,29 @@ const (
 )
 
 type proxyRoute struct {
-	playlist      http.HandlerFunc
-	addr          string // host:port the route's player reaches the proxy at
-	requests      atomic.Int32
-	mediaRequests atomic.Int32 // requests other than playlist loads and refreshes
-	originSource  string       // original registered URL before redirect pinning
-	source        string
-	sourceHost    string
-	sourcePrivate bool
-	signKey       [32]byte
-	headers       map[string]string
-	client        *http.Client // fetches source upstream
-	filterAds     bool
-	h5e           bool // CCTV H5E-encrypted live video (see h5e_live.go)
-	live          bool
-	liveEndless   bool
-	liveType      string
-	liveHead      []byte
-	liveRest      io.ReadCloser
-	split         *hlsSplit // see StreamOptions.SplitAudio; nil for none
-	mp4           *mp4Split
+	playlist       http.HandlerFunc
+	addr           string // host:port the route's player reaches the proxy at
+	requests       atomic.Int32
+	mediaRequests  atomic.Int32 // requests other than playlist loads and refreshes
+	originSource   string       // original registered URL before redirect pinning
+	source         string
+	sourceHost     string
+	sourcePrivate  bool
+	signKey        [32]byte
+	headers        map[string]string
+	client         *http.Client // fetches source upstream
+	filterAds      bool
+	h5e            bool // CCTV H5E-encrypted live video (see h5e_live.go)
+	live           bool
+	liveDelay      time.Duration
+	liveDelayStart time.Time
+	hlsDelays      *hlsDelayStore
+	liveEndless    bool
+	liveType       string
+	liveHead       []byte
+	liveRest       io.ReadCloser
+	split          *hlsSplit // see StreamOptions.SplitAudio; nil for none
+	mp4            *mp4Split
 	// passthrough: see StreamOptions.passthrough.
 	passthrough bool
 	plan        *cencPlan
@@ -1914,6 +1921,9 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 					routeCancel()
 					return "", nil, ferr
 				}
+				if !vod && opts.LiveDelay > 0 {
+					plan.setDelay(opts.LiveDelay)
+				}
 				route.flv = plan
 				ext = ".m3u8"
 			} else if !vod {
@@ -1926,9 +1936,19 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 						routeCancel()
 						return "", nil, terr
 					}
+					if opts.LiveDelay > 0 {
+						plan.setDelay(opts.LiveDelay)
+					}
 					route.flv = plan
 					ext = ".m3u8"
 				}
+			}
+		}
+		if !vod && opts.LiveDelay > 0 {
+			route.liveDelay = ClampLiveDelay(opts.LiveDelay)
+			route.liveDelayStart = time.Now()
+			if route.flv == nil {
+				route.hlsDelays = newHLSDelayStore(route.liveDelay)
 			}
 		}
 		ct := resp.Header.Get("Content-Type")
@@ -2010,6 +2030,9 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 			if route.split != nil {
 				playlistText = route.split.master(playlistText)
 				route.split.observe(playlistText, playlistURL)
+			}
+			if route.hlsDelays != nil {
+				playlistText = route.hlsDelays.apply(playlistText, playlistURL)
 			}
 			rewritten := route.rewritePlaylist(probeCtx, playlistText, playlistURL, addr, token)
 			route.cachedBody = []byte(rewritten)
@@ -2605,6 +2628,9 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if route.split != nil {
 			playlistText = route.split.master(playlistText)
 			route.split.observe(playlistText, resp.Request.URL)
+		}
+		if route.hlsDelays != nil {
+			playlistText = route.hlsDelays.apply(playlistText, resp.Request.URL)
 		}
 		rewritten := route.rewritePlaylist(reqCtx, playlistText, resp.Request.URL, route.addr, token)
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")

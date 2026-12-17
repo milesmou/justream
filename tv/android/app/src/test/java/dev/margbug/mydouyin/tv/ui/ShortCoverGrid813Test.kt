@@ -111,6 +111,9 @@ class ShortCoverGrid813UiTest {
         assertTrue("the fourth starts the second row", bounds(3).top > bounds(0).bottom)
 
         compose.runOnIdle { vm.openSettingsCategory(SettingsCategory.PLATFORM_ACCOUNTS) }
+        compose.onNodeWithText("更多设置").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("平台账号"))
+        compose.onNodeWithText("平台账号").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("紧凑（3 列）"))
         compose.onNodeWithText("紧凑（3 列）").performClick()
         await { vm.shortCoversLarge }

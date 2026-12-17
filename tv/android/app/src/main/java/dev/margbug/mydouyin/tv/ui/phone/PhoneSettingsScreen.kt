@@ -53,6 +53,7 @@ import dev.margbug.mydouyin.tv.core.Health
 import dev.margbug.mydouyin.tv.core.TvUpdate
 import dev.margbug.mydouyin.tv.image.CoverImages
 import dev.margbug.mydouyin.tv.player.PlaybackController
+import dev.margbug.mydouyin.tv.player.mobileDataQualityLabel
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.CoreUi
 import dev.margbug.mydouyin.tv.core.Mode
@@ -346,6 +347,10 @@ private fun SettingsMainList(
                     openPicker(speedPicker(vm))
                 }
                 PhoneHairlineDivider()
+                SettingsValueRow(PhoneIcons.Play, "流量时清晰度", mobileDataQualityLabel(vm.mobileDataMaxHeight)) {
+                    openPicker(mobileDataQualityPicker(vm))
+                }
+                PhoneHairlineDivider()
                 SettingsValueRow(PhoneIcons.Pause, "暂停手势", s.tapToPause.label) { openPicker(tapToPausePicker(vm)) }
                 PhoneHairlineDivider()
                 SettingsSwitchRow(
@@ -364,8 +369,8 @@ private fun SettingsMainList(
                 SettingsValueRow(
                     PhoneIcons.Timer,
                     "定时关闭",
-                    sleepTimerSettingsSummary(vm.sleepTimer.state),
-                    valueColor = if (vm.sleepTimer.state.isActive) accent else tokens.textSecondary,
+                    sleepTimerSettingsSummary(vm.sleepTimer.state, vm.sleepSettings),
+                    valueColor = if (vm.sleepTimer.state.isActive || vm.sleepSettings.daily) accent else tokens.textSecondary,
                     onClick = vm::openSleepTimerModal,
                 )
                 PhoneHairlineDivider()

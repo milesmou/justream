@@ -208,6 +208,7 @@ type hgPlayer struct {
 	dmErr     string
 	dmGen     int
 	dmList    ui.ListState
+	dmAuto    autoPager
 	dmDraft   string // the 弹幕 being written in the bar
 	dmBox     ui.Handle
 	dmSending bool
@@ -2543,7 +2544,7 @@ func (a *app) hgStage(c *ui.Context, h *hgApp, hp *hgPlayer) {
 
 		if !a.pipOn && !a.dmHidden(modeHongguo) { // 小窗 flies them meanwhile; 清屏 leaves danmaku to 弹 (#405)
 			a.danmakuLayer(c, "hg-danmaku-layer", !hp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
-				if overBar || hp.hud.overlayHovered { // the bar and the controls over the comments take the pointer
+				if overBar || hp.hud.overlayHovered || !wantControls { // the bar and the controls over the comments take the pointer; a hidden cursor holds none (#889)
 					pt = dmPointer{}
 				}
 				return a.hgFly(hp, w, h, late, pt)
@@ -3613,10 +3614,11 @@ func (a *app) hgDanmakuDrawerBody(c *ui.Context, hp *hgPlayer) {
 		return fmt.Sprintf("%d:%d", row, d.At.Milliseconds())
 	}
 
-	loadOnListEnd(&hp.dmList, hasEp && hp.dmHasMore && !hp.dmLoading && hp.dmErr == "", more)
+	canMore := hasEp && hp.dmHasMore && !hp.dmLoading && hp.dmErr == ""
+	loadOnListEnd(&hp.dmList, canMore, more)
 	ui.List(c.Key("hg-dm-list"), &hp.dmList, totalRows, func(row int) {
 		if row == nItems {
-			ui.Row(c.Key("hg-dm-foot")).Padding(10, 14, 18, 14).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			foot := ui.Row(c.Key("hg-dm-foot")).Padding(10, 14, 18, 14).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				switch {
 				case hp.dmLoading:
 					ui.Text(c, tl("正在加载更多弹幕…")).FontSize(12).TextColor(pal.faint)
@@ -3631,6 +3633,7 @@ func (a *app) hgDanmakuDrawerBody(c *ui.Context, hp *hgPlayer) {
 					ui.Text(c, tl("点击任意弹幕可跳转到对应时间")).FontSize(11.5).TextColor(pal.faint)
 				}
 			})
+			hp.dmAuto.load(c, foot, nItems, canMore, more)
 			return
 		}
 

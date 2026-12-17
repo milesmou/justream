@@ -3,6 +3,7 @@ package dev.margbug.mydouyin.tv.ui
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -99,6 +100,7 @@ class BiliDescription811Test {
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(session(false), PlayRequest(Mode.BILI, "BV1"), startAtSec = 0)
         }
+        composeRule.onNodeWithContentDescription("退出全屏").performClick()
         composeRule.onNode(hasText("简介") and hasClickAction()).performClick()
         composeRule.onNodeWithText(DESC).assertIsDisplayed()
         composeRule.onNodeWithText("全部复制").performTouchInput { click() }

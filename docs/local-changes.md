@@ -4,6 +4,8 @@
 
 ## 合并时怎样对照
 
+后续同步按 [AGENTS.md](../AGENTS.md) 筛选数据源改动和适用于本仓库的必要缺陷修复。逐项核对桌面与 Android 的界面差异，确保布局、样式、导航和交互沿用本地设计。混合提交只移植所需部分，核对时以本地交互测试为准。
+
 在仓库根目录用 PowerShell 7 运行以下命令。先看本地有哪些差异，再输入目标上游标签，列出双方都改过的路径。基线和目标提交需在本地可用。
 
 ```powershell
@@ -29,11 +31,13 @@ git diff -w --name-only --no-renames $base $target | Where-Object { $_ -cin $loc
 
 ### 发布目标与工作流
 
-- v0.3.19 新增的独立浏览器客户端与镜像发布超出当前客户端范围，未引入 `cmd/mydouyin-web/`、`internal/webclient/`、`internal/media/platform_web_linux.go` 和配套的 `mydouyin_web` 构建条件、`Dockerfile.web`、`docker-compose.web.yml`、`deploy/web*` 和 `.github/workflows/web-docker.yml`。核对发布产物仍为 Windows、macOS 和 Android，伴侣服务保留原部署方式。
+- 独立浏览器客户端与镜像发布超出当前客户端范围，未引入 `cmd/mydouyin-web/`、`internal/webclient/`、`internal/media/platform_web_linux.go` 和配套的 `mydouyin_web` 构建条件、`Dockerfile.web`、`docker-compose.web.yml`、`deploy/web*` 和 `.github/workflows/web-docker.yml`。核对发布产物仍为 Windows、macOS 和 Android，伴侣服务保留原部署方式。
 
 正式发布只构建 Windows x64 单文件、macOS arm64 和 Android TV arm64-v8a 单包。由 GitHub Actions 手动触发并发布至 GitHub Releases，每次正式发布后自动清理旧的 Release 与对应标签，只保留最新 5 个版本。TV 本地构建可调用 Go 核心构建逻辑，PowerShell 脚本提供测试、离线和可选安装流程。Windows 跳过安装器，不另发 ZIP。macOS 在 Ubuntu 上交叉编译，跳过 DMG，并用 `rcodesign` 做临时签名。
 
 主要文件有 `.github/workflows/release.yml`、`mygo.json`、`scripts/build-release.sh`、`scripts/build-windows.ps1`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`、`scripts/build-android-tv-core.sh`、`scripts/publish-release.sh`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`。
+
+- 沿用 JuStream 统一版本和更新源，未采用上游 `mobile-version.txt`、`scripts/release-{desktop,mobile}.sh`、`scripts/merge-sha256sums.py` 与移动清单分流。核对 `internal/core/update.go`、`internal/netproxy/mirror.go` 和 Android Gradle 版本仍对应本仓库发布。桌面设置的 GitHub 主页指向本仓库，用 `internal/app/settings_github_test.go` 核对。
 
 ### 应用更新
 
@@ -132,11 +136,11 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ### 手机和平板横竖屏导航
 
-`ui/AppRoot.kt` 按可用宽度切换导航。宽度达到 600 dp 时，`ui/phone/TabletSidebarShell.kt` 复用 TV 的 `ui/Rail.kt` 和平台选择网格，搜索、续看、模式、频道和设置集中在 80 dp 左栏。高度不足 400 dp 时整栏可滚动。窄屏保留手机底栏和顶部频道。旋转时复用内容区域，手机横屏保留紧凑详情页。用 `CompactTouchLayoutAndGridTest` 核对横屏侧栏滚动、切换平台和竖屏导航。
+`ui/AppRoot.kt` 按可用宽度切换导航。宽度达到 600 dp 时，`ui/phone/TabletSidebarShell.kt` 复用 TV 的 `ui/Rail.kt` 和平台选择网格，搜索、续看、模式、频道和设置集中在 80 dp 左栏。高度不足 400 dp 时整栏可滚动。平板折叠按钮位于窄栏底部，折叠后从左侧展开，沿用上游折叠偏好。用 `TabletSidebar894Test` 核对内容宽度及恢复。窄屏保留手机底栏和顶部频道。旋转时复用内容区域，手机横屏保留紧凑详情页。用 `CompactTouchLayoutAndGridTest` 核对横屏侧栏滚动、切换平台和竖屏导航。
 
 ### 手机和平板浏览与全屏播放
 
-`ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。触控热区见 `ui/Components.kt`。
+`ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。不采用上游嵌入式滑动流的侧栏全屏按钮和对应测试场景。触控热区见 `ui/Components.kt`。
 
 `ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest` 和 `ShortProgressUiTest` 核对。
 
@@ -176,6 +180,8 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 正常播放静置 4 秒后隐藏进度条和右上角时钟。短视频与短剧自动切集、缓冲或恢复播放不重新显示已隐藏的控件，遥控器或指针操作可以唤起。播放时间显示可选「随操作显示」或「不显示」，旧版「始终显示」回退到「随操作显示」。用 `PlayerClockAndOrientationTest` 和 `ShortProgressUiTest` 核对时钟设置、自动连播和按键唤起。
 
+触屏设备外接方向键仍按触控方向偏好显示，按菜单可打开短视频面板，手指触屏收起面板，鼠标点击不切换输入方式。用 `MainActivity.kt`、`FocusStyleTest` 和 `TouchImmersiveSystemBarsRobolectricTest` 核对。
+
 主要文件有 `remote/RemoteMachine.kt`、`ui/AppViewModel.kt`、`player/PlayerScreens.kt`。用 `RemoteMachineTest` 核对各播放模式短按、长按、重复事件和返回路径，用 `ShortProgressUiTest`、`SleepTimerUiTest`、`TouchImmersiveSystemBarsRobolectricTest`、`PlayerWheelTest` 核对进度预览、选集、评论、定时、滚轮和触屏切换。
 
 ### 导航、焦点与模式选择
@@ -202,7 +208,7 @@ Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID
 
 ## 部署、仓库文件与自动化
 
-以下是基线中存在而本地未完整跟进的内容。合并时逐项判断是否适用。
+上游 `scripts/ops/`、`docs/DESIGN_INVARIANTS.md` 及配套议题分类和发布检查依赖原仓库流程，未同步。以下是基线中存在而本地未完整跟进的内容。合并时逐项判断是否适用。
 
 - 未引入上游新增的 iOS / Mac Catalyst 客户端（`ios/`、`cmd/ioscore/`、`scripts/build-ios-core.sh`、`scripts/build-ios-icon.sh`）及 `internal/netproxy/proxy_*.go` 中的 `!ios` 平台拆分；发布范围以 Windows x64、macOS arm64 与 Android TV arm64-v8a 为准。
 - 伴侣服务的 `docker-compose.yml` 从本地源码构建镜像，配套修改 `deploy/README.md` 和部署测试。未引入上游伴侣镜像发布工作流、`scripts/publish-companion-linux.sh`、`scripts/prune-r2.go` 及 TVBox 引擎发布脚本中的 R2 同步流程。
@@ -213,6 +219,10 @@ Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID
 
 ## 安全与验证工具
 
+### 封面请求与直播延迟
+
+`internal/core/image.go` 沿用上游地址校验、重定向检查和直连地址绑定，去掉海外代理分流及对应测试。用 `go test -short ./internal/core -run "Image|Cover"` 核对本地地址限制和 TVBox 局域网封面。直播延迟的 `Live.DelayBuffering` 单独放在 `internal/media/live_delay_desktop.go`，避免 Android 核心引用桌面播放器。用 `go test -short ./internal/media` 和 Android 调试包构建核对。
+
 ### 动态监听限制
 
 Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回环地址和组播。静态检查覆盖间接调用的业务代码。不阻止客户端出站请求，也不更改防火墙。真实局域网测试需 `lanintegration` 构建标签。伴侣连通性测试还需明确设置自有设备的 `JUSTREAM_COMPANION_ADDR` 并在非短测试运行。
@@ -222,6 +232,8 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 ### 本地检查与同步回归
 
 合并测试时保留以下环境差异。
+
+- `internal/app/live_delay_test.go` 直接进入直播模式，不依赖上游频道序号。`hg_categories_test.go` 兼容红果已是默认模式的情况。Android 直播评论和 B 站详情测试先退出全屏，触控设置及下载测试按共享设置列表和触控菜单操作。
 
 - `internal/app/split.go` 不接入已移除的 YouTube 播放列表切换，`internal/app/settings_backup.go` 经本地无代理的伴侣接口恢复 WebDAV 账号。运行 `go test -short ./internal/app -run "NowPlaying|WebDAV"` 核对媒体控制和账号恢复。
 

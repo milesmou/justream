@@ -581,6 +581,45 @@ object PhoneIcons {
         }
     }
 
+    val Minimize: ImageVector by lazy {
+        strokeIcon("Minimize") {
+            moveTo(8f, 3f)
+            verticalLineTo(6f)
+            arcTo(2f, 2f, 0f, false, true, 6f, 8f)
+            horizontalLineTo(3f)
+            moveTo(21f, 8f)
+            horizontalLineTo(18f)
+            arcTo(2f, 2f, 0f, false, true, 16f, 6f)
+            verticalLineTo(3f)
+            moveTo(16f, 21f)
+            verticalLineTo(18f)
+            arcTo(2f, 2f, 0f, false, true, 18f, 16f)
+            horizontalLineTo(21f)
+            moveTo(3f, 16f)
+            horizontalLineTo(6f)
+            arcTo(2f, 2f, 0f, false, true, 8f, 18f)
+            verticalLineTo(21f)
+        }
+    }
+
+    /** A window with its left panel: the tablet sidebar's 收起 / 展开 toggle. */
+    val PanelLeft: ImageVector by lazy {
+        strokeIcon("PanelLeft") {
+            moveTo(5f, 3f)
+            horizontalLineTo(19f)
+            arcTo(2f, 2f, 0f, false, true, 21f, 5f)
+            verticalLineTo(19f)
+            arcTo(2f, 2f, 0f, false, true, 19f, 21f)
+            horizontalLineTo(5f)
+            arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+            verticalLineTo(5f)
+            arcTo(2f, 2f, 0f, false, true, 5f, 3f)
+            close()
+            moveTo(9f, 3f)
+            verticalLineTo(21f)
+        }
+    }
+
     val Download: ImageVector by lazy {
         strokeIcon("Download") {
             moveTo(21f, 15f)

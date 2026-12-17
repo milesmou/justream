@@ -505,11 +505,23 @@ fun HistoryPane(vm: AppViewModel) {
         PhoneLibraryScreen(vm)
         return
     }
+    val isTv = LocalIsTv.current
+    val picks = vm.historyPicks
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("继续观看 · 七端同步", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
-            Spacer(Modifier.width(16.dp))
-            KeyHint("长按 OK", "删除记录")
+            val shown = vm.history.valueOrNull.orEmpty()
+            // One button both enters and leaves 批量删除, so the focus on it stays put (#887).
+            if (shown.isNotEmpty() || picks != null) {
+                PillButton(if (picks == null) "批量删除" else "完成", { if (picks == null) vm.startHistoryPicks() else vm.endHistoryPicks() })
+            }
+            if (picks != null) {
+                HistoryPickActions(vm, picks, shown)
+            } else if (isTv) {
+                KeyHint("长按 OK", "删除记录")
+            } else {
+                Text("长按删除", style = MaterialTheme.typography.labelSmall, color = TvColors.textDim)
+            }
         }
         HistoryGrid(vm)
     }
@@ -518,6 +530,7 @@ fun HistoryPane(vm: AppViewModel) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HistoryGrid(vm: AppViewModel, onLong: ((MediaCard, List<MediaCard>) -> Unit)? = null) {
+    val picks = vm.historyPicks
     val isTv = LocalIsTv.current
     when (val h = vm.history) {
         Load.Loading -> StatusMessage("加载中…")
@@ -541,9 +554,11 @@ internal fun HistoryGrid(vm: AppViewModel, onLong: ((MediaCard, List<MediaCard>)
                                 card.copy(badge = card.badge.ifEmpty { vm.modeInfo(card.source).label }),
                                 Aspect.LANDSCAPE,
                                 width = null,
-                                onClick = { vm.openCard(card) },
+                                picked = picks?.let { vm.historyPickKey(card) in it },
+                                onClick = { if (picks != null) vm.toggleHistoryPick(card) else vm.openCard(card) },
                                 onLongClick = {
-                                    if (onLong != null) onLong(card, h.value)
+                                    if (picks != null) vm.toggleHistoryPick(card)
+                                    else if (onLong != null) onLong(card, h.value)
                                     else vm.openCardMenu(card, focusKey, h.value, null)
                                 },
                                 onFocused = { vm.onCardFocused(card, focusKey, h.value, null) },
@@ -556,6 +571,29 @@ internal fun HistoryGrid(vm: AppViewModel, onLong: ((MediaCard, List<MediaCard>)
             }
         }
     }
+}
+
+/**
+ * 批量删除's actions: pick all or none, and delete the picked after a second press,
+ * the first only arming it so a stray OK deletes nothing (#887).
+ */
+@Composable
+private fun HistoryPickActions(vm: AppViewModel, picks: Set<String>, shown: List<MediaCard>) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(picks) { armed = false }
+    val allPicked = shown.isNotEmpty() && shown.all { vm.historyPickKey(it) in picks }
+    PillButton(if (allPicked) "全不选" else "全选", vm::toggleAllHistoryPicks)
+    PillButton(
+        when {
+            picks.isEmpty() -> "删除所选"
+            armed -> "确认删除 ${picks.size} 条"
+            else -> "删除所选（${picks.size}）"
+        },
+        { if (armed || picks.isEmpty()) vm.deletePickedHistory() else armed = true },
+        selected = armed,
+        onFocus = { if (!it) armed = false },
+    )
+    KeyHint("返回", "退出")
 }
 
 // ------------------------------------------------------------------ settings
@@ -771,8 +809,8 @@ private fun LazyListScope.generalSettingsItems(
     item {
         SettingRow(
             label = "定时关闭",
-            value = sleepTimerSettingsSummary(vm.sleepTimer.state),
-            valueColor = if (vm.sleepTimer.state.isActive) LocalAccent.current else TvColors.textDim,
+            value = sleepTimerSettingsSummary(vm.sleepTimer.state, vm.sleepSettings),
+            valueColor = if (vm.sleepTimer.state.isActive || vm.sleepSettings.daily) LocalAccent.current else TvColors.textDim,
         ) {
             vm.openSleepTimerModal()
         }
