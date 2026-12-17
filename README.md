@@ -14,6 +14,14 @@ JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV 
 
 桌面端不提供外部播放器、分屏、AI 字幕、在线字幕搜索或投屏。片源、播放参数和插件均可在不发布新版客户端的情况下更新，详见 [功能与架构记录](docs/local-changes.md)。
 
+## 上游参考与选择性同步
+
+- **参考上游**：[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin)。
+- **最近一次选择性吸收**：`v0.3.20`（commit [`8d90f7e`](https://github.com/margbug01/MyDouyin/commit/8d90f7e6279b9cc1b3c3d1b1ddb80ef391efc703)，2026-12-16）。
+- **同步范围**：先比较最近一次参考提交与目标任务标签或提交，仅选择性吸收符合 JuStream 平台取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化；只带入这些改动所需的依赖、翻译和测试。跳过无关新功能、无关重构、UI 改版、已退役功能（YouTube、TikTok、SABR、外部播放器、分屏、AI 字幕、在线字幕搜索、投屏等），以及上游品牌、基础设施、发布和更新配置。
+- **本地约束**：保留 JuStream 品牌、版本号、发布与更新配置，沿用本仓库桌面、手机、平板和 TV 的 UI 设计、布局、导航与交互。无法拆分或必须改变本地设计的改动暂缓合入，并在同步说明中注明范围和原因。
+- **合并记录**：每次选择性吸收时在同一次提交中更新本节和 [功能与架构记录](docs/local-changes.md)，写明参考标签或提交、日期、合入内容和跳过范围，并运行受影响平台的构建和测试。
+
 ## 远程配置与片源更新
 
 - **CineFlow 内置源**：设置环境变量 `JUSTREAM_CINEFLOW_SITES_URL` 指向自建 JSON 列表即可替换程序内置源，格式为 `{"schemaVersion":1,"revision":1,"sites":[{"key":"ffzy","name":"非凡资源","api":"https://example.com/api"}]}`。远程列表最多 64 个源、64 KiB；拉取失败时回退本地缓存和内置列表，缓存文件为配置目录下的 `builtin-cineflow.json`。未设置环境变量时不访问远程地址。

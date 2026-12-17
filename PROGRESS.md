@@ -1,5 +1,12 @@
 # PROGRESS
 
+## 恢复上游选择性同步规范（2026-12-17）
+
+- `AGENTS.md` 恢复选择性同步规范：比较已吸收的上游参考提交与目标任务，仅吸收符合 JuStream 取舍的数据源新增、更新和修复以及经核实的必要缺陷修复与优化，跳过无关新功能、无关重构、UI 改版、已退役功能和上游品牌、基础设施、发布配置，保留本仓库 UI、品牌、版本、发布与更新配置。
+- `README.md` 新增「上游参考与选择性同步」，记录参考上游 `margbug01/MyDouyin`、最近一次选择性吸收 `v0.3.20` 的完整提交与日期以及合并记录要求；`docs/local-changes.md` 同步记录规范和核对方法。
+- `justream_policy_test.go` 将“禁止同步上游文档回流”的断言改为校验上述规范、README 参考标签/完整提交/日期与本地约束，同时保留品牌、更新源、发布目标、频道顺序和菜单约束。
+- 核对：`go test -short -count=1 . -run '^TestJuStreamPolicy$'` 通过。
+
 ## P2 片源维护、远程配置与巡检（2026-12-17）
 
 - CineFlow 内置源支持 `JUSTREAM_CINEFLOW_SITES_URL` 远程覆盖，JSON 限制为 64 个源、64 KiB 并校验 key、名称、HTTP(S) API 与重复项；成功后原子写入配置目录的 `builtin-cineflow.json`，网络或校验失败依次回退缓存与内置列表，未设置环境变量时不联网。主要实现见 `internal/tvbox/builtin_override.go`。

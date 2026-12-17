@@ -39,6 +39,10 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 - 内置源远程覆盖使用 `JUSTREAM_CINEFLOW_SITES_URL`，JSON 最多 64 个源、64 KiB，成功后原子写入配置目录的 `builtin-cineflow.json`；拉取或校验失败时回退缓存，再回退嵌入列表。未设置环境变量时不发起远程请求。核对 `internal/tvbox/builtin_override.go` 与 `TestBuiltinCineFlowRemoteOverrideCachesAndFallsBack`。
 - 核对方法：`rg -n -i 'margbug01|imclawd|mydouyin\.pages|r2\.dev|workers\.dev' internal cmd scripts .github` 应无命中；对发布脚本运行 `bash -n` 与 `bash scripts/test-build-release.sh`；运行 `go test -short . ./internal/...`，并构建 Android 调试包确认 WebUI 与设置页没有在线安装入口。
 
+### 上游选择性同步
+
+JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.20`（commit `8d90f7e6279b9cc1b3c3d1b1ddb80ef391efc703`，2026-12-16）。需要同步时先比较该参考提交与目标任务标签或提交，仅吸收符合本仓库取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化；只带入所需依赖、翻译与测试，跳过无关新功能、无关重构、UI 改版、已退役功能（YouTube、TikTok、SABR、外部播放器、分屏、AI 字幕、在线字幕搜索、投屏等）和上游品牌、基础设施、发布配置。保留 JuStream 品牌、版本号、发布与更新配置，UI 改动按本仓库设计最小适配，无法拆分的暂缓合入并记录原因。每次同步在同一次提交中更新 `README.md` 的「上游参考与选择性同步」和本节，记录参考标签或提交、日期、合入内容及跳过范围，并运行受影响平台构建与测试。核对方法：`go test -short . -run TestJuStreamPolicy`。
+
 ## 内容模式与桌面交互
 
 ### 内容模式和代理取舍

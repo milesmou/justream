@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -42,17 +43,50 @@ func TestJuStreamPolicy(t *testing.T) {
 	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.DOUYIN,Mode.FANQIE,Mode.LIVE,Mode.XIMALAYA,)") {
 		t.Error("check Android TV channel order")
 	}
-	for path, stale := range map[string]string{
-		"README.md":             "上游基线",
-		"AGENTS.md":             "同步上游",
-		"docs/local-changes.md": "合并时怎样对照",
+	for path, wants := range map[string][]string{
+		"AGENTS.md": {
+			"选择性吸收",
+			"数据源新增、更新和修复",
+			"缺陷修复和优化",
+			"无关重构",
+			"已退役功能",
+			"保留本地品牌、版本号、发布与更新配置",
+			"README.md",
+			"docs/local-changes.md",
+		},
+		"README.md": {
+			"## 上游参考与选择性同步",
+			"margbug01/MyDouyin",
+			"最近一次选择性吸收",
+			"数据源新增、更新和修复",
+			"缺陷修复和优化",
+			"已退役功能",
+		},
+		"docs/local-changes.md": {
+			"### 上游选择性同步",
+			"margbug01/MyDouyin",
+			"最近一次选择性吸收",
+			"数据源新增、更新和修复",
+			"缺陷修复和优化",
+			"TestJuStreamPolicy",
+		},
 	} {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), stale) {
-			t.Errorf("%s still contains retired workflow text %q", path, stale)
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s: missing selective upstream sync rule %q", path, want)
+			}
 		}
+	}
+	readme, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := regexp.MustCompile("最近一次选择性吸收[^\\n]*`(v[0-9]+\\.[0-9]+\\.[0-9]+)`[^\\n]*/commit/[0-9a-f]{40}[^\\n]*[0-9]{4}-[0-9]{2}-[0-9]{2}").FindString(string(readme))
+	if reference == "" {
+		t.Error("README must record the last selective upstream reference with tag, full commit and date")
 	}
 }
