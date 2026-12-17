@@ -13,6 +13,7 @@ var enTextJuStream = map[string]string{
 
 	"聚合视频":      "JuStream",
 	"聚合视频小窗":    "JuStream mini player",
+	"聚合视频 PC":   "JuStream PC",
 	"打开聚合视频":    "Open JuStream",
 	"退出聚合视频":    "Quit JuStream",
 	"确定退出聚合视频？": "Quit JuStream?",

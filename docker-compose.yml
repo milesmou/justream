@@ -24,7 +24,7 @@ services:
       - "43221:43221/tcp"
     environment:
       TZ: Asia/Shanghai
-      MYDOUYIN_SERVER_NAME: "MyDouyin NAS"
+      MYDOUYIN_SERVER_NAME: "JuStream NAS"
       # Set a strong fixed admin token, or leave empty to auto-generate into /data/admin-token
       MYDOUYIN_ADMIN_TOKEN: ""
     volumes:

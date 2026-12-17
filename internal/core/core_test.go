@@ -290,7 +290,7 @@ func TestPhoneRemotePushesEventsToTheTV(t *testing.T) {
 	}
 	page, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || !bytes.Contains(page, []byte("MyDouyin 手机助手")) || len(page) > 30<<10 {
+	if resp.StatusCode != 200 || !bytes.Contains(page, []byte("JuStream 手机助手")) || len(page) > 30<<10 {
 		t.Fatalf("page: %d, %d bytes", resp.StatusCode, len(page))
 	}
 	if p := readEvent(t, events, EvToast); p["message"] != "手机已连接扫码助手" {

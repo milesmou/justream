@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-懂片帝（dongpian.ai）片源与广告/水印抽检工具。
+懂片帝（dongpian.ai）与全部内置 TVBox 片源体检工具。
 
 功能：
-1. 按 dongpian 插件签名协议从首页与各分类抽样影片，统计全部官方源与第三方直连源（provider_id）。
-2. 检查每个第三方直连源的 m3u8 可用性、SSL 状态、AES-128 加密情况及 #EXT-X-DISCONTINUITY 插播断点数量。
-3. 自动解码 TS 切片（支持 AES-128 解密与 PNG 伪装头跳过），为每个可用第三方源抽取：
+1. 调用 Go 体检命令检查 CineFlow 内置源（支持 `JUSTREAM_CINEFLOW_SITES_URL` 远程列表）的可用性、延迟、分类数及疑似广告提示。
+2. 按 dongpian 插件签名协议从首页与各分类抽样影片，统计全部官方源与第三方直连源（provider_id）。
+3. 检查每个第三方直连源的 m3u8 可用性、SSL 状态、AES-128 加密情况及 #EXT-X-DISCONTINUITY 插播断点数量。
+4. 自动解码 TS 切片（支持 AES-128 解密与 PNG 伪装头跳过），为每个可用第三方源抽取：
    - 3 个正片时间点（15% / 45% / 75%），用于核验硬编码博彩水印与滚动跑马灯；
    - 1 个 #EXT-X-DISCONTINUITY 紧邻切片（若存在），用于核验切片插播广告。
-4. 生成结构化报告（report.json / report.md）及分批网格预览图（grid_*.png）。
+5. 生成结构化报告（report.json / report.md）及分批网格预览图（grid_*.png）。
 
 依赖：Python 3.10+、opencv-python (cv2)、Pillow (PIL)；如需解密 AES-128 切片需安装 cryptography。
 默认输出目录：build.noindex/dongpian-audit（已被 .gitignore 忽略）。
@@ -25,6 +26,7 @@ import os
 import re
 import secrets
 import ssl
+import subprocess
 import sys
 import tempfile
 import time
@@ -34,6 +36,7 @@ import urllib.request
 from typing import Any
 
 BASE_URL = "https://www.dongpian.ai"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_HMAC_SECRET = "8b9a908a05eac640e1ee06f52acaa741bfe4ba9e004eeffdbeb635e532e06666"
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -438,9 +441,26 @@ def resolve_title_lines(item: tuple[str, str, str]):
         return None
 
 
+def run_builtin_audit(out_dir: str, go_bin: str) -> dict[str, Any]:
+    print("[builtin] Checking built-in TVBox sources...", flush=True)
+    try:
+        proc = subprocess.run(
+            [go_bin, "run", "./cmd/sourceaudit", "-out", out_dir],
+            cwd=REPO_ROOT,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"找不到 Go 命令 {go_bin!r}；请安装 Go 或使用 --skip-builtin") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"内置源体检失败（退出码 {proc.returncode}）；可查看上方日志或使用 --skip-builtin")
+    report_path = os.path.join(out_dir, "builtin-sources.json")
+    with open(report_path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 def write_markdown_report(report: dict[str, Any], grid_files: list[str], out_path: str) -> None:
     lines = [
-        "# 懂片帝片源全量抽检报告",
+        "# 片源与广告抽检报告",
         "",
         f"- 抽样影片数：`{report['total_titles_resolved']}`",
         f"- 缺少官方线路的影片数：`{report['titles_without_official']}`",
@@ -448,11 +468,41 @@ def write_markdown_report(report: dict[str, Any], grid_files: list[str], out_pat
         f"- 官方线路数：`{sum(1 for p in report['provider_stats'] if p['resolve_required'])}`",
         f"- 第三方直连源数：`{sum(1 for p in report['provider_stats'] if not p['resolve_required'])}`",
         "",
-        "## 第三方直连源汇总",
+    ]
+
+    builtin = report.get("builtin_sources")
+    if builtin:
+        lines.extend(
+            [
+                "## 内置源体检",
+                "",
+                f"- 可用：`{builtin['available']}/{builtin['total']}`",
+                f"- 疑似广告源：`{builtin['suspectedAds']}`",
+                "",
+                "| 源 | 状态 | 延迟 | 分类数 | 广告提示 | API |",
+                "| --- | --- | ---: | ---: | --- | --- |",
+            ]
+        )
+        for site in builtin.get("sites", []):
+            status = "可用" if site.get("ok") else "失效"
+            latency = f"{site.get('latencyMs', 0)} ms" if site.get("ok") else "-"
+            hint = "疑似广告" if site.get("adSuspected") else "-"
+            if site.get("adHint"):
+                hint += f"：{site['adHint']}"
+            lines.append(
+                f"| {site.get('name', '')} (`{site.get('key', '')}`) | {status} | {latency} | "
+                f"{site.get('categoryCount', 0)} | {hint} | `{site.get('api', '')}` |"
+            )
+        lines.append("")
+
+    lines.extend(
+        [
+            "## 第三方直连源汇总",
         "",
         "| provider_id | 名称 | 覆盖片数 | 状态 | m3u8 断点数 | AES加密 | SSL异常 | 抽帧数 |",
         "| --- | --- | ---: | --- | --- | --- | --- | ---: |",
-    ]
+        ]
+    )
     m3u8_map = report["direct_m3u8_checks"]
     frame_counts = report.get("frame_counts", {})
     for p in report["provider_stats"]:
@@ -489,11 +539,21 @@ def main() -> int:
     parser.add_argument("--providers", default="", help="仅抽检指定 provider_id（逗号分隔）")
     parser.add_argument("--samples-per-provider", type=int, default=2, help="每个直连源检查的样本片数（默认 2）")
     parser.add_argument("--no-frames", action="store_true", help="跳过视频抽帧，仅检查线路与 m3u8")
+    parser.add_argument("--skip-builtin", action="store_true", help="跳过 CineFlow 内置源体检")
+    parser.add_argument("--go-bin", default="go", help="运行内置源体检使用的 Go 命令（默认 go）")
     args = parser.parse_args()
 
     out_dir = os.path.abspath(args.out)
     os.makedirs(out_dir, exist_ok=True)
     filter_provs = {p.strip().lower() for p in args.providers.split(",") if p.strip()}
+
+    builtin_report: dict[str, Any] | None = None
+    if not args.skip_builtin:
+        try:
+            builtin_report = run_builtin_audit(out_dir, args.go_bin)
+        except RuntimeError as exc:
+            print(f"[error] {exc}", file=sys.stderr, flush=True)
+            return 1
 
     print(f"[1/4] Collecting up to {args.titles} sample titles...", flush=True)
     cards = collect_sample_cards(args.titles)
@@ -631,6 +691,8 @@ def main() -> int:
         "titles": titles_summary,
         "direct_m3u8_checks": m3u8_clean,
     }
+    if builtin_report is not None:
+        report["builtin_sources"] = builtin_report
 
     json_path = os.path.join(out_dir, "report.json")
     md_path = os.path.join(out_dir, "report.md")

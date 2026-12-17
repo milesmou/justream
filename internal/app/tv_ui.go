@@ -17,6 +17,7 @@ const tvFilterRowsFolded = 2
 // site selector and search, and the active root or pushed page.
 func (a *app) tvView(c *ui.Context) {
 	t := a.ensureTV()
+	a.tvApplyProbeFallback(t)
 	a.tvEnsureActiveLoaded()
 	if t.loaded != nil {
 		a.tvStartCompanionUI()
@@ -507,8 +508,16 @@ func tvLatencyBadge(c *ui.Context, t *tvApp, siteKey string) {
 		return
 	}
 	label, col := tvLatencyLabel(p)
-	ui.Row(c).Height(16).PaddingX(6).Radius(8).AlignItems(ui.Center).Background(col.Alpha(0.14)).Shrink(0).Children(func() {
-		ui.Text(c, tl(label)).FontSize(10).FontWeight(700).TextColor(col).SingleLine()
+	ui.Row(c).Height(16).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row(c).Height(16).PaddingX(6).Radius(8).AlignItems(ui.Center).Background(col.Alpha(0.14)).Shrink(0).Children(func() {
+			ui.Text(c, tl(label)).FontSize(10).FontWeight(700).TextColor(col).SingleLine()
+		})
+		if p.AdSuspected {
+			ui.Row(c).Height(16).PaddingX(6).Radius(8).AlignItems(ui.Center).Background(tvAmber.Alpha(0.14)).Shrink(0).
+				Label(tl("疑似广告")).Tooltip(tl("首页元数据命中广告关键词")).Children(func() {
+				ui.Text(c, tl("疑似广告")).FontSize(10).FontWeight(700).TextColor(tvAmber).SingleLine()
+			})
+		}
 	})
 }
 
@@ -1606,6 +1615,28 @@ func (a *app) tvChannelRows(c *ui.Context, row func(string, string, func())) {
 			a.tvOpenSubDialog()
 		}
 	})
+	row("片源体检", tvProbeSummary(t), func() {
+		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			if a.rrPill(c, "tv-set-probe", onOff(t.probing, "体检中…", "检测片源"), t.probing) && !t.probing {
+				a.tvProbeSites()
+			}
+			if len(t.state.HiddenSiteKeys) > 0 && a.rrPill(c, "tv-set-probe-restore", "恢复隐藏片源", false) {
+				a.tvRestoreHiddenSites()
+			}
+		})
+	})
+	row("启动时自动体检", "进入 MyTV 时后台检测片源，至少间隔 6 小时", func() {
+		on := t.state.ProbeOnStartEnabled()
+		if ui.Switch(c.Key("tv-set-probe-start"), &on).Label(tl("启动时自动体检开关")).Changed() {
+			a.tvToggleProbeOnStart()
+		}
+	})
+	row("体检后隐藏失效源", "至少一个源可用时生效，隐藏项不再参与自动搜索", func() {
+		on := t.state.ProbeHideFailedEnabled()
+		if ui.Switch(c.Key("tv-set-probe-hide"), &on).Label(tl("体检后隐藏失效源开关")).Changed() {
+			a.tvToggleProbeHideFailed()
+		}
+	})
 	row("自定义弹幕源", "弹弹play 兼容服务地址或 XML / JSON 直链，留空清除", func() {
 		if !t.dmSourceEdited {
 			t.dmSourceDraft = t.state.DanmakuSource
@@ -1627,6 +1658,39 @@ func (a *app) tvChannelRows(c *ui.Context, row func(string, string, func())) {
 			a.tvToggleFilterAds()
 		}
 	})
+}
+
+func tvProbeSummary(t *tvApp) string {
+	total := len(t.sites())
+	if total == 0 {
+		return tl("当前订阅没有可检测的片源")
+	}
+	if t.probing {
+		return fmt.Sprintf(tl("正在体检 %d/%d"), len(t.probes), total)
+	}
+	if t.state.ProbeAt.IsZero() && len(t.probes) == 0 {
+		return tl("尚未体检，可检测可用性、延迟与疑似广告源")
+	}
+	okCount, adCount := 0, 0
+	for _, s := range t.sites() {
+		if p, exists := t.probes[s.Key]; exists {
+			if p.OK {
+				okCount++
+			}
+			if p.AdSuspected {
+				adCount++
+			}
+		}
+	}
+	parts := []string{fmt.Sprintf(tl("上次体检 %s"), t.state.ProbeAt.Local().Format("2006-01-02 15:04"))}
+	parts = append(parts, fmt.Sprintf(tl("%d/%d 可用"), okCount, total))
+	if hidden := len(t.state.HiddenSiteKeys); hidden > 0 {
+		parts = append(parts, fmt.Sprintf(tl("已隐藏 %d 个"), hidden))
+	}
+	if adCount > 0 {
+		parts = append(parts, fmt.Sprintf(tl("疑似广告 %d 个"), adCount))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // tvAdvancedSettings renders MyTV's TMDB key & Android engine inside the

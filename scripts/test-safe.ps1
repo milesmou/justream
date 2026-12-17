@@ -1,12 +1,13 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([switch]$CheckOnly, [switch]$Android)
+param([switch]$CheckOnly, [switch]$Android, [switch]$Fast)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
     # Do not inherit build tags, -exec hooks or overlays from the Go environment.
     $previousFlags = $env:GOFLAGS
-    $env:GOFLAGS = '-tags=unit'
+    $tags = if ($Fast) { 'unit,fast' } else { 'unit' }
+    $env:GOFLAGS = "-tags=$tags"
     go test -short -count=1 -run '^(TestUnitTestsNeverOpenWildcardNetworkListeners|TestLoopbackPolicy|TestJuStreamPolicy|TestReleaseConfigInvariants)$' . ./internal/listener
     if ($LASTEXITCODE) { throw 'Preflight failed. No further tests were started.' }
     if (!$CheckOnly) {

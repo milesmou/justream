@@ -131,12 +131,33 @@ internal fun buildAndroidFeedbackIssueUrl(
     mode: Mode,
     report: String,
 ): String {
-    val params = linkedMapOf("template" to "bug.yml")
-    androidBugVersion(versionName).takeIf { it.isNotEmpty() }?.let { params["version"] = it }
-    params["platform"] = androidBugPlatformLabel(isTv)
-    osDetail.trim().takeIf { it.isNotEmpty() }?.let { params["os-detail"] = it }
-    params["mode"] = androidBugModeLabel(mode)
-    trimAndroidDiagnosticsForUrl(report).trim().takeIf { it.isNotEmpty() }?.let { params["diagnostics"] = it }
+    val version = androidBugVersion(versionName)
+    val platform = androidBugPlatformLabel(isTv)
+    val detail = osDetail.trim()
+    val modeLabel = androidBugModeLabel(mode)
+    val diagnostics = trimAndroidDiagnosticsForUrl(report).trim()
+    val body = buildString {
+        appendLine("### 问题描述")
+        appendLine()
+        appendLine("<!-- 请描述复现步骤、实际结果和预期结果 -->")
+        appendLine()
+        appendLine("### 运行环境")
+        appendLine()
+        if (version.isNotEmpty()) appendLine("- 版本：$version")
+        appendLine("- 平台：$platform")
+        if (detail.isNotEmpty()) appendLine("- 系统：$detail")
+        appendLine("- 模式：$modeLabel")
+        appendLine()
+        appendLine("### 诊断信息")
+        appendLine()
+        appendLine("```text")
+        appendLine(diagnostics.ifEmpty { "（请粘贴诊断信息）" })
+        append("```")
+    }
+    val params = linkedMapOf(
+        "title" to "问题反馈：$modeLabel",
+        "body" to body,
+    )
     return FEEDBACK_ISSUE_BASE_URL + "?" + params.entries.joinToString("&") { (k, v) ->
         "${urlEncode(k)}=${urlEncode(v)}"
     }

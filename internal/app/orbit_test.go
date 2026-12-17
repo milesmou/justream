@@ -353,6 +353,7 @@ func TestOrbitWheelCyclesAndRespectsCooldown(t *testing.T) {
 }
 
 func TestOrbitWheelUpReturnsAndZeroDoesNotBurnCooldown(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 	a, tt := newOrbitScrollTestApp(24)
 

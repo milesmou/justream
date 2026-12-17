@@ -2,12 +2,11 @@ package main
 
 import (
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-// Keep fork-specific expectations in one place when reviewing an upstream merge.
+// Keep JuStream release and product invariants in one place.
 func TestJuStreamPolicy(t *testing.T) {
 	const repo = "milesmou/JuStream"
 	const tv = "tv/android/app/src/main/"
@@ -41,14 +40,19 @@ func TestJuStreamPolicy(t *testing.T) {
 	}
 	compact := strings.Join(strings.Fields(string(root)), "")
 	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.DOUYIN,Mode.FANQIE,Mode.LIVE,Mode.XIMALAYA,)") {
-		t.Error("check Android TV channel order after upstream merge")
+		t.Error("check Android TV channel order")
 	}
-	readme, err := os.ReadFile("README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	baseline := regexp.MustCompile("对齐基线版本.*?`(v[0-9.]+)`.*?/commit/[0-9a-f]{40}.*?[0-9]{4}-[0-9]{2}-[0-9]{2}").FindSubmatch(readme)
-	if baseline == nil || !strings.Contains(string(readme), "Upstream%20Baseline-MyDouyin%20"+string(baseline[1])+"-") {
-		t.Error("README baseline badge, version, full commit and date must agree")
+	for path, stale := range map[string]string{
+		"README.md":             "上游基线",
+		"AGENTS.md":             "同步上游",
+		"docs/local-changes.md": "合并时怎样对照",
+	} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), stale) {
+			t.Errorf("%s still contains retired workflow text %q", path, stale)
+		}
 	}
 }

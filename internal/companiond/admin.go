@@ -590,7 +590,7 @@ func (s *Server) serveFallbackHTML(w http.ResponseWriter, r *http.Request) {
 	}
 	name := html.EscapeString(s.settings.ServerName())
 	ver := html.EscapeString(s.version)
-	fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · MyDouyin Companion</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:2rem}main{max-width:36rem;margin:2rem auto;background:#1e293b;border:1px solid #334155;border-radius:12px;padding:1.5rem}code{background:#0f172a;padding:.2rem .4rem;border-radius:4px}</style></head><body><main><h1>%s</h1><p>MyDouyin 客厅伴侣服务运行中（版本 <code>%s</code>，同步端口 <code>%d</code>）。</p><p>管理接口已就绪：<code>/admin/api/status</code> · 健康检查：<code>/healthz</code></p></main></body></html>`,
+	fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · JuStream Companion</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:2rem}main{max-width:36rem;margin:2rem auto;background:#1e293b;border:1px solid #334155;border-radius:12px;padding:1.5rem}code{background:#0f172a;padding:.2rem .4rem;border-radius:4px}</style></head><body><main><h1>%s</h1><p>JuStream 客厅伴侣服务运行中（版本 <code>%s</code>，同步端口 <code>%d</code>）。</p><p>管理接口已就绪：<code>/admin/api/status</code> · 健康检查：<code>/healthz</code></p></main></body></html>`,
 		name, name, ver, s.CompanionPort())
 }
 

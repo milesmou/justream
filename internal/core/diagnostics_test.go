@@ -92,9 +92,12 @@ func TestRemoteDiagnosticsSnapshotAndHTML(t *testing.T) {
 	if respHTML.StatusCode != http.StatusOK {
 		t.Fatalf("GET /remote/diagnostics status = %d, want 200", respHTML.StatusCode)
 	}
-	for _, want := range []string{"/remote/api/diagnostics", "execCommand('copy')", "template', 'bug.yml'", "一键复制诊断信息"} {
+	for _, want := range []string{"/remote/api/diagnostics", "execCommand('copy')", "p.set('title'", "p.set('body'", "一键复制诊断信息"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("diagnostics.html missing %q", want)
 		}
+	}
+	if strings.Contains(body, "template', 'bug.yml'") {
+		t.Error("diagnostics.html still references the removed bug.yml template")
 	}
 }

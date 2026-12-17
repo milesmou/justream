@@ -609,6 +609,7 @@ func TestHGTrackWaterfallAlignedRows(t *testing.T) {
 // #570: Large track and reservation collections in waterfall mode must be
 // virtualized so scrolling builds only a bounded window of cards per frame.
 func TestHGTrackWaterfallVirtualizesLargeCollections(t *testing.T) {
+	skipSlowUI(t)
 	a, tt := newHGTestApp(t, &stubHGService{})
 	a.switchMode(modeHongguo)
 	a.setHGTrackWaterfall(true)

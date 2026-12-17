@@ -118,13 +118,13 @@ func parseBackupArchive(raw []byte) (BackupArchive, error) {
 		return BackupArchive{}, errors.New("备份 JSON 格式无效：" + err.Error())
 	}
 	if ar.Format != companionBackupFormat && ar.Format != pcSettingsBackupFormat {
-		return BackupArchive{}, errors.New("这不是有效的 MyDouyin 备份文件")
+		return BackupArchive{}, errors.New("这不是有效的 JuStream 备份文件")
 	}
 	if ar.Version < 1 {
 		return BackupArchive{}, errors.New("备份版本无效")
 	}
 	if ar.Version > backupFormatVersion {
-		return BackupArchive{}, errors.New("备份来自更新版本的 MyDouyin，请先升级伴侣服务")
+		return BackupArchive{}, errors.New("备份来自更新版本的 JuStream，请先升级伴侣服务")
 	}
 	return ar, nil
 }
@@ -147,10 +147,10 @@ func (s *Server) settingsEnvelopeJSON(now time.Time) ([]byte, error) {
 func parseSettingsEnvelope(raw []byte) (settingsBackupEnvelope, error) {
 	var env settingsBackupEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil || (env.Format != pcSettingsBackupFormat && env.Format != companionBackupFormat) || env.Version < 1 {
-		return settingsBackupEnvelope{}, errors.New("云端备份文件不是有效的 MyDouyin 设置格式")
+		return settingsBackupEnvelope{}, errors.New("云端备份文件不是有效的 JuStream 设置格式")
 	}
 	if env.Version > backupFormatVersion {
-		return settingsBackupEnvelope{}, errors.New("云端备份来自更新版本的 MyDouyin，请先升级后再恢复")
+		return settingsBackupEnvelope{}, errors.New("云端备份来自更新版本的 JuStream，请先升级后再恢复")
 	}
 	if len(bytes.TrimSpace(env.Settings)) == 0 || string(bytes.TrimSpace(env.Settings)) == "null" {
 		return settingsBackupEnvelope{}, errors.New("云端备份中的设置内容为空")

@@ -51,7 +51,7 @@ func (c *Client) LoadSubscription(ctx context.Context, sub Subscription, depotUR
 		return nil, ErrEmptySubscription
 	}
 	if IsBuiltinCineFlowURL(subURL) {
-		return c.useConfig(BuiltinCineFlowConfig(), nil)
+		return c.useConfig(c.loadBuiltinCineFlow(ctx), nil)
 	}
 	allowLocal := !isHTTP(subURL)
 	return c.useConfig(c.loadConfig(ctx, subURL, strings.TrimSpace(depotURL), strings.TrimSpace(sub.UserAgent), 0, allowLocal))

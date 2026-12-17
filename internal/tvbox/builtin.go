@@ -11,9 +11,9 @@ const (
 )
 
 type builtinSiteSpec struct {
-	key  string
-	name string
-	api  string
+	key  string `json:"key"`
+	name string `json:"name"`
+	api  string `json:"api"`
 }
 
 // cineFlowSpecs keeps working CineFlow MacCMS JSON sources whose intro/main frames
@@ -30,11 +30,9 @@ var cineFlowSpecs = []builtinSiteSpec{
 	{key: "zuid", name: "最大资源", api: "https://api.zuidapi.com/api.php/provide/vod"},
 }
 
-// BuiltinCineFlowSites returns a fresh slice of CineFlow's working built-in
-// MacCMS JSON VOD sources.
-func BuiltinCineFlowSites() []Site {
-	sites := make([]Site, len(cineFlowSpecs))
-	for i, spec := range cineFlowSpecs {
+func builtinSitesFromSpecs(specs []builtinSiteSpec) []Site {
+	sites := make([]Site, len(specs))
+	for i, spec := range specs {
 		sites[i] = Site{
 			Key:         spec.key,
 			Name:        spec.name,
@@ -49,9 +47,8 @@ func BuiltinCineFlowSites() []Site {
 	return sites
 }
 
-// BuiltinCineFlowConfig builds the LoadedConfig for BuiltinCineFlowURL.
-func BuiltinCineFlowConfig() *LoadedConfig {
-	sites := BuiltinCineFlowSites()
+func builtinCineFlowConfigFromSpecs(specs []builtinSiteSpec) *LoadedConfig {
+	sites := builtinSitesFromSpecs(specs)
 	return &LoadedConfig{
 		SourceURL: BuiltinCineFlowURL,
 		Sites:     sites,
@@ -60,6 +57,17 @@ func BuiltinCineFlowConfig() *LoadedConfig {
 			SupportedSites: len(sites),
 		},
 	}
+}
+
+// BuiltinCineFlowSites returns a fresh slice of CineFlow's working built-in
+// MacCMS JSON VOD sources.
+func BuiltinCineFlowSites() []Site {
+	return builtinSitesFromSpecs(cineFlowSpecs)
+}
+
+// BuiltinCineFlowConfig builds the LoadedConfig for BuiltinCineFlowURL.
+func BuiltinCineFlowConfig() *LoadedConfig {
+	return builtinCineFlowConfigFromSpecs(cineFlowSpecs)
 }
 
 // IsBuiltinCineFlowURL reports whether raw refers to the built-in CineFlow pack.

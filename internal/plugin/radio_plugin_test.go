@@ -39,7 +39,7 @@ func TestRadioPluginSeedInstallBrowseAndResolve(t *testing.T) {
 	var clickPings atomic.Int32
 	var srvURL string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "MyDouyin-Radio") {
+		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "JuStream-Radio") {
 			t.Errorf("unexpected User-Agent %q on %s", ua, r.URL.Path)
 		}
 		switch {

@@ -1,23 +1,8 @@
-# JuStream 相对上游的改动
+# JuStream 功能与架构记录
 
-基线以 [README 的上游基线](../README.md#上游基线) 为准。这里按模块记录仍生效的本地行为和选择性跳过的内容。每次修改本地行为或同步上游时，同一提交更新对应条目。已采用上游实现的部分从清单移除。
+这里按模块记录当前产品行为、关键路径和核对方法。每次修改行为或撤销功能时，在同一次提交中更新对应条目，只保留仍生效的实现说明。
 
-## 合并时怎样对照
-
-后续同步按 [AGENTS.md](../AGENTS.md) 筛选数据源改动和适用于本仓库的必要缺陷修复。逐项核对桌面与 Android 的界面差异，确保布局、样式、导航和交互沿用本地设计。混合提交只移植所需部分，核对时以本地交互测试为准。
-
-在仓库根目录用 PowerShell 7 运行以下命令。先看本地有哪些差异，再输入目标上游标签，列出双方都改过的路径。基线和目标提交需在本地可用。
-
-```powershell
-$base = (Select-String -Path README.md -Pattern '对齐基线版本.*?/commit/([0-9a-f]{40})').Matches[0].Groups[1].Value
-git diff -w --name-status --find-renames $base HEAD
-$target = Read-Host '目标上游标签'
-git diff -w --stat $base $target
-$local = git diff -w --name-only --no-renames $base HEAD
-git diff -w --name-only --no-renames $base $target | Where-Object { $_ -cin $local }
-```
-
-选择性同步可能没有对应的合并提交，因此直接比较两个版本的文件树。重叠路径只是优先检查项，跨文件调用、翻译、资源和测试也要一起看。用 `git diff -w $base HEAD -- internal/hg` 查看本地实现，将 `HEAD` 换成 `$target` 查看上游改法。合并后提交前用 `git diff -w --name-status $target` 复核剩余差异，另用 `git status --short` 检查未跟踪文件。
+## 路径约定
 
 下文 Kotlin 文件相对于 `tv/android/app/src/main/java/dev/margbug/mydouyin/tv/`，测试文件在对应的 `src/test/java/` 目录。应用 ID 与 Kotlin 包路径分别维护。
 
@@ -31,13 +16,13 @@ git diff -w --name-only --no-renames $base $target | Where-Object { $_ -cin $loc
 
 ### 发布目标与工作流
 
-- 独立浏览器客户端与镜像发布超出当前客户端范围，未引入 `cmd/mydouyin-web/`、`internal/webclient/`、`internal/media/platform_web_linux.go` 和配套的 `mydouyin_web` 构建条件、`Dockerfile.web`、`docker-compose.web.yml`、`deploy/web*` 和 `.github/workflows/web-docker.yml`。核对发布产物仍为 Windows、macOS 和 Android，伴侣服务保留原部署方式。
+- 当前客户端范围是桌面端与 Android TV，不包含独立浏览器客户端；发布产物为 Windows、macOS 和 Android，伴侣服务保留独立 Docker 部署方式。
 
 正式发布只构建 Windows x64 单文件、macOS arm64 和 Android TV arm64-v8a 单包。由 GitHub Actions 手动触发并发布至 GitHub Releases，每次正式发布后自动清理旧的 Release 与对应标签，只保留最新 5 个版本。TV 本地构建可调用 Go 核心构建逻辑，PowerShell 脚本提供测试、离线和可选安装流程。Windows 跳过安装器，不另发 ZIP。macOS 在 Ubuntu 上交叉编译，跳过 DMG，并用 `rcodesign` 做临时签名。
 
 主要文件有 `.github/workflows/release.yml`、`mygo.json`、`scripts/build-release.sh`、`scripts/build-windows.ps1`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`、`scripts/build-android-tv-core.sh`、`scripts/publish-release.sh`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`。
 
-- 沿用 JuStream 统一版本和更新源，未采用上游 `mobile-version.txt`、`scripts/release-{desktop,mobile}.sh`、`scripts/merge-sha256sums.py` 与移动清单分流。核对 `internal/core/update.go`、`internal/netproxy/mirror.go` 和 Android Gradle 版本仍对应本仓库发布。桌面设置的 GitHub 主页指向本仓库，用 `internal/app/settings_github_test.go` 核对。
+- 使用 JuStream 统一版本和更新源。核对 `internal/core/update.go`、`internal/netproxy/mirror.go` 和 Android Gradle 版本仍对应本仓库发布。桌面设置的 GitHub 主页指向本仓库，用 `internal/app/settings_github_test.go` 核对。
 
 ### 应用更新
 
@@ -45,13 +30,14 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 主要文件有 `internal/app/update.go`、`internal/core/update.go`、`internal/netproxy/github_release.go`、`internal/netproxy/mirror.go`、`tv/android/app/build.gradle.kts`、`ui/AppUpdate.kt`、`.github/workflows/release.yml`。
 
-### 官方依赖与上游基础设施切断
+### 官方依赖与外部基础设施隔离
 
-- `go.mod` 的依赖改用官方仓库 `github.com/beilunyang/openhongguo`（`v0.4.1`）与 `github.com/egoist/mygo`（`v0.11.1`），不再依赖 `margbug01` fork。`internal/hg/hgsign` 的移植来源注释同步指向官方仓库。
-- 运行时不再回退上游基础设施：红果 `DefaultPlaybackConfigURL` 置空并使用内置配置；TVBox 引擎清单仅由显式 `JUSTREAM_TVBOX_ENGINE_MANIFEST_URL` 启用，设置页和伴侣管理页不再提供在线安装引擎或下载链接，只保留从本地 `.zip` 或自备 HTTP(S) 地址安装；插件市场没有默认远程索引，由用户自行添加来源；镜像与更新只走本项目 GitHub Releases。
-- 发布脚本 `scripts/publish-release.sh`、`scripts/publish-site.sh`、`scripts/publish-hg-config.sh`、`scripts/publish-tvbox-engine.sh` 的 R2 与 Pages 配置必须显式传入，不再带有上游默认 bucket、项目名或域名；TVBox 引擎发布脚本的默认上游改为 `qfw66/xiugou-tv`，默认 GitHub 仓库为本项目。
+- `go.mod` 使用官方仓库 `github.com/beilunyang/openhongguo`（`v0.4.1`）与 `github.com/egoist/mygo`（`v0.11.1`）。`internal/hg/hgsign` 的来源注释指向官方仓库。
+- 运行时不会隐式访问旧项目基础设施：红果 `DefaultPlaybackConfigURL` 置空并使用内置配置，可通过 `JUSTREAM_HG_PLAYBACK_CONFIG_URL` 与 `JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY` 启用自建签名配置；TVBox 引擎清单仅由显式 `JUSTREAM_TVBOX_ENGINE_MANIFEST_URL` 启用，设置页和伴侣管理页只保留本地 `.zip` 或自备 HTTP(S) 地址；插件市场没有默认远程索引，由用户自行添加来源；镜像与更新只走本项目 GitHub Releases。
+- 发布脚本 `scripts/publish-release.sh`、`scripts/publish-site.sh`、`scripts/publish-hg-config.sh`、`scripts/publish-tvbox-engine.sh` 的 R2 与 Pages 配置必须显式传入，不带默认 bucket、项目名或域名；TVBox 引擎发布脚本使用公共工程 `qfw66/xiugou-tv` 作为引擎来源，默认 GitHub 仓库为本项目。
 - `docs/index.html` 重写为 JuStream 页面，只链接 `milesmou/JuStream` 与 Releases，保留明暗主题；旧 MyDouyin 截图、YouTube/TikTok 图标、旧 `sitemap.xml` 与硬编码 Pages 域名已删除，`docs/robots.txt` 不再声明旧站点。
-- 核对方法：`rg -n -i 'margbug01|imclawd|mydouyin\.pages|r2\.dev|workers\.dev' internal cmd scripts .github` 应无命中（历史文档除外）；对发布脚本运行 `bash -n` 与 `bash scripts/test-build-release.sh`；运行 `go test -short . ./internal/...`，并构建 Android 调试包确认 WebUI 与设置页没有在线安装入口。
+- 内置源远程覆盖使用 `JUSTREAM_CINEFLOW_SITES_URL`，JSON 最多 64 个源、64 KiB，成功后原子写入配置目录的 `builtin-cineflow.json`；拉取或校验失败时回退缓存，再回退嵌入列表。未设置环境变量时不发起远程请求。核对 `internal/tvbox/builtin_override.go` 与 `TestBuiltinCineFlowRemoteOverrideCachesAndFallsBack`。
+- 核对方法：`rg -n -i 'margbug01|imclawd|mydouyin\.pages|r2\.dev|workers\.dev' internal cmd scripts .github` 应无命中；对发布脚本运行 `bash -n` 与 `bash scripts/test-build-release.sh`；运行 `go test -short . ./internal/...`，并构建 Android 调试包确认 WebUI 与设置页没有在线安装入口。
 
 ## 内容模式与桌面交互
 
@@ -64,15 +50,15 @@ Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
 
-海外网页代理随平台一起跳过。2026-12-17 已彻底移除 YouTube、TikTok 与 SABR 链路：`internal/yt`、`internal/tiktok`、`internal/media/sabr*.go` 及 Android 对应页面、图标均已删除；历史配置键（如 `tiktokRegion`）只在保存时清理，旧链接在打开时直接拒绝，YouTube/TikTok 仅作为退役来源出现在兼容校验中。合并时也要核对搜索、快捷键、配置备份、插件 HTTP 请求和伴侣管理页。
+海外网页代理随平台一起跳过。2026-12-17 已彻底移除 YouTube、TikTok 与 SABR 链路：`internal/yt`、`internal/tiktok`、`internal/media/sabr*.go` 及 Android 对应页面、图标均已删除；历史配置键（如 `tiktokRegion`）只在保存时清理，旧链接在打开时直接拒绝，YouTube/TikTok 仅作为退役来源出现在兼容校验中。搜索、快捷键、配置备份、插件 HTTP 请求和伴侣管理页都不再提供这些入口。
 
 ### Windows 媒体回环代理绕过
 
-`internal/media/wininet_windows.go` 按上游 #772 在系统开启手动代理时为进程内 WinINet 补齐 `localhost;127.*;[::1];<local>` 回环绕过，不写系统代理注册表，也不在设置页恢复通用代理入口。Windows 11 26H2 上 `INTERNET_OPTION_REFRESH` 不能清除进程级代理覆盖，因此本地清除覆盖时改为读取系统 `INTERNET_PER_CONN_OPTION_LIST` 并通过当前非空会话写回；`SyncLoopbackProxy` 将系统代理快照纳入变更判断，使运行期切换代理后能重新同步。`internal/media/wininet_windows_test.go` 使用 `InternetQueryOptionA` 读取 `INTERNET_OPTION_PROXY` 结果，兼容该构建上 `InternetQueryOptionW` 返回 ANSI 字符串的行为。运行 `go test -short ./internal/media -run 'TestWinINet|TestLoopbackProxy'` 核对。
+`internal/media/wininet_windows.go` 在系统开启手动代理时为进程内 WinINet 补齐 `localhost;127.*;[::1];<local>` 回环绕过，不写系统代理注册表，也不在设置页恢复通用代理入口。Windows 11 26H2 上 `INTERNET_OPTION_REFRESH` 不能清除进程级代理覆盖，因此清除覆盖时读取系统 `INTERNET_PER_CONN_OPTION_LIST` 并通过当前非空会话写回；`SyncLoopbackProxy` 将系统代理快照纳入变更判断，使运行期切换代理后能重新同步。`internal/media/wininet_windows_test.go` 使用 `InternetQueryOptionA` 读取 `INTERNET_OPTION_PROXY` 结果，兼容该构建上 `InternetQueryOptionW` 返回 ANSI 字符串的行为。运行 `go test -short ./internal/media -run 'TestWinINet|TestLoopbackProxy'` 核对。
 
 ### Windows 导航栏与频道切换
 
-左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。B 站侧栏的显隐、排序与恢复默认采用上游 `BiliDockOrder` / `HiddenBiliDock`，在 `internal/app/bili_ui.go` 核对「稍后再看」下方仍显示「下载」，点击可打开下载列表。抖音精选页签的显隐与恢复默认采用上游「精选分类管理」（`HiddenDouyinPickTabs`）；红果、抖音仍移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。首页、搜索页和播放页均不启用左缘频道浮窗。核对 `internal/app/mode.go` 和 `internal/app/ui.go`，鼠标停在左缘不会弹出跨频道菜单。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、TV、抖音、番茄、聚合直播、喜马拉雅（懂片帝作为 MyTV 内置站点，不再单独占频道）。
+左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。B 站侧栏的显隐、排序与恢复默认使用 `BiliDockOrder` / `HiddenBiliDock`，在 `internal/app/bili_ui.go` 核对「稍后再看」下方仍显示「下载」，点击可打开下载列表。抖音精选页签的显隐与恢复默认使用「精选分类管理」（`HiddenDouyinPickTabs`）；红果、抖音移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。首页、搜索页和播放页均不启用左缘频道浮窗。核对 `internal/app/mode.go` 和 `internal/app/ui.go`，鼠标停在左缘不会弹出跨频道菜单。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、TV、抖音、番茄、聚合直播、喜马拉雅（懂片帝作为 MyTV 内置站点，不再单独占频道）。
 
 主要文件有 `internal/app/ui.go`、`internal/app/mode.go`、`internal/app/dy_dock.go`、`internal/app/dock_back_to_top_test.go`、`internal/app/dock_away_test.go`、`internal/app/hub_ui.go`、`internal/app/hub_providers.go`、`internal/app/mode_test.go`。
 
@@ -82,7 +68,7 @@ Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频
 
 全屏和网页全屏时，进度条与右上角本地时间随操作显示，正常播放静置 2.5 秒后淡出，底部不留迷你进度条。窗口播放仍保留迷你进度条。全屏短视频自动连播不唤起控件，即使勾选了「切换视频时显示文案」。核对 `internal/app/shortcuts.go`、`internal/app/seek_preview.go`、`internal/app/app.go` 和各播放器顶部控件，运行 `TestFullscreenControlsFollowSeek`、`TestBiliMiniProgressWhenControlsHide` 和 `TestImmersiveVideoSwitchKeepsHUDHidden`。
 
-红果登录后，`internal/hg/playback_fallback.go` 仅向官方固定域名的内置播放路径附加当前会话，禁止携带凭据跟随重定向。自定义路径、其他域名和退出登录后的请求不带账号凭据。采用上游相邻集批量签名解析、线路恢复与匿名设备冷却重试时继续遵守该边界。`internal/hg/errors.go` 将网关空响应提示为可重试的网络错误，保留日志编号和手动重置入口。运行 `go test -short ./internal/hg -run "PlaybackAccountSession|PlaybackGatewayError"` 核对。
+红果登录后，`internal/hg/playback_fallback.go` 仅向官方固定域名的内置播放路径附加当前会话，禁止携带凭据跟随重定向。自定义路径、其他域名和退出登录后的请求不带账号凭据。相邻集批量签名解析、线路恢复与匿名设备冷却重试继续遵守该边界。`internal/hg/errors.go` 将网关空响应提示为可重试的网络错误，保留日志编号和手动重置入口。运行 `go test -short ./internal/hg -run "PlaybackAccountSession|PlaybackGatewayError"` 核对。
 
 红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。红果播放页和详情页的已看集与未看集样式一致，保留当前播放高亮、下载状态和续播记录。核对 `internal/app/hg_player.go` 和 `internal/app/hg_ui.go`，用 `TestHGPlayerSeasonPreview` 与 `TestHGEpisodeDrawerMarksPlayedThrough` 确认不显示已看标记但保留底层已看与续播记录。
 
@@ -162,7 +148,7 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ### 红果预缓冲、会话与进度
 
-红果详情在 `internal/core/mode_hongguo.go` 中使用顶层 `SeasonLabel` 和 `Seasons`，不重复生成 `Card.Extra["seasons"]`。核对 Android 多季抽屉的当前季与待上线标记。`CoreClient.kt` 使用上游 `legacyHevcDecoder`（覆盖全部 Android 7 以下旧款电视）传递 HEVC 标记时仍携带 `activeSession`，连续切集时检查会话复用。
+红果详情在 `internal/core/mode_hongguo.go` 中使用顶层 `SeasonLabel` 和 `Seasons`，不重复生成 `Card.Extra["seasons"]`。核对 Android 多季抽屉的当前季与待上线标记。`CoreClient.kt` 使用 `legacyHevcDecoder`（覆盖全部 Android 7 以下旧款电视）传递 HEVC 标记时仍携带 `activeSession`，连续切集时检查会话复用。
 
 桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。红果按分集 ID 校验进度并在返回前落盘，沿用本地异步上传与完播标记，其他来源保留按标题排队的写入方式。Android 退出播放后刷新详情时合并刚看完的集数，避免旧响应覆盖已看标记。用 `TestHongguoFlushBeforeContinueWatching`、`HongguoResumeTest` 和 `HongguoWatchedEpisodesTest` 核对切集后立即续播与已看标记。在账号首页合并云端历史时，`internal/app/hub_providers.go` 仍过滤本地已删除的记录。删除历史后刷新并检查该剧不会重新出现。
 
@@ -174,11 +160,11 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ### 手机和平板横竖屏导航
 
-`ui/AppRoot.kt` 按可用宽度切换导航。宽度达到 600 dp 时，`ui/phone/TabletSidebarShell.kt` 复用 TV 的 `ui/Rail.kt` 和平台选择网格，搜索、续看、模式、频道和设置集中在 80 dp 左栏。高度不足 400 dp 时整栏可滚动。平板折叠按钮位于窄栏底部，折叠后从左侧展开，沿用上游折叠偏好。用 `TabletSidebar894Test` 核对内容宽度及恢复。窄屏保留手机底栏和顶部频道。旋转时复用内容区域，手机横屏保留紧凑详情页。用 `CompactTouchLayoutAndGridTest` 核对横屏侧栏滚动、切换平台和竖屏导航。
+`ui/AppRoot.kt` 按可用宽度切换导航。宽度达到 600 dp 时，`ui/phone/TabletSidebarShell.kt` 复用 TV 的 `ui/Rail.kt` 和平台选择网格，搜索、续看、模式、频道和设置集中在 80 dp 左栏。高度不足 400 dp 时整栏可滚动。平板折叠按钮位于窄栏底部，折叠后从左侧展开，并记录折叠偏好。用 `TabletSidebar894Test` 核对内容宽度及恢复。窄屏保留手机底栏和顶部频道。旋转时复用内容区域，手机横屏保留紧凑详情页。用 `CompactTouchLayoutAndGridTest` 核对横屏侧栏滚动、切换平台和竖屏导航。
 
 ### 手机和平板浏览与全屏播放
 
-`ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。不采用上游嵌入式滑动流的侧栏全屏按钮和对应测试场景。触控热区见 `ui/Components.kt`。
+`ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。不提供嵌入式滑动流的侧栏全屏按钮。触控热区见 `ui/Components.kt`。
 
 `ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest` 和 `ShortProgressUiTest` 核对。
 
@@ -188,13 +174,13 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ### 短视频播放菜单
 
-电视短视频播放信息只在操作菜单展开且未清屏时显示。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。舞台布局仍拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；合入上游滑动预览、简介页签、验证弹窗与三列封面时，将新增的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量补入该文件，`PlayerScreens.kt` 保留本地 MyTV 综艺自动选线按钮。`Models.kt` 不恢复 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态并合并上游抖音精选分类过滤。
+电视短视频播放信息只在操作菜单展开且未清屏时显示。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签、验证弹窗与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态与抖音精选分类过滤。
 
 主要文件有 `internal/core/model.go`、`internal/core/mode_hongguo.go`、`core/Models.kt`、`ui/AppViewModel.kt`、`ui/DetailScreen.kt`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt` 和 `player/ShortProgressUiTest.kt`。
 
 ### MyTV 发现页、片源选择与模块精简
 
-桌面端与 Android TV 的 MyTV 移除「直播」与「网盘」模块入口（桌面侧栏保留发现、片库、我的；Android TV 频道保留发现、片库、片源；片源管理仅保留 TVBox 订阅管理，移除网盘连接与扫码登录卡片）。双端 MyTV 搜索统一默认采用「同片归并」（桌面端移除「同片归并 / 按站查看」切换按钮，Android TV 核心搜索经 `tvbox.MergeSearchHits` 按片名合并并标注片源数量），且 `MergeSearchHits` 固定将懂片帝（`dongpian`）置顶为同片归并的首选默认片源。本机 T3 默认关闭。开启后沿用上游的 `:tvbox_dex` 独立进程隔离与脚本源区分，同时保留本地并发测速选站，解析失败时尝试备用站点。采用上游伴侣 15 秒心跳与 5 秒桌面引擎建连超时；已配对电脑离线且本机 T3 关闭时，核心返回 `need_local_t3` 并提示「已配对的电脑现在不在线」，文案保持本地品牌「聚合视频」。本地默认启用 CineFlow 内置源，离线回退测试需关闭 `enableTVBoxBuiltinDefaults` 初始化默认订阅。核对 `internal/app/tv_ui.go`、`internal/core/mode_tvbox.go`、`internal/core/mode_tvbox_select.go`、`ui/TvboxPanes.kt`、`core/LocalSpider.kt`、`core/SpiderService.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
+桌面端与 Android TV 的 MyTV 移除「直播」与「网盘」模块入口（桌面侧栏保留发现、片库、我的；Android TV 频道保留发现、片库、片源；片源管理仅保留 TVBox 订阅管理，移除网盘连接与扫码登录卡片）。双端 MyTV 搜索统一默认采用「同片归并」（桌面端移除「同片归并 / 按站查看」切换按钮，Android TV 核心搜索经 `tvbox.MergeSearchHits` 按片名合并并标注片源数量），且 `MergeSearchHits` 固定将懂片帝（`dongpian`）置顶为同片归并的首选默认片源。本机 T3 默认关闭。开启后使用 `:tvbox_dex` 独立进程隔离与脚本源区分，同时保留并发测速选站，解析失败时尝试备用站点。伴侣使用 15 秒心跳与 5 秒桌面引擎建连超时；已配对电脑离线且本机 T3 关闭时，核心返回 `need_local_t3` 并提示「已配对的电脑现在不在线」，文案使用品牌「聚合视频」。本地默认启用 CineFlow 内置源，离线回退测试需关闭 `enableTVBoxBuiltinDefaults` 初始化默认订阅。核对 `internal/app/tv_ui.go`、`internal/core/mode_tvbox.go`、`internal/core/mode_tvbox_select.go`、`ui/TvboxPanes.kt`、`core/LocalSpider.kt`、`core/SpiderService.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
 
 Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独立请求屏幕附近的栏目并预取下一行。片源推荐和各分类互不等待，横向浏览到行尾时加载下一页，失败可在该行重试。未指定按需加载的客户端仍取得完整发现页。
 
@@ -206,7 +192,7 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 ### 播放恢复与诊断
 
-在 `player/PlaybackController.kt` 中，红果解码失败仍走本地会话刷新和预加载恢复，其他点播重建播放器后再次解码失败时调用 `ui/AppViewModel.kt` 的上游降档逻辑。核对连续解码失败后能否从原进度切换画质，并检查红果下一集预加载。合并时保留本地队列、重试计数和分享范围。点播网络故障时最多等待 60 秒并从原进度继续。可尝试备用线路，每集最多自动恢复两次，之后可由确定键或点击重试。直播单独用 `player/LiveStallTracker.kt` 判断连续缓冲或短时间反复卡顿，并在触发后冷却。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。在「设置 → 通用与播放 → 播放恢复与诊断」可分别开启默认关闭的自动降画质和诊断浮层。分享只导出最近采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
+在 `player/PlaybackController.kt` 中，红果解码失败仍走本地会话刷新和预加载恢复，其他点播重建播放器后再次解码失败时调用 `ui/AppViewModel.kt` 的画质降档逻辑。核对连续解码失败后能否从原进度切换画质，并检查红果下一集预加载。队列、重试计数和分享范围按当前实现保留。点播网络故障时最多等待 60 秒并从原进度继续。可尝试备用线路，每集最多自动恢复两次，之后可由确定键或点击重试。直播单独用 `player/LiveStallTracker.kt` 判断连续缓冲或短时间反复卡顿，并在触发后冷却。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。在「设置 → 通用与播放 → 播放恢复与诊断」可分别开启默认关闭的自动降画质和诊断浮层。分享只导出最近采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
 
 主要文件有 `player/VodRecovery.kt`、`player/PlaybackController.kt`、`player/PlaybackDiagnostics.kt`、`player/Danmaku.kt`、`ui/AppViewModel.kt`、`ui/AppRoot.kt`、`player/VodRecoveryTest.kt`。
 
@@ -246,20 +232,21 @@ Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID
 
 ## 部署、仓库文件与自动化
 
-上游 `scripts/ops/`、`docs/DESIGN_INVARIANTS.md` 及配套议题分类和发布检查依赖原仓库流程，未同步。以下是基线中存在而本地未完整跟进的内容。合并时逐项判断是否适用。
+仓库只维护当前客户端和部署所需的文件，不包含独立 iOS/Mac Catalyst 客户端、浏览器端或依赖历史仓库的社区流程。
 
-- 未引入上游新增的 iOS / Mac Catalyst 客户端（`ios/`、`cmd/ioscore/`、`scripts/build-ios-core.sh`、`scripts/build-ios-icon.sh`）及 `internal/netproxy/proxy_*.go` 中的 `!ios` 平台拆分；发布范围以 Windows x64、macOS arm64 与 Android TV arm64-v8a 为准。
-- 伴侣服务的 `docker-compose.yml` 从本地源码构建镜像，配套修改 `deploy/README.md` 和部署测试。未引入上游伴侣镜像发布工作流、`scripts/publish-companion-linux.sh`、`scripts/prune-r2.go` 及 TVBox 引擎发布脚本中的 R2 同步流程。
+- 发布范围以 Windows x64、macOS arm64 与 Android TV arm64-v8a 为准。
+- 伴侣服务的 `docker-compose.yml` 从本地源码构建镜像，配套维护 `deploy/README.md` 和部署测试；R2、Pages 与 TVBox 引擎发布脚本只在显式配置目标后运行。
 - `cmd/drama-preview/main.go` 明确嵌入 `clips/1.mp4` 和 `clips/2.mp4`，根目录 `.gitignore` 对这两个样片放行。
-- README 和 `AGENTS.md` 维护本地构建、基线与合并规则。未保留上游 `README.en.md`、`guides/` 和部分频道图标。同步时 `mygo.json`、`CHANGELOG.md`、`PROGRESS.md` 以本地版本为准，不直接采用上游文件；`docs/index.html` 已重写为 JuStream 页面，`ROADMAP.md` 与上游有版本差异，发布范围以本仓库工作流为准。
-- 未引入上游 `.github/workflows/anti-spam.yml`，`.github/ISSUE_TEMPLATE/bug.yml` 缺少上游的陌生脚本风险提示。
-- `.github/workflows/pr-check.yml` 先检查监听和本地约定，再运行 Windows 测试、Android 单元与界面测试、调试包构建，并验证签名、ABI 和包内 Go 核心。
+- README 和 `AGENTS.md` 维护当前构建、行为与验证约定；`docs/index.html`、`ROADMAP.md` 和 `PROGRESS.md` 均以 JuStream 当前状态为准。
+- `.github/workflows/pr-check.yml` 只执行产品验证：监听与品牌约定、Go 短测试、发布脚本检查、Windows 测试、Android 单元/界面测试和调试包构建。旧仓库的 PR 模板配额、议题分类和贡献者规则已删除。
+- 桌面端、伴侣诊断页与 Android 的反馈按钮不再依赖已删除的议题模板，统一通过 GitHub `title` / `body` 参数预填问题描述、运行环境和经过长度限制的诊断信息。
+- `.github/workflows/source-audit.yml` 每周及手动触发内置源与懂片帝线路体检，报告作为 Actions artifact 保存，不向公共站点发布。
 
 ## 安全与验证工具
 
 ### 封面请求与直播延迟
 
-`internal/core/image.go` 沿用上游地址校验、重定向检查和直连地址绑定，去掉海外代理分流及对应测试。用 `go test -short ./internal/core -run "Image|Cover"` 核对本地地址限制和 TVBox 局域网封面。直播延迟的 `Live.DelayBuffering` 单独放在 `internal/media/live_delay_desktop.go`，避免 Android 核心引用桌面播放器。用 `go test -short ./internal/media` 和 Android 调试包构建核对。
+`internal/core/image.go` 使用地址校验、重定向检查和直连地址绑定，不包含海外代理分流。用 `go test -short ./internal/core -run "Image|Cover"` 核对本地地址限制和 TVBox 局域网封面。直播延迟的 `Live.DelayBuffering` 单独放在 `internal/media/live_delay_desktop.go`，避免 Android 核心引用桌面播放器。用 `go test -short ./internal/media` 和 Android 调试包构建核对。
 
 ### 动态监听限制
 
@@ -267,11 +254,11 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 
 主要文件有 `internal/listener/listener.go`、`internal/listener/listener_test.go`、`internal/companion/lan_integration_test.go`、`scripts/test-safe.ps1`、`justream_policy_test.go`。
 
-### 本地检查与同步回归
+### 本地检查与回归注意事项
 
-合并测试时保留以下环境差异。
+以下用例记录当前测试环境中的必要约定。
 
-- `internal/app/live_delay_test.go` 直接进入直播模式，不依赖上游频道序号。`hg_categories_test.go` 兼容红果已是默认模式的情况。Android 直播评论和 B 站详情测试先退出全屏，触控设置及下载测试按共享设置列表和触控菜单操作。
+- `internal/app/live_delay_test.go` 直接进入直播模式，不依赖频道序号。`hg_categories_test.go` 兼容红果已是默认模式的情况。Android 直播评论和 B 站详情测试先退出全屏，触控设置及下载测试按共享设置列表和触控菜单操作。
 
 - `internal/app/settings_backup.go` 经本地无代理的伴侣接口恢复 WebDAV 账号。运行 `go test -short ./internal/app -run "NowPlaying|WebDAV"` 核对媒体控制和账号恢复。
 
@@ -287,12 +274,14 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/core/mode_tvbox_local_test.go` 的配对电脑离线回退用例关闭 `enableTVBoxBuiltinDefaults`，避免本地默认 CineFlow 订阅掩盖无本机引擎场景。
 - `internal/media/wininet_windows_test.go` 用 `InternetQueryOptionA` 读取代理并验证清除进程覆盖后恢复系统值，适配 Windows 11 26H2 的 WinINet 行为；对应实现在 `internal/media/wininet_windows.go` 恢复系统代理选项。
 
-`scripts/test-safe.ps1` 先检查监听代码与 JuStream 约定，通过后执行 Go 短测试。`-CheckOnly` 只预检，`-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。上游同步回归需确认品牌、更新仓库、发布目标、频道顺序及菜单行为。Android 核对红果 60% 预加载、连续切集和恢复。弹幕压力测试用 12 小时媒体时间检查保留条目数，真机内存需另行测量。
+`scripts/test-safe.ps1` 先检查监听代码与 JuStream 约定，通过后执行 Go 短测试。`-Fast` 跳过已标记的慢速 UI 测试，`-CheckOnly` 只预检，`-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。发布前回归需确认品牌、更新仓库、发布目标、频道顺序及菜单行为。Android 核对红果 60% 预加载、连续切集和恢复。弹幕压力测试用 12 小时媒体时间检查保留条目数，真机内存需另行测量。
 
 主要文件有 `scripts/test-safe.ps1`、`justream_policy_test.go`、`ui/HongguoPreloadTest.kt`、`player/DanmakuWindowTest.kt`。
 
-### 懂片帝片源抽检工具
+### 片源体检与抽检工具
 
-新增 `scripts/dongpian_source_audit.py`，用于离线抽样检测懂片帝各第三方直连源的 m3u8 可用性、SSL 状态、AES-128 加密、`#EXT-X-DISCONTINUITY` 插播断点，以及对正片时间点与断点切片进行抽帧拼图，辅助核验硬编码博彩水印、滚动跑马灯与切片插播广告。输出默认写入已被 `.gitignore` 忽略的 `build.noindex/dongpian-audit`。
+桌面端 MyTV 设置提供「片源体检」：可手动检测当前订阅全部可查询站点，也可开启启动时自动体检（默认关闭，至少间隔 6 小时）。体检记录可用性、延迟、分类数和首页元数据中的疑似广告提示；默认在至少一个站点可用时隐藏失效站点，隐藏项不参与自动搜索但仍在片源管理中可手动选择。所有失败时不会清空现有片源。启用「恢复隐藏片源」可一键清除隐藏列表；当前站点被隐藏且界面空闲时会切到最快可用站点，菜单、弹窗、设置或播放打开时延后处理。结果写入 `tvbox-state.json`，核对 `internal/app/tv_state.go`、`internal/app/tv_ui.go` 和 `internal/tvbox/probe.go`。
 
-核对方法：运行 `python -X utf8 scripts/dongpian_source_audit.py` 生成 `report.md`、`report.json` 与 `grid_*.png`。
+`cmd/sourceaudit` 复用同一体检逻辑检查全部 CineFlow 内置源（同时支持 `JUSTREAM_CINEFLOW_SITES_URL`），输出 `builtin-sources.json` 与 `builtin-sources.md`。`scripts/dongpian_source_audit.py` 默认先调用该命令，再抽样检测懂片帝各第三方直连源的 m3u8 可用性、SSL 状态、AES-128 加密、`#EXT-X-DISCONTINUITY` 插播断点及视频帧广告/水印；内置源结果会合并到 `report.json` 和 `report.md`。可用 `--skip-builtin` 只跑懂片帝，`--no-frames` 跳过本地视频抽帧和拼图。
+
+核对方法：运行 `go run ./cmd/sourceaudit`，以及 `python -X utf8 scripts/dongpian_source_audit.py --no-frames`。默认输出位于 `.gitignore` 忽略的 `build.noindex/source-audit` 与 `build.noindex/dongpian-audit`。`.github/workflows/source-audit.yml` 每周自动运行 `--no-frames` 版本并保存 artifact。

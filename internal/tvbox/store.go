@@ -341,6 +341,47 @@ func (s *Store) SetFilterAds(on bool) (State, error) {
 	return cloneState(s.state), s.write(stateFile, s.state)
 }
 
+// SetProbeResults stores the latest site probe results, its timestamp and the
+// sites hidden from automatic search.
+func (s *Store) SetProbeResults(probes map[string]SiteProbe, at time.Time, hidden []string) (State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := cloneState(s.state)
+	if len(probes) > 0 {
+		next.SiteProbes = make(map[string]SiteProbe, len(probes))
+		for key, p := range probes {
+			next.SiteProbes[key] = p
+		}
+	} else {
+		next.SiteProbes = nil
+	}
+	next.ProbeAt = at
+	next.HiddenSiteKeys = append([]string(nil), hidden...)
+	if err := s.write(stateFile, next); err != nil {
+		return State{}, err
+	}
+	s.state = next
+	return cloneState(next), nil
+}
+
+// SetHiddenSites replaces the hidden site list without touching probe results.
+func (s *Store) SetHiddenSites(keys []string) (State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.HiddenSiteKeys = append([]string(nil), keys...)
+	return cloneState(s.state), s.write(stateFile, s.state)
+}
+
+// SetProbePrefs stores whether entering MyTV probes automatically and whether
+// failed sites are hidden from search after a probe.
+func (s *Store) SetProbePrefs(onStart, hideFailed bool) (State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.ProbeOnStart = &onStart
+	s.state.ProbeHideFailed = &hideFailed
+	return cloneState(s.state), s.write(stateFile, s.state)
+}
+
 // SetCompanionConfig persists the optional custom engine directory, Java
 // executable path, and external companion HTTP URL.
 func (s *Store) SetCompanionConfig(engineDir, javaPath, externalURL string) (State, error) {
@@ -617,6 +658,22 @@ func cloneState(st State) State {
 	st.Subscriptions = append([]Subscription(nil), st.Subscriptions...)
 	st.Libraries = append([]RemoteLibrary(nil), st.Libraries...)
 	st.SearchHistory = append([]string(nil), st.SearchHistory...)
+	st.HiddenSiteKeys = append([]string(nil), st.HiddenSiteKeys...)
+	if st.SiteProbes != nil {
+		m := make(map[string]SiteProbe, len(st.SiteProbes))
+		for k, v := range st.SiteProbes {
+			m[k] = v
+		}
+		st.SiteProbes = m
+	}
+	if st.ProbeOnStart != nil {
+		on := *st.ProbeOnStart
+		st.ProbeOnStart = &on
+	}
+	if st.ProbeHideFailed != nil {
+		on := *st.ProbeHideFailed
+		st.ProbeHideFailed = &on
+	}
 	if st.SkipRules != nil {
 		m := make(map[string]SkipRule, len(st.SkipRules))
 		for k, v := range st.SkipRules {

@@ -1,5 +1,27 @@
 # PROGRESS
 
+## P2 片源维护、远程配置与巡检（2026-12-17）
+
+- CineFlow 内置源支持 `JUSTREAM_CINEFLOW_SITES_URL` 远程覆盖，JSON 限制为 64 个源、64 KiB 并校验 key、名称、HTTP(S) API 与重复项；成功后原子写入配置目录的 `builtin-cineflow.json`，网络或校验失败依次回退缓存与内置列表，未设置环境变量时不联网。主要实现见 `internal/tvbox/builtin_override.go`。
+- 红果签名播放配置支持 `JUSTREAM_HG_PLAYBACK_CONFIG_URL` 和 `JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY`，显式 `"-"` 仍可禁用，未配置时只使用内置配置与已签名缓存。插件市场继续通过用户添加的自建市场源热更新，不内置远程索引。
+- MyTV 新增片源体检：记录可用性、延迟、分类数和首页元数据中的疑似博彩广告提示，结果持久化到 `tvbox-state.json`。默认在至少一个源可用时隐藏失效源，隐藏项不参与自动搜索但仍可在片源管理中手动选择；全部失败时保留现有片源，支持一键恢复，并在界面空闲时从被隐藏的当前源切到最快可用源。启动自动体检默认关闭，开启后至少间隔 6 小时执行一次。
+- `cmd/sourceaudit` 复用体检逻辑输出 `builtin-sources.json` 与 `builtin-sources.md`；`scripts/dongpian_source_audit.py` 默认先运行该命令，再合并懂片帝线路与抽帧检查结果，支持 `--skip-builtin`、`--go-bin` 与现有 `--no-frames`。新增 `.github/workflows/source-audit.yml`，每周一及手动触发并保存报告 artifact。
+- 核对：`go test -short ./internal/tvbox ./internal/hg ./internal/app`、`go test -short ./cmd/sourceaudit`、Python `py_compile` 与完整测试流程均通过；未在真实公网订阅上执行远程清单和每周工作流。
+
+## P3 独立仓库流程与品牌清理（2026-12-17）
+
+- `README.md`、`AGENTS.md`、`ROADMAP.md` 与 `docs/local-changes.md` 改为 JuStream 独立维护说明，移除上游基线徽章、版本锚点、同步步骤和选择合并规则；`justream_policy_test.go` 改为防止退役同步流程回流。
+- 删除 `CONTRIBUTING.md`、旧 PR 模板、议题模板和 `issue-triage.yml`；`.github/workflows/pr-check.yml` 精简为监听与产品约定、Go 短测试、发布脚本检查、Windows 测试和 Android 单测/调试包构建，并显式安装 `platforms;android-37.2`、`build-tools;36.0.0` 与 NDK `27.2.12479018`。
+- 桌面端、伴侣服务、诊断页、开发工具与内置 HTTP User-Agent 的可见品牌改为 JuStream / 聚合视频；反馈按钮不再依赖已删除的 `bug.yml`，桌面、伴侣诊断页和 Android 统一使用 GitHub `title` / `body` 预填问题描述、运行环境与限长诊断信息。
+- 保留升级兼容接口：`Douyin/` 数据目录、`MYDOUYIN_*` 环境变量、`mydouyin-companion` 二进制/容器名、Android/Kotlin 包名、`mydouyin://` 协议、WebDAV 兼容目录与文件名、既有媒体保存路径及旧便携数据迁移路径。
+- 核对：`go build ./...`、完整 Go 回归、Android 671 项单测（1 项跳过）与 `assembleDebug` 通过；发布脚本语法及 `scripts/test-build-release.sh` 通过。
+
+## P4 测试分层与本地清理（2026-12-17）
+
+- `scripts/test-safe.ps1` 新增 `-Fast`，设置 `GOFLAGS=-tags=unit,fast`；通过 `fast` 构建标签只跳过 10 个最慢 UI 用例，默认运行仍编译并执行完整集合。跳过逻辑集中在 `internal/app/slow_test.go` 与 `internal/app/slow_fast_test.go`，没有为整个大测试文件关闭无关用例。
+- 本次实测快速集与默认完整集均通过。`internal/app` 快速集为 135.2 秒、完整集为 161.1 秒；整轮耗时受 `internal/fq` 波动影响，不能只按总时长判断收益。
+- 清理已无源码的空目录 `.github/ISSUE_TEMPLATE`、`internal/aisub`、`internal/tiktok` 与 `internal/yt`，未重构 `ui.go`、`app.go` 或 `settings.go`。
+
 ## P0 上游基础设施切断（2026-12-17）
 
 - `go.mod` 改用官方仓库 `github.com/beilunyang/openhongguo`（`v0.4.1`）与 `github.com/egoist/mygo`（`v0.11.1`），不再依赖 `margbug01` fork；`internal/hg/hgsign` 的移植来源注释同步指向官方仓库。

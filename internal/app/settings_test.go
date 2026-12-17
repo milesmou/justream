@@ -675,7 +675,7 @@ func TestSettingsSmartContextEntryAndQuickJump(t *testing.T) {
 		firstCard string
 		sibCard   string
 	}{
-		{"douyin", modeDouyin, modeGroupShort, "抖音（MyDouyin）", ""},
+		{"douyin", modeDouyin, modeGroupShort, "抖音", ""},
 		{"bili", modeBili, modeGroupVideo, "哔哩哔哩（MyBili）", ""},
 		{"tvbox", modeTVBox, modeGroupVOD, "MyTV 影视（TVBox 订阅与网盘）", "人人视频（MyRenren）"},
 		{"fanqie", modeFanqie, modeGroupRead, "番茄小说（MyFanqie）", "喜马拉雅（MyXimalaya）"},

@@ -319,6 +319,7 @@ func idle(t *testing.T, tt *ui.Tester) {
 }
 
 func TestVideoSheetShortcuts(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 	for _, theater := range []bool{false, true} {
 		t.Run(fmt.Sprintf("theater=%t", theater), func(t *testing.T) {

@@ -13,7 +13,7 @@ import type {
   WorkDetail,
 } from "../../types/mydouyin-plugin";
 
-const USER_AGENT = "MyDouyin-Radio/0.1.1";
+const USER_AGENT = "JuStream-Radio/0.1.1";
 const MIRROR_KV_KEY = "radio_working_mirror";
 const DEFAULT_MIRRORS = [
   "https://de1.api.radio-browser.info",

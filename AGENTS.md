@@ -1,11 +1,9 @@
-# MyDouyin
+# JuStream
 
-Go desktop + Android TV client (`internal/core`, `tv/android`). Verify with `go test -short . ./internal/...`.
+Go desktop + Android TV client (`internal/core`, `tv/android`). Verify with `go test -short . ./internal/...`; desktop builds use `go build .`, and Android builds live in `tv/android`.
 
-同步上游新版本时，先比较当前上游基线与目标标签。默认仅选择性合入符合 JuStream 平台取舍的数据源新增、更新和修复，以及经核实影响本仓库现有功能的必要缺陷修复。只带入这些改动所需的依赖、翻译与测试，跳过其他新功能和无关重构。
+桌面、手机、平板和 TV 均沿用本仓库的 UI 设计，保留现有布局、视觉样式、导航和交互。改动 UI 或播放行为时同步更新对应测试，并运行受影响平台的构建与测试。
 
-桌面、手机、平板和 TV 均沿用本仓库的 UI 设计，保留现有布局、视觉样式、导航和交互。上游提交混有界面改版时，拆出数据源逻辑或缺陷修复，按本地设计做最小适配。涉及 UI 的缺陷修复只恢复本地预期行为。无法拆分或必须改变本地设计的改动暂缓合入，在同步说明中注明范围和原因。保留本地品牌、版本号、发布与更新配置。同步后运行受影响平台的构建和测试。
+在 `docs/local-changes.md` 统一维护「功能与架构记录」，README 保留入口。新增、调整或撤销行为时，在同一次提交中更新对应模块的行为、关键路径和核对方法，只记录当前仍然生效的实现。
 
-每次合并或选择性同步上游版本时，在同一次提交中更新 `README.md` 顶部的基线徽章和「上游基线」一节。记录实际同步的上游标签、该标签对应的提交和日期，并简述本次合入内容。选择性合入时明确标注。
-
-在 `docs/local-changes.md` 统一维护「本仓库改动记录」，README 保留入口。新增、调整或撤销本地差异时，在同一次提交中更新对应模块的行为、关键路径和核对方法。每次同步后，按 README 记录的上游提交直接比较两棵文件树，复核新增、修改和删除的文件，包括选择性跳过的内容。只记录仍生效的差异，改用上游实现时删除对应条目，部分采用时只保留剩余差异。
+数据目录 `Douyin/`、`MYDOUYIN_*` 环境变量、`mydouyin-companion` 二进制/容器名、WebDAV 兼容文件名与既有媒体路径属于升级兼容接口，品牌文案调整不要顺手更名。发布、版本与更新源统一使用 `milesmou/JuStream`。

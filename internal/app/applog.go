@@ -330,7 +330,7 @@ func feedbackModeLabel(m appMode) string {
 	}
 	switch m {
 	case modeDouyin:
-		return "抖音（MyDouyin）"
+		return "抖音"
 	case modeHongguo:
 		return "红果短剧（MyHongguo）"
 	case modeBili:
@@ -420,22 +420,38 @@ func trimDiagnosticsForURL(diag string, maxEncoded int) (string, bool) {
 
 func buildFeedbackIssueURL(version, goos, goarch, osDetail string, mode appMode, diag string) string {
 	q := url.Values{}
-	q.Set("template", "bug.yml")
+	modeLabel := tl(feedbackModeLabel(mode))
+	title := tl("问题反馈")
+	if modeLabel != "" {
+		title += " · " + modeLabel
+	}
+	q.Set("title", title)
+
+	var body strings.Builder
+	body.WriteString("### " + tl("问题描述") + "\n\n")
+	body.WriteString("<!-- " + tl("请描述复现步骤、实际结果和预期结果") + " -->\n\n")
+	body.WriteString("### " + tl("运行环境") + "\n\n")
 	if v := strings.TrimSpace(version); v != "" && v != "开发版" {
-		q.Set("version", v)
+		body.WriteString("- " + fmt.Sprintf(tl("版本：%s"), v) + "\n")
 	}
 	if p := feedbackPlatformLabel(goos, goarch); p != "" {
-		q.Set("platform", p)
+		body.WriteString("- " + fmt.Sprintf(tl("平台：%s"), p) + "\n")
 	}
 	if d := strings.TrimSpace(osDetail); d != "" {
-		q.Set("os-detail", d)
+		body.WriteString("- " + fmt.Sprintf(tl("系统：%s"), d) + "\n")
 	}
-	if m := feedbackModeLabel(mode); m != "" {
-		q.Set("mode", m)
+	if modeLabel != "" {
+		body.WriteString("- " + fmt.Sprintf(tl("模式：%s"), modeLabel) + "\n")
 	}
+	body.WriteString("\n### " + tl("诊断信息") + "\n\n")
 	if trimmed, _ := trimDiagnosticsForURL(diag, feedbackDiagMaxEncoded); strings.TrimSpace(trimmed) != "" {
-		q.Set("diagnostics", trimmed)
+		body.WriteString("```text\n")
+		body.WriteString(strings.TrimSpace(trimmed))
+		body.WriteString("\n```")
+	} else {
+		body.WriteString(tl("请粘贴诊断信息"))
 	}
+	q.Set("body", body.String())
 	return feedbackIssueBaseURL + "?" + q.Encode()
 }
 
@@ -450,8 +466,8 @@ func (a *app) feedbackIssueURL(diag string) string {
 	)
 }
 
-// openFeedbackIssue copies full diagnostics to the clipboard and opens the
-// prefilled GitHub bug form so reports arrive with version, hardware and logs.
+// openFeedbackIssue copies full diagnostics to the clipboard and opens a
+// prefilled GitHub issue so reports arrive with version, hardware and logs.
 func (a *app) openFeedbackIssue() {
 	diag := a.diagnostics()
 	writeClipboardText(diag)

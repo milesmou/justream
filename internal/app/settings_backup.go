@@ -120,10 +120,10 @@ func (a *app) settingsBackupJSON(now time.Time) ([]byte, error) {
 func parseSettingsBackup(b []byte) (backupFile, settings, error) {
 	var bk backupFile
 	if err := json.Unmarshal(b, &bk); err != nil || bk.Format != settingsBackupFormat || bk.Version < 1 {
-		return bk, settings{}, errors.New("这不是 MyDouyin 的设置备份")
+		return bk, settings{}, errors.New("这不是 JuStream 的设置备份")
 	}
 	if bk.Version > settingsBackupVersion {
-		return bk, settings{}, errors.New("备份来自更新版本的 MyDouyin，请先更新再恢复")
+		return bk, settings{}, errors.New("备份来自更新版本的 JuStream，请先更新再恢复")
 	}
 	s := defaultSettings
 	if len(bk.Settings) == 0 || string(bk.Settings) == "null" || json.Unmarshal(bk.Settings, &s) != nil {
@@ -1131,7 +1131,7 @@ func restoredNote(bk backupFile) string {
 	return fmt.Sprintf("（备份于 %s，来自 %s）", bk.ExportedAt.Local().Format("2006-01-02 15:04"), bk.Platform)
 }
 
-var backupFilters = []mygo.FileFilter{{Name: "MyDouyin 设置备份", Extensions: []string{"json"}}}
+var backupFilters = []mygo.FileFilter{{Name: "JuStream 设置备份", Extensions: []string{"json"}}}
 
 func (a *app) exportSettings() {
 	now := time.Now()
@@ -1145,7 +1145,7 @@ func (a *app) exportSettings() {
 		dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent:      win,
 			Title:       tl("导出设置"),
-			DefaultPath: "MyDouyin-设置备份-" + now.Format("20060102-1504") + ".json",
+			DefaultPath: "JuStream-设置备份-" + now.Format("20060102-1504") + ".json",
 			Filters:     backupFilters,
 		})
 		if err == nil && dest != "" {

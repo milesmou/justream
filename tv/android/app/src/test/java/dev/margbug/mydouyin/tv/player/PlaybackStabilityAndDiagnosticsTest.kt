@@ -422,7 +422,7 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertEquals("0.3.12", androidBugVersion("0.3.12-tv-api22"))
         assertEquals("红果短剧（MyHongguo）", androidBugModeLabel(Mode.HONGGUO))
 
-        val longReport = "MyDouyin 0.3.12-tv\nAndroid 9 SDK=28\n" +
+        val longReport = "JuStream 0.3.12-tv\nAndroid 9 SDK=28\n" +
             "line-padding-content\n".repeat(300) +
             "FINAL_EXO_ERROR_1004"
         val issueUrl = buildAndroidFeedbackIssueUrl(
@@ -435,13 +435,15 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertTrue(issueUrl.startsWith("https://github.com/milesmou/JuStream/issues/new?"))
         assertTrue(issueUrl.length < 5000)
         val parsed = android.net.Uri.parse(issueUrl)
-        assertEquals("bug.yml", parsed.getQueryParameter("template"))
-        assertEquals("0.3.12", parsed.getQueryParameter("version"))
-        assertEquals("Android（手机 / 平板）", parsed.getQueryParameter("platform"))
-        assertEquals("哔哩哔哩（MyBili）", parsed.getQueryParameter("mode"))
-        val diagParam = parsed.getQueryParameter("diagnostics").orEmpty()
-        assertTrue("MyDouyin 0.3.12-tv" in diagParam)
-        assertTrue("FINAL_EXO_ERROR_1004" in diagParam)
+        assertNull(parsed.getQueryParameter("template"))
+        assertEquals("问题反馈：哔哩哔哩（MyBili）", parsed.getQueryParameter("title"))
+        val body = parsed.getQueryParameter("body").orEmpty()
+        assertTrue("JuStream 0.3.12-tv" in body)
+        assertTrue("- 版本：0.3.12" in body)
+        assertTrue("- 平台：Android（手机 / 平板）" in body)
+        assertTrue("- 系统：Xiaomi 14，Android 15" in body)
+        assertTrue("- 模式：哔哩哔哩（MyBili）" in body)
+        assertTrue("FINAL_EXO_ERROR_1004" in body)
     }
 
     @Test fun tvSettingsOpenScrollRefreshCopyAndCloseDiagnostics() {

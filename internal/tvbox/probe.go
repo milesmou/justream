@@ -2,6 +2,7 @@ package tvbox
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,6 +49,8 @@ func (c *Client) ProbeSites(ctx context.Context, sites []Site, onDone func(SiteP
 					p.Err = err.Error()
 				} else {
 					p.OK, p.CategoryCount = true, len(res.Categories)
+					p.AdHint = probeAdHint(res)
+					p.AdSuspected = p.AdHint != ""
 				}
 			case <-ctx.Done():
 				p.Err = ctx.Err().Error()
@@ -62,4 +65,53 @@ func (c *Client) ProbeSites(ctx context.Context, sites []Site, onDone func(SiteP
 	}
 	wg.Wait()
 	return out
+}
+
+var probeAdMarkers = []string{
+	"威尼斯人",
+	"太阳城集团",
+	"新葡京",
+	"线上娱乐城",
+	"博彩网站",
+	"真人荷官",
+	"送彩金",
+	"首存优惠",
+	"开元棋牌",
+	"澳门赌场",
+}
+
+// probeAdHint looks for explicit gambling promotions in the public metadata a
+// site returns with its home page. It is a hint, not an automatic block: movie
+// titles and descriptions can mention gambling without the site being an ad
+// feed, so probes only surface the finding for the user.
+func probeAdHint(res *HomeResult) string {
+	if res == nil {
+		return ""
+	}
+	for _, cat := range res.Categories {
+		if hint := adMarkerIn(cat.Name); hint != "" {
+			return hint
+		}
+	}
+	for _, item := range res.Items {
+		for _, text := range []string{item.TypeName, item.Remarks, item.Content, item.Actor, item.Director} {
+			if hint := adMarkerIn(text); hint != "" {
+				return hint
+			}
+		}
+	}
+	return ""
+}
+
+func adMarkerIn(text string) string {
+	text = strings.ToLower(strings.TrimSpace(text))
+	if text == "" {
+		return ""
+	}
+	for _, marker := range probeAdMarkers {
+		if strings.Contains(text, marker) {
+			return marker
+		}
+	}
+	return ""
 }

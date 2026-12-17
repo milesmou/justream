@@ -217,7 +217,7 @@ func TestHealthzWebUIDelegationAndPortSeparation(t *testing.T) {
 	// Fallback HTML works when WebUI is nil.
 	fallbackSrv := startTestDaemon(t, nil)
 	resp, raw = doAdminReq(t, nil, http.MethodGet, fallbackSrv.AdminURL()+"/", nil, nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "MyDouyin") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "JuStream") {
 		t.Fatalf("fallback GET / status=%d body=%q", resp.StatusCode, raw)
 	}
 	if resp.Header.Get("X-Frame-Options") != "DENY" {

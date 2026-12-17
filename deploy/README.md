@@ -1,6 +1,6 @@
-# MyDouyin 客厅伴侣服务 Docker 与 NAS 部署指南
+# JuStream 客厅伴侣服务 Docker 与 NAS 部署指南
 
-`mydouyin-companion` 是面向 Linux 服务器、家庭 NAS 与软路由的无头客厅伴侣服务端，同时支持 `linux/amd64`（x86_64 NAS / 软路由）与 `linux/arm64`（ARM64 NAS / 树莓派 / 电视盒子）。部署后无需保持 macOS 或 Windows 桌面客户端开机，Android TV 即可 24 小时同步配置、账号登录态、观看历史并调用 TVBox T3 源引擎。
+`mydouyin-companion`（JuStream 客厅伴侣服务）是面向 Linux 服务器、家庭 NAS 与软路由的无头服务端，同时支持 `linux/amd64`（x86_64 NAS / 软路由）与 `linux/arm64`（ARM64 NAS / 树莓派 / 电视盒子）。部署后无需保持 macOS 或 Windows 桌面客户端开机，Android TV 即可 24 小时同步配置、账号登录态、观看历史并调用 TVBox T3 源引擎。二进制、镜像、容器名和环境变量沿用兼容名称，无需因 JuStream 品牌迁移。
 
 ## 功能范围与边界
 
@@ -89,7 +89,7 @@ docker exec mydouyin-companion cat /data/admin-token
 1. 打开浏览器访问 `http://NAS_IP:43221` 并使用管理员口令登录。
 2. 在默认打开的 **伴侣配对** 标签页中，确认当前 6 位数字配对码（单次有效，有效期 5 分钟；若已过期点击 **生成新配对码**）。
 3. 根据你的网络模式，在 Android TV 端完成连接：
-   - 同网段自动发现（适用于 Linux `network_mode: host`、二进制直装或无网桥隔离环境）：打开 Android TV 端应用，进入 **设置 -> 客厅伴侣**，在自动发现列表中选择 `MyDouyin NAS`（或你设置的 `MYDOUYIN_SERVER_NAME`），输入 6 位配对码完成绑定。
+   - 同网段自动发现（适用于 Linux `network_mode: host`、二进制直装或无网桥隔离环境）：打开 Android TV 端应用，进入 **设置 -> 客厅伴侣**，在自动发现列表中选择 `JuStream NAS`（或你设置的 `MYDOUYIN_SERVER_NAME`），输入 6 位配对码完成绑定。
    - 跨网段或 Docker 默认桥接模式（推荐通用方式）：打开 Android TV 端应用，进入 **设置 -> 客厅伴侣 -> 手动输入地址**，地址栏填写 `NAS_IP:43220`（将 `NAS_IP` 替换为 NAS 的实际局域网 IP 或异地域名/公网 IP，注意端口是 `43220` 而非 `43221`），再输入管理台上的 6 位配对码即可完成配对。
 4. 配对成功后，管理台 **伴侣配对** 页会显示已绑定电视设备名称与在线状态，后续在管理台导入的平台 Cookie、添加的 TVBox 订阅源与修改的TTS 配置都会自动同步至电视端。
 

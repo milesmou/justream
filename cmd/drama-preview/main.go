@@ -43,7 +43,7 @@ func main() {
 		if e != nil {
 			log.Fatal(e)
 		}
-		w := mygo.NewWindow(mygo.WindowOptions{Title: "MyDouyin · 短剧预览", Width: 800, Height: 600, Content: ui.View(a.View)})
+		w := mygo.NewWindow(mygo.WindowOptions{Title: "JuStream · 短剧预览", Width: 800, Height: 600, Content: ui.View(a.View)})
 		w.OnClosed(a.Close)
 	})
 	if e := mygo.App.Run(); e != nil {

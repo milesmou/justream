@@ -39,6 +39,7 @@ const (
 	tvSearchMaxSites       = 24
 	tvHubSearchSites       = 8
 	tvProbeTimeout         = 12 * time.Second
+	tvProbeAutoInterval    = 6 * time.Hour
 	tvRemotePrefix         = "remote:" // SiteKey of a search hit or history entry from a RemoteLibrary
 )
 
@@ -290,9 +291,10 @@ type tvApp struct {
 	remSubmitting    bool // connecting to the library before it is saved
 
 	// 一键测速
-	probes   map[string]tvbox.SiteProbe
-	probing  bool
-	probeGen int
+	probes             map[string]tvbox.SiteProbe
+	probing            bool
+	probeGen           int
+	probeSwitchPending bool
 
 	dmSourceDraft  string
 	dmSourceBox    ui.Handle
@@ -388,6 +390,12 @@ func newTVApp(cfg tvbox.Config, svc tvbox.Service, store *tvbox.Store) *tvApp {
 	}
 	if store != nil {
 		t.state = store.LoadState()
+		if len(t.state.SiteProbes) > 0 {
+			t.probes = make(map[string]tvbox.SiteProbe, len(t.state.SiteProbes))
+			for key, p := range t.state.SiteProbes {
+				t.probes[key] = p
+			}
+		}
 	}
 	if !t.hasSources() {
 		t.root = tvRootDiscover
@@ -537,17 +545,35 @@ func (t *tvApp) site(key string) (tvbox.Site, bool) {
 	return tvbox.Site{}, false
 }
 
+// visibleSites are the sites not hidden by the latest source check.
+func (t *tvApp) visibleSites() []tvbox.Site {
+	all := t.sites()
+	if len(t.state.HiddenSiteKeys) == 0 {
+		return all
+	}
+	hidden := t.state.HiddenSiteSet()
+	out := make([]tvbox.Site, 0, len(all))
+	for _, s := range all {
+		if !hidden[s.Key] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func (t *tvApp) activeSite() (tvbox.Site, bool) {
 	return t.site(t.activeSiteKey)
 }
 
-// searchSites are the searchable sites, the active one first, at most limit.
+// searchSites are the searchable sites not hidden by 片源体检, the active one
+// first, at most limit.
 func (t *tvApp) searchSites(limit int) []tvbox.Site {
 	var out []tvbox.Site
-	if s, ok := t.activeSite(); ok && s.CanSearch() {
+	hidden := t.state.HiddenSiteSet()
+	if s, ok := t.activeSite(); ok && s.CanSearch() && !hidden[s.Key] {
 		out = append(out, s)
 	}
-	for _, s := range t.sites() {
+	for _, s := range t.visibleSites() {
 		if len(out) >= limit {
 			break
 		}
@@ -961,6 +987,7 @@ func (a *app) tvResetConfig() {
 	t.resetLive()
 	t.probeGen++
 	t.probes, t.probing = nil, false
+	t.probeSwitchPending = false
 }
 
 func (t *tvApp) resetSite() {
@@ -1072,6 +1099,15 @@ func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
 	t.configGen++
 	t.configLoading, t.configErr = false, ""
 	t.loaded = cfg
+	defer a.tvMaybeAutoProbe(t)
+	if len(t.state.SiteProbes) > 0 && !t.probing {
+		t.probes = make(map[string]tvbox.SiteProbe, len(cfg.Sites))
+		for _, s := range t.sites() {
+			if p, ok := t.state.SiteProbes[s.Key]; ok {
+				t.probes[s.Key] = p
+			}
+		}
+	}
 	a.tvSyncSavedPanCookies()
 	if added && len(cfg.Depots) <= 1 {
 		t.subDialogOpen = false
@@ -1083,14 +1119,31 @@ func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
 	key := t.state.ActiveSiteKey
 	if _, ok := t.site(key); !ok {
 		key = ""
-		for _, s := range t.sites() {
+		for _, s := range t.visibleSites() {
 			if s.Hide == 0 {
 				key = s.Key
 				break
 			}
 		}
+		if key == "" {
+			for _, s := range t.sites() {
+				if s.Hide == 0 {
+					key = s.Key
+					break
+				}
+			}
+		}
+		if key == "" {
+			if all := t.sites(); len(all) > 0 {
+				key = all[0].Key
+			}
+		}
 	}
 	t.activeSiteKey = key
+	if t.state.ActiveSiteKey != key {
+		t.state.ActiveSiteKey = key
+		t.saveState()
+	}
 	if q := t.pendingSearch; q != "" {
 		t.pendingSearch = ""
 		a.tvSearch(q)
@@ -1113,6 +1166,17 @@ func (a *app) tvSelectSite(key string) {
 	t.siteMenuOpen = false
 	if _, ok := t.site(key); !ok {
 		return
+	}
+	t.probeSwitchPending = false
+	if hidden := t.state.HiddenSiteSet(); hidden[key] {
+		next := slices.DeleteFunc(slices.Clone(t.state.HiddenSiteKeys), func(k string) bool { return k == key })
+		if t.store != nil {
+			if st, err := t.store.SetHiddenSites(next); err == nil {
+				t.state = st
+			}
+		} else {
+			t.state.HiddenSiteKeys = next
+		}
 	}
 	if len(t.stack) > 0 {
 		a.tvStopPlayer()
@@ -1847,7 +1911,8 @@ func tvHumanSize(n int64) string {
 // --- 一键测速 ---
 
 // tvProbeSites measures every site of the subscription, filling probes as
-// each one answers.
+// each one answers. When it completes, failed sites can be hidden from search
+// and the active site falls back to the fastest reachable one.
 func (a *app) tvProbeSites() {
 	t := a.ensureTV()
 	cine := t.cine()
@@ -1860,7 +1925,7 @@ func (a *app) tvProbeSites() {
 	t.probes, t.probing = map[string]tvbox.SiteProbe{}, true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), tvProbeTimeout)
-		cine.ProbeSites(ctx, sites, func(p tvbox.SiteProbe) {
+		results := cine.ProbeSites(ctx, sites, func(p tvbox.SiteProbe) {
 			a.post(func() {
 				if a.tv == t && t.probeGen == gen {
 					t.probes[p.SiteKey] = p
@@ -1869,16 +1934,205 @@ func (a *app) tvProbeSites() {
 		})
 		cancel()
 		a.post(func() {
-			if a.tv == t && t.probeGen == gen {
-				t.probing = false
-				for _, s := range sites {
-					if _, ok := t.probes[s.Key]; !ok {
-						t.probes[s.Key] = tvbox.SiteProbe{SiteKey: s.Key, SiteName: s.Name, Err: "timeout"}
-					}
-				}
-			}
+			a.tvFinishProbe(t, gen, sites, results)
 		})
 	}()
+}
+
+// tvMaybeAutoProbe runs a stale source check when the opt-in startup setting
+// is enabled. Manual checks remain available at any time.
+func (a *app) tvMaybeAutoProbe(t *tvApp) {
+	if t == nil || !t.state.ProbeOnStartEnabled() || t.probing || t.cine() == nil || len(t.sites()) == 0 {
+		return
+	}
+	if !t.state.ProbeAt.IsZero() && time.Since(t.state.ProbeAt) < tvProbeAutoInterval {
+		return
+	}
+	a.tvProbeSites()
+}
+
+func (a *app) tvFinishProbe(t *tvApp, gen int, sites []tvbox.Site, results []tvbox.SiteProbe) (okCount, hiddenCount int) {
+	if a.tv != t || t.probeGen != gen {
+		return 0, 0
+	}
+	t.probing = false
+	probes := make(map[string]tvbox.SiteProbe, len(sites))
+	for _, p := range results {
+		if p.SiteKey != "" {
+			probes[p.SiteKey] = p
+		}
+	}
+	current := make(map[string]bool, len(sites))
+	for _, s := range sites {
+		current[s.Key] = true
+		p, found := probes[s.Key]
+		if !found {
+			p = tvbox.SiteProbe{SiteKey: s.Key, Err: "timeout"}
+		}
+		p.SiteName = s.Name
+		probes[s.Key] = p
+		if p.OK {
+			okCount++
+		}
+	}
+
+	hidden := slices.Clone(t.state.HiddenSiteKeys)
+	if okCount > 0 {
+		if t.state.ProbeHideFailedEnabled() {
+			hidden = slices.DeleteFunc(hidden, func(key string) bool { return current[key] })
+			for _, s := range sites {
+				if !probes[s.Key].OK {
+					hidden = append(hidden, s.Key)
+				}
+			}
+		} else {
+			hidden = slices.DeleteFunc(hidden, func(key string) bool { return current[key] })
+		}
+	}
+	hidden = slices.Compact(slices.Sorted(slices.Values(hidden)))
+	hiddenCount = len(hidden)
+
+	t.probes = probes
+	at := time.Now()
+	var saveErr error
+	if t.store != nil {
+		var st tvbox.State
+		st, saveErr = t.store.SetProbeResults(probes, at, hidden)
+		if saveErr == nil {
+			t.state = st
+		}
+	} else {
+		t.state.SiteProbes = probes
+		t.state.ProbeAt = at
+		t.state.HiddenSiteKeys = hidden
+	}
+	if saveErr != nil {
+		t.state.SiteProbes = probes
+		t.state.ProbeAt = at
+		t.state.HiddenSiteKeys = hidden
+	}
+
+	if slices.Contains(hidden, t.activeSiteKey) {
+		t.probeSwitchPending = true
+		if !a.tvModalOpen() && !a.settingsOpen && t.player == nil {
+			a.tvApplyProbeFallback(t)
+		}
+	}
+
+	failed := len(sites) - okCount
+	switch {
+	case saveErr != nil:
+		a.toast = fmt.Sprintf("片源体检完成，但保存结果失败：%s", saveErr)
+	case okCount == 0:
+		a.toast = fmt.Sprintf("片源体检完成：%d 个源均未响应，已保留现有片源", len(sites))
+	case failed == 0:
+		a.toast = fmt.Sprintf("片源体检完成：%d 个源全部可用", len(sites))
+	case t.state.ProbeHideFailedEnabled():
+		a.toast = fmt.Sprintf("片源体检完成：%d/%d 可用，已隐藏 %d 个失效源", okCount, len(sites), failed)
+	default:
+		a.toast = fmt.Sprintf("片源体检完成：%d/%d 可用，已保留全部片源", okCount, len(sites))
+	}
+	return okCount, hiddenCount
+}
+
+// fastestProbeSite returns the fastest reachable visible site, or the first
+// visible site when no latency result is available.
+func (t *tvApp) fastestProbeSite() (tvbox.Site, bool) {
+	sites := t.visibleSites()
+	if len(sites) == 0 {
+		return tvbox.Site{}, false
+	}
+	best := -1
+	for i, s := range sites {
+		p, ok := t.probes[s.Key]
+		if !ok || !p.OK {
+			continue
+		}
+		if best < 0 || p.LatencyMs < t.probes[sites[best].Key].LatencyMs {
+			best = i
+		}
+	}
+	if best >= 0 {
+		return sites[best], true
+	}
+	return sites[0], true
+}
+
+// tvApplyProbeFallback leaves a hidden active site when the UI is idle. While
+// a menu, dialog, settings page, or player is open it waits for the next frame.
+func (a *app) tvApplyProbeFallback(t *tvApp) {
+	if t == nil || !t.probeSwitchPending || a.settingsOpen || a.tvModalOpen() || t.player != nil {
+		return
+	}
+	t.probeSwitchPending = false
+	if !t.state.HiddenSiteSet()[t.activeSiteKey] {
+		return
+	}
+	site, ok := t.fastestProbeSite()
+	if !ok || site.Key == t.activeSiteKey {
+		return
+	}
+	t.activeSiteKey = site.Key
+	t.state.ActiveSiteKey = site.Key
+	t.saveState()
+	t.resetSite()
+	if t.root == tvRootVod && len(t.stack) == 0 {
+		a.tvEnsureActiveLoaded()
+	}
+}
+
+func (a *app) tvToggleProbeOnStart() {
+	t := a.ensureTV()
+	on := !t.state.ProbeOnStartEnabled()
+	a.tvSetProbePrefs(on, t.state.ProbeHideFailedEnabled())
+	if t.state.ProbeOnStartEnabled() != on {
+		return
+	}
+	a.toast = onOff(on, "已开启启动时自动体检", "已关闭启动时自动体检")
+}
+
+func (a *app) tvToggleProbeHideFailed() {
+	t := a.ensureTV()
+	on := !t.state.ProbeHideFailedEnabled()
+	a.tvSetProbePrefs(t.state.ProbeOnStartEnabled(), on)
+	if t.state.ProbeHideFailedEnabled() != on {
+		return
+	}
+	a.toast = onOff(on, "体检后将隐藏失效源", "体检后将保留失效源")
+}
+
+func (a *app) tvSetProbePrefs(onStart, hideFailed bool) {
+	t := a.ensureTV()
+	if t.store != nil {
+		st, err := t.store.SetProbePrefs(onStart, hideFailed)
+		if err != nil {
+			a.toast = "保存失败：" + err.Error()
+			return
+		}
+		t.state = st
+		return
+	}
+	t.state.ProbeOnStart = &onStart
+	t.state.ProbeHideFailed = &hideFailed
+}
+
+func (a *app) tvRestoreHiddenSites() {
+	t := a.ensureTV()
+	if len(t.state.HiddenSiteKeys) == 0 {
+		return
+	}
+	if t.store != nil {
+		st, err := t.store.SetHiddenSites(nil)
+		if err != nil {
+			a.toast = "恢复隐藏片源失败：" + err.Error()
+			return
+		}
+		t.state = st
+	} else {
+		t.state.HiddenSiteKeys = nil
+	}
+	t.probeSwitchPending = false
+	a.toast = "已恢复全部隐藏片源"
 }
 
 // fastestProbe is the index among hits of the fastest reachable probed site,

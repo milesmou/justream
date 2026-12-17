@@ -219,13 +219,7 @@ func TestSoftwareRenderSettingAndEnv(t *testing.T) {
 	}
 }
 
-func TestFeedbackIssueURLMatchesBugTemplateAndBoundsLength(t *testing.T) {
-	bugTplRaw, err := os.ReadFile(filepath.Join("..", "..", ".github", "ISSUE_TEMPLATE", "bug.yml"))
-	if err != nil {
-		t.Fatalf("read bug.yml: %v", err)
-	}
-	bugTpl := string(bugTplRaw)
-
+func TestFeedbackIssueURLPrefillsBodyAndBoundsLength(t *testing.T) {
 	for _, plat := range [][2]string{
 		{"windows", "amd64"},
 		{"darwin", "arm64"},
@@ -233,14 +227,14 @@ func TestFeedbackIssueURLMatchesBugTemplateAndBoundsLength(t *testing.T) {
 		{"linux", "amd64"},
 	} {
 		lbl := feedbackPlatformLabel(plat[0], plat[1])
-		if lbl == "" || !strings.Contains(bugTpl, "- "+lbl) {
-			t.Errorf("feedbackPlatformLabel(%q, %q) = %q not found in bug.yml", plat[0], plat[1], lbl)
+		if lbl == "" {
+			t.Errorf("feedbackPlatformLabel(%q, %q) is empty", plat[0], plat[1])
 		}
 	}
 	for _, m := range append(append([]appMode(nil), builtinModes...), modePlugin) {
 		lbl := feedbackModeLabel(m)
-		if lbl == "" || !strings.Contains(bugTpl, "- "+lbl) {
-			t.Errorf("feedbackModeLabel(%v) = %q not found in bug.yml", m, lbl)
+		if lbl == "" {
+			t.Errorf("feedbackModeLabel(%v) is empty", m)
 		}
 	}
 
@@ -256,18 +250,32 @@ func TestFeedbackIssueURLMatchesBugTemplateAndBoundsLength(t *testing.T) {
 		t.Fatalf("parse URL: %v", err)
 	}
 	q := parsed.Query()
-	if q.Get("template") != "bug.yml" || q.Get("version") != "0.3.12" || q.Get("platform") != "Windows 10 / 11" ||
-		q.Get("mode") != "哔哩哔哩（MyBili）" || q.Get("os-detail") != "Windows 11 24H2，RTX 4060" {
+	if q.Get("template") != "" || q.Get("title") != "问题反馈 · 哔哩哔哩（MyBili）" {
 		t.Fatalf("unexpected prefill query: %v", q)
 	}
-	diagParam := q.Get("diagnostics")
-	for _, want := range []string{"版本：0.3.12", "完整诊断信息已复制到剪贴板", "0xc00d0035 media_requests=0"} {
-		if !strings.Contains(diagParam, want) {
-			t.Errorf("trimmed diagnostics param missing %q:\n%s", want, diagParam)
+	body := q.Get("body")
+	for _, want := range []string{
+		"### 问题描述",
+		"- 版本：0.3.12",
+		"- 平台：Windows 10 / 11",
+		"- 系统：Windows 11 24H2，RTX 4060",
+		"- 模式：哔哩哔哩（MyBili）",
+		"### 诊断信息",
+		"版本：0.3.12",
+		"完整诊断信息已复制到剪贴板",
+		"0xc00d0035 media_requests=0",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("prefilled issue body missing %q:\n%s", want, body)
 		}
 	}
-	if devURL := buildFeedbackIssueURL("开发版", "darwin", "arm64", "", modeDouyin, "short"); strings.Contains(devURL, "version=") {
-		t.Errorf("dev build should omit version param: %s", devURL)
+	devURL := buildFeedbackIssueURL("开发版", "darwin", "arm64", "", modeDouyin, "short")
+	devParsed, err := url.Parse(devURL)
+	if err != nil {
+		t.Fatalf("parse dev URL: %v", err)
+	}
+	if strings.Contains(devParsed.Query().Get("body"), "开发版") {
+		t.Errorf("dev build should omit placeholder version: %s", devURL)
 	}
 }
 
@@ -312,7 +320,11 @@ func TestOpenFeedbackIssueButton(t *testing.T) {
 	if len(opened) != 1 || !strings.HasPrefix(opened[0], feedbackIssueBaseURL+"?") {
 		t.Fatalf("opened URLs = %v", opened)
 	}
-	if !strings.Contains(opened[0], "template=bug.yml") || !strings.Contains(opened[0], url.QueryEscape("红果短剧（MyHongguo）")) {
+	parsed, err := url.Parse(opened[0])
+	if err != nil {
+		t.Fatalf("parse opened URL: %v", err)
+	}
+	if parsed.Query().Get("template") != "" || !strings.Contains(parsed.Query().Get("body"), "红果短剧（MyHongguo）") {
 		t.Fatalf("prefilled URL missing expected params: %s", opened[0])
 	}
 

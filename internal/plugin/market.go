@@ -431,7 +431,7 @@ func fetchURLBytes(ctx context.Context, client *http.Client, targetURL string, m
 	if err != nil {
 		return nil, "", err
 	}
-	req.Header.Set("User-Agent", "MyDouyin-PluginMarket/1.0")
+	req.Header.Set("User-Agent", "JuStream-PluginMarket/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, "", err

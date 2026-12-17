@@ -263,6 +263,7 @@ func TestBiliShortcutsBlockedInTextInputs(t *testing.T) {
 }
 
 func TestBiliBackShortcutAcrossPagesAndRebinding(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 	var likeCalls atomic.Int32
 	svc := &stubBiliService{

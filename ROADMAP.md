@@ -1,27 +1,23 @@
-# MyDouyin Roadmap
+# JuStream 路线图
 
-本文档记录 MyDouyin 的中长期大平台与跨端规划，与日常 Bug 修复和小版本交互迭代分开跟踪。
+JuStream 当前维护 Windows x64、macOS arm64 桌面端与 Android TV 客户端。
 
-## 当前已支持范围
+## 当前范围
 
-- **Windows 10 / 11（x64）**：红果、B站、人人、TVBox、抖音、番茄小说、聚合直播（虎牙、斗鱼、B站、抖音）与喜马拉雅。
-- **Android / Android TV**：已推出并持续迭代，版本进展与反馈集中追踪于 [#8](https://github.com/margbug01/MyDouyin/issues/8)。
+- 频道：红果、哔哩哔哩、人人、MyTV/TVBox、抖音、番茄小说、聚合直播、喜马拉雅。
+- 跨端：客厅伴侣、账号与会话同步、观看历史、弹幕、字幕、下载和离线播放。
+- 片源维护：CineFlow 内置源、自定义 TVBox 订阅、TVBox T3 引擎与插件市场。
 
-## 大平台与跨端规划（远期）
+## 近期重点
 
-以下方向涉及独立端架构或新平台协议体系，暂不排入近期小版本，待核心桌面端与 Android/TV 体验进一步稳定后评估推进：
+- 完善片源体检、失效源提示和自建远程片源配置。
+- 提升桌面端与 Android TV 的播放恢复、本机播放体验和多端同步稳定性。
+- 持续拆分慢速测试、清理失效配置和维护独立发布流程。
 
-| 规划项 | 跟踪 Issue | 说明 |
-|---|---|---|
-| **iOS / iPadOS 客户端** | [#133](https://github.com/margbug01/MyDouyin/issues/133) | 补齐苹果移动端与平板体验，需一并评估原生解码、交互适配与分发签名方案 |
-| **Android 端独立 TVBox 爬虫引擎** | [#494](https://github.com/margbug01/MyDouyin/issues/494) | 按需首次下载并运行本机 Android 爬虫引擎，脱离桌面客厅伴侣独立解析爬虫源 |
-| **Android / TV 端插件市场接入** | [#528](https://github.com/margbug01/MyDouyin/issues/528) | 将纯数据型插件运行时（网络收音机、懂片帝等）通过 `internal/core` 桥接至 Android 与 TV 端 |
+## 后续评估
 
-## 依赖上游或抓包阻塞项
+- Android TV 独立解析 TVBox T3 源，不依赖桌面伴侣。
+- 插件市场与动态插件包在 Android TV 上的完整管理能力。
+- 红果短剧搜索、评论等接口能力随官方依赖升级持续补齐。
 
-以下功能已确认可行性方向，但受限于上游 SDK 或协议参数缺口，待条件齐备后接入：
-
-| 事项 | 跟踪 Issue | 当前状态 |
-|---|---|---|
-| **红果短剧系列剧搜索卡片补齐** | [#172](https://github.com/margbug01/MyDouyin/issues/172) | 桌面端与 Android 端搜索范围切换已在 `v0.2.84` 发布；剩余系列剧多季结果依赖上游 `openhongguo` 补齐 `show_type 612/462` 解析 |
-| **红果短剧发表评论** | [#173](https://github.com/margbug01/MyDouyin/issues/173) | 发弹幕已在 `v0.2.81` 上线；发评论接口待补齐 `commit_source` / `data_type` 抓包依据后接入 |
+具体发布内容以 GitHub Releases 和 `CHANGELOG.md` 为准。

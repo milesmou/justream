@@ -299,7 +299,7 @@ func main() {
 	debug.SetGCPercent(25)
 	p := &probe{mode: *mode, out: *out}
 	mygo.App.WhenReady(func() {
-		p.win = mygo.NewWindow(mygo.WindowOptions{Title: "MyDouyin 视频显示对照", Width: 1280, Height: 820, MinWidth: 1280, MinHeight: 820, BackgroundColor: "#161823", Content: ui.View(func(c *ui.Context) { p.view(c, p.win) })})
+		p.win = mygo.NewWindow(mygo.WindowOptions{Title: "JuStream 视频显示对照", Width: 1280, Height: 820, MinWidth: 1280, MinHeight: 820, BackgroundColor: "#161823", Content: ui.View(func(c *ui.Context) { p.view(c, p.win) })})
 		p.active = p.win
 		p.win.OnClosed(func() {
 			if p.layer != nil {

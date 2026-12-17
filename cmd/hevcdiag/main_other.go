@@ -5,5 +5,5 @@ package main
 import "fmt"
 
 func main() {
-	fmt.Println("mydouyin-hevc-diag requires Windows x64 (amd64).")
+	fmt.Println("justream-hevc-diag requires Windows x64 (amd64).")
 }

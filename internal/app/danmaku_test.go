@@ -1007,6 +1007,7 @@ func TestDanmakuHighDensityFullscreenNoRedundantBakes(t *testing.T) {
 // active-frame sprites are never evicted mid-frame and the cache trims back
 // once the flying count drops.
 func TestDanmakuSpriteCacheWorkingSetAboveCapAndTrim(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 	const (
 		burstCount = dmMaxSprites + 44

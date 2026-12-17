@@ -533,6 +533,7 @@ func TestBiliLivePip(t *testing.T) {
 }
 
 func TestBiliWindowsImmersiveDrawerClearsCaptionButtons(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 	newSeasonPlayingApp := func(t *testing.T) (*app, *ui.Tester) {
 		t.Helper()

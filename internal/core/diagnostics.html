@@ -106,12 +106,17 @@ function trimForUrl(text, maxEncoded) {
 
 function buildIssueUrl(s) {
   const p = new URLSearchParams();
-  p.set('template', 'bug.yml');
-  if (s.version) p.set('version', s.version);
-  if (s.platform) p.set('platform', s.platform);
-  if (s.osDetail) p.set('os-detail', s.osDetail);
-  if (s.mode) p.set('mode', s.mode);
-  if (s.report) p.set('diagnostics', trimForUrl(s.report, 3200));
+  const mode = (s.mode || '').trim();
+  p.set('title', mode ? '问题反馈：' + mode : '问题反馈');
+  const lines = ['### 问题描述', '', '<!-- 请描述复现步骤、实际结果和预期结果 -->', '', '### 运行环境', ''];
+  if (s.version) lines.push('- 版本：' + s.version);
+  if (s.platform) lines.push('- 平台：' + s.platform);
+  if (s.osDetail) lines.push('- 系统：' + s.osDetail);
+  if (mode) lines.push('- 模式：' + mode);
+  lines.push('', '### 诊断信息', '', '```text');
+  const report = trimForUrl(s.report || '', 3200);
+  lines.push(report || '（请粘贴诊断信息）', '```');
+  p.set('body', lines.join('\n'));
   return issueBase + '?' + p.toString();
 }
 

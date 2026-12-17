@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -333,11 +334,43 @@ type State struct {
 	BuiltinInitialized bool `json:"builtinInitialized,omitempty"`
 	// BuiltinRemoved distinguishes explicit removal from an empty legacy state.
 	BuiltinRemoved bool `json:"builtinRemoved,omitempty"`
+
+	// SiteProbes and HiddenSiteKeys keep the latest 片源体检 results so failed
+	// sites stay hidden from search across restarts until they recover or the
+	// user restores them.
+	SiteProbes      map[string]SiteProbe `json:"siteProbes,omitempty"`
+	ProbeAt         time.Time            `json:"probeAt,omitempty"`
+	HiddenSiteKeys  []string             `json:"hiddenSiteKeys,omitempty"`
+	ProbeOnStart    *bool                `json:"probeOnStart,omitempty"`
+	ProbeHideFailed *bool                `json:"probeHideFailed,omitempty"`
 }
 
 // AdsFiltered reports whether VOD HLS ad-segment filtering is enabled (default true).
 func (s State) AdsFiltered() bool {
 	return s.FilterAds == nil || *s.FilterAds
+}
+
+// ProbeOnStartEnabled reports whether entering MyTV runs a stale site probe
+// automatically (default false: network checks stay opt-in).
+func (s State) ProbeOnStartEnabled() bool {
+	return s.ProbeOnStart != nil && *s.ProbeOnStart
+}
+
+// ProbeHideFailedEnabled reports whether a probe hides failed sites from
+// search when at least one site answered (default true).
+func (s State) ProbeHideFailedEnabled() bool {
+	return s.ProbeHideFailed == nil || *s.ProbeHideFailed
+}
+
+// HiddenSiteSet returns HiddenSiteKeys as a set for lookups.
+func (s State) HiddenSiteSet() map[string]bool {
+	set := make(map[string]bool, len(s.HiddenSiteKeys))
+	for _, key := range s.HiddenSiteKeys {
+		if key = strings.TrimSpace(key); key != "" {
+			set[key] = true
+		}
+	}
+	return set
 }
 
 // DiscoverCategory is one browsing shelf on the Discover page.
@@ -429,12 +462,14 @@ type MergedVod struct {
 
 // SiteProbe records reachability and latency for one TVBox site.
 type SiteProbe struct {
-	SiteKey       string
-	SiteName      string
-	OK            bool
-	LatencyMs     int
-	CategoryCount int
-	Err           string
+	SiteKey       string `json:"siteKey"`
+	SiteName      string `json:"siteName,omitempty"`
+	OK            bool   `json:"ok"`
+	LatencyMs     int    `json:"latencyMs,omitempty"`
+	CategoryCount int    `json:"categoryCount,omitempty"`
+	AdSuspected   bool   `json:"adSuspected,omitempty"`
+	AdHint        string `json:"adHint,omitempty"`
+	Err           string `json:"err,omitempty"`
 }
 
 // HistoryEntry records local watch progress for one VOD item.

@@ -163,6 +163,7 @@ func TestDockAwayBrowse(t *testing.T) {
 // #548: in Douyin theater/fullscreen playback, hovering
 // below the top bar reveals the sidebar. Opening a list exits full-screen playback.
 func TestDouyinFullscreenLeftEdgeShowsDouyinSidebar(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 
 	settle := func(tt *ui.Tester) {

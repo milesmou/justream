@@ -1562,6 +1562,7 @@ func TestRRAuthSMSCaptchaQRAndWebLogin(t *testing.T) {
 }
 
 func TestRRHubIntegrationSearchAndOpenItem(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 	svc := &stubRRService{
 		searchFn: func(_ context.Context, keyword, _ string, _ int) (rr.Page[rr.Drama], error) {

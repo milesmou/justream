@@ -112,6 +112,7 @@ func TestDyScaleSmartCropStability(t *testing.T) {
 }
 
 func TestDyZoomLiveControlsAndDrag(t *testing.T) {
+	skipSlowUI(t)
 	p := stub("推荐", 2)
 	p.list[0].v.Live = &dy.Live{RoomID: "693"}
 	img := pkPicture(image.Rect(0, 60, 120, 140), 45)

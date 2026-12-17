@@ -224,6 +224,7 @@ func TestRecommendedLiveShowsHostFollowStatus(t *testing.T) {
 }
 
 func TestDouyinUnfollowAfterOpeningFollowingVideo(t *testing.T) {
+	skipSlowUI(t)
 	t.Parallel()
 	c, _ := fakeDouyin(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

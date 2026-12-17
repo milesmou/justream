@@ -242,7 +242,7 @@ func TestRunCLI(t *testing.T) {
 	if !handled || code != 0 {
 		t.Fatalf("--help = (%d, %v), want (0, true)", code, handled)
 	}
-	if !strings.Contains(out.String(), "mydouyin hg") || !strings.Contains(out.String(), "/Applications/MyDouyin.app/Contents/MacOS/MyDouyin") {
+	if !strings.Contains(out.String(), "JuStream hg") || !strings.Contains(out.String(), "/Applications/JuStream.app/Contents/MacOS/JuStream") {
 		t.Fatalf("--help output missing expected usage: %s", out.String())
 	}
 	if errBuf.Len() != 0 {
@@ -252,7 +252,7 @@ func TestRunCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	code, handled = RunCLI([]string{"--version"}, &out, &errBuf)
-	if !handled || code != 0 || !strings.HasPrefix(out.String(), "MyDouyin ") {
+	if !handled || code != 0 || !strings.HasPrefix(out.String(), "JuStream ") {
 		t.Fatalf("--version = (%d, %v, %q)", code, handled, out.String())
 	}
 

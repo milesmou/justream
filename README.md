@@ -4,17 +4,31 @@
 
 # 聚合视频 · JuStream
 
-![Upstream Baseline](https://img.shields.io/badge/Upstream%20Baseline-MyDouyin%20v0.3.20-6366f1?style=flat-square) ![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
+![Windows x64](https://img.shields.io/badge/Windows-x64%20Single--File-0078d4?style=flat-square) ![macOS arm64](https://img.shields.io/badge/macOS-arm64-111827?style=flat-square) ![Android TV arm64-v8a](https://img.shields.io/badge/Android%20TV-arm64--v8a%20APK-3ddc84?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
 
 </div>
 
-## 上游基线
+## 功能概览
 
-- **上游仓库**：[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin)
-- **对齐基线版本**：`v0.3.20`（commit [`8d90f7e`](https://github.com/margbug01/MyDouyin/commit/8d90f7e6279b9cc1b3c3d1b1ddb80ef391efc703)，2026-12-16，选择性合入）
-- **最近同步**：合入 [MyDouyin v0.3.20](https://github.com/margbug01/MyDouyin/releases/tag/v0.3.20) 的插件隔离网页登录、直播醒目留言和分房间延迟、抖音直播原画与合集下载、本地弹幕和字幕、红果分类记忆、番茄听书音量、桌面搜索快捷键与中键滚动、封面请求安全检查、伴侣网盘库和本地订阅同步。Android 合入移动流量画质上限、定时关闭、历史批量删除、B 站拖动预览、直播评论、侧滑返回及播放修复。
-- **同步范围**：保留 JuStream 品牌、版本和发布更新配置，仅发布 Windows x64、macOS arm64 与 Android TV arm64-v8a。未引入上游独立移动发版链、iOS / Mac Catalyst、独立 Web 客户端及 Docker 发布链、上游运维脚本和发布文档。沿用直连网络、频道顺序、桌面固定窄栏和左上角频道菜单，不启用全屏左缘菜单、YouTube 和 TikTok。保留本地 MyTV、红果、播放布局、TV 按键与测试监听限制。平板在本地窄栏上支持折叠，短视频仍从封面进入独立全屏播放器。
-- **合并对照**：[本仓库改动记录](docs/local-changes.md) 按模块列出相对基线仍生效的差异、关键文件和核对方法。
+JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV 客户端。当前频道包括红果、哔哩哔哩、人人、MyTV/TVBox、抖音、番茄小说、聚合直播与喜马拉雅；客厅伴侣、账号与观看记录同步、弹幕、片源自带字幕和本机媒体播放均保留。
+
+桌面端不提供外部播放器、分屏、AI 字幕、在线字幕搜索或投屏。片源、播放参数和插件均可在不发布新版客户端的情况下更新，详见 [功能与架构记录](docs/local-changes.md)。
+
+## 远程配置与片源更新
+
+- **CineFlow 内置源**：设置环境变量 `JUSTREAM_CINEFLOW_SITES_URL` 指向自建 JSON 列表即可替换程序内置源，格式为 `{"schemaVersion":1,"revision":1,"sites":[{"key":"ffzy","name":"非凡资源","api":"https://example.com/api"}]}`。远程列表最多 64 个源、64 KiB；拉取失败时回退本地缓存和内置列表，缓存文件为配置目录下的 `builtin-cineflow.json`。未设置环境变量时不访问远程地址。
+- **红果播放配置**：设置 `JUSTREAM_HG_PLAYBACK_CONFIG_URL` 可启用自建签名配置，公钥使用 `JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY`；未设置时只使用内置配置，已签名结果缓存在 `hg-playback-config.json`，网络失败不会覆盖有效缓存。
+- **TVBox 安卓源引擎**：默认不访问在线清单；仅在显式设置 `JUSTREAM_TVBOX_ENGINE_MANIFEST_URL` 时启用远程清单，设置页主要使用本地引擎包或自备下载地址。
+- **插件包**：在「设置 → 插件市场」添加自建市场源 JSON 后可远程安装和自动热更新插件，不需要重新发布客户端。
+
+命令行巡检内置源并生成 JSON/Markdown 报告：
+
+```powershell
+go run ./cmd/sourceaudit
+python -X utf8 scripts/dongpian_source_audit.py --no-frames
+```
+
+第一条只检查全部 CineFlow 内置源的可用性、延迟、分类数和疑似广告提示；第二条同时执行懂片帝线路/断点检查，并把内置源结果合并进 `report.json` 和 `report.md`。
 
 ## Android TV 本地构建
 
@@ -28,10 +42,10 @@ Windows 上安装 Go（版本见 `go.mod`）、JDK 17 或 21、Android SDK 和 N
 
 在 `tv/android` 目录直接运行 Gradle 的 `:app:assembleDebug` 或 `:app:assembleRelease` 也会按需编译 Go 核心。默认选择 SDK 中最新的 NDK，可用 `ANDROID_NDK_HOME` 指定版本。单独运行 `:app:testDebugUnitTest` 无需编译原生库。现有 Bash 打包脚本和发布工作流使用各自预先编译的核心。
 
-## 本地测试与上游同步检查
+## 本地测试
 
-在 Windows 的 PowerShell 7 中运行 `./scripts/test-safe.ps1`。脚本先检查监听代码和 JuStream 本地约定，通过后运行 Go 短测试。加 `-CheckOnly` 只跑预检，加 `-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。
+在 Windows 的 PowerShell 7 中运行 `./scripts/test-safe.ps1`。脚本先检查监听代码和 JuStream 本地约定，通过后运行完整 Go 短测试。日常迭代可用 `./scripts/test-safe.ps1 -Fast` 跳过慢速 UI 测试，发布前应运行默认完整集。加 `-CheckOnly` 只跑预检，加 `-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。
 
 Go 测试中的动态监听统一经过 `internal/listener`，绑定前拒绝非回环地址和组播。静态检查覆盖间接调用的业务代码。此限制不阻止客户端出站请求，也不修改防火墙。真实局域网测试使用 `lanintegration` 构建标签，默认不编译。伴侣连通性检查还需显式设置 `JUSTREAM_COMPANION_ADDR` 为自有设备的私网 IP 和端口，并在非短测试下运行。
 
-同步上游后，核对顶部徽章和基线记录，在 `justream_policy_test.go` 核查品牌、更新仓库、发布目标、频道顺序及菜单交互，在 Android 测试中核查红果 60% 预加载、连续切集和恢复行为。弹幕压力测试模拟 12 小时媒体时间，检查保留条目数量，真机内存仍需单独测量。
+`justream_policy_test.go` 核查品牌、更新仓库、发布目标、频道顺序及菜单交互；Android 测试核查红果 60% 预加载、连续切集和恢复行为。弹幕压力测试模拟 12 小时媒体时间，检查保留条目数量，真机内存仍需单独测量。

@@ -28,6 +28,11 @@ const (
 	DefaultPlaybackConfigURL       = ""
 	DefaultPlaybackConfigPublicKey = "B7L0fiMl3NgA3GUVbRP8BQpLcQ2dQRgQYgwPjEd2164="
 
+	// PlaybackConfigURLEnv enables a self-hosted signed playback configuration
+	// without rebuilding the client. An explicit "-" still disables updates.
+	PlaybackConfigURLEnv       = "JUSTREAM_HG_PLAYBACK_CONFIG_URL"
+	PlaybackConfigPublicKeyEnv = "JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY"
+
 	playbackConfigFile          = "hg-playback-config.json"
 	playbackConfigMaxBytes      = 64 << 10
 	playbackConfigPeriodicTTL   = 6 * time.Hour
@@ -449,15 +454,21 @@ type playbackConfigStore struct {
 
 func newPlaybackConfigStore(url, pubKeyB64, diskPath string, hc *http.Client) *playbackConfigStore {
 	url = strings.TrimSpace(url)
-	switch url {
-	case "":
-		url = DefaultPlaybackConfigURL
-	case "-":
+	switch {
+	case url == "-":
 		url = ""
+	case url == "":
+		url = strings.TrimSpace(os.Getenv(PlaybackConfigURLEnv))
+		if url == "" {
+			url = DefaultPlaybackConfigURL
+		}
 	}
 	pubKeyB64 = strings.TrimSpace(pubKeyB64)
 	if pubKeyB64 == "" {
-		pubKeyB64 = DefaultPlaybackConfigPublicKey
+		pubKeyB64 = strings.TrimSpace(os.Getenv(PlaybackConfigPublicKeyEnv))
+		if pubKeyB64 == "" {
+			pubKeyB64 = DefaultPlaybackConfigPublicKey
+		}
 	}
 	pub, err := ParseEd25519PublicKey(pubKeyB64)
 	if err != nil {

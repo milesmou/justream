@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#0b0b0f">
-<title>MyDouyin 手机助手</title>
+<title>JuStream 手机助手</title>
 <style>
 :root{--bg:#0b0b0f;--card:#17171f;--line:#2a2a36;--text:#f2f2f5;--dim:#9a9aab;--accent:#0ea5e9;--ok:#22c55e;--err:#f43f5e}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -51,7 +51,7 @@ textarea{min-height:96px;resize:vertical}
 </style>
 </head>
 <body>
-<header><h1>MyDouyin 手机助手</h1><p id="link"><i></i><span id="linkText">正在连接电视…</span><button id="relink" hidden>重新连接</button></p></header>
+<header><h1>JuStream 手机助手</h1><p id="link"><i></i><span id="linkText">正在连接电视…</span><button id="relink" hidden>重新连接</button></p></header>
 <nav id="tabs">
   <button data-t="search" class="on">搜索</button>
   <button data-t="live">直播间</button>
@@ -167,8 +167,8 @@ textarea{min-height:96px;resize:vertical}
     clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.className = ''; }, 2200);
   }
   // The line under the title: connected, or why not and 重新连接 (#306).
-  var OFFLINE = '连不上电视：确认手机和电视连的是同一个 Wi-Fi（不要用访客网络），手机关掉代理/VPN，电视上的 MyDouyin 保持打开';
-  var EXPIRED = '二维码已失效：电视上的 MyDouyin 重启过，请在电视上重新打开扫码助手再扫一次';
+  var OFFLINE = '连不上电视：确认手机和电视连的是同一个 Wi-Fi（不要用访客网络），手机关掉代理/VPN，电视上的聚合视频保持打开';
+  var EXPIRED = '二维码已失效：电视上的聚合视频重启过，请在电视上重新打开扫码助手再扫一次';
   function setLink(ok, text){
     $('link').className = ok ? 'ok' : 'bad';
     $('linkText').textContent = text;
