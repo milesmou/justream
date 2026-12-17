@@ -459,6 +459,9 @@ func (a *app) biliSuspend() {
 
 // biliClose cleans up Bilibili resources on window close.
 func (a *app) biliClose() {
+	if a.biliCDN.cancel != nil {
+		a.biliCDN.cancel()
+	}
 	a.biliCloseAllWindows()
 	a.biliSuspend()
 	a.bili = nil

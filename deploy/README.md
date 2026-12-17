@@ -40,7 +40,7 @@ docker build \
 
 若 Linux 主机需要局域网自动发现，可在 `docker-compose.yml` 中启用 `network_mode: host` 并注释掉 `ports:` 段。Docker 桥接网络下也可以手动输入伴侣地址。
 
-在 Linux 主机上直接运行时，可以用 `CGO_ENABLED=0 go build -o mydouyin-companion ./cmd/mydouyin-companion` 构建。启用 TVBox T3 引擎时需要安装 JRE 21，例如使用 `openjdk-21-jre-headless`。
+在 Linux 主机上直接运行时，可以用 `CGO_ENABLED=0 go build -o mydouyin-companion ./cmd/mydouyin-companion` 构建。启用 TVBox T3 引擎时需要安装 JRE 21，例如使用 `openjdk-21-jre-headless`。引擎默认有 60 秒启动就绪时间；低功耗 NAS 仍报「T3 引擎 … 内未就绪」时，可设置环境变量 `MYDOUYIN_TVBOX_READY_TIMEOUT=120`（秒，也可写 `2m`）。Linux 上引擎会改用 `/dev/urandom` 生成随机数，避免旧内核熵池不足导致 T3 启动卡住。
 
 ## 管理员口令获取与设置
 

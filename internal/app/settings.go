@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"douyin/internal/atomicfile"
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/fq"
@@ -39,6 +40,7 @@ type settings struct {
 	SkipLive              bool          `json:"skipLive,omitempty"`
 	HideDouyinHot         bool          `json:"hideDouyinHot,omitempty"`
 	SkipAds               bool          `json:"skipAds,omitempty"`        // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
+	DouyinFilter          dyFilter      `json:"douyinFilter,omitzero"`    // how far SkipAds goes, and 推荐流过滤与屏蔽 (#908, #909)
 	QuietLikes            bool          `json:"quietLikes,omitempty"`     // 点赞不计入通知红点 (#766)
 	LoudnessNorm          bool          `json:"loudnessNorm,omitempty"`   // 音量均衡
 	AllowAdSources        bool          `json:"allowAdSources,omitempty"` // 允许含水印广告的源（默认关闭）
@@ -105,6 +107,7 @@ type settings struct {
 	RevealOnSwitch        bool          `json:"revealOnSwitch,omitempty"`        // 切换视频时显示文案 in 沉浸播放 (#765)
 	KeepIdleCaption       bool          `json:"keepIdleCaption,omitempty"`       // 空闲时保留标题 in 沉浸播放 (#795)
 	ClearScreen           bool          `json:"clearScreen,omitempty"`           // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
+	ClearDanmaku          bool          `json:"clearDanmaku,omitempty"`          // 清屏时保留弹幕, as the bar's 弹幕 or B left it in 清屏 (#902)
 	CommentsBelow         bool          `json:"commentsBelow,omitempty"`         // 互动面板位置 下方: every mode's comments and live chat open under the video (#207, #325)
 	CommentsHeight        float32       `json:"commentsHeight,omitempty"`        // their height there, as the divider left it; 0 for the default
 	CommentsWidth         float32       `json:"commentsWidth,omitempty"`         // 抖音's comments' width beside the video, as its divider left it; 0 for the default (#226)
@@ -209,6 +212,7 @@ func (s settings) equal(other settings) bool {
 		s.SkipLive == other.SkipLive &&
 		s.SkipAds == other.SkipAds &&
 		s.AllowAdSources == other.AllowAdSources &&
+		s.DouyinFilter.equal(other.DouyinFilter) &&
 		s.QuietLikes == other.QuietLikes &&
 		s.HideDouyinHot == other.HideDouyinHot &&
 		s.LoudnessNorm == other.LoudnessNorm &&
@@ -281,6 +285,7 @@ func (s settings) equal(other settings) bool {
 		s.RevealOnSwitch == other.RevealOnSwitch &&
 		s.KeepIdleCaption == other.KeepIdleCaption &&
 		s.ClearScreen == other.ClearScreen &&
+		s.ClearDanmaku == other.ClearDanmaku &&
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.CommentsWidth == other.CommentsWidth &&
@@ -423,9 +428,9 @@ func cloneRawJSONMap(src map[string]json.RawMessage) map[string]json.RawMessage 
 	return dst
 }
 
-// settingsIODelay is the retry backoff for transient file read/rename locks
-// (e.g. antivirus or installer scanners right after upgrade, #504). Tests may
-// lower it to keep retry tests instantaneous.
+// settingsIODelay is the retry backoff for transient file read locks (e.g.
+// antivirus or installer scanners right after upgrade, #504); renames retry
+// in atomicfile.Rename. Tests may lower it to keep retry tests instantaneous.
 var settingsIODelay = 25 * time.Millisecond
 
 func settingsBackupPath(path string) string {
@@ -471,21 +476,6 @@ func readFileWithRetry(path string) ([]byte, error) {
 	return b, err
 }
 
-func renameFileWithRetry(src, dst string) error {
-	const maxAttempts = 6
-	var err error
-	for attempt := range maxAttempts {
-		err = os.Rename(src, dst)
-		if err == nil {
-			return nil
-		}
-		if attempt < maxAttempts-1 && settingsIODelay > 0 {
-			time.Sleep(settingsIODelay * time.Duration(attempt+1))
-		}
-	}
-	return err
-}
-
 func writeFileAtomicSynced(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -514,7 +504,7 @@ func writeFileAtomicSynced(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	_ = os.Chmod(tmp, perm)
-	if err := renameFileWithRetry(tmp, path); err != nil {
+	if err := atomicfile.Rename(tmp, path); err != nil {
 		return err
 	}
 	cleanup = false
@@ -587,6 +577,7 @@ func (a *app) loadSettings(file string) {
 	a.isolatedSearch = maps.Clone(s.IsolatedSearch)
 	a.dmOffBy = negated(s.DanmakuByMode)
 	a.setSkipLive(s.SkipLive)
+	a.dyf.rules = s.DouyinFilter
 	a.setSkipAds(s.SkipAds)
 	a.setAllowAdSources(s.AllowAdSources)
 	a.quietLikes = s.QuietLikes
@@ -747,6 +738,7 @@ func (a *app) loadSettings(file string) {
 	a.revealOnSwitch = s.RevealOnSwitch
 	a.keepIdleCaption = s.KeepIdleCaption
 	a.setClear(s.ClearScreen)
+	a.clearDanmaku = s.ClearDanmaku
 	a.commentsBelow, a.commentsH, a.commentsW = s.CommentsBelow, max(0, s.CommentsHeight), max(0, s.CommentsWidth)
 	a.biliDrawerW = max(0, s.BiliDrawerWidth)
 	a.dockLabels = s.DockLabels
@@ -864,6 +856,7 @@ func (a *app) current() settings {
 		SkipLive:              a.skipLive,
 		SkipAds:               a.skipAds,
 		AllowAdSources:        a.allowAdSources,
+		DouyinFilter:          a.dyf.rules,
 		QuietLikes:            a.quietLikes,
 		HideDouyinHot:         a.hideDouyinHot,
 		LoudnessNorm:          a.loudnessNorm,
@@ -934,6 +927,7 @@ func (a *app) current() settings {
 		RevealOnSwitch:        a.revealOnSwitch,
 		KeepIdleCaption:       a.keepIdleCaption,
 		ClearScreen:           a.clear,
+		ClearDanmaku:          a.clearDanmaku,
 		CommentsBelow:         a.commentsBelow,
 		CommentsHeight:        a.commentsH,
 		CommentsWidth:         a.commentsW,
@@ -2003,6 +1997,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 					a.setSkipAds(on)
 				}
 			})
+			a.dyFilterSettings(s)
 			qualityRow := func(key, title, label, cur string, choices []string, set func(string)) {
 				s.row(title, "所选档位不可用时优先选择较低档位，播放栏显示实际档位", func() {
 					if cur == "" {
@@ -2150,6 +2145,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 			s.row("动态卡片密度", "控制 B 站关注动态页每行卡片列数（默认 4 列）", func() {
 				density("dynamic", "biliDynamicGridDensity", "动态卡片密度选择")
 			})
+			a.biliCDNSection(s)
 			s.row("视频卡片悬停预览", "鼠标停在封面上时静音播放视频片段", func() {
 				on := !a.settingsSave.biliNoHoverPreview
 				if ui.Switch(c.Key("biliHoverPreview"), &on).Label(tl("视频卡片悬停预览开关")).Changed() {

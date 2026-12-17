@@ -12,6 +12,7 @@ var enText = mergeEnTextOverrides(
 		enTextCore,
 		enTextDouyin,
 		enTextBili,
+		enTextBiliCDN,
 		enTextHongguo,
 		enTextFanqie,
 		enTextLive,

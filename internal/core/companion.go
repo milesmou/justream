@@ -936,14 +936,28 @@ func mergeDouyinLogins(root string, incoming []dy.SavedLogin) error {
 }
 
 // importTVBoxState writes the synced TVBox state over file, keeping the
-// network-drive libraries only this device has (#872). The synced bytes land
-// unchanged when there are none.
+// network-drive libraries only this device has (#872) and dropping the
+// retired machine-local loopback source. The synced bytes land unchanged
+// when neither applies.
 func importTVBoxState(file string, synced []byte) error {
 	var cur, in tvbox.State
-	if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &cur) == nil && len(cur.Libraries) > 0 &&
-		json.Unmarshal(synced, &in) == nil {
-		if libs := tvbox.MergeLibraries(cur.Libraries, in.Libraries); !slices.Equal(libs, in.Libraries) {
-			in.Libraries = libs
+	curRead := false
+	if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &cur) == nil {
+		curRead = true
+	}
+	if json.Unmarshal(synced, &in) == nil {
+		changed := false
+		if cleaned, stripped := tvbox.RemoveRetiredSubscriptions(in); stripped {
+			in = cleaned
+			changed = true
+		}
+		if curRead && len(cur.Libraries) > 0 {
+			if libs := tvbox.MergeLibraries(cur.Libraries, in.Libraries); !slices.Equal(libs, in.Libraries) {
+				in.Libraries = libs
+				changed = true
+			}
+		}
+		if changed {
 			merged, err := json.MarshalIndent(in, "", "  ")
 			if err != nil {
 				return err

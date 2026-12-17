@@ -41,7 +41,7 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 ### 上游选择性同步
 
-JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.20`（commit `8d90f7e6279b9cc1b3c3d1b1ddb80ef391efc703`，2026-12-16）。需要同步时先比较该参考提交与目标任务标签或提交，仅吸收符合本仓库取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化；只带入所需依赖、翻译与测试，跳过无关新功能、无关重构、UI 改版、已退役功能（YouTube、TikTok、SABR、外部播放器、分屏、AI 字幕、在线字幕搜索、投屏等）和上游品牌、基础设施、发布配置。保留 JuStream 品牌、版本号、发布与更新配置，UI 改动按本仓库设计最小适配，无法拆分的暂缓合入并记录原因。每次同步在同一次提交中更新 `README.md` 的「上游参考与选择性同步」和本节，记录参考标签或提交、日期、合入内容及跳过范围，并运行受影响平台构建与测试。核对方法：`go test -short . -run TestJuStreamPolicy`。
+JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.21`（commit `0988d16ef8d35924d35a4448853a668673f5e02a`，2026-12-17）。本次合入红果发现页分页上限、播放页搜索、已看判定与追剧排序修复，抖音增强广告过滤、清屏弹幕与直播登录修复，B 站 CDN 排名复用与空降助手后端区分，MyTV T3 引擎随机数修复，直播插件直开与节目单，Windows 保存与窗口边界修复，macOS AVPlayer 跳转优化，以及 Android 解码降档、横屏全屏退出与分享修复。选择性跳过上游新 UI（抖音推荐网格、红果刷剧频道、字幕侧栏、评论查找、直播舞台缩放、远程插件管理）、微信读书与小红书、Twitch 海外代理和运行中 ABI 检测等不兼容内容。需要同步时先比较该参考提交与目标任务标签或提交，仅吸收符合本仓库取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化；只带入所需依赖、翻译与测试，跳过无关新功能、无关重构、UI 改版、已退役功能（YouTube、TikTok、SABR、外部播放器、分屏、AI 字幕、在线字幕搜索、投屏等）和上游品牌、基础设施、发布配置。保留 JuStream 品牌、版本号、发布与更新配置，UI 改动按本仓库设计最小适配，无法拆分的暂缓合入并记录原因。每次同步在同一次提交中更新 `README.md` 的「上游参考与选择性同步」和本节，记录参考标签或提交、日期、合入内容及跳过范围，并运行受影响平台构建与测试。核对方法：`go test -short . -run TestJuStreamPolicy`。
 
 ## 内容模式与桌面交互
 
@@ -170,7 +170,7 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 `ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。不提供嵌入式滑动流的侧栏全屏按钮。触控热区见 `ui/Components.kt`。
 
-`ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest` 和 `ShortProgressUiTest` 核对。
+`ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。横屏锁定时退出全屏保持横屏并在原位切换详情，AUTO 退出则回到竖屏。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest` 和 `ShortProgressUiTest` 核对。
 
 ### 手机和平板轮播
 
@@ -193,6 +193,8 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 「发现」的片源推荐与「片库」共用站点选择结果。当前订阅有多个可见 CMS 站点时，自动选择会并发加载真实首页，最多同时请求 6 站，单站限时 3.5 秒，整轮限时 8 秒。首个返回影片或分类的站点胜出，取消剩余请求，复用首页 15 分钟。片库首个站点按钮显示实际站点和首页耗时。手选站点优先尝试 3 秒，失败时临时切换，不覆盖已保存的偏好。切站清空旧筛选，分类、目录、翻页和已有影片继续使用原站编号。自动测速不启动爬虫引擎，不跨订阅。
 
 在 `internal/core/mode_tvbox_select.go` 核对选站逻辑，用 `TestTVBoxAutoSite` 检查慢站取消、空站跳过、偏好保留和切订阅后的缓存隔离。真机核对默认站超时时两个页面可从同一备用站加载，片库站点选中状态与影片来源一致。
+
+Android TV 会清理旧伴侣同步遗留的本机回环家庭影视源 `http://127.0.0.1:5049/config.json`（兼容 `localhost` 与末尾斜杠），只按地址匹配，不删除同名但地址不同的自定义订阅。打开 MyTV 时由 `internal/tvbox/store.go` 的 `DropRetiredSubscriptions` 持久化清理旧 `tvbox-state.json`；伴侣同步导入时由 `internal/core/companion.go` 剔除该源。其余订阅、激活状态（被删源原本激活时回退到首个剩余源）、网盘库与 CineFlow 内置源保持不变，桌面端导出和备份不做此过滤。用 `go test -short ./internal/tvbox -run Retired` 和 `go test -short ./internal/core -run 'Retired|TVBox'` 核对，真机重启后确认列表中不再出现该源。
 
 ### 播放恢复与诊断
 
@@ -267,7 +269,7 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/app/settings_backup.go` 经本地无代理的伴侣接口恢复 WebDAV 账号。运行 `go test -short ./internal/app -run "NowPlaying|WebDAV"` 核对媒体控制和账号恢复。
 
 - `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
-- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。同样处理 `danmaku_mode_771_test.go`、`reveal_on_switch_765_test.go` 和 `dy_hot_753_test.go`，隐藏推荐后首个可见页为精选。`plugin_test.go` 检查懂片帝独立弹幕开关。`TvNavigationAndModalTest.kt` 通过焦点区分手动配对与 WebDAV 输入框。
+- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。同样处理 `danmaku_mode_771_test.go`、`reveal_on_switch_765_test.go`、`dy_hot_753_test.go`、`dy_clear_danmaku_902_test.go` 和 `dy_filter_test.go`，隐藏推荐后首个可见页为精选。`hg_discover_fill_test.go` 按本地按需加载行为先加载三个发现页签，再验证竞态刷新。`plugin_test.go` 检查懂片帝独立弹幕开关。`TvNavigationAndModalTest.kt` 通过焦点区分手动配对与 WebDAV 输入框。
 - `internal/app/mode_search_test.go` 按本地频道分组快捷键映射测试 `Cmd+2`（B 站）与 `Cmd+4`（抖音）。
 - `internal/app/dy_693_crop_test.go` 在缩放按钮点击后推进测试时钟清除底部居中 Toast，避免固定窄栏布局下遮挡「左」平移按钮。
 - `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试；`internal/core/mode_renren_test.go` 仅保留人人详情与评论回复测试；Android `ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示，`ui/DouyinPicksUiTest.kt` 在打开设置分类后先等待 Compose 完成重组，再核对精选栏目目录的按需加载。

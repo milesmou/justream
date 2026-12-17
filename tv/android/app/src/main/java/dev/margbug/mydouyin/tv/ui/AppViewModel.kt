@@ -883,9 +883,10 @@ private fun qualityLinesOf(label: String): Int? {
 /**
  * The finest of an on-demand title's [qualities] with fewer lines than the active one, or null when
  * none is known to be lower. VOD lists come in each source's own order (Douyin puts 智能 first).
+ * An active label naming no lines (Douyin's 智能 pick) takes [playingLines], the decoded stream's (#930).
  */
-internal fun lowerResolutionQuality(qualities: List<QualityOption>): QualityOption? {
-    val active = qualities.firstOrNull { it.active }?.let { qualityLinesOf(it.label) } ?: return null
+internal fun lowerResolutionQuality(qualities: List<QualityOption>, playingLines: Int? = null): QualityOption? {
+    val active = qualities.firstOrNull { it.active }?.let { qualityLinesOf(it.label) ?: playingLines } ?: return null
     return qualities
         .mapNotNull { q -> qualityLinesOf(q.label)?.takeIf { it < active }?.let { q to it } }
         .maxByOrNull { it.second }?.first
@@ -2712,11 +2713,14 @@ class AppViewModel internal constructor(
     private fun PlayRequest.withDecodableQuality(): PlayRequest =
         if (quality.isNotEmpty()) this else copy(quality = decodableQualityBySource[source].orEmpty())
 
-    /** Plays the title on at a lower resolution after its stream failed to decode twice (#763). */
-    internal fun onVodDecodeFailure(): Boolean {
+    /**
+     * Plays the title on at a lower resolution after its stream failed to decode twice (#763), or
+     * once when it is beyond every decoder (#930). Later titles from the source start at that quality.
+     */
+    internal fun onVodDecodeFailure(failedLines: Int? = null): Boolean {
         val s = playback.session ?: return false
         val r = playback.request ?: return false
-        val next = lowerResolutionQuality(s.qualities) ?: return false
+        val next = lowerResolutionQuality(s.qualities, failedLines) ?: return false
         decodableQualityBySource[s.source] = next.id
         val resumeSec = (playback.positionMs() / 1000).toInt()
         showToast("当前画质无法解码，已切换至${next.label}")

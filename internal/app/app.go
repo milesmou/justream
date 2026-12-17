@@ -26,6 +26,7 @@ import (
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/atomicfile"
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/fq"
@@ -226,6 +227,7 @@ type page struct {
 	idx          int
 	fetching     bool
 	emptyBatches int  // consecutive upstream batches emptied by what the page skips
+	skipRun      int  // videos skipped in a row, across batches: dyMaxSkipRun of them stop auto-fetching (#908)
 	gen          int  // counts refreshes: a page fetched before one is dropped
 	done         bool // next returned its last page
 	msg          string
@@ -320,9 +322,10 @@ func (h *stageHUD) want(now time.Time, px, py float32, over, pinned, clear bool)
 	return false, 0
 }
 
-// setClear switches 清屏 (#247): hides captions, rail, and danmaku, and drops
-// the idle controls timer so enabling it via J or settings immediately leaves
-// only the video (while hovering the bottom bar or pausing still shows it).
+// setClear switches 清屏 (#247): hides captions, rail, and danmaku (unless
+// kept there, clearDanmaku, #902), and drops the idle controls timer so
+// enabling it via J or settings immediately leaves only the video (while
+// hovering the bottom bar or pausing still shows it).
 func (a *app) setClear(on bool) {
 	a.clear = on
 	if on {
@@ -491,6 +494,7 @@ type app struct {
 	skipLive       bool               // 跳过直播: skip live rooms in mixed feeds (not 直播 tab)
 	skipAds        bool               // 跳过广告带货: skip Douyin's ads in 推荐 (#183)
 	allowAdSources bool               // 允许含水印广告的源（默认关闭）
+	dyf            dyFilterState      // how far 跳过广告带货 goes, and 推荐流过滤与屏蔽 (#908, #909; dy_filter.go)
 	quietLikes     bool               // 点赞不计入通知红点: the bell counts no likes (#766)
 	hideDouyinHot  bool               // 隐藏抖音热搜: no 热搜 under the search box (#753)
 	loudnessNorm   bool               // 音量均衡: level every stream's loudness
@@ -513,6 +517,7 @@ type app struct {
 	volume          float64 // 0 to 1
 	muted           bool
 	clear           bool    // 清屏: the video alone, without its text, rail or bullet comments
+	clearDanmaku    bool    // 清屏时保留弹幕: Douyin's bullet comments keep flying in 清屏 (#902)
 	keepOverlay     bool    // 沉浸播放 off: Douyin's bar, caption and rail stay while it plays (#143)
 	revealOnSwitch  bool    // 切换视频时显示文案: in 沉浸播放 a switch shows the caption and bar until they idle out again (#765)
 	keepIdleCaption bool    // 空闲时保留标题: in 沉浸播放 keep a single unshaded author + title line after controls hide (#795)
@@ -736,6 +741,7 @@ type app struct {
 	biliSidebar         dockLayout
 	hg                  *hgApp
 	bili                *biliApp
+	biliCDN             biliCDNSettings
 	biliAudioQuality    string
 	pgcQuery            bili.PGCIndexQuery
 	pgcFilterOpen       bool
@@ -837,6 +843,8 @@ type app struct {
 
 	feedSeen   map[string][]string        // per account session, the IDs 推荐 showed (feed_seen.go); nil until read
 	noticeSeen map[string]noticeSeenEntry // per account sec_uid, last viewed notice watermark (notice_seen.go); nil until read
+
+	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
 }
 
 // notes is the notifications, loaded a page at a time.
@@ -2453,7 +2461,9 @@ func mergeDanmakuSegment(existing []dy.Danmaku, from, to time.Duration, incoming
 // the file beside it, a download's saved ones.
 func (a *app) loadDanmaku(s *slot, at time.Duration) {
 	flightDur := a.dmVideoFlight()
-	s.pruneDanmaku(at, flightDur)
+	// The canvas still needs the previous flight's lanes to rescale them
+	// on the first paint after a boost ends.
+	s.pruneDanmaku(at, max(flightDur, s.dm.flight))
 	if !s.dmLoading { // Skip windows missed while hidden, keeping comments still in flight.
 		if next := max(0, at-flightDur) / (32 * time.Second) * (32 * time.Second); next > s.dmTo {
 			s.dmFrom, s.dmTo = next, next
@@ -3522,15 +3532,16 @@ func (a *app) skipsLive(p *page) bool {
 }
 
 // skipsAds reports whether Douyin's ads should be filtered out of p: 推荐's
-// list, and a page playing over it. An author's videos, a search's and a
-// video opened by itself show what they are.
+// list, 精选's when asked to (#909), and a page playing over one. An
+// author's videos, a search's and a video opened by itself show what they are.
 func (a *app) skipsAds(p *page) bool {
-	return a.skipAds && p != nil && a.feed != nil && (p == a.feed || p.from == a.feed)
+	return a.skipAds && (a.inFeed(p) || a.dyf.rules.AdsInPicks && a.inPicks(p))
 }
 
 // skips reports whether p leaves v out of its list.
 func (a *app) skips(p *page, v dy.Video) bool {
-	return (v.Live != nil && a.skipsLive(p)) || (v.Ad && a.skipsAds(p))
+	skip, _ := a.shouldFilterDouyinVideo(p, v)
+	return skip
 }
 
 // filters reports whether p leaves anything out, which can empty a batch:
@@ -3781,11 +3792,13 @@ func (a *app) more(p *page) {
 					existing[id] = true
 				}
 			}
-			added, skipped := 0, 0
+			added, skipped, ruled := 0, 0, false
 			var shown []string
 			for _, v := range vs {
-				if a.skips(p, v) {
+				if skip, why := a.shouldFilterDouyinVideo(p, v); skip {
 					skipped++
+					p.skipRun++
+					ruled = ruled || (why != dySkipLive && why != dySkipAd)
 					continue
 				}
 				if v.ID != "" && existing[v.ID] {
@@ -3809,6 +3822,7 @@ func (a *app) more(p *page) {
 				}
 				p.list = append(p.list, s)
 				added++
+				p.skipRun = 0
 			}
 			if len(shown) > 0 {
 				a.keepShownInFeed(shown)
@@ -3831,6 +3845,9 @@ func (a *app) more(p *page) {
 			}
 			if added == 0 && !p.done && a.filters(p) && p.emptyBatches < maxEmptySkipBatches {
 				p.emptyBatches++
+				if p.skipRun >= dyMaxSkipRun {
+					p.emptyBatches = maxEmptySkipBatches
+				}
 				if p.emptyBatches == maxEmptySkipBatches {
 					what := "看过的视频"
 					switch {
@@ -3841,6 +3858,10 @@ func (a *app) more(p *page) {
 						what = "直播"
 					}
 					p.msg = "接连几批都是" + what + "，已先停下。再点一次左侧栏可刷新"
+					if ruled {
+						p.msg = "连续过滤条数过多，已暂停自动跳过，请检查推荐流过滤规则"
+						a.toast = p.msg
+					}
 				}
 				if p.emptyBatches < maxEmptySkipBatches && (c == p || (c != nil && c.from == p) || (c != nil && a.isHome(c) && p == a.orbitSourcePage(a.orbit.source))) {
 					a.more(p)
@@ -4128,6 +4149,7 @@ func (a *app) empty(p *page) {
 	p.verifyHold = false
 	p.verified = false
 	p.emptyBatches = 0
+	p.skipRun = 0
 	for _, s := range p.list {
 		a.release(s)
 	}
@@ -5836,6 +5858,7 @@ func (a *app) shutdownBeforeDestroy() {
 	if err := a.flushSettings(); err != nil {
 		log.Printf("settings: flush on close: %v", err)
 	}
+	a.flushDiskWriters()
 	a.unregisterGlobalKeys()
 	a.destroyTray()
 	a.syncNowPlaying() // quitting: the media keys go back to other apps
@@ -6006,8 +6029,8 @@ func Run() error {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     tl(a.windowTitle()),
 			Hidden:    os.Getenv("DY_LIVE_WRITE") != "",
-			Width:     1280,
-			Height:    820,
+			Width:     launchWinW,
+			Height:    launchWinH,
 			MinWidth:  minWinW,
 			MinHeight: minWinH,
 			StateKey:  "main",
@@ -6023,6 +6046,7 @@ func Run() error {
 			}),
 		})
 		a.restoreLaunchWindow(runtime.GOOS)
+		a.healWindowBounds(runtime.GOOS)
 		// Restore local account state after a.win exists so Bilibili's image
 		// cache initializes with releasePixels enabled.
 		a.restoreLocalAccounts()
@@ -6075,7 +6099,9 @@ func Run() error {
 		a.win.OnClosed(a.shutdownBeforeDestroy)
 		a.win.OnLeaveFullScreen(func() {
 			a.syncAlwaysOnTop()
+			a.healWindowBoundsLater()
 		})
+		a.win.OnUnmaximize(a.healWindowBoundsLater)
 		switch a.mode {
 		case modeHongguo:
 			a.ensureHG()

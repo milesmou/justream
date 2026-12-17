@@ -323,6 +323,8 @@ var enTextHongguo = map[string]string{
 	"匿名访问受限，可尝试重置设备或配置签名服务":                                               "Anonymous access is limited. Try resetting the device or setting up a signing service",
 	"播放网关返回空响应，请稍后重试":                                                     "The playback gateway returned an empty response. Try again later.",
 	"播放网关返回空响应，请稍后重试（logid: %s）":                                          "The playback gateway returned an empty response. Try again later (logid: %s).",
+	"红果没有返回这部剧的剧集列表，可重试或重置设备":                                             "Hongguo didn't return this drama's episode list. Retry or reset the device",
+	"匿名访问受限（播放网关返回空响应，logid: %s），可尝试重置设备或配置签名服务":                          "Anonymous access is limited (playback gateway returned an empty response, logid: %s). Try resetting the device or setting up a signing service",
 	"当前内容需要验证或登录，匿名模式暂不可访问":                                               "This content needs verification or sign-in and isn't available in anonymous mode",
 	"请求过于频繁，请稍后再试":                                                        "Too many requests. Please try again later",
 	"内容不存在、已下架或暂不可观看":                                                     "This content doesn't exist, was removed, or isn't available",

@@ -205,11 +205,11 @@ var keyActions = [actCount]keyAction{
 			a.indicate("图文不支持弹幕", "")
 			return
 		}
-		a.toggleDanmaku(a.shortMode())
+		a.toggleStageDanmaku(a.shortMode())
 		if s.v.Live != nil {
 			s.clearDanmaku()
 		}
-		a.toast = onOff(a.dmHidden(a.shortMode()), "已关闭弹幕", "已开启弹幕")
+		a.toast = onOff(a.dmShows(a.shortMode()), "已开启弹幕", "已关闭弹幕")
 	}},
 
 	actRotateVideo:   {"rotateVideo", scopePlayer, "顺时针旋转画面 90°", key1(ui.KeyR), func(a *app, _ *slot) { a.videoRotation.rotate(false) }},

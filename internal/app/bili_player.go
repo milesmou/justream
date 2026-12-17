@@ -1355,6 +1355,9 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 				return
 			}
 			bp.pb = pb
+			if pb.DASH != nil {
+				a.biliCDN.remember(pb.DASH.Video.URLs)
+			}
 			bp.pl = pl
 			bp.errMsg = ""
 			bp.finished = false
@@ -1716,6 +1719,11 @@ func (a *app) biliTick(bp *biliPlayer, at, dur time.Duration) {
 	b := a.bili
 	if b == nil || bp == nil || bp.pl.vp == nil {
 		return
+	}
+	// Share measurements with other windows during long playbacks.
+	if x := &bp.accel; x.handle != nil && x.record != nil && time.Now().After(x.nextRecord) {
+		x.record(x.handle.Stats().Nodes)
+		x.nextRecord = time.Now().Add(time.Minute)
 	}
 	// Automatic mid-stream fallback if AVPlayer/Media Foundation rejects the
 	// active DASH track (e.g. CoreMedia -12927 after WaitReady) while a safer

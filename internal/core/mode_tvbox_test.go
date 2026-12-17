@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,6 +132,29 @@ func TestTVBoxCineFlowUpgrade(t *testing.T) {
 				t.Fatalf("unexpected upgraded state: %+v", st)
 			}
 		})
+	}
+}
+
+func TestTVBoxDropsRetiredFamilySourceOnOpen(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
+	dir := t.TempDir()
+	store := tvbox.NewStore(filepath.Join(dir, "tvbox"))
+	if err := store.SaveState(tvbox.State{
+		ActiveSubID: "family",
+		Subscriptions: []tvbox.Subscription{
+			{ID: "family", Name: "家庭影视源", URL: "http://127.0.0.1:5049/config.json"},
+			{ID: "keep", Name: "我的订阅", URL: "https://example.com/config.json"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newTVBoxMode(&env{profileDir: dir, cacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := a.(*tvboxMode).store.LoadState()
+	if len(st.Subscriptions) != 1 || st.Subscriptions[0].ID != "keep" || st.ActiveSubID != "keep" {
+		t.Fatalf("TVBox state after open = %+v", st)
 	}
 }
 

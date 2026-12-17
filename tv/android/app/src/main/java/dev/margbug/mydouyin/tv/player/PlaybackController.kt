@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -21,6 +22,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -115,10 +117,12 @@ class PlaybackController(
     /** The notification's 上一个 (-1) / 下一个 (+1) during background video: the owner steps the feed or episodes. */
     private val onSkip: (Int) -> Unit = {},
     /**
-     * An on-demand stream failed to decode again after a rebuild: return true if the owner switched
-     * to a quality the device can decode (#763).
+     * An on-demand stream failed to decode again after a rebuild, or at once when it is beyond every
+     * decoder (#930): return true if the owner switched to a quality the device can decode (#763).
+     * The argument is the failed video's lines (its short side) when known, for a 智能 pick that
+     * names none.
      */
-    private val onVodDecodeFailure: () -> Boolean = { false },
+    private val onVodDecodeFailure: (failedLines: Int?) -> Boolean = { false },
 ) {
     var player: ExoPlayer? by mutableStateOf(null)
         private set
@@ -363,8 +367,7 @@ class PlaybackController(
         if (!switching && !endedFired) reportProgress(flush = true)
         // Media3 fixes the codec selector when the player is built.
         if (this.session.needsAmlogicHevcWorkaround != session.needsAmlogicHevcWorkaround) {
-            player?.removeListener(listener)
-            player?.release()
+            player?.let(::releaseForRebuild)
             player = null
         }
         applyOpenedState(session, request, startAtSec, origin)
@@ -479,8 +482,20 @@ class PlaybackController(
     internal val diagnostics = PlaybackDiagnostics { session }
     private var recoveredSessionId: String? = null
 
-    private fun onVodCodecOrFreezeError(s: PlaySession, reason: String): Boolean {
+    private fun onVodCodecOrFreezeError(
+        s: PlaySession,
+        reason: String,
+        failed: Format? = player?.videoFormat,
+        beyondDevice: Boolean = false,
+    ): Boolean {
         if (player == null || s.isLive || s.source == Mode.XIMALAYA) return false
+        // A format past every decoder's declared profile or level fails the same way on a fresh
+        // player, as High@5.2 AVC on MTK tablets (#930): step down at once instead.
+        if (beyondDevice) {
+            if (!onVodDecodeFailure(failed?.lines())) return false
+            diagnostics.record("quality_fallback $reason")
+            return true
+        }
         // Hongguo must refresh the session too, so the preloaded episode is queued on the new player.
         if (s.source == Mode.HONGGUO) {
             decoderFailure = true
@@ -488,7 +503,7 @@ class PlaybackController(
             return recoverVod()
         }
         if (recoveredSessionId == s.sessionId) {
-            if (!vodRecovery.tryRecover { onVodDecodeFailure() }) return false
+            if (!vodRecovery.tryRecover { onVodDecodeFailure(failed?.lines()) }) return false
             diagnostics.record("quality_fallback $reason")
             return true
         }
@@ -508,12 +523,22 @@ class PlaybackController(
             resumeAtMs = p.currentPosition.coerceAtLeast(0)
             resumePlaying = play ?: p.playWhenReady
             diagnostics.record("$event @${resumeAtMs}ms")
-            p.removeListener(listener)
-            p.release()
+            releaseForRebuild(p)
             player = null
             resume()
         }
         return true
+    }
+
+    /**
+     * The player is about to be replaced while the view still shows it: the old codec lets go of the
+     * surface before the new player attaches, so the new codec's `setOutputSurface` does not find it
+     * still connected (#930).
+     */
+    private fun releaseForRebuild(p: ExoPlayer) {
+        p.removeListener(listener)
+        p.clearVideoSurface()
+        p.release()
     }
 
     internal fun handlePlayerError(e: PlaybackException) {
@@ -525,8 +550,13 @@ class PlaybackController(
             when (e.errorCode) {
                 PlaybackException.ERROR_CODE_DECODING_FAILED,
                 PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-                PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED ->
-                    if (onVodCodecOrFreezeError(s, e.errorCodeName)) return
+                PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> {
+                    val video = (e as? ExoPlaybackException)
+                        ?.takeIf { it.type == ExoPlaybackException.TYPE_RENDERER && MimeTypes.isVideo(it.rendererFormat?.sampleMimeType) }
+                    val failed = video?.rendererFormat ?: player?.videoFormat
+                    val beyondDevice = video?.rendererFormatSupport == C.FORMAT_EXCEEDS_CAPABILITIES
+                    if (onVodCodecOrFreezeError(s, e.errorCodeName, failed, beyondDevice)) return
+                }
             }
         }
         if (s?.isLive == true) {
@@ -1380,3 +1410,5 @@ internal fun buildMediaSource(core: CoreClient, s: PlaySession): MediaSource {
     val audio = ProgressiveMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(s.audioUrl))
     return MergingMediaSource(true, video, audio)
 }
+/** A video format's lines (its short side: 1080 for 1922×1080), or null when it has no size. */
+private fun Format.lines(): Int? = minOf(width, height).takeIf { it > 0 }

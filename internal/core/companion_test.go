@@ -87,6 +87,38 @@ func TestImportFilesTVBox(t *testing.T) {
 	}
 }
 
+func TestImportFilesTVBoxDropsRetiredFamilySource(t *testing.T) {
+	c := newTVBoxImportCore(t)
+	raw := []byte(`{
+		"activeSubId":"family",
+		"subscriptions":[
+			{"id":"family","name":"家庭影视源","url":"http://127.0.0.1:5049/config.json"},
+			{"id":"keep","name":"我的订阅","url":"https://example.com/config.json"}
+		],
+		"libraries":[{"id":"lib","name":"NAS 网盘","kind":"webdav","baseUrl":"https://dav.example.com"}]
+	}`)
+	files := []companion.File{{Path: tvboxStatePath, Data: raw}}
+	if n, err := c.importFiles(files); err != nil || n != 1 {
+		t.Fatalf("imported %d files: %v", n, err)
+	}
+	file := filepath.Join(filepath.Dir(c.env.profileDir), filepath.FromSlash(tvboxStatePath))
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st tvbox.State
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Subscriptions) != 1 || st.Subscriptions[0].ID != "keep" ||
+		st.ActiveSubID != "keep" || len(st.Libraries) != 1 {
+		t.Fatalf("imported TVBox state = %+v", st)
+	}
+	if strings.Contains(string(b), "家庭影视源") || strings.Contains(string(b), "5049") {
+		t.Fatalf("imported state kept retired source: %s", b)
+	}
+}
+
 func TestImportFilesTVBoxConcurrent(t *testing.T) {
 	c := newTVBoxImportCore(t)
 	first, second := tvboxImportFiles("first"), tvboxImportFiles("second")

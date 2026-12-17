@@ -106,6 +106,10 @@ type hgSeriesList struct {
 	err     hg.ErrorInfo
 	list    ui.ListState
 	gen     int
+	// footRows is how many card rows were above the grid's foot when it was
+	// last built; until a frame lays it out below new rows, where it showed
+	// before says nothing about where it is now.
+	footRows int
 }
 
 func newHGSeriesList() *hgSeriesList {
@@ -123,6 +127,7 @@ func (l *hgSeriesList) reset() {
 	l.stale = false
 	l.err = hg.ErrorInfo{}
 	l.list = ui.ListState{}
+	l.footRows = 0
 }
 
 func (l *hgSeriesList) appendUnique(items []hg.Series) int {
@@ -273,6 +278,7 @@ type hgApp struct {
 	trackList           ui.ListState
 	trackWaterfallList  ui.ListState
 	trackRev            uint64
+	favoriteOrigins     map[string]string // displayed season -> original favorite
 	trackWaterfallCols  int
 	trackWaterfallDense bool
 	resRev              uint64
@@ -968,6 +974,11 @@ func (a *app) hgSearchWithFilter(query string, filter hg.SearchFilter, forceFilt
 	a.cancelSuggestions()
 	h := a.ensureHG()
 	a.query = q
+	if top := h.top(); top != nil && top.kind == hgPagePlayer {
+		// The results open in the drama's place, as in the other modes,
+		// not over it still playing (#899).
+		a.hgLeavePlayerPage()
+	}
 	p := h.top()
 	if p == nil || p.search == nil {
 		p = &hgPage{kind: hgPageSearch}
@@ -1564,6 +1575,9 @@ func (a *app) hgFetchDetailEpisodes(p *hgPage, gen int, id string) {
 			p.epLoaded = true
 			p.epErr = hg.ErrorInfo{}
 			p.episodes = eps
+			if len(eps) == 0 && hgWatched(h, id) {
+				p.epErr = hgEpisodesMissing
+			}
 			if len(eps) > 0 {
 				if p.series.EpisodeCount == 0 {
 					p.series.EpisodeCount = len(eps)
@@ -1571,7 +1585,7 @@ func (a *app) hgFetchDetailEpisodes(p *hgPage, gen int, id string) {
 				if p.series.IsUpcoming() || p.series.ReleaseStatus == hg.ReleaseUnknown {
 					p.series.ReleaseStatus = hg.ReleaseReleased
 				}
-			} else if p.series.ReleaseStatus == hg.ReleaseUnknown {
+			} else if p.series.ReleaseStatus == hg.ReleaseUnknown && !hgWatched(h, id) {
 				p.series.ReleaseStatus = hg.ReleaseUpcoming
 			}
 			if h.hist != nil {
@@ -1601,6 +1615,7 @@ func (a *app) hgLoadDetail(p *hgPage) {
 	p.err = hg.ErrorInfo{}
 	p.epErr = hg.ErrorInfo{}
 	gen, id, svc := p.gen, p.seriesID, h.svc
+	hgSettleRelease(h, &p.series)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), hgRequestTimeout)
@@ -1618,6 +1633,7 @@ func (a *app) hgLoadDetail(p *hgPage) {
 			}
 			p.err = hg.ErrorInfo{}
 			p.series = mergeHGSeries(p.series, detail)
+			hgSettleRelease(h, &p.series)
 			if h.top() == p {
 				h.seenTrackUpdate(id, detail.EpisodeCount)
 			}
@@ -1771,6 +1787,9 @@ func hgIsFavorited(h *hgApp, seriesID string) bool {
 	if h == nil || seriesID == "" {
 		return false
 	}
+	if origin := h.favoriteOrigins[seriesID]; origin != "" {
+		seriesID = origin
+	}
 	if h.hist != nil && h.hist.IsFavorited(seriesID) {
 		return true
 	}
@@ -1788,6 +1807,9 @@ func (a *app) hgSetFavorite(series hg.Series, on bool) {
 	if h.hist == nil || series.ID == "" {
 		return
 	}
+	if origin := h.favoriteOrigins[series.ID]; !on && origin != "" {
+		series = hg.Series{ID: origin}
+	}
 	if h.hist.IsFavorited(series.ID) != on {
 		h.trackRev++
 		if _, err := h.hist.ToggleFavorite(series); err != nil {
@@ -1796,6 +1818,7 @@ func (a *app) hgSetFavorite(series hg.Series, on bool) {
 		}
 	}
 	if on {
+		delete(h.favoriteOrigins, series.ID)
 		if h.updates.byID == nil {
 			h.updates = loadHGTrackUpdates(h.cfg.ProfileDir)
 		}

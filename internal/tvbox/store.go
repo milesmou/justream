@@ -19,6 +19,11 @@ const (
 	historyFile   = "tvbox-history.json"
 	favoritesFile = "tvbox-favorites.json"
 	maxHistory    = 200
+
+	// The TV's old companion sync seeded a machine-local source on
+	// 127.0.0.1:5049. That loopback address is useless on a TV, so it is
+	// removed when TV state is loaded or synced.
+	retiredFamilySubscriptionURL = "http://127.0.0.1:5049/config.json"
 )
 
 // Store persists TVBox subscriptions, watch history, and favorites in
@@ -206,6 +211,68 @@ func (s *Store) RemoveSubscription(id string) (State, error) {
 		}
 	}
 	return cloneState(s.state), s.write(stateFile, s.state)
+}
+
+// DropRetiredSubscriptions removes the retired machine-local loopback source
+// subscription from persisted state. It writes only when something changed.
+func (s *Store) DropRetiredSubscriptions() (State, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, changed := RemoveRetiredSubscriptions(s.state)
+	if !changed {
+		return cloneState(s.state), false, nil
+	}
+	s.state = st
+	return cloneState(s.state), true, s.write(stateFile, s.state)
+}
+
+// RemoveRetiredSubscriptions returns st without the retired machine-local
+// loopback subscription. When the active subscription is removed, the first
+// remaining one becomes active, matching RemoveSubscription.
+func RemoveRetiredSubscriptions(st State) (State, bool) {
+	if len(st.Subscriptions) == 0 {
+		return st, false
+	}
+	kept := make([]Subscription, 0, len(st.Subscriptions))
+	removedActive := false
+	for _, sub := range st.Subscriptions {
+		if !isRetiredFamilySubscription(sub) {
+			kept = append(kept, sub)
+			continue
+		}
+		if st.ActiveSubID != "" && sub.ID == st.ActiveSubID {
+			removedActive = true
+		}
+	}
+	if len(kept) == len(st.Subscriptions) {
+		return st, false
+	}
+	out := cloneState(st)
+	out.Subscriptions = kept
+	if removedActive {
+		out.ActiveSubID, out.ActiveDepotURL, out.ActiveSiteKey = "", "", ""
+		if len(kept) > 0 {
+			out.ActiveSubID = kept[0].ID
+		}
+	}
+	return out, true
+}
+
+func isRetiredFamilySubscription(sub Subscription) bool {
+	raw := strings.TrimSpace(sub.URL)
+	if raw == "" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimRight(raw, "/"), retiredFamilySubscriptionURL) {
+		return true
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return (host == "127.0.0.1" || host == "localhost") &&
+		u.Port() == "5049" && strings.TrimRight(u.Path, "/") == "/config.json"
 }
 
 // AddLibrary saves lib with a normalized BaseURL and RootPath: it replaces the

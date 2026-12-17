@@ -113,6 +113,9 @@ func newTVBoxMode(e *env) (adapter, error) {
 		svc.SetPluginBackend(plugin.NewDongpianTVBoxBridge(e.plugins))
 	}
 	store := tvbox.NewStore(dir)
+	if e.profileDir != "" {
+		_, _, _ = store.DropRetiredSubscriptions()
+	}
 	if enableTVBoxBuiltinDefaults && e.profileDir != "" {
 		store.EnsureTVBuiltinSubscription()
 	}
