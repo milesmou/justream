@@ -426,64 +426,6 @@ func TestFQTTSSettingsPrivacyNoticeAndKeychainIsolation(t *testing.T) {
 	}
 }
 
-func TestFQTTSEnglishModeHasNoLeftoverChinese(t *testing.T) {
-	const bookID = "7300000000000000003"
-	const ch1ID = "7300000000000000301"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/reader/"+ch1ID {
-			fmt.Fprint(w, fqReaderHTMLChapter(bookID, ch1ID, "Night Walk", "Ink", "Chapter 1", "", "", []string{
-				"First paragraph of the novel.",
-				"Second paragraph of the novel.",
-			}, nil))
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer srv.Close()
-
-	a, tt := newFQTestApp(t, srv)
-	defer a.fqTTSStop()
-	// Force OpenAI failure -> system fallback so the fallback badge is also checked in English.
-	a.fqTTS.provider = tts.ProviderOpenAI
-	a.fqTTS.openAIBaseURL = "http://127.0.0.1:9999/v1"
-	installStubTTS(a, &stubTTSProvider{id: tts.ProviderSystem}, &stubTTSProvider{id: tts.ProviderOpenAI, err: errors.New("boom")})
-
-	setUILang(langEnglish)
-	defer setUILang("")
-
-	tt.SetSize(1024, 680)
-	a.switchMode(modeFanqie)
-	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch1ID, 1)
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil }, "ch load")
-	tt.Frame()
-
-	if !tt.HasText("Listen") {
-		t.Fatalf("expected English toolbar button 'Listen'; texts=%q", tt.Texts())
-	}
-	if err := tt.Click("Listen"); err != nil {
-		t.Fatalf("click Listen: %v", err)
-	}
-	waitFQ(t, a, tt, func() bool { return a.fq.tts.state.Playing && a.fq.tts.state.UsingFallback }, "english tts fallback playing")
-	tt.Frame()
-
-	for _, want := range []string{"Para 1 / 2", "System fallback", "1.0x"} {
-		if !tt.HasText(want) {
-			t.Fatalf("missing English TTS bar text %q; texts=%q", want, tt.Texts())
-		}
-	}
-	for _, txt := range tt.Texts() {
-		if hasHan(txt) {
-			t.Errorf("leftover Chinese text rendered under English UI: %q", txt)
-		}
-	}
-	// Check accessible button labels on the floating bar too.
-	for _, lbl := range []string{"Previous", "Previous paragraph", "Pause reading", "Next paragraph", "Next", "Switch voice", "Change speech speed", "Stop reading aloud"} {
-		if _, ok := tt.Access(lbl); !ok {
-			t.Errorf("missing English accessible label %q", lbl)
-		}
-	}
-}
-
 type stubChapterPlayer struct {
 	mu      sync.Mutex
 	audio   tts.ChapterAudio
@@ -867,7 +809,7 @@ func TestFQTTSFanqieSettingsRoundTripUIAndCompanionSync(t *testing.T) {
 		t.Fatal("expected eqFQTTSSettings to detect FanqieStreamTTS change")
 	}
 
-	// 2) Settings UI renders official tone picker, streaming toggle, and fallback toggle cleanly in Chinese and English.
+	// 2) Settings UI renders official tone picker, streaming toggle, and fallback toggle.
 	tt.SetSize(1024, 780)
 	a.switchMode(modeFanqie)
 	a.openModeSettings(modeFanqie)
@@ -878,32 +820,6 @@ func TestFQTTSFanqieSettingsRoundTripUIAndCompanionSync(t *testing.T) {
 			t.Fatalf("settings UI missing %q; texts=%q", want, tt.Texts())
 		}
 	}
-
-	var missed []string
-	prevMissed := trMissed
-	trMissed = func(zh, en string) {
-		missed = append(missed, zh+" -> "+en)
-	}
-	defer func() {
-		trMissed = prevMissed
-		setUILang("")
-	}()
-	setUILang(langEnglish)
-	tt.Frame()
-	for _, want := range []string{"Fanqie AI reading", "Default official voice", "Streaming synthesis", "Prefer streaming synthesis (sign-in required)", "Fall back to system voice when official AI reading fails"} {
-		if !tt.HasText(want) {
-			t.Fatalf("English settings UI missing %q; texts=%q", want, tt.Texts())
-		}
-	}
-	for _, txt := range tt.Texts() {
-		if hasHan(txt) {
-			t.Errorf("leftover Chinese in Fanqie TTS English settings: %q", txt)
-		}
-	}
-	if len(missed) > 0 {
-		t.Fatalf("untranslated strings in Fanqie TTS settings: %v", missed)
-	}
-	setUILang("")
 
 	// 3) Companion remote settings sync preserves Fanqie provider/toneID/streamTTS and resets cleanly.
 	a.fqTTS.provider = tts.ProviderSystem

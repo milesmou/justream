@@ -277,19 +277,15 @@ func TestHGDetailReadOriginalNovelClick(t *testing.T) {
 			Title: "改编短剧",
 			RelatedNovel: &hg.RelatedNovel{
 				BookID:   "7143038691944959011",
-				Title:    "设置", // exact enText key to verify rawText leaves it untranslated in English UI
+				Title:    "设置",
 				CoverURL: "https://example.com/novel.jpg",
 			},
 		},
 	}}
-	defer setUILang("")
-	setUILang(langEnglish)
 	tt.Frame()
-	if !tt.HasText("Read original") || !tt.HasText("设置") {
-		t.Fatalf("English UI should translate button but keep raw novel title; texts=%q", tt.Texts())
+	if !tt.HasText("阅读原著") || !tt.HasText("设置") {
+		t.Fatalf("missing 阅读原著 button or raw novel title; texts=%q", tt.Texts())
 	}
-	setUILang("")
-	tt.Frame()
 
 	if err := tt.Click("阅读原著"); err != nil {
 		t.Fatalf("click 阅读原著: %v; texts=%q", err, tt.Texts())

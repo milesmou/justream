@@ -14,10 +14,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.VideoSize
@@ -386,6 +393,10 @@ class TouchShortVideoScaleUiTest {
         composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
         composeRule.waitForIdle()
 
+        fun settingsList() = composeRule.onAllNodes(
+            hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+        )[0]
+        settingsList().performScrollToNode(hasText("短视频画面缩放"))
         composeRule.onNodeWithText("短视频画面缩放").assertExists()
         composeRule.onNodeWithText("自适应居中").assertExists()
 
@@ -397,7 +408,8 @@ class TouchShortVideoScaleUiTest {
         )
         for (expected in cycleTargets) {
             val beforeSaves = savedSettings.size
-            composeRule.onNodeWithText("短视频画面缩放").performClick()
+            settingsList().performScrollToNode(hasText("短视频画面缩放"))
+            composeRule.onNodeWithText("短视频画面缩放").performSemanticsAction(SemanticsActions.OnClick)
             // The shared settings row advances one step per tap.
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 ShadowLooper.idleMainLooper()
@@ -413,6 +425,7 @@ class TouchShortVideoScaleUiTest {
         // Switch to TV: setting row remains available on TV too (#615).
         isTv = true
         composeRule.waitForIdle()
+        settingsList().performScrollToNode(hasText("短视频画面缩放"))
         composeRule.onNodeWithText("短视频画面缩放").assertExists()
         assertNotNull(savedSettings.lastOrNull())
     }

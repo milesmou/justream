@@ -246,7 +246,7 @@ func TestTVMKVMultiAudioAndEmbeddedSubtitlesUI(t *testing.T) {
 	}
 }
 
-func TestTVMKVSingleAudioHidesMenuAndEnglishTranslations(t *testing.T) {
+func TestTVMKVSingleAudioHidesMenu(t *testing.T) {
 	svc := &fakeTVService{
 		cfg: &tvbox.LoadedConfig{
 			SourceURL: "http://sub.test/cfg.json",
@@ -288,29 +288,5 @@ func TestTVMKVSingleAudioHidesMenuAndEnglishTranslations(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("音轨") {
 		t.Fatalf("audio button should be hidden with only 1 audio track: %q", tt.Texts())
-	}
-
-	// English UI check with multi-audio + embedded subtitle.
-	setUILang(langEnglish)
-	defer setUILang("")
-	tp := a.tv.player
-	tp.audioTracks = []media.AudioTrack{
-		{TrackNum: 2, Codec: "AAC", Language: "chi", Name: "国语", Channels: 2, Default: true, Label: "国语 · AAC 2.0"},
-		{TrackNum: 3, Codec: "E-AC-3", Language: "eng", Channels: 6, Label: "English · E-AC-3 5.1"},
-	}
-	tp.embedSubs = []media.SubtitleTrack{
-		{TrackNum: 4, Codec: "S_TEXT/UTF8", Language: "zh-Hans", Default: true, Label: "简体中文"},
-	}
-	tp.embedSubNum = 4
-	tt.Frame()
-	if !tt.HasText("Audio") {
-		t.Fatalf("expected English 'Audio' button, got: %q", tt.Texts())
-	}
-	if err := tt.Click(tl("字幕：字幕")); err != nil {
-		t.Fatalf("open English subtitle menu: %v; texts=%q", err, tt.Texts())
-	}
-	tt.Frame()
-	if !tt.HasText("Embedded") || !tt.HasText("Simplified Chinese") {
-		t.Fatalf("expected English embedded subtitle labels, got: %q", tt.Texts())
 	}
 }

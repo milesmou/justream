@@ -500,12 +500,4 @@ func TestCompanionSettingsUIModeSelectorAndClientRows(t *testing.T) {
 	if a.comp.cli.addrDraft != "192.168.1.88:43220" {
 		t.Fatalf("clicking 去配对 set addrDraft = %q, want 192.168.1.88:43220", a.comp.cli.addrDraft)
 	}
-
-	// Verify English translation renders without leaving untranslated labels on key controls.
-	setUILang(langEnglish)
-	t.Cleanup(func() { setUILang("") })
-	tt.Frame()
-	if !tt.HasText("Connect external companion") || !tt.HasText("Companion address") {
-		t.Fatalf("English companion client UI missing translated labels: %q", tt.Texts())
-	}
 }

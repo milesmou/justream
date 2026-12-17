@@ -77,7 +77,6 @@ private fun menuIcon(id: String, label: String): ImageVector = when {
     id == "remove_history" || id == "delete_hongguo_reservation" -> PhoneIcons.Trash
     id == "refresh" -> PhoneIcons.Refresh
     id == "search_mode" -> PhoneIcons.Search
-    id == "manage_platforms" -> PhoneIcons.Sliders
     else -> PhoneIcons.Grid
 }
 

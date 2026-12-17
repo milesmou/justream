@@ -500,7 +500,7 @@ func TestLoginEntries(t *testing.T) {
 	openAccount := func() {
 		a.settingsOpen = true
 		tt.Frame()
-		if err := tt.Click("频道与账号"); err != nil {
+		if err := tt.Click("平台与账号"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -540,7 +540,7 @@ func TestLoginPanel(t *testing.T) {
 	}
 }
 
-// In 红果, 频道与账号 shows 红果账号.
+// In 红果, 平台与账号 shows 红果账号.
 func TestHongguoSettingsAccount(t *testing.T) {
 	t.Parallel()
 	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}, mode: modeHongguo})
@@ -549,6 +549,43 @@ func TestHongguoSettingsAccount(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("红果账号") {
 		t.Fatalf("红果 channels page: %q", tt.Texts())
+	}
+}
+
+func TestSettingsFixedChineseAndPlatformAccounts(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(file, []byte(`{"lang":"en"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
+	a.loadSettings(file)
+	raw, err := json.Marshal(a.current())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"lang"`) {
+		t.Fatalf("legacy language field was saved again: %s", raw)
+	}
+
+	a.openSettings(settingsChannels)
+	tt := newTester(a)
+	tt.Frame()
+	pageText := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(pageText, "平台与账号") || strings.Contains(pageText, "频道与账号") {
+		t.Fatalf("settings navigation labels = %q", pageText)
+	}
+	if strings.Contains(pageText, "频道顺序与显示") {
+		t.Fatalf("channel ordering controls remain visible: %q", pageText)
+	}
+
+	if err := tt.Click("外观与窗口"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	pageText = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(pageText, "界面语言") || strings.Contains(pageText, "English") || strings.Contains(pageText, "Language") {
+		t.Fatalf("language controls remain visible: %q", pageText)
 	}
 }
 
@@ -851,29 +888,18 @@ func TestSettingsDecoupledHongguoMyTVAndShortAccount(t *testing.T) {
 }
 
 func TestSettingsTrayHints(t *testing.T) {
-	defer setUILang("")
-	for _, lang := range []string{"", langEnglish} {
-		setUILang(lang)
-		a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
-		a.openSettings(settingsLook)
-		a.settingsQuery = "托盘"
-		tt := newTester(a)
-		tt.Frame()
-		for _, note := range []string{
-			"关窗后应用留在托盘，默认暂停播放。点击托盘图标恢复窗口，右键可退出",
-			"最小化时可按设置暂停或打开小窗。缩到托盘后，任务栏图标会隐藏，第三方 Dock 也可能不再显示窗口",
-			"适合听音乐。关闭或最小化到托盘后继续在后台播放，不会自动暂停或打开小窗",
-		} {
-			want := note
-			if lang == langEnglish {
-				want = enText[note]
-				if want == "" || hasHan(want) {
-					t.Fatalf("missing English translation for %q", note)
-				}
-			}
-			if !tt.HasText(want) {
-				t.Errorf("language %q missing tray hint %q in %q", lang, want, tt.Texts())
-			}
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
+	a.openSettings(settingsLook)
+	a.settingsQuery = "托盘"
+	tt := newTester(a)
+	tt.Frame()
+	for _, note := range []string{
+		"关窗后应用留在托盘，默认暂停播放。点击托盘图标恢复窗口，右键可退出",
+		"最小化时可按设置暂停或打开小窗。缩到托盘后，任务栏图标会隐藏，第三方 Dock 也可能不再显示窗口",
+		"适合听音乐。关闭或最小化到托盘后继续在后台播放，不会自动暂停或打开小窗",
+	} {
+		if !tt.HasText(note) {
+			t.Errorf("missing tray hint %q in %q", note, tt.Texts())
 		}
 	}
 }

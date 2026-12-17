@@ -1593,7 +1593,7 @@ func (a *app) tvRemoteDialog(c *ui.Context, t *tvApp) {
 const tvTMDBKeyURL = "https://www.themoviedb.org/settings/api"
 
 // tvSettings is MyTV's page of 设置, in the cards of rows the other pages
-// tvChannelRows renders MyTV's source management & ad-filter rows in 设置 → 频道与账号.
+// tvChannelRows renders MyTV's source management & ad-filter rows in 设置 → 平台与账号.
 func (a *app) tvChannelRows(c *ui.Context, row func(string, string, func())) {
 	t := a.tv
 	if t == nil && a.mode == modeTVBox {

@@ -308,7 +308,7 @@ class TvSingleModeSearchAndContextMenuTest {
     }
 
     @Test
-    fun menuOnLeftRailOpensContextualMenuTrapsFocusClosesOnBackAndReachesSettingsAndModePicker() {
+    fun menuOnLeftRailOpensContextualMenuTrapsFocusClosesOnBackAndReachesModePicker() {
         val vm = createReadyVm(Mode.DOUYIN)
         var exitCount = 0
         composeRule.setContent {
@@ -332,7 +332,7 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("刷新当前内容", substring = true) and hasClickAction()).assertIsFocused()
         // Both the right-pane search bar beneath and the context menu modal expose "搜索抖音".
         composeRule.onAllNodes(hasText("搜索抖音", substring = true) and hasClickAction()).assertCountEquals(2)
-        composeRule.onNode(hasText("平台显隐管理") and hasClickAction()).assertExists()
+        composeRule.onAllNodes(hasText("平台显隐管理", substring = true)).assertCountEquals(0)
         composeRule.onNode(hasText("切换平台（全部模式）") and hasClickAction()).assertExists()
 
         // D-pad presses must stay trapped inside OverlayFrame.
@@ -353,18 +353,7 @@ class TvSingleModeSearchAndContextMenuTest {
         assertFalse(composeRule.activity.isFinishing)
         assertEquals(0, exitCount)
 
-        // Pressing MENU again and picking "平台显隐管理" opens Settings on the PLATFORMS tab.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
-        pumpFrames()
-        composeRule.onNode(hasText("平台显隐管理") and hasClickAction()).performClick()
-        pumpFrames()
-        assertEquals(Page.SETTINGS, vm.page)
-        assertEquals(SettingsCategory.PLATFORMS, vm.settingsCategory)
-        assertEquals(RemoteState.BrowseContent, vm.remote)
-
-        // Return to Rail, open MENU, and reach ModePickerOverlay via "切换平台（全部模式）".
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
-        pumpFrames()
+        // Open MENU again and reach ModePickerOverlay via "切换平台（全部模式）".
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
         pumpFrames()
         composeRule.onNode(hasText("切换平台（全部模式）") and hasClickAction()).performClick()

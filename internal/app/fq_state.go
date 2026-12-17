@@ -394,9 +394,6 @@ func fqWordCountLabel(n int64) string {
 	if n <= 0 {
 		return ""
 	}
-	if uiEnglish.Load() {
-		return countEnglish(n) + " chars"
-	}
 	if n >= 100_000_000 {
 		s := strings.TrimSuffix(strings.TrimSuffix(fmt.Sprintf("%.2f", float64(n)/1e8), "0"), ".")
 		return s + " 亿字"

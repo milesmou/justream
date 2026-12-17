@@ -771,7 +771,6 @@ func TestPortableModeRowDisplaysDataDirAndOpensFolder(t *testing.T) {
 		portableOpenPath = origOpen
 		portableState.Store(origPortable)
 		devProfileState.Store(origDev)
-		setUILang("")
 	})
 
 	portableExecutablePath = func() (string, error) { return fakeExe, nil }
@@ -809,7 +808,6 @@ func TestPortableModeRowDisplaysDataDirAndOpensFolder(t *testing.T) {
 		})
 	}, 900, 140)
 
-	setUILang("")
 	tt.Frame()
 	wantDisplayDef := compactDisplayPath(defDir)
 	if !strings.Contains(lastSub, wantDisplayDef) {
@@ -825,18 +823,6 @@ func TestPortableModeRowDisplaysDataDirAndOpensFolder(t *testing.T) {
 	if len(opened) != 1 || opened[0] != defDir {
 		t.Fatalf("opened dirs = %q, want [%q]", opened, defDir)
 	}
-
-	// Verify English translation leaves no stray Chinese in portableModeRow.
-	setUILang(langEnglish)
-	tt.Frame()
-	if !tt.HasText("Open Data Folder") {
-		t.Fatalf("expected English Open Data Folder button, texts=%q", tt.Texts())
-	}
-	if stray := han(tt.Texts()); len(stray) > 0 {
-		t.Fatalf("portableModeRow in English still contains Chinese: %q", stray)
-	}
-	setUILang("")
-	tt.Frame()
 
 	// Enabling via the switch flushes pending settings (volume 0.73) and migrates them to portable/data.
 	if err := tt.Click("便携数据模式开关"); err != nil {

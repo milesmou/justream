@@ -164,7 +164,6 @@ type fqReaderCommentsState struct {
 	summaryErr     string
 	summaryGen     int
 	bubbleCache    map[int]fqParaBubbleText
-	bubbleCacheEng bool
 
 	paraThread fqCommentThread
 	chapThread fqCommentThread
@@ -244,9 +243,6 @@ func (rd *fqReaderState) paragraphCommentMeta(paraIdx int) (fq.ParagraphCommentM
 func fqFormatCompactCount(n int64) string {
 	if n <= 0 {
 		return "0"
-	}
-	if uiEnglish.Load() {
-		return countEnglish(n)
 	}
 	if n >= 100_000_000 {
 		s := strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e8), ".0")
@@ -884,10 +880,8 @@ func (a *app) fqReaderCommentsBarButton(c *ui.Context, f *fqApp, rd *fqReaderSta
 }
 
 func (cs *fqReaderCommentsState) paraBubbleText(paraIdx, count int) fqParaBubbleText {
-	eng := uiEnglish.Load()
-	if cs.bubbleCache == nil || cs.bubbleCacheEng != eng {
+	if cs.bubbleCache == nil {
 		cs.bubbleCache = make(map[int]fqParaBubbleText)
-		cs.bubbleCacheEng = eng
 	}
 	if cached, ok := cs.bubbleCache[paraIdx]; ok && cached.count == count {
 		return cached

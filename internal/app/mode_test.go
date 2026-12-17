@@ -622,26 +622,20 @@ func TestModeListsFollowLayout(t *testing.T) {
 	}
 }
 
-// 设置 → 模式 (#197) moves a mode up, and keeps the last one shown.
-func TestModeSettingsPage(t *testing.T) {
+// 设置 → 平台与账号 keeps launch controls but no channel ordering or visibility controls.
+func TestModeSettingsPageKeepsLaunchControlsOnly(t *testing.T) {
 	t.Parallel()
 	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
 	tt := newTester(a)
-	a.modes.move(modeHongguo, 1)
-	for _, m := range []appMode{modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya} {
-		a.modes.hide(m, true)
-	}
 	a.openSettings(settingsChannels)
 	tt.Frame()
-	for _, label := range []string{"红果 上移", "显示 红果", "显示 抖音"} {
-		tvClickScrolled(t, a, tt, label)
-		tt.Frame()
+	if !tt.HasText("启动与快捷切换") || !tt.HasText("抖音启动页") {
+		t.Fatalf("launch settings missing: %q", tt.Texts())
 	}
-	if got := a.modes.ordered()[0]; got != modeHongguo {
-		t.Fatalf("上移 left %v first", got)
-	}
-	if got := a.modes.shown(); !slices.Equal(got, []appMode{modeDouyin}) {
-		t.Fatalf("after hiding 红果 and then 抖音, the last shown, the lists show %v; want 抖音 kept", got)
+	for _, label := range []string{"频道顺序与显示", "红果 上移", "显示 红果", "显示 抖音"} {
+		if tt.HasText(label) {
+			t.Fatalf("removed channel-ordering control %q is still visible: %q", label, tt.Texts())
+		}
 	}
 }
 

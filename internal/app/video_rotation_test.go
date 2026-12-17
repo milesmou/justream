@@ -132,22 +132,6 @@ func TestVideoRotationControls(t *testing.T) {
 	wantAngle(90)
 }
 
-func TestVideoRotationEnglishTooltips(t *testing.T) {
-	prev := uiLang()
-	setUILang(langEnglish)
-	t.Cleanup(func() { setUILang(prev) })
-
-	for zh, want := range map[string]string{
-		"旋转画面": "Rotate",
-		"旋转画面 · 90°（长按锁定角度）":   "Rotate · 90° (hold to lock the angle)",
-		"旋转画面 · 90°（已锁定，长按解锁）": "Rotate · 90° (locked, hold to unlock)",
-	} {
-		if got := tl(zh); got != want {
-			t.Fatalf("tl(%q) = %q, want %q", zh, got, want)
-		}
-	}
-}
-
 func TestRotationKeepsCustomShortcuts(t *testing.T) {
 	bindings := resolveKeys(map[string]string{"notInterested": "R", "fullscreen": "Shift+R"})
 	if bindings[actNotInterested].name != "R" || bindings[actFullscreen].name != "Shift + R" ||

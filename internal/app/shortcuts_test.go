@@ -359,8 +359,8 @@ func TestWASDSteps(t *testing.T) {
 
 func TestShortcutSeekStartBindings(t *testing.T) {
 	t.Parallel()
-	if got := english("回到开头 00:00"); hasHan(got) || !strings.Contains(got, "00:00") {
-		t.Fatalf("English indicator = %q", got)
+	if got := tl("回到开头 00:00"); got != "回到开头 00:00" {
+		t.Fatalf("seek-start indicator = %q", got)
 	}
 	defaults := resolveKeys(nil)
 	for id := range actCount {

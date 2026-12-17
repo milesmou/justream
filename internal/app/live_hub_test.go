@@ -670,18 +670,13 @@ func TestMyLiveTopDanmakuSettings(t *testing.T) {
 	env.a.ml.setSplitRatios(0.6, 0.5)
 	env.a.ml.soloSlot = 1
 	env.settle()
-	defer setUILang(langChinese)
-	for _, lang := range []string{langEnglish, langChinese} {
-		setUILang(lang)
-		env.settle()
-		shot(t, env.tt, "live-narrow-"+lang+".png")
-		sidebar, found := env.tt.Find(tl("收起订阅栏"))
-		if !found || sidebar.X+sidebar.W > minWinW {
-			t.Fatalf("%s toolbar clipped: sidebar=%v", lang, sidebar)
-		}
-		if err := env.tt.Click(tl("全部弹幕")); err != nil {
-			t.Fatal(err)
-		}
+	shot(t, env.tt, "live-narrow.png")
+	sidebar, found := env.tt.Find(tl("收起订阅栏"))
+	if !found || sidebar.X+sidebar.W > minWinW {
+		t.Fatalf("toolbar clipped: sidebar=%v", sidebar)
+	}
+	if err := env.tt.Click(tl("全部弹幕")); err != nil {
+		t.Fatal(err)
 	}
 	if err := env.tt.Click("弹幕设置"); err != nil {
 		t.Fatal(err)

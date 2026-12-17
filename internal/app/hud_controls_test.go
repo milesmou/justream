@@ -44,27 +44,23 @@ func TestBarMoreScaleSelection(t *testing.T) {
 }
 
 func TestControlBarWidthTransitions(t *testing.T) {
-	for _, en := range []bool{false, true} {
-		old := uiEnglish.Swap(en)
-		defer uiEnglish.Store(old)
-		p := stub("推荐", 1)
-		p.authorID = "author"
-		s := p.list[0]
-		s.v.Duration = 2 * time.Hour
-		s.v.Chapters = []dy.Chapter{{Title: "长章节标题超过十个字用来测试"}, {At: time.Minute, Title: "下一章"}}
-		s.v.Qualities = []dy.Quality{{Name: "1080P"}}
-		a := withRoots(&app{pages: []*page{p}, theater: true, quality: "1080P"})
-		tt := newTesterSized(a, 400, 600)
-		for _, width := range []int{400, 440, 504, 524, 624, 730, 860, 960, 1000, 1124, 1354, 1500, 1624} {
-			tt.SetSize(width, 600)
-			for range 3 {
-				tt.Frame()
-			}
-			play, ok := tt.Find(tl("暂停"))
-			full, found := tt.Find(tl("全屏"))
-			if !ok || !found || play.X < 0 || full.X+full.W > float32(width) || play.Y != full.Y {
-				t.Errorf("en=%v width=%d play=%+v full=%+v", en, width, play, full)
-			}
+	p := stub("推荐", 1)
+	p.authorID = "author"
+	s := p.list[0]
+	s.v.Duration = 2 * time.Hour
+	s.v.Chapters = []dy.Chapter{{Title: "长章节标题超过十个字用来测试"}, {At: time.Minute, Title: "下一章"}}
+	s.v.Qualities = []dy.Quality{{Name: "1080P"}}
+	a := withRoots(&app{pages: []*page{p}, theater: true, quality: "1080P"})
+	tt := newTesterSized(a, 400, 600)
+	for _, width := range []int{400, 440, 504, 524, 624, 730, 860, 960, 1000, 1124, 1354, 1500, 1624} {
+		tt.SetSize(width, 600)
+		for range 3 {
+			tt.Frame()
+		}
+		play, ok := tt.Find(tl("暂停"))
+		full, found := tt.Find(tl("全屏"))
+		if !ok || !found || play.X < 0 || full.X+full.W > float32(width) || play.Y != full.Y {
+			t.Errorf("width=%d play=%+v full=%+v", width, play, full)
 		}
 	}
 }

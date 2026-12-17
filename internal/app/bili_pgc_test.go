@@ -141,9 +141,6 @@ func TestBiliPGCOpensWhereLeft(t *testing.T) {
 		t.Fatalf("seeks = %v, want one to 10:00", seeks)
 	}
 	waitUntil(t, a, tt, "hint shown", func() bool { return tt.HasText("已为您定位到上次播放 第3话 10:00") })
-	if got := english("已为您定位到上次播放 第3话 10:00"); got != "Picked up where you left off: Episode 3 10:00" {
-		t.Fatalf("English hint = %q", got)
-	}
 
 	if err := tt.Click("从头播放"); err != nil {
 		t.Fatal(err)
@@ -283,9 +280,6 @@ func TestBiliPGCFollowsTab(t *testing.T) {
 		if !tt.HasText(s) {
 			t.Errorf("card text %q missing", s)
 		}
-	}
-	if got := english("看到第1话 5:44"); got != "At episode 1, 5:44" {
-		t.Errorf("English progress = %q", got)
 	}
 
 	if err := tt.Click("追剧"); err != nil {

@@ -2270,13 +2270,13 @@ func (a *app) tvControls(c *ui.Context, tp *tvPlayer, at, dur time.Duration, w, 
 	winW, _ := a.roomSize(c)
 	fit := a.fitFor(c, tp.pl.vp, w, tvBarBase, sidePanel(&tp.drawerOpen, sideW(winW)))
 	show := fitBar(w-fit.width(), tvBarBase, []float32{
-		tvBarDrawer:  onOff(uiEnglish.Load(), float32(112), 61),
+		tvBarDrawer:  61,
 		tvBarNav:     onOff(multi, float32(70), 0),
 		tvBarStream:  onOff(streams, float32(82), 0),
 		tvBarAudio:   onOff(hasMultiAudio, float32(64), 0),
 		tvBarSub:     onOff(subs, float32(64), 0),
 		tvBarSpeed:   onOff(!tp.live, float32(49), 0),
-		tvBarDanmaku: onOff(!tp.live, onOff(uiEnglish.Load(), float32(95), 52), 0),
+		tvBarDanmaku: onOff(!tp.live, float32(52), 0),
 		tvBarSkip:    onOff(!tp.live, dramaSkipWidth(), 0),
 		tvBarRotate:  onOff(a.canShowRotateButton(), float32(rotationButtonSize+4), 0),
 	})

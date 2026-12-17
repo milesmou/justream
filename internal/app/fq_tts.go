@@ -1702,7 +1702,7 @@ func (a *app) fqTTSTonePopover(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 	})
 }
 
-// --- Settings UI (设置 → 频道与账号 → 番茄小说 → 听书) ---
+// --- Settings UI (设置 → 平台与账号 → 番茄小说 → 听书) ---
 
 func (a *app) fqTTSSettingsDisclosure(
 	c *ui.Context,

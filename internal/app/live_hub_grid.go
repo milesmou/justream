@@ -1785,14 +1785,8 @@ func (a *app) liveTopBar(c *ui.Context, l *liveApp) {
 	reset := l.layout != liveLayout1x1 && (math.Abs(float64(l.colPct-50)) > 0.5 || math.Abs(float64(l.rowPct-50)) > 0.5)
 	// Reserve space for the brand, layouts, danmaku and mute before showing labels.
 	labelWidth := float32(720) + onOff(reset, float32(80), 0) + onOff(l.soloSlot >= 0, float32(90), 0)
-	if uiEnglish.Load() {
-		labelWidth += 120
-	}
 	labels := w-right-brandBarLeft() >= labelWidth
 	layoutPad := onOff(labels, float32(8), 4)
-	if uiEnglish.Load() && !labels {
-		layoutPad = 2
-	}
 	ui.Row(c.Key("live-topbar")).Height(topBarHeight).Padding(0, right, 0, brandBarLeft()).Gap(onOff(labels, float32(8), 4)).Clip().
 		AlignItems(ui.Center).Background(pal.bg).DragWindow().Children(func() {
 		ui.Row(c.Key("live-top-left")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -1879,7 +1873,7 @@ func (a *app) liveTopBar(c *ui.Context, l *liveApp) {
 				toggle = ui.ButtonBase(c.Key("live-dm-all")).Size(28, 28).Center().Radius(7).FocusRing(false).
 					Role(ui.RoleSwitch).Checked(l.danmakuOn).Label(tl("全部弹幕")).Tooltip(tl("全部弹幕"))
 				toggle.Background(onOff(l.danmakuOn, pal.accent, vid.bg)).Children(func() {
-					ui.Text(c, tl(onOff(uiEnglish.Load(), "DM", "弹"))).FontSize(12).FontWeight(600).TextColor(white)
+					ui.Text(c, tl("弹")).FontSize(12).FontWeight(600).TextColor(white)
 				})
 			}
 			if toggle.Clicked() {

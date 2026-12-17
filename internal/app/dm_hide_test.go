@@ -135,7 +135,6 @@ func TestDMHidePollKeepsOpenDraft(t *testing.T) {
 }
 
 func TestDMHideMenuRestoreAll(t *testing.T) {
-	defer setUILang(uiLang())
 	file := filepath.Join(t.TempDir(), "settings.json")
 	chats := []dy.Chat{{ID: "one", Peer: dy.User{Name: "小明"}}, {ID: "two", Peer: dy.User{Name: "小红"}}}
 	a, tt := dmInbox(t, file, "A", chats)
@@ -157,13 +156,9 @@ func TestDMHideMenuRestoreAll(t *testing.T) {
 	if err := a.flushSettings(); err != nil {
 		t.Fatal(err)
 	}
-	setUILang(langEnglish)
 	tt.Frame()
-	if english("隐藏此会话") != "Hide this conversation" || english("已隐藏 1 个会话 · 全部恢复") != "1 hidden chat · Restore all" {
-		t.Fatal("missing English hide or restore label")
-	}
-	click(t, tt, "2 hidden chats · Restore all")
-	if !tt.HasText("小明") || !tt.HasText("小红") || tt.HasText("2 hidden chats · Restore all") {
+	click(t, tt, "已隐藏 2 个会话 · 全部恢复")
+	if !tt.HasText("小明") || !tt.HasText("小红") || tt.HasText("已隐藏 2 个会话 · 全部恢复") {
 		t.Fatalf("after restore: %q", tt.Texts())
 	}
 	if err := a.flushSettings(); err != nil {

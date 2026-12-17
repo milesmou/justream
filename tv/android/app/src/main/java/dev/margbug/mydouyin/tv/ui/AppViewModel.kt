@@ -772,39 +772,6 @@ internal fun startupMode(
         ?: Mode.HONGGUO
 }
 
-internal data class ModeVisibilityUpdate(
-    val settings: TvSettings,
-    val fallbackActiveMode: Mode? = null,
-    val blockedLastVisible: Boolean = false,
-)
-
-/**
- * Toggles [target] in [settings.hiddenModes], keeping at least one platform visible and moving
- * `defaultMode` / [activeMode] to the first remaining visible platform when hidden.
- */
-internal fun toggleModeVisibility(
-    settings: TvSettings,
-    activeMode: Mode,
-    target: Mode,
-): ModeVisibilityUpdate {
-    val hidden = settings.hiddenModes.toMutableList()
-    if (target in hidden) {
-        hidden.removeAll { it == target }
-        return ModeVisibilityUpdate(settings = settings.copy(hiddenModes = hidden))
-    }
-    val nextHidden = (hidden + target).distinct()
-    val visible = ModeGroup.visibleModes(nextHidden.toSet())
-    if (visible.isEmpty()) {
-        return ModeVisibilityUpdate(settings = settings, blockedLastVisible = true)
-    }
-    val nextDefault = if (settings.defaultMode in nextHidden) visible.first() else settings.defaultMode
-    val nextActive = if (activeMode in nextHidden) visible.first() else null
-    return ModeVisibilityUpdate(
-        settings = settings.copy(hiddenModes = nextHidden, defaultMode = nextDefault),
-        fallbackActiveMode = nextActive,
-    )
-}
-
 /**
  * [hidden] with tab [id] shown again, or hidden; null when [id] is the last of [all] still shown,
  * which stays (#753).
@@ -4375,16 +4342,6 @@ class AppViewModel internal constructor(
             return
         }
         updateSettings { it.copy(hiddenDouyinPickTabs = next) }
-    }
-
-    fun toggleModeVisibility(target: Mode) {
-        val update = toggleModeVisibility(settings, mode, target)
-        if (update.blockedLastVisible) {
-            showToast("至少保留一个启用的平台", ToastLevel.WARN)
-            return
-        }
-        updateSettings { update.settings }
-        update.fallbackActiveMode?.let(::switchActiveModeInBackground)
     }
 
     private suspend fun refreshAuth() {

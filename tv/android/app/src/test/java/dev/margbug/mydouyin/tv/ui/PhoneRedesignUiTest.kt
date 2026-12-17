@@ -425,6 +425,7 @@ class PhoneRedesignUiTest {
 
         compose.onNodeWithText("通用与播放").assertIsDisplayed()
         compose.onNodeWithText("更多设置").assertDoesNotExist()
+        compose.onNodeWithText("平台管理").assertDoesNotExist()
         compose.onNodeWithText("外观主题").assertDoesNotExist()
         compose.onNodeWithText("跟随系统").assertDoesNotExist()
         compose.onNodeWithText("浅色").assertDoesNotExist()

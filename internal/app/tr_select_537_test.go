@@ -124,12 +124,9 @@ func TestSearchTabSelectPopupOpaque(t *testing.T) {
 	}
 }
 
-// #537: Verify trSelect preserves English mapping, .Changed(), and scrolling
-// with a long option list without overflowing the window.
-func TestTrSelectLongOptionsAndEnglish(t *testing.T) {
-	defer setUILang("")
-	setUILang(langEnglish)
-
+// #537: Verify trSelect preserves .Changed() and scrolling with a long option
+// list without overflowing the window.
+func TestTrSelectLongOptions(t *testing.T) {
 	options := make([]string, 30)
 	options[0] = "综合"
 	options[1] = "视频"
@@ -162,7 +159,7 @@ func TestTrSelectLongOptionsAndEnglish(t *testing.T) {
 
 	opt, ok := tt.Find(tl("直播"))
 	if !ok {
-		t.Fatalf("English option %q missing: %q", tl("直播"), tt.Texts())
+		t.Fatalf("option %q missing: %q", tl("直播"), tt.Texts())
 	}
 	px := tt.Image().RGBAAt(int(trig.X+trig.W-18), int(opt.Y+opt.H/2))
 	if px.A != 255 || px.R < 245 || px.G < 245 || px.B < 245 {
@@ -185,6 +182,6 @@ func TestTrSelectLongOptionsAndEnglish(t *testing.T) {
 	}
 	tt.Frame()
 	if selected != "视频" || changed != 1 {
-		t.Fatalf("after English select: selected=%q changed=%d, want 视频 / 1", selected, changed)
+		t.Fatalf("after select: selected=%q changed=%d, want 视频 / 1", selected, changed)
 	}
 }

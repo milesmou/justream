@@ -311,21 +311,3 @@ func TestBiliChaptersKeepsControlsVisiblePastTimeout(t *testing.T) {
 		t.Fatal("bili chapters open: controls bar should stay visible past timeout")
 	}
 }
-
-func TestChapters513EnglishTranslation(t *testing.T) {
-	prev := uiLang()
-	setUILang(langEnglish)
-	t.Cleanup(func() { setUILang(prev) })
-
-	for zh, want := range map[string]string{
-		"第1章：":   "Ch 1: ",
-		"第2章":    "Ch 2",
-		"下一章":    "Next",
-		"已是最后一章": "Last chapter",
-		"关闭章节列表": "Close chapters",
-	} {
-		if got := tl(zh); got != want {
-			t.Fatalf("tl(%q) = %q, want %q", zh, got, want)
-		}
-	}
-}

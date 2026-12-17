@@ -232,16 +232,6 @@ func TestBiliPlayerQualityMenuShowsBorrowedVIPAndSelects4K(t *testing.T) {
 	if strings.Contains(a.toast, "需 B 站大会员") {
 		t.Fatalf("unexpected VIP rejection toast: %q", a.toast)
 	}
-
-	// Verify English i18n template rendering for the new dynamic VIP hints.
-	setUILang(langEnglish)
-	t.Cleanup(func() { setUILang("") })
-	if got := tl("正在使用大会员账号 大会员大号 的清晰度"); got != "Using quality from Big VIP account 大会员大号" {
-		t.Fatalf("English VIP quality hint = %q", got)
-	}
-	if got := tl("高清视频流将自动优先使用大会员账号 大会员大号"); got != "HD streams automatically prefer Big VIP account 大会员大号" {
-		t.Fatalf("English VIP account hint = %q", got)
-	}
 }
 
 func TestBiliLoginDialogCookieImportAndMultiAccount(t *testing.T) {

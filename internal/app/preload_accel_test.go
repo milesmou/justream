@@ -291,11 +291,6 @@ func TestSeekBufferingOverlayShowsAfter300msAndClearsOnProgress(t *testing.T) {
 		t.Fatalf("buffering pill missing after 350ms stall: texts=%q", tt.Texts())
 	}
 
-	// English locale maps "正在缓冲…" via douyin_accel_i18n.go without touching i18n_en.go.
-	if got := enText["正在缓冲…"]; got != "Buffering…" {
-		t.Fatalf("enText[正在缓冲…] = %q, want %q", got, "Buffering…")
-	}
-
 	// Decoder lands at target 30s and advances to 30.2s: pill clears immediately.
 	dec.done.Store(int64(30*time.Second + 200*time.Millisecond))
 	tt.Frame()

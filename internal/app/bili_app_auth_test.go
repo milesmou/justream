@@ -202,7 +202,7 @@ func TestBiliHomepageAppAuthPromptDismissAndOneClickQRAuthorize(t *testing.T) {
 	}
 }
 
-func TestBiliLoginModalAppAuthTabDirectSignInAndEnglishI18n(t *testing.T) {
+func TestBiliLoginModalAppAuthTabDirectSignIn(t *testing.T) {
 	_, client, _ := newTestBiliAppAuthServer(t)
 
 	a, tt, _ := newBiliTestApp(t, client)
@@ -230,14 +230,4 @@ func TestBiliLoginModalAppAuthTabDirectSignInAndEnglishI18n(t *testing.T) {
 	waitUntil(t, a, tt, "signed in and personalized via APP 授权 tab", func() bool {
 		return !b.loginOpen && b.signedIn && b.account.MID == 1001 && client.HasAppAuth() && tt.HasText("已授权个性化推荐内容")
 	})
-
-	// Verify English i18n templates render cleanly.
-	setUILang(langEnglish)
-	t.Cleanup(func() { setUILang("") })
-	if got := tl("已开启个性化 App 推荐：普通一号"); got != "Personalized App feed enabled: 普通一号" {
-		t.Fatalf("English App auth toast = %q", got)
-	}
-	if got := tl("扫码开启个性化推荐"); got != "Scan to personalize" {
-		t.Fatalf("English App auth CTA = %q", got)
-	}
 }

@@ -366,20 +366,3 @@ func TestHGPlayerDrawerInfoInlinesAdaptationsAndSwitchesDirectly(t *testing.T) {
 		t.Fatalf("expected top page to stay hgPagePlayer for p2, got %+v", top)
 	}
 }
-
-func TestHGRelatedEnglishTranslations(t *testing.T) {
-	setUILang(langEnglish)
-	defer setUILang("")
-
-	for zh, want := range map[string]string{
-		"相关作品":      "Related Works",
-		"原著 → 改编作品": "Source Novel → Adaptations",
-		"正在观看":      "Watching",
-		"真人短剧":      "Live-Action",
-		"同类型漫剧推荐":   "Similar Motion Comics",
-	} {
-		if got := tl(zh); got != want {
-			t.Errorf("tl(%q) = %q, want %q", zh, got, want)
-		}
-	}
-}

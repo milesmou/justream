@@ -71,9 +71,6 @@ func TestBiliAccelLines(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("biliAccelLines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if en := english(got[0]); en != "5 connections · 3 nodes · 42.4 Mbps" {
-		t.Errorf("English of %q = %q", got[0], en)
-	}
 }
 
 func TestBiliAccelOffBeforeFirstVideoCacheWrite(t *testing.T) {

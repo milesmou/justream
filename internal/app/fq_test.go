@@ -532,19 +532,15 @@ func TestFanqieBrowseSearchDetailShelfAndFallbackReader(t *testing.T) {
 		t.Fatalf("shelf toggle failed: shelf=%d texts=%q", len(a.fq.shelf), tt.Texts())
 	}
 
-	// Open chapter 1 -> verify rawText does NOT translate Chinese prose in English UI!
+	// Open chapter 1 and verify the reader keeps its Chinese UI and prose.
 	if err := tt.Click("第一章 开始"); err != nil {
 		t.Fatal(err)
 	}
 	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil }, "chapter load")
-	setUILang(langEnglish)
 	tt.Frame()
 	if !tt.HasText("推荐") || !tt.HasText("这是一段正文段落。") {
-		setUILang("")
-		t.Fatalf("rawText corrupted Chinese prose in English UI: %q", tt.Texts())
+		t.Fatalf("reader missing Chinese UI or prose: %q", tt.Texts())
 	}
-	setUILang("")
-	tt.Frame()
 
 	// Escape pops reader -> detail (now shows 继续阅读（第 1 章） and 上次读到).
 	tt.Key(0, ui.KeyEscape)

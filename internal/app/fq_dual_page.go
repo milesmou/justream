@@ -35,21 +35,6 @@ const (
 	fqDualWheelCooldown   = 160 * time.Millisecond
 )
 
-func init() {
-	add := func(zh, en string) {
-		if _, exists := enText[zh]; !exists {
-			enText[zh] = en
-		}
-	}
-	add("双页", "Dual page")
-	add("双页书脊中缝", "Dual-page spine")
-	add("书脊", "Crease")
-	add("细线", "Line")
-	add("无界", "Seamless")
-	add("第 %d–%d / %d 页", "Page %d–%d / %d")
-	add("窄窗自动单页", "Auto single-page")
-}
-
 type fqBookBlockKind uint8
 
 const (
@@ -97,7 +82,6 @@ type fqBookLayoutKey struct {
 	order         int
 	totalChapters int
 	ttsOpen       bool
-	langEn        bool
 }
 
 type fqDualGeometry struct {
@@ -693,7 +677,6 @@ func (a *app) fqReaderSyncDualLayout(c *ui.Context, f *fqApp, rd *fqReaderState,
 		order:         rd.order,
 		totalChapters: nb.totalChapters,
 		ttsOpen:       ttsBarOpen,
-		langEn:        uiEnglish.Load(),
 	}
 
 	if rd.bookLayout == nil || rd.bookLayout.key != key {

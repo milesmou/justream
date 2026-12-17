@@ -624,7 +624,6 @@ private val HONGGUO_RESOLUTIONS = listOf(0, 1080, 720, 540, 480, 360)
 internal enum class SettingsCategory(val title: String) {
     GENERAL("通用与播放"),
     DANMAKU_SUBTITLE("弹幕与字幕"),
-    PLATFORMS("平台管理"),
     PLATFORM_ACCOUNTS("平台与账号"),
 }
 
@@ -730,7 +729,6 @@ fun SettingsPane(vm: AppViewModel) {
                     when (category) {
                         SettingsCategory.GENERAL -> generalSettingsItems(vm, s, hidden, isTv, ::set)
                         SettingsCategory.DANMAKU_SUBTITLE -> danmakuSubtitleSettingsItems(s, isTv, ::set)
-                        SettingsCategory.PLATFORMS -> platformManagementItems(vm, s, hidden, ::set)
                         SettingsCategory.PLATFORM_ACCOUNTS -> platformAccountSettingsItems(vm, s, hidden, isTv, ::set, picksExpanded) {
                             picksExpanded = !picksExpanded
                         }
@@ -908,40 +906,6 @@ private fun DanmakuBlockWordsEditor(
             }
         }
         Text("包含屏蔽词的弹幕不再显示，点关键词即可移除。", style = MaterialTheme.typography.bodySmall, color = TvColors.textFaint)
-    }
-}
-
-private fun LazyListScope.platformManagementItems(
-    vm: AppViewModel,
-    s: TvSettings,
-    hidden: Set<Mode>,
-    set: ((TvSettings) -> TvSettings) -> Unit,
-) {
-    item { SettingsHeader("新增平台策略") }
-    item {
-        SettingRow(
-            label = "后续新增平台默认状态",
-            value = if (s.newModesDisabled) "默认隐藏" else "默认启用",
-            valueColor = if (s.newModesDisabled) TvColors.textDim else TvColors.ok,
-        ) {
-            set { it.copy(newModesDisabled = !it.newModesDisabled) }
-        }
-    }
-    ModeGroup.entries.forEach { group ->
-        val groupModes = group.modes
-        if (groupModes.isEmpty()) return@forEach
-        item(key = "grp-${group.name}") { SettingsHeader(group.title) }
-        items(groupModes, key = { "vis-${it.id}" }) { m ->
-            val enabled = m !in hidden
-            val info = vm.modeInfo(m)
-            SettingRow(
-                label = "${info.label} · ${info.name}",
-                value = if (enabled) "已启用" else "已隐藏",
-                valueColor = if (enabled) TvColors.ok else TvColors.textFaint,
-            ) {
-                vm.toggleModeVisibility(m)
-            }
-        }
     }
 }
 

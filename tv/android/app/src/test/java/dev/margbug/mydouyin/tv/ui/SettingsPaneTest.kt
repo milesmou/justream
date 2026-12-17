@@ -6,19 +6,17 @@ import dev.margbug.mydouyin.tv.core.ChannelTab
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
-import dev.margbug.mydouyin.tv.core.TvSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Verifies #414 categorized settings, platform visibility toggling, and per-platform filtering. */
+/** Verifies categorized settings and per-platform compatibility filtering. */
 class SettingsPaneTest {
     @Test
-    fun settingsCategoriesCoverAllFourSections() {
+    fun settingsCategoriesRemovePlatformManagement() {
         assertEquals(
-            listOf("通用与播放", "弹幕与字幕", "平台管理", "平台与账号"),
+            listOf("通用与播放", "弹幕与字幕", "平台与账号"),
             SettingsCategory.entries.map { it.title },
         )
     }
@@ -45,39 +43,6 @@ class SettingsPaneTest {
         // Hide every account-backed platform (leaving only TVBox): account list is empty.
         val onlyTvBoxHidden = Mode.entries.filter { it != Mode.TVBOX }.toSet()
         assertTrue(platformSettingsVisibility(onlyTvBoxHidden).accountModes.isEmpty())
-    }
-
-    @Test
-    fun toggleModeVisibilityBlocksLastVisibleModeAndFallsBackActiveAndDefaultMode() {
-        val base = TvSettings(defaultMode = Mode.DOUYIN)
-
-        // Hiding the currently active & default mode moves both to the first visible mode.
-        val hidActive = toggleModeVisibility(base, activeMode = Mode.DOUYIN, target = Mode.DOUYIN)
-        assertFalse(hidActive.blockedLastVisible)
-        assertEquals(listOf(Mode.DOUYIN), hidActive.settings.hiddenModes)
-        assertEquals(Mode.TVBOX, hidActive.settings.defaultMode)
-        assertEquals(Mode.TVBOX, hidActive.fallbackActiveMode)
-
-        // Hiding an inactive non-default mode leaves activeMode and defaultMode untouched.
-        val hidOther = toggleModeVisibility(hidActive.settings, activeMode = Mode.TVBOX, target = Mode.RENREN)
-        assertFalse(hidOther.blockedLastVisible)
-        assertEquals(listOf(Mode.DOUYIN, Mode.RENREN), hidOther.settings.hiddenModes)
-        assertEquals(Mode.TVBOX, hidOther.settings.defaultMode)
-        assertNull(hidOther.fallbackActiveMode)
-
-        // Re-enabling a hidden mode removes it from hiddenModes.
-        val reenabled = toggleModeVisibility(hidOther.settings, activeMode = Mode.TVBOX, target = Mode.DOUYIN)
-        assertFalse(reenabled.blockedLastVisible)
-        assertEquals(listOf(Mode.RENREN), reenabled.settings.hiddenModes)
-        assertNull(reenabled.fallbackActiveMode)
-
-        // Attempting to hide the last remaining enabled platform is blocked.
-        val allButBili = Mode.entries.filter { it != Mode.BILI }
-        val almostAllHidden = TvSettings(defaultMode = Mode.BILI, hiddenModes = allButBili)
-        val blocked = toggleModeVisibility(almostAllHidden, activeMode = Mode.BILI, target = Mode.BILI)
-        assertTrue(blocked.blockedLastVisible)
-        assertEquals(almostAllHidden, blocked.settings)
-        assertNull(blocked.fallbackActiveMode)
     }
 
     @Test

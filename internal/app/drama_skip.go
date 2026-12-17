@@ -103,7 +103,7 @@ func (a *app) setDramaSkip(s *dramaSkip, rule tvbox.SkipRule) {
 	a.toast = tvJoin(onOff(rule.IntroSec > 0, "片头 "+tvClock(tvSec(rule.IntroSec)), ""), onOff(rule.OutroSec > 0, "片尾 "+tvClock(tvSec(rule.OutroSec)), "")) + "，整部影片生效"
 }
 
-func dramaSkipWidth() float32 { return onOff(uiEnglish.Load(), float32(108), 74) }
+func dramaSkipWidth() float32 { return 74 }
 
 func (a *app) dramaSkipMenu(c *ui.Context, inline bool, key string, s *dramaSkip, at, dur, opening time.Duration, closeMenus func()) {
 	btn := chip(c.Key(key), "片头片尾", s.IntroSec > 0 || s.OutroSec > 0)

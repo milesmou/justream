@@ -215,72 +215,6 @@ func TestFQReaderLockedChaptersNoToastError(t *testing.T) {
 	}
 }
 
-func TestFQReaderEnglishUIProseIntegrity(t *testing.T) {
-	const bookID = "7200000000000000003"
-	const ch1ID = "7200000000000000301"
-	// Exact enText keys embedded as standalone paragraphs and inside prose.
-	paras := []string{
-		"设置",
-		"返回",
-		"上一章",
-		"他在设置好机关后转身返回，仿佛回到上一章的起点。",
-	}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/reader/"+ch1ID {
-			fmt.Fprint(w, fqReaderHTMLChapter(bookID, ch1ID, "设置", "返回", "上一章", "", "", paras, nil))
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer srv.Close()
-
-	a, tt := newFQTestApp(t, srv)
-	a.switchMode(modeFanqie)
-	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch1ID, 1)
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil }, "chapter load")
-
-	// Add a bookmark whose snippet/note also match exact enText keys.
-	a.fqReaderAddBookmark(0, "返回")
-	a.toast = ""
-
-	setUILang(langEnglish)
-	defer setUILang("")
-	tt.Frame()
-
-	// UI chrome must be translated.
-	for _, enChrome := range []string{"Find", "Bookmarks", "Typography", "End of chapter"} {
-		if !tt.HasText(enChrome) {
-			t.Fatalf("expected English UI chrome %q; texts=%q", enChrome, tt.Texts())
-		}
-	}
-	// Raw Chinese prose must remain completely untranslated.
-	for _, zhProse := range paras {
-		if !tt.HasText(zhProse) {
-			t.Fatalf("Chinese prose %q was corrupted under English UI; texts=%q", zhProse, tt.Texts())
-		}
-	}
-
-	// Highlighted inline rawRichText search must ALSO preserve Chinese prose untranslated.
-	a.fq.reader.searchOpen = true
-	a.fq.reader.searchQuery = "返回"
-	tt.Frame()
-	if !tt.HasText("他在设置好机关后转身返回，仿佛回到上一章的起点。") {
-		t.Fatalf("highlighted rawRichText prose corrupted under English UI; texts=%q", tt.Texts())
-	}
-	if _, ok := tt.Access("返回"); !ok {
-		t.Fatalf("standalone rawRichText label %q was translated under English UI", "返回")
-	}
-
-	// Bookmark drawer snippet & note must stay untranslated.
-	a.fq.reader.searchOpen = false
-	a.fqReaderOpenBookmarks()
-	tt.Frame()
-	if !tt.HasText("设置") || !tt.HasText("返回") {
-		t.Fatalf("bookmark snippet/note corrupted under English UI; texts=%q", tt.Texts())
-	}
-}
-
 func TestFQReaderSearchInChapterAndCachedBookJump(t *testing.T) {
 	const bookID = "7200000000000000004"
 	const ch1ID = "7200000000000000401"
@@ -1626,28 +1560,15 @@ func TestFQReaderPagedWheelTapTurnSwipeChromeHideAndEdgeButtons(t *testing.T) {
 		t.Fatalf("reloaded fqTapTurn = %q, want %q", reloaded.fqTapTurnValue(), fqTapTurnLCR)
 	}
 
-	// Settings UI row & English translations check.
-	var missed []string
-	prevMissed := trMissed
-	trMissed = func(zh, en string) {
-		missed = append(missed, zh+" -> "+en)
-	}
-	defer func() {
-		trMissed = prevMissed
-		setUILang("")
-	}()
+	// Settings UI exposes the three tap-turn choices.
 	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch1ID, 1)
 	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil }, "reopen chapter for i18n check")
-	setUILang(langEnglish)
 	a.fq.reader.typoOpen = true
 	tt.Frame()
-	for _, enWant := range []string{"Tap to turn", "L / R", "L / C / R"} {
-		if !tt.HasText(enWant) {
-			t.Fatalf("missing English tap-turn label %q; texts=%q", enWant, tt.Texts())
+	for _, want := range []string{"点击翻页", "关闭", "左右", "左中右"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing tap-turn label %q; texts=%q", want, tt.Texts())
 		}
 	}
 	a.fq.reader.typoOpen = false
-	if len(missed) > 0 {
-		t.Fatalf("untranslated strings in English tap-turn UI: %v", missed)
-	}
 }

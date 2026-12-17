@@ -1725,9 +1725,6 @@ func biliCount(n int64) string {
 	if n < 0 {
 		n = 0
 	}
-	if uiEnglish.Load() {
-		return countEnglish(n)
-	}
 	if n >= 100000000 {
 		return fmt.Sprintf("%.1f亿", float64(n)/1e8)
 	}

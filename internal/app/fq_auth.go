@@ -2579,7 +2579,7 @@ func (a *app) fqCustomSourcesTabBody(c *ui.Context, f *fqApp, au *fqAuthUIState)
 	})
 }
 
-// --- Settings integration (设置 → 频道与账号 → 番茄小说) ---
+// --- Settings integration (设置 → 平台与账号 → 番茄小说) ---
 
 func (a *app) fqSettingsExtra(c *ui.Context, group func(string, func()), row func(string, string, func())) {
 	// Never call ensureFQ() passively during settings rendering so opening

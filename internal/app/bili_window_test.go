@@ -543,26 +543,6 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	}
 }
 
-func TestBiliWindowManagerCloseLastInEnglish(t *testing.T) {
-	defer setUILang(uiLang())
-	a, tt, _ := newBiliTestApp(t, &stubBiliService{})
-	a.switchMode(modeBili)
-	a.setBiliWindowMode(biliWindowModeMulti)
-	setUILang(langEnglish)
-	a.biliOpenVideo(bili.Video{BVID: "BV1mgr000001", CID: 11, Title: "Sunrise"})
-	tt.Frame()
-	click(t, tt, "Players · 1")
-	click(t, tt, "Close window Sunrise")
-	if tt.HasText("Players ·") || tt.HasText("Close all") {
-		t.Fatal(tt.Texts())
-	}
-	a.biliOpenVideo(bili.Video{BVID: "BV1mgr000002", CID: 22, Title: "Sunset"})
-	tt.Frame()
-	if !tt.HasText("Players · 1") || tt.HasText("Close all") {
-		t.Fatal(tt.Texts())
-	}
-}
-
 func TestBiliWindowManager(t *testing.T) {
 	t.Parallel()
 	a, tt, opened := newBiliTestApp(t, &stubBiliService{})

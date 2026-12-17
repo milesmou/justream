@@ -213,8 +213,8 @@ func fqReaderPaletteFor(theme string, base palette) fqReaderPalette {
 	}
 }
 
-// rawRichText builds a ui.RichText directly without tl(), preserving external
-// novel prose verbatim in English UI. Allowlisted in i18n_audit_test.go.
+// rawRichText builds ui.RichText directly, preserving external novel prose
+// verbatim without routing display text through tl().
 func rawRichText(c *ui.Context, spans ...ui.Span) ui.Element {
 	return ui.RichText(c, spans...)
 }
@@ -2932,7 +2932,7 @@ func (a *app) fqReaderTypoPopover(c *ui.Context, rd *fqReaderState, rp fqReaderP
 				ui.Row(c).Padding(2).Gap(2).Radius(9).Background(rp.chrome).Border(1, rp.hairline).Children(func() {
 					for _, option := range choices {
 						active := current == option.value
-						b := ui.ButtonBase(c.Key(key + ":" + option.value)).Height(26).PaddingX(onOff[float32](uiEnglish.Load(), 7, 9)).Radius(7).Center().
+						b := ui.ButtonBase(c.Key(key + ":" + option.value)).Height(26).PaddingX(9).Radius(7).Center().
 							FocusRing(false).AccessSelected(active).Label(tl(option.label))
 						if active {
 							b.Background(rp.accent)

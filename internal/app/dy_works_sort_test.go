@@ -128,17 +128,6 @@ func TestWorksTabSort(t *testing.T) {
 	if p := a.cur(); p.idx != 1 || p.list[p.idx].v.ID != "new" {
 		t.Fatalf("lost current work after restoring latest, index %d", p.idx)
 	}
-	setUILang(langEnglish)
-	defer setUILang("")
-	tt.Frame()
-	if err := tt.Click(tl("最热")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText(tl("最新")) || !tt.HasText("All 3 · By likes") || hasHan(tl("最热")+tl("最新")+tl("作品排序")+tl("已加载 72 个作品 · 按赞排序")) {
-		t.Fatalf("English sort: %q", tt.Texts())
-	}
-	shot(t, tt, "works-hot-en.png")
 }
 
 func TestWorksHotLocateAndReturnFromJump(t *testing.T) {

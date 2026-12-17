@@ -282,26 +282,3 @@ func TestDouyinDockShortWindowScrollProtection(t *testing.T) {
 		t.Fatalf("cur after clicking 本地 = %q, want 本地", a.cur().title)
 	}
 }
-
-func TestDouyinDockEnglishLabels(t *testing.T) {
-	prevLang := uiLang()
-	setUILang(langEnglish)
-	defer setUILang(prevLang)
-
-	dyApp := fullDouyinDockApp(t, true)
-	ttDY := newTesterSized(dyApp, 1280, 900)
-	ttDY.Frame()
-	r, ok := ttDY.Find("My likes")
-	if !ok {
-		t.Fatalf("English dock missing My likes: %q", ttDY.Texts())
-	}
-	if _, ok := ttDY.Find("My favorites"); !ok {
-		t.Fatalf("English dock missing My favorites: %q", ttDY.Texts())
-	}
-	ttDY.Move(r.X+r.W/2, r.Y+r.H/2)
-	ttDY.Advance(400 * time.Millisecond)
-	ttDY.Frame()
-	if !ttDY.HasText("My likes") || !ttDY.HasText("My favorites") {
-		t.Fatalf("expanded English dock missing translated labels: %q", ttDY.Texts())
-	}
-}

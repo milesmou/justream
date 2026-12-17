@@ -60,15 +60,13 @@ func openBiliCollections(t *testing.T, svc bili.Service) (*app, *ui.Tester) {
 }
 
 func TestBiliCollectionsWithoutService(t *testing.T) {
-	defer setUILang("")
 	_, tt := openBiliCollections(t, newBiliPlaylistTestService(nil, nil, nil))
-	setUILang(langEnglish)
 	tt.SetSize(minWinW, minWinH)
 	tt.Frame()
-	if !tt.HasText("Collections & Subscriptions") || !tt.HasText("No saved collections or subscriptions yet") {
+	if !tt.HasText("合集与订阅") || !tt.HasText("暂无收藏的合集与订阅") {
 		t.Fatalf("missing empty state: %q", tt.Texts())
 	}
-	if btn, ok := tt.Access("Refresh"); !ok || btn.Bounds.X+btn.Bounds.W >= minWinW {
+	if btn, ok := tt.Access("刷新"); !ok || btn.Bounds.X+btn.Bounds.W >= minWinW {
 		t.Fatalf("missing or clipped refresh button: %+v", btn.Bounds)
 	}
 }

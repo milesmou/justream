@@ -184,15 +184,6 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
             }
             add(
                 ContextMenuAction(
-                    id = "manage_platforms",
-                    label = "平台显隐管理",
-                ) {
-                    vm.dismissContextMenuForAction()
-                    vm.openSettingsCategory(SettingsCategory.PLATFORMS)
-                },
-            )
-            add(
-                ContextMenuAction(
                     id = "switch_mode",
                     label = "切换平台（全部模式）",
                 ) {
@@ -505,14 +496,6 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                     vm.dismissContextMenuForAction()
                     vm.chooseMode(sibling)
                     vm.intent(UiIntent.EnterContent)
-                },
-            )
-        }
-        if (vm.page != Page.SETTINGS) {
-            add(
-                ContextMenuAction(id = "manage_platforms", label = "平台显隐管理") {
-                    vm.dismissContextMenuForAction()
-                    vm.openSettingsCategory(SettingsCategory.PLATFORMS)
                 },
             )
         }

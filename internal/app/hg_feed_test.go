@@ -44,15 +44,9 @@ func TestHGFeedEpisodeCount(t *testing.T) {
 		}
 	}
 	shot(t, tt, "hg-feed-total.png")
-	defer uiEnglish.Store(uiEnglish.Swap(true))
-	tt.Frame()
-	if r, ok := tt.Find("Watch in full"); !ok || r.X+r.W > width || !tt.HasText("Ep 1000/1000") {
-		t.Fatalf("English episode count or controls missing: %+v %q", r, tt.Texts())
-	}
 	if r, ok := tt.Find(tl("追剧")); !ok || r.X+r.W > width {
 		t.Fatalf("favorite clipped: %+v", r)
 	}
-	shot(t, tt, "hg-feed-total-en.png")
 }
 
 func TestHGFeedSeasonLayout(t *testing.T) {
@@ -62,37 +56,33 @@ func TestHGFeedSeasonLayout(t *testing.T) {
 		episodes: make([]hg.Episode, 1000), epIdx: 999,
 		seasons: []hg.Season{{SeriesID: "a"}, {SeriesID: "b"}, {SeriesID: "c", ReleaseStatus: hg.ReleaseUpcoming}},
 	}
-	defer uiEnglish.Store(uiEnglish.Load())
-	for _, en := range []bool{false, true} {
-		uiEnglish.Store(en)
-		for _, width := range []int{1200, 972, 800, 652, 540} {
-			hp.feed = true
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() { a.hgStageTopOverlay(c, a.hg, hp, 1, true) })
-			}, width, 100)
-			tt.Frame()
-			tt.Frame()
-			season := onOff(en, "Season 2/3", "第 2/3 季")
-			var prev ui.Rect
-			for _, label := range []string{
-				onOff(en, "Ep 1000/1000", "第 1000/1000 集"), season,
-				tl("刷剧下滑：换一部"), tl("刷剧下滑：换一集"),
-				tl("刷剧范围：全部"), tl("刷剧范围：真人剧"), tl("刷剧范围：漫剧"),
-				tl("看完整"), tl("追剧"),
-			} {
-				r, ok := tt.Find(label)
-				overlap := r.Y < prev.Y+prev.H && r.X+0.01 < prev.X+prev.W
-				if !ok || overlap || r.W <= 0 || r.X < 0 || r.X+r.W > float32(width)-16 || r.Y+r.H > 100 {
-					t.Fatalf("width %d: %s at %+v after %+v: %q", width, label, r, prev, tt.Texts())
-				}
-				prev = r
+	for _, width := range []int{1200, 972, 800, 652, 540} {
+		hp.feed = true
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() { a.hgStageTopOverlay(c, a.hg, hp, 1, true) })
+		}, width, 100)
+		tt.Frame()
+		tt.Frame()
+		season := "第 2/3 季"
+		var prev ui.Rect
+		for _, label := range []string{
+			"第 1000/1000 集", season,
+			tl("刷剧下滑：换一部"), tl("刷剧下滑：换一集"),
+			tl("刷剧范围：全部"), tl("刷剧范围：真人剧"), tl("刷剧范围：漫剧"),
+			tl("看完整"), tl("追剧"),
+		} {
+			r, ok := tt.Find(label)
+			overlap := r.Y < prev.Y+prev.H && r.X+0.01 < prev.X+prev.W
+			if !ok || overlap || r.W <= 0 || r.X < 0 || r.X+r.W > float32(width)-16 || r.Y+r.H > 100 {
+				t.Fatalf("width %d: %s at %+v after %+v: %q", width, label, r, prev, tt.Texts())
 			}
-			shot(t, tt, fmt.Sprintf("hg-feed-season-%d-en-%t.png", width, en))
-			hp.feed = false
-			tt.Frame()
-			if tt.HasText(season) {
-				t.Fatalf("season shown outside 刷剧: %q", tt.Texts())
-			}
+			prev = r
+		}
+		shot(t, tt, fmt.Sprintf("hg-feed-season-%d.png", width))
+		hp.feed = false
+		tt.Frame()
+		if tt.HasText(season) {
+			t.Fatalf("season shown outside 刷剧: %q", tt.Texts())
 		}
 	}
 }

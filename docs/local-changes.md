@@ -10,7 +10,7 @@
 
 ### 品牌与应用图标
 
-产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容模式仍可保留各自图标。私信未读和清零后的托盘提示使用「聚合视频」，英文覆盖表在 `internal/app/i18n_en_justream.go`。核对 `TestDMNotificationTray`，并检查 `internal/app/applog.go`、`internal/core/diagnostics.html` 与 `ui/DiagnosticsDialog.kt` 的反馈链接都指向 `milesmou/JuStream`。
+产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容模式仍可保留各自图标。桌面界面固定使用简体中文，私信未读和清零后的托盘提示使用「聚合视频」。核对 `TestDMNotificationTray`，并检查 `internal/app/applog.go`、`internal/core/diagnostics.html` 与 `ui/DiagnosticsDialog.kt` 的反馈链接都指向 `milesmou/JuStream`。
 
 主要文件有 `main.go`、`mygo.json`、`resources/icon.svg`、`resources/icon.png`、`internal/app/logo.go`、`internal/app/tray.png`、`internal/companion/firewall_script.go`、`docs/app-icon.png`、`tv/android/app/src/main/res/`。
 
@@ -66,6 +66,12 @@ Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道
 
 主要文件有 `internal/app/ui.go`、`internal/app/mode.go`、`internal/app/dy_dock.go`、`internal/app/dock_back_to_top_test.go`、`internal/app/dock_away_test.go`、`internal/app/hub_ui.go`、`internal/app/hub_providers.go`、`internal/app/mode_test.go`。
 
+### 桌面设置与固定简体中文
+
+桌面设置左侧的「频道与账号」统一更名为「平台与账号」。该页不再渲染「频道顺序与显示」、频道上下移、显示开关或恢复默认入口；旧配置与内部导航所需的顺序、显隐存储继续兼容，但桌面没有修改入口。启动与快捷切换设置、平台账号和独立搜索历史仍保留。相关路径为 `internal/app/settings.go` 与 `internal/app/mode.go`。
+
+桌面界面固定使用简体中文。`internal/app/i18n.go` 将 MyGo 内置控件、菜单与对话框锁定为 `zh-Hans`，`tl` 保持为显示文本边界并原样返回中文；英文翻译表、语言切换状态和设置项均已删除，外观与窗口页不再显示「界面语言 · Language」。旧 `settings.json` 含 `lang: "en"` 时仍显示简体中文，并在下次保存时移除该字段。用 `TestSettingsFixedChineseAndPlatformAccounts` 和 `TestTextInputContextMenuLocalization` 核对。
+
 ### 桌面播放布局与选季
 
 桌面点播短按左右方向键跳转 5 秒。按住 300 毫秒后显示目标时间和进度，每 200 毫秒更新一次，步长与电视端一致，按 5、30、60 秒逐级加速。松开才执行一次跳转，切换播放对象后取消预览。主窗口、小窗和 B 站独立窗口共用 `internal/app/arrow_seek.go`。默认长按 D 仍为临时倍速。用 `TestArrowSeekTiers`、`TestArrowSeekRelease`、`TestArrowSeekCancelledOnPlayerChange` 和 `TestBiliMultiWindowSideBySideOpenCloseAndIsolation` 核对。
@@ -82,7 +88,7 @@ Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道
 
 桌面端已整体移除外部播放器接入，不再检测、调用或展示 PotPlayer、mpv、VLC、IINA 等程序，也不提供外部播放按钮、设置项、启动参数、默认外部打开、失败回退、状态字段、配置备份/同步字段或相关文案。媒体层保留 `ErrNeedsExternalPlayer` 作为内置播放器无法处理片源时的内部错误哨兵，只用于生成应用内提示，不再交给外部程序；内置播放所需的本机流转发继续保留。
 
-主要文件有 `internal/app/tv_player.go`、`internal/app/hg_player.go`、`internal/app/bili_player.go`、`internal/app/rr_player.go`、`internal/app/settings.go`、`internal/app/settings_backup.go`、`internal/tvbox` 与 `internal/app/i18n_en_*.go`；原 `internal/app/ext_player*.go`、`internal/tvbox/extplayer*.go` 和 `internal/app/plugin_player.go` 已删除。核对各播放栏、设置页和备份配置均无外部播放入口或字段，并运行 `go test -short ./internal/app ./internal/tvbox`。
+主要文件有 `internal/app/tv_player.go`、`internal/app/hg_player.go`、`internal/app/bili_player.go`、`internal/app/rr_player.go`、`internal/app/settings.go`、`internal/app/settings_backup.go` 与 `internal/tvbox`；原 `internal/app/ext_player*.go`、`internal/tvbox/extplayer*.go` 和 `internal/app/plugin_player.go` 已删除。核对各播放栏、设置页和备份配置均无外部播放入口或字段，并运行 `go test -short ./internal/app ./internal/tvbox`。
 
 ### 桌面端分屏
 
@@ -94,19 +100,19 @@ Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道
 
 桌面端已整体移除 AI 实时字幕。红果、B 站直播、人人、MyTV 和 MyLive 网格不再显示字幕能力中原本仅由 AI 提供的入口，普通字幕菜单继续保留；设置页移除 AI 字幕接口、本地模型、GPU 组件与自动启用配置，旧 `aiSub` / `aiSubAuto` 字段不再读取且会在下次保存时清理。原 `internal/aisub`、字幕音频提取/解码及模型安装代码已删除，代理中仅服务该功能的音频分流标头和行为也一并移除。
 
-保留的字幕能力包括 B 站 CC 字幕、MyTV 片源自带字幕和 MKV 内嵌字幕、本地视频同目录字幕、字幕大小以及下载时保存字幕；自动翻译随 AI 字幕链路一并移除。主要文件有 `internal/app/subtitles.go`、`internal/app/settings.go`、`internal/app/settings_backup.go`、各播放器实现和 `internal/app/i18n_en_*.go`；原 `internal/aisub/`、`internal/app/aisub*.go`、`internal/app/live_aisub.go` 与 `internal/media/subtitle_audio*.go` 已删除。核对各播放器菜单及设置页无 AI 字幕入口，确认 B 站 CC 字幕和 MyTV 内嵌/外挂字幕仍可选择并显示，再运行 `go test -short ./internal/app -run 'TestSettings|TestEnglishHasEveryString|TestShownTextGoesThroughTl'`。
+保留的字幕能力包括 B 站 CC 字幕、MyTV 片源自带字幕和 MKV 内嵌字幕、本地视频同目录字幕、字幕大小以及下载时保存字幕；自动翻译随 AI 字幕链路一并移除。主要文件有 `internal/app/subtitles.go`、`internal/app/settings.go`、`internal/app/settings_backup.go` 与各播放器实现；原 `internal/aisub/`、`internal/app/aisub*.go`、`internal/app/live_aisub.go` 与 `internal/media/subtitle_audio*.go` 已删除。核对各播放器菜单及设置页无 AI 字幕入口，确认 B 站 CC 字幕和 MyTV 内嵌/外挂字幕仍可选择并显示，再运行 `go test -short ./internal/app -run 'TestSettings|TestTV'`。
 
 ### MyTV 在线字幕搜索
 
-MyTV 不再提供「在线搜索字幕」，字幕菜单只列当前片源返回的外挂字幕和容器内嵌字幕。原在线查询接口、公开字幕站解析与结果排序代码已删除，英文翻译中的对应提示也已清理；4K 海外源仍使用 TMDB / every.film 元数据。
+MyTV 不再提供「在线搜索字幕」，字幕菜单只列当前片源返回的外挂字幕和容器内嵌字幕。原在线查询接口、公开字幕站解析与结果排序代码已删除；4K 海外源仍使用 TMDB / every.film 元数据。
 
-主要文件有 `internal/app/tv_player.go`、`internal/app/tv_test.go`、`internal/tvbox/types.go`、`internal/tvbox/subtitles.go`、`internal/app/i18n_en_tvbox.go`；原 `internal/tvbox/online_subs.go` 与测试已删除。核对 MyTV 字幕菜单无「在线搜索字幕」，片源自带与 MKV 内嵌字幕仍可切换，并运行 `go test -short ./internal/app -run TestTV` 与 `go test -short ./internal/tvbox`。
+主要文件有 `internal/app/tv_player.go`、`internal/app/tv_test.go`、`internal/tvbox/types.go` 与 `internal/tvbox/subtitles.go`；原 `internal/tvbox/online_subs.go` 与测试已删除。核对 MyTV 字幕菜单无「在线搜索字幕」，片源自带与 MKV 内嵌字幕仍可切换，并运行 `go test -short ./internal/app -run TestTV` 与 `go test -short ./internal/tvbox`。
 
 ### 桌面端投屏
 
 桌面端 MyTV 不再提供 DLNA 投屏：播放栏「投屏」按钮、投屏菜单、局域网设备扫描、投屏会话与切集续投、UPnP/SSDP 后端及 `CastDevice` 类型均已删除。原供 DLNA 电视取流的 `ExposeLANProxy`、独立 LAN 监听和地址改写一并移除，本机回环代理继续服务内置播放。投屏菜单内的「发送到客厅电视」桌面入口及 `tvSendToLivingRoom` 也已移除，客厅伴侣的配对、配置和观看记录同步保持不变。
 
-主要文件有 `internal/app/tv_player.go`、`internal/app/tv_state.go`、`internal/app/companion.go`、`internal/media/proxy.go`、`internal/tvbox/types.go`、`internal/app/i18n_en_tvbox.go`、`repo_invariants_test.go`；原 `internal/tvbox/cast.go`、`internal/tvbox/cast_test.go` 与 `internal/media/proxy_lan_test.go` 已删除。核对播放栏与菜单无投屏或发送到电视入口，并运行 `go test -short ./internal/app ./internal/media ./internal/tvbox` 与根目录的网络监听测试。
+主要文件有 `internal/app/tv_player.go`、`internal/app/tv_state.go`、`internal/app/companion.go`、`internal/media/proxy.go`、`internal/tvbox/types.go` 与 `repo_invariants_test.go`；原 `internal/tvbox/cast.go`、`internal/tvbox/cast_test.go` 与 `internal/media/proxy_lan_test.go` 已删除。核对播放栏与菜单无投屏或发送到电视入口，并运行 `go test -short ./internal/app ./internal/media ./internal/tvbox` 与根目录的网络监听测试。
 
 ### 懂片帝线路选择
 
@@ -228,7 +234,7 @@ Android TV 会清理旧伴侣同步遗留的本机回环家庭影视源 `http://
 
 ### 触控设备的搜索、续看和设置
 
-`ui/Panes.kt` 共用 TV 搜索结果、续看网格和设置分类。触控搜索通过 `ui/phone/PhoneSearchScreen.kt` 在宽屏左右分栏、窄屏上下排列，保留跨平台热搜，不再提供插件 AI 搜索模式。`PhoneLibraryScreen.kt` 在续看网格上方保留片库筛选、收藏、书架、影视源和离线下载。设置统一保留「通用与播放」「弹幕与字幕」「平台管理」「平台与账号」分类，不再提供重复的「更多设置」页面；触屏独有的流量时清晰度、暂停手势、后台播放、短视频封面大小、弹幕实时预览与屏蔽词、内核连接重置、图片缓存清理和诊断摘要复制均并入对应分类。用 `PhoneNavStackTest`、`PhoneLibraryUiTest`、`PhoneRedesignUiTest` 和 `PhoneSettingsPickersTest` 核对。
+`ui/Panes.kt` 共用 TV 搜索结果、续看网格和设置分类。触控搜索通过 `ui/phone/PhoneSearchScreen.kt` 在宽屏左右分栏、窄屏上下排列，保留跨平台热搜，不再提供插件 AI 搜索模式。`PhoneLibraryScreen.kt` 在续看网格上方保留片库筛选、收藏、书架、影视源和离线下载。设置统一保留「通用与播放」「弹幕与字幕」「平台与账号」分类，不再提供重复的「更多设置」页面或「平台管理」页面，快捷菜单也不再提供平台显隐入口；触屏独有的流量时清晰度、暂停手势、后台播放、短视频封面大小、弹幕实时预览与屏蔽词、内核连接重置、图片缓存清理和诊断摘要复制均并入对应分类。用 `PhoneNavStackTest`、`PhoneLibraryUiTest`、`PhoneRedesignUiTest`、`PhoneSettingsPickersTest` 和 `SettingsPaneTest` 核对。
 
 `MainActivity.kt` 在触屏设备上把页面方向键和确认键交给 Compose，播放器继续接收快捷键。按方向键不再强制横屏或加入电视安全边距。用 `FocusStyleTest` 并在模拟器上交替输入方向键和触摸，检查侧栏位置及搜索输入光标。
 
@@ -281,7 +287,7 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/app/mode_search_test.go` 按本地频道分组快捷键映射测试 `Cmd+2`（B 站）与 `Cmd+4`（抖音）。
 - `internal/app/dy_693_crop_test.go` 在缩放按钮点击后推进测试时钟清除底部居中 Toast，避免固定窄栏布局下遮挡「左」平移按钮。
 - `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试；`internal/core/mode_renren_test.go` 仅保留人人详情与评论回复测试；Android `ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示，`ui/DouyinPicksUiTest.kt` 在打开设置分类后先等待 Compose 完成重组，再核对精选栏目目录的按需加载。
-- `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗英文界面下「Pop Out Window」与订阅栏开关按钮重叠。
+- `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗下工具栏与订阅栏开关按钮重叠。
 - `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
 - `internal/app/companion_test.go` 的导出测试统一经 `useConfigHome(t)` 隔离 `HOME`、`AppData` 与 `XDG_CONFIG_HOME`；Windows 上只设 `HOME`/`XDG_CONFIG_HOME` 仍会读到真实的 `AppData` 配置，账号导出会误触发 WebView 读取。
 - `internal/app/bili_dock_test.go` 按本地短标签点击「显示 下载」；`internal/app/dy_pick_tabs_test.go` 在两次 `loadSettings` 后显式切到 `modeDouyin`，避免默认首个可见频道为红果导致精选分类断言失败；`internal/app/skip_live_test.go` 用 `clickScrolled` 点击「跳过广告带货开关」，适应新增精选分类管理后变长的抖音设置页。

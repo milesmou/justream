@@ -2156,15 +2156,9 @@ func biliOnlineText(c *ui.Context, bp *biliPlayer, size float32) {
 	}
 }
 
-// biliCountWords is a count as B站 words it, "38" or "1.2万+", in the
-// interface's language: English has "12K+".
+// biliCountWords keeps B站's Chinese count wording.
 func biliCountWords(s string) string {
-	num, plus := strings.CutSuffix(s, "+")
-	n := bili.ParseCount(num)
-	if !uiEnglish.Load() || n == 0 {
-		return s
-	}
-	return countEnglish(n) + onOff(plus, "+", "")
+	return s
 }
 
 // biliDanmakuSendBar renders bilibili.com's iconic player footer bar glued

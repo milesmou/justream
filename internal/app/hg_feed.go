@@ -223,18 +223,6 @@ func hgSegmented(c *ui.Context, key, name string, labels []string, sel int, comp
 			case b.Hovered():
 				b.Background(ui.RGBA(255, 255, 255, 0.14))
 			}
-			if compact && uiEnglish.Load() {
-				switch label {
-				case "换一部":
-					label = "整剧"
-				case "换一集":
-					label = "单集"
-				case "真人剧":
-					label = "真人"
-				case "漫剧":
-					label = "动画"
-				}
-			}
 			b.Children(func() {
 				ui.Text(c, tl(label)).FontSize(12).FontWeight(600).TextColor(onOff(on, ui.RGB(20, 20, 20), ui.RGBA(255, 255, 255, 0.78))).SingleLine()
 			})

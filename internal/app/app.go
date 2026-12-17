@@ -461,7 +461,6 @@ type app struct {
 	dmLaunch        string
 	dmNotify        func(mygo.NotificationOptions)
 	trayDMCount     int
-	trayDMEnglish   bool
 
 	favoriteStickers *dmStickerPage
 
@@ -699,27 +698,27 @@ type app struct {
 	historyFind    string // what is typed in 观看历史's search field (#61)
 	historyFilter  string // 观看历史 filter: "" (全部), "live" (直播), "video" (视频)
 
-	settingsOpen             bool            // the settings dialog (settings.go)
-	settingsPage             settingsPage    // the page of it shown
-	settingsModeGroup        modeGroupID     // active group in 各模式专属
-	settingsCollapsedMode    [modeCount]bool // sibling mode cards collapsed in 各模式专属
-	settingsQuery            string          // live global search query in settings nav
-	settingsSearchBox        ui.Handle       // focus handle for global settings search input
-	settingsKeyQuery         string          // live search query on 快捷键
-	settingsKeyBox           ui.Handle       // focus handle for 快捷键 search input
-	settingsKeyScope         string          // active scope filter pill on 快捷键 ("", "all", "window", "player", "short", "hongguo", "bili", "fanqie")
-	settingsTVAdvOpen        bool            // collapsible MyTV 高级 · TMDB 与安卓源引擎 panel
-	settingsCompOpen         bool            // collapsible 客厅电视伴侣 panel
-	settingsDAVOpen          bool            // collapsible WebDAV 云同步 panel
-	settingsSponsorOpen      bool            // collapsible B 站空降助手 panel (#278)
-	settingsFQTTSOpen        bool            // collapsible 番茄小说听书 panel (#355)
-	sponsor                  sponsorSettings
-	settingsFile             string      // where the settings are kept, "" not to keep them
-	dl                       dyDownloads // 抖音 and TikTok's 下载列表 (dy_download.go)
-	lv                       localVideos // 抖音's 本地, the videos of folders here (dy_local.go)
-	saved                    settings    // latest settings queued for disk
-	settingsSave             settingsWriter
-	backup                   backupState // the settings' 备份 page (#189)
+	settingsOpen          bool            // the settings dialog (settings.go)
+	settingsPage          settingsPage    // the page of it shown
+	settingsModeGroup     modeGroupID     // active group in 各模式专属
+	settingsCollapsedMode [modeCount]bool // sibling mode cards collapsed in 各模式专属
+	settingsQuery         string          // live global search query in settings nav
+	settingsSearchBox     ui.Handle       // focus handle for global settings search input
+	settingsKeyQuery      string          // live search query on 快捷键
+	settingsKeyBox        ui.Handle       // focus handle for 快捷键 search input
+	settingsKeyScope      string          // active scope filter pill on 快捷键 ("", "all", "window", "player", "short", "hongguo", "bili", "fanqie")
+	settingsTVAdvOpen     bool            // collapsible MyTV 高级 · TMDB 与安卓源引擎 panel
+	settingsCompOpen      bool            // collapsible 客厅电视伴侣 panel
+	settingsDAVOpen       bool            // collapsible WebDAV 云同步 panel
+	settingsSponsorOpen   bool            // collapsible B 站空降助手 panel (#278)
+	settingsFQTTSOpen     bool            // collapsible 番茄小说听书 panel (#355)
+	sponsor               sponsorSettings
+	settingsFile          string      // where the settings are kept, "" not to keep them
+	dl                    dyDownloads // 抖音 and TikTok's 下载列表 (dy_download.go)
+	lv                    localVideos // 抖音's 本地, the videos of folders here (dy_local.go)
+	saved                 settings    // latest settings queued for disk
+	settingsSave          settingsWriter
+	backup                backupState // the settings' 备份 page (#189)
 
 	isolatedSearch map[hub.Source]bool
 	hub            *hub.Log   // the cross-mode watch timeline and recent searches (hub_ui.go)
@@ -727,27 +726,27 @@ type app struct {
 	hubRev         int        // counts what was recorded, so the panel reloads after one
 	hubLast        hub.Item   // the item recorded last, which a relaunch for an update opens again (#131)
 
-	mode                appMode
-	brandMenuOpen       bool
-	quitConfirmOpen     bool
-	brandHoverAt        time.Time               // last pointer hover over brand-cluster for quick sibling tab linger
-	groupLast           [modeGroupCount]appMode // last active mode remembered per mode group
-	groupLastSet        [modeGroupCount]bool
-	modes               modeLayout // their order and the ones hidden from the lists (#197)
-	dyDock              dockLayout
-	biliSidebar         dockLayout
-	hg                  *hgApp
-	bili                *biliApp
-	biliCDN             biliCDNSettings
-	biliAudioQuality    string
-	pgcQuery            bili.PGCIndexQuery
-	pgcFilterOpen       bool
-	rr                  *rrApp
-	tv                  *tvApp
-	fq                  *fqApp
-	ml                  *liveApp
-	xm                  *xmApp
-	guestSigner         guestLiveSigner
+	mode             appMode
+	brandMenuOpen    bool
+	quitConfirmOpen  bool
+	brandHoverAt     time.Time               // last pointer hover over brand-cluster for quick sibling tab linger
+	groupLast        [modeGroupCount]appMode // last active mode remembered per mode group
+	groupLastSet     [modeGroupCount]bool
+	modes            modeLayout // their order and the ones hidden from the lists (#197)
+	dyDock           dockLayout
+	biliSidebar      dockLayout
+	hg               *hgApp
+	bili             *biliApp
+	biliCDN          biliCDNSettings
+	biliAudioQuality string
+	pgcQuery         bili.PGCIndexQuery
+	pgcFilterOpen    bool
+	rr               *rrApp
+	tv               *tvApp
+	fq               *fqApp
+	ml               *liveApp
+	xm               *xmApp
+	guestSigner      guestLiveSigner
 
 	subtitlesOff         bool
 	subSize              float32 // 字幕大小, a scale of subSizes; 0 for 标准

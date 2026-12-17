@@ -121,7 +121,7 @@ func TestHGComicDetailSwitchSeasonKeepsComicRecommendsAndExcludesSeasons(t *test
 	assertComicRecsClean("season 2", p)
 }
 
-func TestHGComicDetailFallsBackToMoreDramasTitleAndEnglish(t *testing.T) {
+func TestHGComicDetailFallsBackToMoreDramasTitle(t *testing.T) {
 	svc := &stubHGService{
 		discoverFn: func(_ context.Context, channel, _ string) (hg.Page[hg.Series], error) {
 			if channel == "漫剧" {
@@ -161,12 +161,6 @@ func TestHGComicDetailFallsBackToMoreDramasTitleAndEnglish(t *testing.T) {
 	}
 	if got := hgDetailRecTitle(p); got != "更多好剧" {
 		t.Fatalf("rec title = %q, want 更多好剧", got)
-	}
-
-	setUILang(langEnglish)
-	defer setUILang("")
-	if got := tl(hgDetailRecTitle(p)); got != "More Dramas" {
-		t.Fatalf("English fallback title = %q, want More Dramas", got)
 	}
 }
 

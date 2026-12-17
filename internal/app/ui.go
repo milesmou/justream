@@ -6445,8 +6445,6 @@ func ago(t, now time.Time) string {
 	switch {
 	case t.IsZero() || t.Unix() <= 0:
 		return ""
-	case uiEnglish.Load():
-		return agoEnglish(t, now, d)
 	case d < time.Hour:
 		return fmt.Sprintf("%d分钟前", max(1, int(d.Minutes())))
 	case d < 24*time.Hour:
@@ -6486,9 +6484,6 @@ func clock(d time.Duration) string {
 }
 
 func count(n int) string {
-	if uiEnglish.Load() {
-		return countEnglish(int64(n))
-	}
 	if n >= 10000 {
 		return fmt.Sprintf("%.1f万", float64(n)/10000)
 	}

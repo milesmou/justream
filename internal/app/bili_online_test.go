@@ -113,14 +113,3 @@ func TestBiliOnlineViewers(t *testing.T) {
 	a.biliPollOnline(ep)
 	asked(ask{"BV1wi4y1b7rM", 184593713})
 }
-
-// #784: in English, 正在看 words B站's rounded count the English way.
-func TestBiliOnlineEnglish(t *testing.T) {
-	defer setUILang(uiLang())
-	setUILang(langEnglish)
-	for total, want := range map[string]string{"38": "38 watching now", "1.2万+": "12K+ watching now", "10万+": "100K+ watching now"} {
-		if got := tl(biliCountWords(total) + " 人正在看"); got != want {
-			t.Errorf("%s: %q, want %q", total, got, want)
-		}
-	}
-}

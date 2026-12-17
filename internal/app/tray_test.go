@@ -88,12 +88,6 @@ func TestIndicatorTrayMenu(t *testing.T) {
 	if item("隐藏到托盘") == nil {
 		t.Fatal("show did not restore the hide action")
 	}
-	defer setUILang(uiLang())
-	setUILang(langEnglish)
-	a.redraw()
-	if item("暂停") == nil || item("退出") == nil {
-		t.Fatal("menu language did not follow the window")
-	}
 	a.setAlwaysShowTray(false)
 	if !tr.hidden || tr.destroyed {
 		t.Fatal("disabling should make the indicator passive")

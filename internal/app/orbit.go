@@ -1294,7 +1294,7 @@ func (a *app) dockFrame(c *ui.Context, key string, winH float32, rows, divs int)
 	}
 	progress := min(max(dock.AnimateTo("expand", onOff(dock.Hovered(), float32(1), 0), ui.Snappy), 0), 1)
 	look.labelAlpha = min(max((progress-0.2)/0.8, 0), 1)
-	open := onOff(uiEnglish.Load(), dockExpandedW+36, dockExpandedW) // room for New releases, Watch history
+	open := dockExpandedW
 	return dock.Width(dockCollapsedW + (open-dockCollapsedW)*progress), look
 }
 
@@ -1373,13 +1373,6 @@ func dockRow(c *ui.Context, key string, icon *ui.SVG, label string, on bool, act
 				Background(pal.accent).Label(tl(dot))
 		}
 		switch {
-		case look.stacked && uiEnglish.Load(): // two short lines under the icon, the dock no wider
-			size := float32(9.5)
-			for _, w := range strings.Fields(tl(label)) { // a long word smaller, not broken: Downloads
-				size = min(size, onOff(len(w) > 10, float32(7.5), onOff(len(w) > 8, float32(8.5), size)))
-			}
-			ui.Text(c, tl(label)).FontSize(size).LineHeight(1.05).FontWeight(onOff(on, 600, 500)).TextColor(color).
-				MaxLines(2).TextAlign(ui.Center).MaxWidth(look.width - onOff(embeddedDock, 2*dockEmbeddedPad, 12))
 		case look.stacked:
 			ui.Text(c, tl(label)).FontSize(11).FontWeight(onOff(on, 600, 500)).TextColor(color).SingleLine()
 		case look.labelAlpha > 0.01:

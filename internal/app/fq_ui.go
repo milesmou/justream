@@ -37,16 +37,13 @@ var (
 
 // rawText renders external untrusted/user prose (novel paragraphs, book titles,
 // author names, abstracts, chapter titles, volume names, user bookmarks)
-// directly without tl(). Running raw Chinese prose through tl() corrupts text
-// that matches enText keys and churns the trSeen template cache in English UI.
-// Allowlisted in i18n_audit_test.go (TestShownTextGoesThroughTl).
+// directly without the display-text boundary.
 func rawText(c *ui.Context, s string) ui.Element {
 	return ui.Text(c, s)
 }
 
 // rawStr marks a dynamic external string (e.g. a book title passed to .Label or
-// .Tooltip) as intentionally bypassing tl() for the same reason as rawText.
-// Allowlisted in i18n_audit_test.go (TestShownTextGoesThroughTl).
+// .Tooltip) as intentionally bypassing the display-text boundary.
 func rawStr(s string) string {
 	return s
 }
@@ -1621,7 +1618,7 @@ func fqActionPill(c *ui.Context, key string, icon *ui.SVG, label string, active 
 	return b
 }
 
-// --- Settings section (设置 → 频道与账号 → 番茄小说) ---
+// --- Settings section (设置 → 平台与账号 → 番茄小说) ---
 
 func (a *app) fqSettingsSection(
 	c *ui.Context,

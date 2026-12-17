@@ -996,12 +996,4 @@ func TestFQAuthEscapeAndSettingsExtra(t *testing.T) {
 		t.Fatalf("clicking 管理书源 from settings did not open custom sources tab: open=%v tab=%v", a.fq.authUI.sourcesOpen, a.fq.authUI.sourcesTab)
 	}
 
-	// Verify English UI renders cleanly without panics.
-	origLang := uiLang()
-	t.Cleanup(func() { setUILang(origLang) })
-	setUILang(langEnglish)
-	tt.Frame()
-	if !tt.HasText("Custom sources") {
-		t.Fatalf("expected English UI label in sources dialog; texts=%q", tt.Texts())
-	}
 }

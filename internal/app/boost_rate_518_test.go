@@ -244,39 +244,3 @@ func TestBoostRateBilibiliHoldAndRelease(t *testing.T) {
 		t.Fatalf("bili release to 1x: boosted=%v rateOf=%gx vp=%gx", a.fwd.boosted, a.rateOf(modeBili), vpSpeed())
 	}
 }
-
-func TestBoostRateEnglishBadgeAndSettings(t *testing.T) {
-	defer setUILang("")
-	setUILang(langEnglish)
-
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
-	a.openSettings(settingsWatch)
-	tt := newTester(a)
-	tt.Frame()
-	if !tt.HasText("Hold-forward speed") {
-		t.Fatalf("English settings missing Hold-forward speed: %q", tt.Texts())
-	}
-
-	vp := &fakeHGVideoPlayer{dur: time.Minute}
-	bp := &biliPlayer{pl: players{vp: vp}}
-	a.mode, a.bili = modeBili, &biliApp{player: bp}
-	stage := ui.NewTester(func(c *ui.Context) { a.biliStage(c, a.bili, bp, false) }, 800, 450)
-	a.fwd.boosted = true
-
-	for _, tc := range []struct {
-		rate float64
-		want string
-	}{
-		{1.5, "Playing at 1.5× ▸▸"},
-		{2, "Playing at 2× ▸▸"},
-		{2.5, "Playing at 2.5× ▸▸"},
-		{3, "Playing at 3× ▸▸"},
-		{4, "Playing at 4× ▸▸"},
-	} {
-		a.setBoostRate(tc.rate)
-		stage.Frame()
-		if !stage.HasText(tc.want) {
-			t.Fatalf("English boost badge for %gx: want %q, texts=%q", tc.rate, tc.want, stage.Texts())
-		}
-	}
-}

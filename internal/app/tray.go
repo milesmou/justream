@@ -705,15 +705,14 @@ func (a *app) trayIsMuted() bool {
 }
 
 type trayMenuState struct {
-	english, canHide, muted bool
-	canPlay, playing        bool
-	xm, prev, next          bool
-	title, subtitle         string
-	unread                  int
+	canHide, canPlay, muted, playing bool
+	xm, prev, next                   bool
+	title, subtitle                  string
+	unread                           int
 }
 
 func (a *app) trayState() trayMenuState {
-	s := trayMenuState{unread: a.trayDMUnread(), english: uiEnglish.Load(), canHide: !a.inTray && !a.bossHidden, muted: a.trayIsMuted(), xm: a.xmPlaying()}
+	s := trayMenuState{unread: a.trayDMUnread(), canHide: !a.inTray && !a.bossHidden, muted: a.trayIsMuted(), xm: a.xmPlaying()}
 	if s.xm {
 		pl := &a.xm.player
 		s.title = xmFirstNonEmpty(pl.track.Title, pl.album.Title, tl("喜马拉雅"))
@@ -749,8 +748,8 @@ func (a *app) refreshTrayMenu() {
 	if a.tray == nil || a.quitting {
 		return
 	}
-	n, english := a.trayDMUnread(), uiEnglish.Load()
-	if n != a.trayDMCount || n > 0 && english != a.trayDMEnglish {
+	n := a.trayDMUnread()
+	if n != a.trayDMCount {
 		if (n > 0) != (a.trayDMCount > 0) {
 			icon := trayPNG
 			if n > 0 {
@@ -765,7 +764,7 @@ func (a *app) refreshTrayMenu() {
 			tip += " (" + fmt.Sprintf(tl("%d 条未读私信"), n) + ")"
 		}
 		a.tray.SetToolTip(tip)
-		a.trayDMCount, a.trayDMEnglish = n, english
+		a.trayDMCount = n
 	}
 	if tr, ok := a.tray.(*indicatorTray); ok && !tr.hidden {
 		tr.refresh()

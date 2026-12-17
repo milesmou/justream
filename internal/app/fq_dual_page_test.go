@@ -532,7 +532,7 @@ func TestFQReaderDualPageResponsiveFallbackSplitPaneAndAnchorPreservation(t *tes
 
 }
 
-func TestFQReaderDualPageSearchBookmarksAutoReadAndEnglishI18n(t *testing.T) {
+func TestFQReaderDualPageSearchBookmarksAutoRead(t *testing.T) {
 	const bookID = "7200000000000090005"
 	const ch1ID = "7200000000000090501"
 	const ch2ID = "7200000000000090502"
@@ -605,41 +605,6 @@ func TestFQReaderDualPageSearchBookmarksAutoReadAndEnglishI18n(t *testing.T) {
 	if rd.pageIdx != matchSpread || !tt.HasText(ch1Paras[30]) {
 		t.Fatalf("bookmark jump in dual-page mode landed on pageIdx=%d, want %d", rd.pageIdx, matchSpread)
 	}
-
-	var missed []string
-	prevMissed := trMissed
-	trMissed = func(zh, en string) {
-		missed = append(missed, zh+" -> "+en)
-	}
-	defer func() {
-		trMissed = prevMissed
-		setUILang("")
-	}()
-	setUILang(langEnglish)
-	rd.typoOpen = true
-	tt.Frame()
-	for _, enWant := range []string{"Dual page", "Dual-page spine", "Crease", "Line", "Seamless"} {
-		if !tt.HasText(enWant) {
-			t.Fatalf("missing English UI string %q; texts=%q", enWant, tt.Texts())
-		}
-	}
-	if !tt.HasText(ch1Paras[30]) {
-		t.Fatalf("Chinese novel prose missing/corrupted under English UI; texts=%q", tt.Texts())
-	}
-	rd.typoOpen = false
-	tt.SetSize(520, 760)
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText("Auto single-page") {
-		t.Fatalf("missing English narrow fallback pill Auto single-page; texts=%q", tt.Texts())
-	}
-	if len(missed) > 0 {
-		t.Fatalf("untranslated UI strings under English mode: %v", missed)
-	}
-	setUILang("")
-	tt.SetSize(1280, 760)
-	tt.Frame()
-	tt.Frame()
 
 	lastSpreadStart := ((rd.totalPages - 1) / 2) * 2
 	rd.pageIdx = max(0, lastSpreadStart-2)

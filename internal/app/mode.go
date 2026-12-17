@@ -1523,51 +1523,8 @@ func (a *app) brandMenuModeCard(c *ui.Context, m appMode) {
 	}
 }
 
-// modeSettings is 设置 → 频道与账号's mode ordering, visibility and launch page controls.
+// modeSettings is 设置 → 平台与账号's launch page controls.
 func (a *app) modeSettings(c *ui.Context, group func(string, func()), row func(string, string, func()), seg func(string, string, string, []string, func(string))) {
-	group("频道顺序与显示", func() {
-		ms := a.modes.ordered()
-		lastShown := len(a.modes.shown()) == 1
-		moveBtn := func(key string, icon *ui.SVG, label string, disabled bool) bool {
-			b := ui.ButtonBase(c.Key(key)).Size(26, 26).Radius(6).Center().FocusRing(false).
-				Disabled(disabled).Label(tl(label)).Border(1, pal.hairline)
-			if disabled {
-				b.Opacity(0.32)
-			} else if b.Hovered() || b.FocusVisible() {
-				b.Background(pal.press)
-			} else {
-				b.Background(pal.pillBg)
-			}
-			b.Children(func() {
-				ui.Icon(c, icon).Size(13, 13).TextColor(onOff(b.Hovered() && !disabled, pal.strong, pal.muted))
-			})
-			return !disabled && b.Clicked()
-		}
-		for i, m := range ms {
-			title := a.modeTitle(m)
-			row(title, a.modeAboutOf(m).sub, func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					if moveBtn("mode-up:"+m.String(), iconChevronUp, title+" 上移", i == 0) {
-						a.modes.move(m, -1)
-					}
-					if moveBtn("mode-down:"+m.String(), iconChevronDown, title+" 下移", i == len(ms)-1) {
-						a.modes.move(m, 1)
-					}
-					shown := !a.modes.isHidden(m)
-					sw := ui.Switch(c.Key("mode-shown:"+m.String()), &shown).Label(tl("显示 " + title)).Disabled(shown && lastShown)
-					if sw.Changed() {
-						a.modes.hide(m, !shown)
-					}
-				})
-			})
-		}
-		row("恢复默认", "顺序和显示用于左上角的模式菜单和「循环切换模式」快捷键，至少保留一个频道", func() {
-			order, hidden := a.modes.names()
-			if ui.Button(c.Key("modes-reset"), tl("恢复默认")).Disabled(order == nil && hidden == nil).Clicked() {
-				a.modes.reset()
-			}
-		})
-	})
 	group("启动与快捷切换", func() {
 		row("抖音启动页", "进入抖音时优先打开的页面，下次启动生效", func() {
 			labels, cur := make([]string, len(launchPages)), launchPages[0].label
