@@ -445,19 +445,16 @@ func TestShortcutSeekStartPlayers(t *testing.T) {
 	}
 	audio := newFakeXMAudioPlayer("audio", time.Minute)
 	audio.Seek(mid)
-	dp := pluginMode("dongpian")
-	plugin := &pluginApp{id: "dongpian", player: &pluginPlayer{pl: player(dp)}, stack: []*pluginPage{{kind: pluginPagePlayer}}}
 	a := withRoots(&app{
-		pages:   []*page{stub("推荐", 1)},
-		hg:      &hgApp{player: &hgPlayer{pl: player(modeHongguo)}, stack: []*hgPage{{kind: hgPagePlayer}}},
-		bili:    &biliApp{player: &biliPlayer{pl: player(modeBili)}, stack: []*biliPage{{kind: biliPagePlayer}}},
-		rr:      &rrApp{player: &rrPlayer{pl: player(modeRenren)}, stack: []*rrPage{{kind: rrPagePlayer}}},
-		tv:      &tvApp{player: &tvPlayer{pl: player(modeTVBox)}, stack: []*tvPage{{kind: tvPagePlayer}}},
-		xm:      &xmApp{player: xmPlayerState{active: true, audio: audio}},
-		plugins: map[string]*pluginApp{plugin.id: plugin},
+		pages: []*page{stub("推荐", 1)},
+		hg:    &hgApp{player: &hgPlayer{pl: player(modeHongguo)}, stack: []*hgPage{{kind: hgPagePlayer}}},
+		bili:  &biliApp{player: &biliPlayer{pl: player(modeBili)}, stack: []*biliPage{{kind: biliPagePlayer}}},
+		rr:    &rrApp{player: &rrPlayer{pl: player(modeRenren)}, stack: []*rrPage{{kind: rrPagePlayer}}},
+		tv:    &tvApp{player: &tvPlayer{pl: player(modeTVBox)}, stack: []*tvPage{{kind: tvPagePlayer}}},
+		xm:    &xmApp{player: xmPlayerState{active: true, audio: audio}},
 	})
 	tt := ui.NewTester(func(c *ui.Context) { a.playerKeys(c, false, false) }, 800, 450)
-	for _, mode := range []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, dp, modeXimalaya} {
+	for _, mode := range []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeXimalaya} {
 		a.mode, a.indicator = mode, indicator{}
 		tt.Frame()
 		tt.Key(0, ui.Key0)
@@ -491,8 +488,7 @@ func TestShortcutSeekStartPlayers(t *testing.T) {
 	a.keys = defaultBindings
 	a.bili.top().kind = biliPageLive
 	a.tv.top().kind, a.tv.player.live = tvPageLive, true
-	plugin.player.stream.IsLive = true
-	for _, mode := range []appMode{modeBili, modeTVBox, dp, modeLive} {
+	for _, mode := range []appMode{modeBili, modeTVBox, modeLive} {
 		a.mode, a.indicator = mode, indicator{}
 		if video[mode] != nil {
 			video[mode].setPos(mid)
@@ -676,14 +672,6 @@ func TestBoostBadgeAcrossLongVideoStages(t *testing.T) {
 				tp := &tvPlayer{pl: players{vp: vp}}
 				a.mode, a.tv = modeTVBox, &tvApp{player: tp}
 				return func(c *ui.Context) { a.tvStage(c, a.tv, tp) }
-			},
-		},
-		{
-			name: "Plugin",
-			stage: func(a *app, vp *fakeHGVideoPlayer) func(*ui.Context) {
-				pl := &pluginPlayer{pl: players{vp: vp}}
-				pa := &pluginApp{id: "test", player: pl}
-				return func(c *ui.Context) { a.pluginStage(c, pa, pl, false) }
 			},
 		},
 	}

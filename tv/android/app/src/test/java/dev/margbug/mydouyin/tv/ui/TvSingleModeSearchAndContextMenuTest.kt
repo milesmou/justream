@@ -231,24 +231,9 @@ class TvSingleModeSearchAndContextMenuTest {
     }
 
     @Test
-    fun modeSupportsSearchHonorsBuiltinAndPluginCapabilities() {
-        assertTrue(modeSupportsSearch(Mode.DOUYIN))
-        assertTrue(modeSupportsSearch(Mode.HONGGUO))
-        assertTrue(modeSupportsSearch(Mode.BILI))
-        val searchablePlugin = Mode.of("custom_vod")
-        assertTrue(
-            modeSupportsSearch(
-                searchablePlugin,
-                ModeInfo(searchablePlugin, label = "自定义片源", capabilities = listOf("home", "search"), isPlugin = true),
-            ),
-        )
-        val nonSearchPlugin = Mode.of("home_only")
-        assertFalse(
-            modeSupportsSearch(
-                nonSearchPlugin,
-                ModeInfo(nonSearchPlugin, label = "仅推荐", capabilities = listOf("home"), isPlugin = true),
-            ),
-        )
+    fun modeSupportsSearchCoversFixedChannelsOnly() {
+        Mode.entries.forEach { mode -> assertTrue(mode.toString(), modeSupportsSearch(mode)) }
+        assertFalse(modeSupportsSearch(Mode.of("custom_vod")))
     }
 
     @Test

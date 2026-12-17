@@ -220,7 +220,6 @@ private fun PhoneBrowseHeader(vm: AppViewModel, modifier: Modifier = Modifier) {
     val info = vm.modeInfo()
     val accent = LocalAccent.current
     val channels = vm.channels.valueOrNull.orEmpty()
-    val apiBaseUrl = vm.client?.endpoint?.apiBaseUrl
 
     Column(
         modifier = modifier
@@ -238,7 +237,6 @@ private fun PhoneBrowseHeader(vm: AppViewModel, modifier: Modifier = Modifier) {
             PhoneModePill(
                 mode = vm.mode,
                 label = info.label,
-                apiBaseUrl = apiBaseUrl,
                 info = info,
                 accent = accent,
                 onClick = { vm.intent(UiIntent.OpenModePicker) },
@@ -342,7 +340,7 @@ private fun PhoneBrowseHeader(vm: AppViewModel, modifier: Modifier = Modifier) {
                     icon = PhoneIcons.Search,
                     contentDescription = "搜索",
                     onClick = {
-                        if (modeSupportsSearch(vm.mode, info)) vm.openModeSearch() else vm.openGlobalSearch()
+                        if (modeSupportsSearch(vm.mode)) vm.openModeSearch() else vm.openGlobalSearch()
                     },
                     size = 34.dp,
                     iconSize = 16.dp,
@@ -366,7 +364,6 @@ private fun PhoneBrowseHeader(vm: AppViewModel, modifier: Modifier = Modifier) {
 internal fun PhoneModePill(
     mode: Mode,
     label: String,
-    apiBaseUrl: String?,
     info: ModeInfo,
     accent: Color,
     onClick: () -> Unit,
@@ -388,7 +385,6 @@ internal fun PhoneModePill(
         ModeIcon(
             mode = mode,
             info = info,
-            apiBaseUrl = apiBaseUrl,
             modifier = Modifier
                 .size(22.dp)
                 .clip(RoundedCornerShape(6.dp)),

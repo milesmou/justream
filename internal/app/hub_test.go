@@ -41,7 +41,6 @@ func newHubApp(t *testing.T) *app {
 	a.newFQService = newOfflineFQService
 	a.newXMService = func(xm.Config) xm.Service { return newFakeXMService() }
 	a.newLiveService = func(livehub.Config, *livehub.Hub) liveService { return newStubLiveBackend() }
-	registerFakeDPPlugin(a)
 	return a
 }
 

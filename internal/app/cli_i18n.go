@@ -9,4 +9,7 @@ func init() {
 	enText["%s 需要指定集数（如 --ep 3）"] = "%s requires an episode number (e.g. --ep 3)"
 	enText["--ep 需要配合剧名关键词使用"] = "--ep requires a drama search query"
 	enText["集数必须为正整数: %q"] = "episode number must be a positive integer: %q"
+	enText["--mode 需要指定频道名称"] = "--mode requires a channel name"
+	enText["-m 需要指定频道名称"] = "-m requires a channel name"
+	enText["未知频道: %s"] = "unknown channel: %s"
 }

@@ -92,8 +92,7 @@ internal fun cardSupportsDetailMenu(card: MediaCard): Boolean =
             card.source == Mode.TVBOX ||
             card.source == Mode.RENREN ||
             card.source == Mode.FANQIE ||
-            card.source == Mode.XIMALAYA ||
-            card.source == Mode.DONGPIAN
+            card.source == Mode.XIMALAYA
         )
 
 internal fun cardSupportsCreatorMenu(card: MediaCard): Boolean =
@@ -135,8 +134,8 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
     }
 
     val modeInfo = vm.modeInfo()
-    val searchable = modeSupportsSearch(vm.mode, modeInfo)
-    val siblings = ModeGroup.of(vm.mode, vm.modes).siblingsOf(vm.mode, vm.hiddenModes, vm.modes)
+    val searchable = modeSupportsSearch(vm.mode)
+    val siblings = ModeGroup.of(vm.mode).siblingsOf(vm.mode, vm.hiddenModes)
 
     if (returnTo == RemoteState.BrowseRail) {
         val subtitle = when (vm.page) {

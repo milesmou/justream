@@ -1094,7 +1094,6 @@ type pcTouchedModes struct {
 	xm      bool
 	live    bool
 	tv      bool
-	plugins bool
 }
 
 func classifyPCTouchedPath(rel string, tm *pcTouchedModes) {
@@ -1111,10 +1110,8 @@ func classifyPCTouchedPath(rel string, tm *pcTouchedModes) {
 		tm.live = true
 	case strings.HasPrefix(rel, "Douyin/tvbox/"):
 		tm.tv = true
-	case strings.HasPrefix(rel, "Douyin/plugins/"):
-		tm.plugins = true
-	case strings.HasPrefix(rel, "Douyin/") && (strings.HasSuffix(rel, "-session.json") || strings.HasSuffix(rel, "-history.json")):
-		tm.plugins = true
+	case rel == "Douyin/dongpian-session.json":
+		tm.tv = true
 	}
 }
 
@@ -1160,15 +1157,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 	}
 	if touched.tv && a.tv != nil {
 		a.tvClose()
-	}
-	if touched.plugins && a.plugins != nil {
-		for id, p := range a.plugins {
-			a.pluginSuspend(id)
-			if p != nil && p.hist != nil {
-				_ = p.hist.Flush()
-			}
-		}
-		a.plugins = nil
 	}
 
 	// Clean stale managed files removed when switching companions.
@@ -1280,9 +1268,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 		setTTS = st
 	}
 
-	if touched.plugins && a.pluginReg != nil {
-		_ = a.pluginReg.Reload()
-	}
 	if touched.tv && (tvWasOpen || a.mode == modeTVBox) {
 		a.ensureTV()
 	}

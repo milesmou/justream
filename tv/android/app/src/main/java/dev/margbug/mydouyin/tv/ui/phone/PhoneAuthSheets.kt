@@ -103,7 +103,7 @@ internal enum class LoginMethod(val label: String, val hint: String) {
 }
 
 internal fun loginMethodsFor(mode: Mode, info: ModeInfo, status: AuthModeStatus?): List<LoginMethod> = buildList {
-    if (status?.canQr ?: modeSupportsQrLogin(mode, info)) add(LoginMethod.QR)
+    if (status?.canQr ?: modeSupportsQrLogin(mode)) add(LoginMethod.QR)
     if (WebLoginSite.forMode(mode) != null) add(LoginMethod.WEB)
     if (status?.canImport == true) add(LoginMethod.COOKIE)
     add(LoginMethod.COMPANION)
@@ -182,7 +182,7 @@ private fun LoginMethodsContent(vm: AppViewModel, mode: Mode, close: (then: () -
     var pasting by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeIcon(mode, info, vm.client?.endpoint?.apiBaseUrl, Modifier.size(36.dp))
+            ModeIcon(mode, info, Modifier.size(36.dp))
             Column(Modifier.weight(1f)) {
                 PhoneText(info.label, style = PhoneTypography.sheetTitle, maxLines = 1)
                 PhoneText(

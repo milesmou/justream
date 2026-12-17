@@ -84,7 +84,7 @@ internal enum class OverviewKind { BILI, CINEMA, LIVE, GENERIC }
 internal fun overviewKindFor(s: PlaySession): OverviewKind = when {
     s.isLive -> OverviewKind.LIVE
     s.source == Mode.BILI -> OverviewKind.BILI
-    s.source == Mode.RENREN || s.source == Mode.DONGPIAN || s.source == Mode.TVBOX -> OverviewKind.CINEMA
+    s.source == Mode.RENREN || s.source == Mode.TVBOX -> OverviewKind.CINEMA
     else -> OverviewKind.GENERIC
 }
 

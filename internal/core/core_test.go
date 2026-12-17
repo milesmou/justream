@@ -526,7 +526,7 @@ func BenchmarkMergedHistory(b *testing.B) {
 	base := time.Now()
 	items := make([]hub.Item, total)
 	for i := range items {
-		src := hubSource(modes[i%len(modes)])
+		src := hubSource(AllModes[i%len(AllModes)])
 		if i%4 == 0 {
 			src = hub.Source("fanqie")
 		}

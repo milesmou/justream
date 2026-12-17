@@ -681,7 +681,7 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 		"Content-Type":  "application/json",
 	}
 
-	// Verify GET /admin/api/accounts lists all 8 built-in platforms + builtin CapCookieAuth dongpian initially logged out.
+	// Verify GET /admin/api/accounts lists the eight fixed platforms.
 	resp, raw := doAdminReq(t, nil, http.MethodGet, srv.AdminURL()+"/admin/api/accounts", authHdr, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET accounts status=%d body=%s", resp.StatusCode, raw)
@@ -689,7 +689,7 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 	var listResp struct {
 		Accounts []AccountView `json:"accounts"`
 	}
-	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 9 {
+	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 8 {
 		t.Fatalf("accounts count = %d, err=%v", len(listResp.Accounts), err)
 	}
 

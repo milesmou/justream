@@ -74,7 +74,7 @@ private val RowPivot = PivotSpec(0.2f)
 @Composable
 fun ChannelPane(vm: AppViewModel, tab: ChannelTab) {
     val info = vm.modeInfo()
-    val searchable = modeSupportsSearch(vm.mode, info)
+    val searchable = modeSupportsSearch(vm.mode)
     Column(Modifier.fillMaxSize()) {
         if (searchable && !LocalCompactTouch.current) {
             ModeSearchBar(vm, info, tab)
@@ -218,7 +218,7 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage, state: Fe
         if (isTv && horizontal) {
             HeroHeader(
                 card = vm.hero ?: page.hero ?: shelves.firstNotNullOfOrNull { it.items.firstOrNull() },
-                compact = modeSupportsSearch(vm.mode, vm.modeInfo()),
+                compact = modeSupportsSearch(vm.mode),
             )
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides ColumnPivot) {

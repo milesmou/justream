@@ -730,7 +730,7 @@ func TestTVBoxLiveCustomUserAgent(t *testing.T) {
 }
 
 func TestTVBoxCollectionFallbackKeepsEpisode(t *testing.T) {
-	// No plugin backend: the first route fails, and the short CMS lacks episode 2.
+	// No built-in backend: the first route fails, and the short CMS lacks episode 2.
 	m := tvboxMode{svc: tvbox.New(tvbox.Config{})}
 	dp := tvbox.BuiltinDongpianSite()
 	cms := tvbox.Site{Key: "ffzy", Type: tvbox.SiteCMSJSON, Headers: map[string]string{"Referer": "https://example.org/"}}

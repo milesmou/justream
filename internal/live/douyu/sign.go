@@ -3,8 +3,6 @@ package douyu
 import (
 	"container/list"
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,24 +10,16 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/MoeForge/moejs"
 )
 
 const (
 	signCacheTTL        = 20 * time.Minute
 	maxSignCacheEntries = 32
-	signEvalTimeout     = 500 * time.Millisecond
-)
-
-var lookupSignFnScript, _ = moejs.CompileScript(
-	"douyu_lookup_ub98484234",
-	`typeof ub98484234 === "function" ? ub98484234 : undefined`,
 )
 
 type signCacheEntry struct {
 	rid       string
-	program   *moejs.Script
+	signer    *nativeSigner
 	expiresAt time.Time
 }
 
@@ -46,7 +36,7 @@ func newSignerCache() *signerCache {
 	}
 }
 
-func (s *signerCache) get(rid string, now time.Time) (*moejs.Script, bool) {
+func (s *signerCache) get(rid string, now time.Time) (*nativeSigner, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -61,17 +51,17 @@ func (s *signerCache) get(rid string, now time.Time) (*moejs.Script, bool) {
 		return nil, false
 	}
 	s.order.MoveToFront(elem)
-	return entry.program, true
+	return entry.signer, true
 }
 
-func (s *signerCache) put(rid string, prog *moejs.Script, now time.Time) {
+func (s *signerCache) put(rid string, signer *nativeSigner, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	exp := now.Add(signCacheTTL)
 	if elem, ok := s.items[rid]; ok {
 		entry := elem.Value.(*signCacheEntry)
-		entry.program = prog
+		entry.signer = signer
 		entry.expiresAt = exp
 		s.order.MoveToFront(elem)
 		return
@@ -98,7 +88,7 @@ func (s *signerCache) put(rid string, prog *moejs.Script, now time.Time) {
 
 	elem := s.order.PushFront(&signCacheEntry{
 		rid:       rid,
-		program:   prog,
+		signer:    signer,
 		expiresAt: exp,
 	})
 	s.items[rid] = elem
@@ -120,117 +110,22 @@ func (s *signerCache) len() int {
 	return s.order.Len()
 }
 
-func compileSignProgram(realRID, jsCode string) (*moejs.Script, error) {
-	code := strings.TrimSpace(jsCode)
-	if code == "" {
-		return nil, errors.New("douyu: empty homeH5Enc script")
-	}
-	prog, err := moejs.CompileScript("homeH5Enc_"+realRID, code)
-	if err != nil {
-		return nil, fmt.Errorf("douyu: compile homeH5Enc for room %s: %w", realRID, err)
-	}
-	return prog, nil
-}
-
-func evalSignProgram(ctx context.Context, prog *moejs.Script, realRID, did string, ts int64) (string, error) {
-	if prog == nil {
-		return "", errors.New("douyu: nil sign program")
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if did == "" {
-		did = DefaultDID
-	}
-
-	rt := moejs.NewRuntime(moejs.Options{MemoryLimit: 8 << 20})
-	err := rt.SetGlobal("CryptoJS", map[string]any{
-		"MD5": moejs.NativeFunc(func(r *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			var input string
-			arg := moejs.Arg(args, 0)
-			if !arg.IsNullish() {
-				s, err := r.ToString(arg)
-				if err != nil {
-					return moejs.Undefined(), err
-				}
-				input = s.GoString()
-			}
-			sum := md5.Sum([]byte(input))
-			digest := hex.EncodeToString(sum[:])
-			return r.FromGo(map[string]any{
-				"toString": moejs.NativeFunc(func(*moejs.Realm, moejs.Value, []moejs.Value) (moejs.Value, error) {
-					return moejs.String(digest), nil
-				}),
-			})
-		}),
-	})
-	if err != nil {
-		return "", fmt.Errorf("douyu: install CryptoJS: %w", err)
-	}
-
-	timer := time.AfterFunc(signEvalTimeout, func() {
-		rt.Interrupt(errors.New("douyu sign eval timeout"))
-	})
-	defer timer.Stop()
-
-	stopCtx := context.AfterFunc(ctx, func() {
-		rt.Interrupt(context.Cause(ctx))
-	})
-	defer stopCtx()
-
-	if _, err := rt.RunScript(prog); err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
-		}
-		return "", fmt.Errorf("douyu: run homeH5Enc program: %w", err)
-	}
-
-	fn, err := rt.RunScript(lookupSignFnScript)
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
-		}
-		return "", fmt.Errorf("douyu: lookup ub98484234: %w", err)
-	}
-	if fn.IsNullish() {
-		return "", errors.New("douyu: ub98484234 function missing in homeH5Enc script")
-	}
-
-	val, err := rt.CallFunction(fn, moejs.Undefined(), moejs.String(realRID), moejs.String(did), moejs.Int(ts))
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
-		}
-		return "", fmt.Errorf("douyu: invoke ub98484234: %w", err)
-	}
-	if val.IsNullish() {
-		return "", errors.New("douyu: ub98484234 returned empty value")
-	}
-	strVal, err := rt.Realm().ToString(val)
-	if err != nil {
-		return "", fmt.Errorf("douyu: stringify ub98484234 output: %w", err)
-	}
-	out := strings.Clone(strings.TrimSpace(strVal.GoString()))
-	if out == "" || !strings.Contains(out, "sign=") {
-		return "", fmt.Errorf("douyu: invalid ub98484234 output %q", out)
-	}
-	return out, nil
-}
-
-// Sign compiles (or reuses a cached compiled program for) the room's homeH5Enc
-// ub98484234 cipher and evaluates v=...&did=...&tt=...&sign={32hex} in an
-// isolated pure-Go moejs runtime.
+// Sign parses (or reuses a cached native signer for) the room's homeH5Enc
+// response and computes v=...&did=...&tt=...&sign={32hex} in pure Go.
 func (c *Client) Sign(ctx context.Context, realRID, did string, ts int64) (string, error) {
 	query, _, err := c.signWithCache(ctx, realRID, did, ts, false)
 	return query, err
 }
 
-// InvalidateSignCache removes a room's compiled homeH5Enc program from the cache.
+// InvalidateSignCache removes a room's parsed homeH5Enc signer from the cache.
 func (c *Client) InvalidateSignCache(realRID string) {
 	c.signCache.delete(strings.TrimSpace(realRID))
 }
 
 func (c *Client) signWithCache(ctx context.Context, realRID, did string, ts int64, forceRefresh bool) (string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
 	realRID = strings.TrimSpace(realRID)
 	if realRID == "" {
 		return "", false, errors.New("douyu: empty real room id")
@@ -241,15 +136,11 @@ func (c *Client) signWithCache(ctx context.Context, realRID, did string, ts int6
 
 	now := c.now()
 	if !forceRefresh {
-		if prog, ok := c.signCache.get(realRID, now); ok {
-			out, err := evalSignProgram(ctx, prog, realRID, did, ts)
-			if err == nil {
-				return out, true, nil
-			}
-			if ctx.Err() != nil {
+		if signer, ok := c.signCache.get(realRID, now); ok {
+			if err := ctx.Err(); err != nil {
 				return "", true, err
 			}
-			c.signCache.delete(realRID)
+			return signer.sign(realRID, did, ts), true, nil
 		}
 	} else {
 		c.signCache.delete(realRID)
@@ -259,16 +150,18 @@ func (c *Client) signWithCache(ctx context.Context, realRID, did string, ts int6
 	if err != nil {
 		return "", false, err
 	}
-	prog, err := compileSignProgram(realRID, jsCode)
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	signer, err := parseNativeSigner(realRID, jsCode)
 	if err != nil {
 		return "", false, err
 	}
-	out, err := evalSignProgram(ctx, prog, realRID, did, ts)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	c.signCache.put(realRID, prog, c.now())
-	return out, false, nil
+	c.signCache.put(realRID, signer, c.now())
+	return signer.sign(realRID, did, ts), false, nil
 }
 
 func (c *Client) fetchHomeH5Enc(ctx context.Context, realRID string) (string, error) {

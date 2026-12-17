@@ -33,11 +33,11 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 ### 官方依赖与外部基础设施隔离
 
 - `go.mod` 使用官方仓库 `github.com/beilunyang/openhongguo`（`v0.4.1`）与 `github.com/egoist/mygo`（`v0.11.1`）。`internal/hg/hgsign` 的来源注释指向官方仓库。
-- 运行时不会隐式访问旧项目基础设施：红果 `DefaultPlaybackConfigURL` 置空并使用内置配置，可通过 `JUSTREAM_HG_PLAYBACK_CONFIG_URL` 与 `JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY` 启用自建签名配置；TVBox 引擎清单仅由显式 `JUSTREAM_TVBOX_ENGINE_MANIFEST_URL` 启用，设置页和伴侣管理页只保留本地 `.zip` 或自备 HTTP(S) 地址；插件市场没有默认远程索引，由用户自行添加来源；镜像与更新只走本项目 GitHub Releases。
+- 运行时不会隐式访问旧项目基础设施：红果 `DefaultPlaybackConfigURL` 置空并使用内置配置，可通过 `JUSTREAM_HG_PLAYBACK_CONFIG_URL` 与 `JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY` 启用自建签名配置；TVBox 引擎清单仅由显式 `JUSTREAM_TVBOX_ENGINE_MANIFEST_URL` 启用，设置页和伴侣管理页只保留本地 `.zip` 或自备 HTTP(S) 地址；站点插件市场与通用 JS 运行时已移除，不再访问任何插件索引或插件更新源；镜像与更新只走本项目 GitHub Releases。
 - 发布脚本 `scripts/publish-release.sh`、`scripts/publish-site.sh`、`scripts/publish-hg-config.sh`、`scripts/publish-tvbox-engine.sh` 的 R2 与 Pages 配置必须显式传入，不带默认 bucket、项目名或域名；TVBox 引擎发布脚本使用公共工程 `qfw66/xiugou-tv` 作为引擎来源，默认 GitHub 仓库为本项目。
 - `docs/index.html` 重写为 JuStream 页面，只链接 `milesmou/JuStream` 与 Releases，保留明暗主题；旧 MyDouyin 截图、YouTube/TikTok 图标、旧 `sitemap.xml` 与硬编码 Pages 域名已删除，`docs/robots.txt` 不再声明旧站点。
 - 内置源远程覆盖使用 `JUSTREAM_CINEFLOW_SITES_URL`，JSON 最多 64 个源、64 KiB，成功后原子写入配置目录的 `builtin-cineflow.json`；拉取或校验失败时回退缓存，再回退嵌入列表。未设置环境变量时不发起远程请求。核对 `internal/tvbox/builtin_override.go` 与 `TestBuiltinCineFlowRemoteOverrideCachesAndFallsBack`。
-- 核对方法：`rg -n -i 'margbug01|imclawd|mydouyin\.pages|r2\.dev|workers\.dev' internal cmd scripts .github` 应无命中；对发布脚本运行 `bash -n` 与 `bash scripts/test-build-release.sh`；运行 `go test -short . ./internal/...`，并构建 Android 调试包确认 WebUI 与设置页没有在线安装入口。
+- 核对方法：`rg -n -i 'margbug01|imclawd|mydouyin\.pages|r2\.dev|workers\.dev' internal cmd scripts .github` 应无命中；对发布脚本运行 `bash -n` 与 `bash scripts/test-build-release.sh`；运行 `go test -short . ./internal/...`，并构建 Android 调试包确认 WebUI 与设置页没有插件市场或在线安装入口。
 
 ### 上游选择性同步
 
@@ -47,14 +47,14 @@ JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最�
 
 ### 内容模式和代理取舍
 
-共享核心插件市场在 `internal/core/plugin_market.go` 中使用空代理地址创建客户端。运行 `go test -short ./internal/core -run Market` 核对市场列表、安装接口及重装懂片帝后仍隐藏独立频道。
+JuStream 固定保留 8 个频道：红果、B 站、人人、MyTV/TVBox、抖音、番茄小说、聚合直播与喜马拉雅。桌面端、共享核心、伴侣服务与 Android TV 不再提供动态频道、站点插件市场、插件安装/卸载、远程插件图标、AI 找片或插件管理入口；旧配置与旧事件中的已下线频道只做最小解析，打开时拒绝并回退到首个可见频道。`internal/plugin/`、`internal/app/plugin_*.go`、`internal/core/mode_plugin.go`、`internal/core/plugin_market.go`、`internal/companiond/plugins.go`、`internal/tvbox/plugin_site.go` 以及 Android 的插件市场与 AI 搜索页面均已删除。通用 JS 运行时已随 `moejs`、`moego` 依赖一并移除，`go.mod`、`go.sum` 与 `NOTICE` 不再包含相关条目。
 
-Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频道（懂片帝已整合为 MyTV 全订阅通用内置站点），默认打开首个频道（红果）。Android 冷启动使用已配置的默认频道，已下线或隐藏的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/phone/PhoneSettingsScreen.kt`、`PhoneSettingsSubpages.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
+Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/phone/PhoneSettingsScreen.kt`、`PhoneSettingsSubpages.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
 
-海外网页代理随平台一起跳过。2026-12-17 已彻底移除 YouTube、TikTok 与 SABR 链路：`internal/yt`、`internal/tiktok`、`internal/media/sabr*.go` 及 Android 对应页面、图标均已删除；历史配置键（如 `tiktokRegion`）只在保存时清理，旧链接在打开时直接拒绝，YouTube/TikTok 仅作为退役来源出现在兼容校验中。搜索、快捷键、配置备份、插件 HTTP 请求和伴侣管理页都不再提供这些入口。
+海外网页代理随平台一起跳过。2026-12-17 已彻底移除 YouTube、TikTok 与 SABR 链路：`internal/yt`、`internal/tiktok`、`internal/media/sabr*.go` 及 Android 对应页面、图标均已删除；历史配置键（如 `tiktokRegion`）只在保存时清理，旧链接在打开时直接拒绝，YouTube/TikTok 仅作为退役来源出现在兼容校验中。搜索、快捷键、配置备份和伴侣管理页都不再提供这些入口。
 
 ### Windows 媒体回环代理绕过
 
@@ -74,15 +74,15 @@ Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频
 
 红果登录后，`internal/hg/playback_fallback.go` 仅向官方固定域名的内置播放路径附加当前会话，禁止携带凭据跟随重定向。自定义路径、其他域名和退出登录后的请求不带账号凭据。相邻集批量签名解析、线路恢复与匿名设备冷却重试继续遵守该边界。`internal/hg/errors.go` 将网关空响应提示为可重试的网络错误，保留日志编号和手动重置入口。运行 `go test -short ./internal/hg -run "PlaybackAccountSession|PlaybackGatewayError"` 核对。
 
-红果、B站、人人、TVBox 和插件播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。红果播放页和详情页的已看集与未看集样式一致，保留当前播放高亮、下载状态和续播记录。核对 `internal/app/hg_player.go` 和 `internal/app/hg_ui.go`，用 `TestHGPlayerSeasonPreview` 与 `TestHGEpisodeDrawerMarksPlayedThrough` 确认不显示已看标记但保留底层已看与续播记录。
+红果、B站、人人、TVBox 播放页隐藏左侧栏目且保持画面居中，返回列表恢复侧栏。红果选季每组最多 10 季，季按钮与集按钮一致。播放页选集抽屉采用固定格宽（`56×36`）、固定间距（`8px`）与固定左右边距（`13px`），5 列恰好填满 `340px` 抽屉（含 `2px` 边框），左右边距完全对称，分隔横线撑满内容区宽度。红果播放页和详情页的已看集与未看集样式一致，保留当前播放高亮、下载状态和续播记录。核对 `internal/app/hg_player.go` 和 `internal/app/hg_ui.go`，用 `TestHGPlayerSeasonPreview` 与 `TestHGEpisodeDrawerMarksPlayedThrough` 确认不显示已看标记但保留底层已看与续播记录。
 
-主要文件有 `internal/app/ui.go`、`internal/app/bili_ui.go`、`internal/app/hg_player.go`、`internal/app/hg_ui.go`、`internal/app/plugin_player.go`、`internal/app/tv_ui.go`、`internal/app/bili_watch_layout_test.go`、`internal/app/hg_player_test.go`。
+主要文件有 `internal/app/ui.go`、`internal/app/bili_ui.go`、`internal/app/hg_player.go`、`internal/app/hg_ui.go`、`internal/app/tv_ui.go`、`internal/app/bili_watch_layout_test.go`、`internal/app/hg_player_test.go`。
 
 ### 桌面端外部播放器
 
 桌面端已整体移除外部播放器接入，不再检测、调用或展示 PotPlayer、mpv、VLC、IINA 等程序，也不提供外部播放按钮、设置项、启动参数、默认外部打开、失败回退、状态字段、配置备份/同步字段或相关文案。媒体层保留 `ErrNeedsExternalPlayer` 作为内置播放器无法处理片源时的内部错误哨兵，只用于生成应用内提示，不再交给外部程序；内置播放所需的本机流转发继续保留。
 
-主要文件有 `internal/app/tv_player.go`、`internal/app/hg_player.go`、`internal/app/bili_player.go`、`internal/app/rr_player.go`、`internal/app/plugin_player.go`、`internal/app/settings.go`、`internal/app/settings_backup.go`、`internal/tvbox` 与 `internal/app/i18n_en_*.go`；原 `internal/app/ext_player*.go` 和 `internal/tvbox/extplayer*.go` 已删除。核对各播放栏、设置页和备份配置均无外部播放入口或字段，并运行 `go test -short ./internal/app ./internal/tvbox`。
+主要文件有 `internal/app/tv_player.go`、`internal/app/hg_player.go`、`internal/app/bili_player.go`、`internal/app/rr_player.go`、`internal/app/settings.go`、`internal/app/settings_backup.go`、`internal/tvbox` 与 `internal/app/i18n_en_*.go`；原 `internal/app/ext_player*.go`、`internal/tvbox/extplayer*.go` 和 `internal/app/plugin_player.go` 已删除。核对各播放栏、设置页和备份配置均无外部播放入口或字段，并运行 `go test -short ./internal/app ./internal/tvbox`。
 
 ### 桌面端分屏
 
@@ -92,7 +92,7 @@ Windows 与 Android TV 下线 YouTube、TikTok 并移除独立「懂片帝」频
 
 ### 桌面端 AI 字幕
 
-桌面端已整体移除 AI 实时字幕。红果、B 站直播、人人、MyTV、插件播放器和 MyLive 网格不再显示字幕能力中原本仅由 AI 提供的入口，普通字幕菜单继续保留；设置页移除 AI 字幕接口、本地模型、GPU 组件与自动启用配置，旧 `aiSub` / `aiSubAuto` 字段不再读取且会在下次保存时清理。原 `internal/aisub`、字幕音频提取/解码及模型安装代码已删除，代理中仅服务该功能的音频分流标头和行为也一并移除。
+桌面端已整体移除 AI 实时字幕。红果、B 站直播、人人、MyTV 和 MyLive 网格不再显示字幕能力中原本仅由 AI 提供的入口，普通字幕菜单继续保留；设置页移除 AI 字幕接口、本地模型、GPU 组件与自动启用配置，旧 `aiSub` / `aiSubAuto` 字段不再读取且会在下次保存时清理。原 `internal/aisub`、字幕音频提取/解码及模型安装代码已删除，代理中仅服务该功能的音频分流标头和行为也一并移除。
 
 保留的字幕能力包括 B 站 CC 字幕、MyTV 片源自带字幕和 MKV 内嵌字幕、本地视频同目录字幕、字幕大小以及下载时保存字幕；自动翻译随 AI 字幕链路一并移除。主要文件有 `internal/app/subtitles.go`、`internal/app/settings.go`、`internal/app/settings_backup.go`、各播放器实现和 `internal/app/i18n_en_*.go`；原 `internal/aisub/`、`internal/app/aisub*.go`、`internal/app/live_aisub.go` 与 `internal/media/subtitle_audio*.go` 已删除。核对各播放器菜单及设置页无 AI 字幕入口，确认 B 站 CC 字幕和 MyTV 内嵌/外挂字幕仍可选择并显示，再运行 `go test -short ./internal/app -run 'TestSettings|TestEnglishHasEveryString|TestShownTextGoesThroughTl'`。
 
@@ -118,7 +118,7 @@ MyTV 在 `internal/tvbox/merge.go` 将「第4季」与「第四季」归为同�
 
 综艺按期选播。`internal/tvbox/issues.go` 按期号、上下篇归组，日期可唯一对应期号时补齐缺失标记。桌面端 `internal/app/tv_issues.go` 和 Android TV `ui/IssuePicker.kt` 只显示每期一个入口，点击默认从本期首段正片开始。纯享按期展开，无法归期的片段放入「其他纯享」。连播和 Android TV 的 `ui/PlaybackQueue.kt` 预加载只沿正片顺序前进，末期或纯享播完停止。自动选源按优先级选可用线路，手动换源保留当前分段与进度。
 
-运行 `go test -short ./internal/tvbox ./internal/plugin ./internal/core ./internal/app -run 'Issue|Collection|TestMatchEpisode|TestTVMergedSearchAndSwitchAltSource|TestTVLongRouteMenuScroll'`。双端搜索「现在就出发 第四季」，确认只显示 10 个期数入口，第 1 期上、下依次连播至第 2 期上，检查第 10 期下正片在懂片帝、暴风、非凡之间切换时保持同一期，确认同日的纯享片段保留，次日加更和其他附加内容不显示。
+运行 `go test -short ./internal/tvbox ./internal/dongpian ./internal/core ./internal/app -run 'Issue|Collection|TestHMAC|TestCatalog|TestTVBoxBackend|TestMatchEpisode|TestTVMergedSearchAndSwitchAltSource|TestTVLongRouteMenuScroll'`。双端搜索「现在就出发 第四季」，确认只显示 10 个期数入口，第 1 期上、下依次连播至第 2 期上，检查第 10 期下正片在懂片帝、暴风、非凡之间切换时保持同一期，确认同日的纯享片段保留，次日加更和其他附加内容不显示。
 
 相同播放地址的线路合并，同名但地址不同的线路编号区分。自动选线并行探测多个候选，线路菜单集中于播放器控制栏。选线和加载视频分别呈现加载状态。
 
@@ -128,11 +128,11 @@ MyTV 在 `internal/tvbox/merge.go` 将「第4季」与「第四季」归为同�
 
 TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go` 恢复旧版已初始化但订阅为空的 CineFlow 配置。原选中项失效时优先选回已有的 CineFlow，保留有效的自选源。旧版无法区分主动删除与配置丢失，升级时可能恢复一次。新版通过 `builtinRemoved` 记录主动删除。运行 `go test -short ./internal/core -run CineFlow` 核对。
 
-懂片帝内置插件版本升至 `0.1.4`，并通过 `internal/tvbox/plugin_site.go` 与 `internal/plugin/tvbox_bridge.go` 以 `SitePlugin`（「内置」协议）作为全局内置站点注入到所有 MyTV 订阅（含无订阅状态）；同时 MyTV 首次启动默认启用内置 `CineFlow 内置源`（桌面端 `Store.EnsureDefaultBuiltinSubscription`，TV 端 `Store.EnsureTVBuiltinSubscription`）。桌面端和 Android TV 共用 Go 层的线路规则（`internal/plugin/dongpian_lines.go`）。`internal/plugin/runtime.go` 对内置和商店安装的懂片帝插件统一检查剧集线路、单条解析结果和最终播放地址。按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。桌面端关闭开关时清理当前菜单和线路缓存，保留正在播放的流。开启时水印线路不参加并行测速。
+懂片帝已改为纯 Go 原生 MyTV 内置站点，由 `internal/dongpian` 提供签名、会话、首页、分类、搜索、详情、选集与线路解析，再通过 `internal/tvbox/builtin_site.go` 的 `BuiltinSiteBackend` 与 `builtin://dongpian` 协议注入所有 MyTV 订阅（含无订阅状态，兼容旧 `plugin://dongpian` 配置）。同时 MyTV 首次启动默认启用内置 `CineFlow 内置源`（桌面端 `Store.EnsureDefaultBuiltinSubscription`，TV 端 `Store.EnsureTVBuiltinSubscription`）。桌面端和 Android TV 共用 Go 层的线路选择、剧集网格与综艺归并逻辑；`internal/dongpian/lines.go` 按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。关闭「允许含水印广告的源」时隐藏水印线路，开启时水印线路按最低优先级排在普通线路之后。
 
-核对时运行 `go test -short ./internal/tvbox ./internal/plugin ./internal/app -run 'TestDongpian|TestJuStreamPolicy'`。`internal/plugin/tvbox_bridge_test.go` 核对懂片帝站点在 MyTV 中的首页、分类、搜索、详情与播放桥接；`internal/plugin/dongpian_lines_test.go` 模拟安装忽略开关的高版本插件，检查自动选线、历史偏好、单线解析和仅剩广告源的情况。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
+核对时运行 `go test -short ./internal/dongpian ./internal/tvbox ./internal/core ./internal/app -run 'TestDongpian|TestHMAC|TestCatalog|TestTVBoxBackend|TestJuStreamPolicy'`。`internal/dongpian/client_test.go` 核对签名、会话、目录、播放与 TVBox 桥接；`internal/tvbox/episode_grid_test.go`、`collection_test.go` 与 `internal/app/tv_*_test.go` 核对线路合并、选集与切换。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
 
-主要文件有 `internal/app/plugin_line_probe.go`、`internal/app/plugin_player.go`、`internal/app/plugin_state.go`、`internal/app/settings.go`、`internal/plugin/builtin/dongpian/plugin.ts`、`internal/plugin/runtime.go`、`internal/plugin/registry.go`、`internal/core/settings.go`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/core/Models.kt`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/ui/Panes.kt`、`internal/plugin/dongpian_plugin_test.go`。
+主要文件有 `internal/dongpian/`、`internal/tvbox/builtin_site.go`、`internal/tvbox/merge.go`、`internal/tvbox/collection.go`、`internal/tvbox/episode_grid.go`、`internal/app/tv_player.go`、`internal/app/settings.go`、`internal/core/settings.go`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/core/Models.kt`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/ui/Panes.kt`。
 
 ## 红果与共享核心
 
@@ -220,7 +220,7 @@ Android TV 会清理旧伴侣同步遗留的本机回环家庭影视源 `http://
 
 ### 触控设备的搜索、续看和设置
 
-`ui/Panes.kt` 共用 TV 搜索结果、续看网格和设置分类。触控搜索通过 `ui/phone/PhoneSearchScreen.kt` 在宽屏左右分栏、窄屏上下排列，保留跨平台热搜和插件 AI 搜索。`PhoneLibraryScreen.kt` 在续看网格上方保留片库筛选、收藏、书架、影视源和离线下载。设置保留触屏方向和「更多设置」入口。用 `PhoneSearchAiTest`、`PhoneLibraryUiTest`、`PhoneRedesignUiTest` 和 `PhoneSettingsPickersTest` 核对。
+`ui/Panes.kt` 共用 TV 搜索结果、续看网格和设置分类。触控搜索通过 `ui/phone/PhoneSearchScreen.kt` 在宽屏左右分栏、窄屏上下排列，保留跨平台热搜，不再提供插件 AI 搜索模式。`PhoneLibraryScreen.kt` 在续看网格上方保留片库筛选、收藏、书架、影视源和离线下载。设置保留触屏方向和「更多设置」入口。用 `PhoneNavStackTest`、`PhoneLibraryUiTest`、`PhoneRedesignUiTest` 和 `PhoneSettingsPickersTest` 核对。
 
 `MainActivity.kt` 在触屏设备上把页面方向键和确认键交给 Compose，播放器继续接收快捷键。按方向键不再强制横屏或加入电视安全边距。用 `FocusStyleTest` 并在模拟器上交替输入方向键和触摸，检查侧栏位置及搜索输入光标。
 
@@ -269,7 +269,7 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/app/settings_backup.go` 经本地无代理的伴侣接口恢复 WebDAV 账号。运行 `go test -short ./internal/app -run "NowPlaying|WebDAV"` 核对媒体控制和账号恢复。
 
 - `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
-- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。同样处理 `danmaku_mode_771_test.go`、`reveal_on_switch_765_test.go`、`dy_hot_753_test.go`、`dy_clear_danmaku_902_test.go` 和 `dy_filter_test.go`，隐藏推荐后首个可见页为精选。`hg_discover_fill_test.go` 按本地按需加载行为先加载三个发现页签，再验证竞态刷新。`plugin_test.go` 检查懂片帝独立弹幕开关。`TvNavigationAndModalTest.kt` 通过焦点区分手动配对与 WebDAV 输入框。
+- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。同样处理 `danmaku_mode_771_test.go`、`reveal_on_switch_765_test.go`、`dy_hot_753_test.go`、`dy_clear_danmaku_902_test.go` 和 `dy_filter_test.go`，隐藏推荐后首个可见页为精选。`hg_discover_fill_test.go` 按本地按需加载行为先加载三个发现页签，再验证竞态刷新。`TvNavigationAndModalTest.kt` 通过焦点区分手动配对与 WebDAV 输入框。
 - `internal/app/mode_search_test.go` 按本地频道分组快捷键映射测试 `Cmd+2`（B 站）与 `Cmd+4`（抖音）。
 - `internal/app/dy_693_crop_test.go` 在缩放按钮点击后推进测试时钟清除底部居中 Toast，避免固定窄栏布局下遮挡「左」平移按钮。
 - `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试；`internal/core/mode_renren_test.go` 仅保留人人详情与评论回复测试；Android `ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示，`ui/DouyinPicksUiTest.kt` 在打开设置分类后先等待 Compose 完成重组，再核对精选栏目目录的按需加载。

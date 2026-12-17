@@ -12,7 +12,7 @@
 
 JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV 客户端。当前频道包括红果、哔哩哔哩、人人、MyTV/TVBox、抖音、番茄小说、聚合直播与喜马拉雅；客厅伴侣、账号与观看记录同步、弹幕、片源自带字幕和本机媒体播放均保留。
 
-桌面端不提供外部播放器、分屏、AI 字幕、在线字幕搜索或投屏。片源、播放参数和插件均可在不发布新版客户端的情况下更新，详见 [功能与架构记录](docs/local-changes.md)。
+桌面端不提供外部播放器、分屏、AI 字幕、在线字幕搜索、投屏或站点插件系统；固定保留红果、哔哩哔哩、人人、MyTV/TVBox、抖音、番茄小说、聚合直播与喜马拉雅 8 个频道，懂片帝作为 MyTV 原生 Go 内置站点提供。CineFlow 片源与播放参数可在不发布新版客户端的情况下更新，详见 [功能与架构记录](docs/local-changes.md)。
 
 ## 上游参考与选择性同步
 
@@ -28,7 +28,7 @@ JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV 
 - **CineFlow 内置源**：设置环境变量 `JUSTREAM_CINEFLOW_SITES_URL` 指向自建 JSON 列表即可替换程序内置源，格式为 `{"schemaVersion":1,"revision":1,"sites":[{"key":"ffzy","name":"非凡资源","api":"https://example.com/api"}]}`。远程列表最多 64 个源、64 KiB；拉取失败时回退本地缓存和内置列表，缓存文件为配置目录下的 `builtin-cineflow.json`。未设置环境变量时不访问远程地址。
 - **红果播放配置**：设置 `JUSTREAM_HG_PLAYBACK_CONFIG_URL` 可启用自建签名配置，公钥使用 `JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY`；未设置时只使用内置配置，已签名结果缓存在 `hg-playback-config.json`，网络失败不会覆盖有效缓存。
 - **TVBox 安卓源引擎**：默认不访问在线清单；仅在显式设置 `JUSTREAM_TVBOX_ENGINE_MANIFEST_URL` 时启用远程清单，设置页主要使用本地引擎包或自备下载地址。
-- **插件包**：在「设置 → 插件市场」添加自建市场源 JSON 后可远程安装和自动热更新插件，不需要重新发布客户端。
+- **懂片帝内置源**：懂片帝已改为 MyTV 的原生 Go 内置站点（`builtin://dongpian`，兼容旧配置 `plugin://dongpian`），不再占用独立频道，也不再依赖站点插件系统或通用 JS 运行时。
 
 命令行巡检内置源并生成 JSON/Markdown 报告：
 

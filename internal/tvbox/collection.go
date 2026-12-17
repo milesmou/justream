@@ -24,10 +24,10 @@ func (r PlayRoute) PlaybackSource(site Site) (Site, string) {
 }
 
 // Check only the selected episode, even when a season has hundreds of entries.
-// Plugin playback normally returns the menu itself. When playing a CMS link,
-// fetch the corresponding plugin menu once, without resolving any tickets.
+// Dongpian playback normally returns the menu itself. When playing a CMS link,
+// fetch the corresponding Dongpian menu once, without resolving any tickets.
 func CheckEpisodeMenu(ctx context.Context, svc Service, routes []PlayRoute, index int, res *PlayResult) {
-	if res == nil || res.PluginFlags != nil {
+	if res == nil || res.RouteFlags != nil {
 		return
 	}
 	reader, ok := svc.(episodeFlagReader)
@@ -42,7 +42,7 @@ func CheckEpisodeMenu(ctx context.Context, svc Service, routes []PlayRoute, inde
 		if IsBuiltinDongpianSite(site) {
 			child, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 			defer cancel()
-			res.PluginFlags = reader.EpisodeFlags(child, r.Episodes[index].URL)
+			res.RouteFlags = reader.EpisodeFlags(child, r.Episodes[index].URL)
 			return
 		}
 	}
@@ -56,7 +56,7 @@ func (r PlayRoute) ListedFor(index int, res *PlayResult) bool {
 		return false
 	}
 	site, flag := r.EpisodeSource(r.Origin.Site, index)
-	return !IsBuiltinDongpianSite(site) || res == nil || res.PluginFlags == nil || res.PluginFlags[flag]
+	return !IsBuiltinDongpianSite(site) || res == nil || res.RouteFlags == nil || res.RouteFlags[flag]
 }
 
 func providerKey(name string) string {
@@ -123,7 +123,7 @@ func RankRoutes(routes []PlayRoute) []PlayRoute {
 			if i, ok := seen[key]; ok {
 				old := list[i].route
 				if r.Unified && old.Unified && len(r.Episodes) == len(old.Episodes) {
-					if old.Origin.Site.Type == SitePlugin && o.Site.Type != SitePlugin {
+					if old.Origin.Site.Type == SiteBuiltin && o.Site.Type != SiteBuiltin {
 						old, r = r, old
 					}
 					for j, ep := range r.Episodes {
@@ -137,7 +137,7 @@ func RankRoutes(routes []PlayRoute) []PlayRoute {
 					list[i].route = old
 					continue
 				}
-				native := old.Origin.Site.Type == SitePlugin && o.Site.Type != SitePlugin
+				native := old.Origin.Site.Type == SiteBuiltin && o.Site.Type != SiteBuiltin
 				if len(r.Episodes) > len(old.Episodes) || (len(r.Episodes) == len(old.Episodes) && native) {
 					list[i] = candidate{supplementEpisodes(r, old), rank}
 				} else {
@@ -280,7 +280,7 @@ func MergedDetail(ctx context.Context, load detailLoader, sources []DetailSource
 					key = site.Key
 				}
 				r.Origin = &RouteOrigin{Site: site, Flag: r.Flag, Provider: key}
-				if site.Type != SitePlugin {
+				if site.Type != SiteBuiltin {
 					if len(d.Routes) > 1 && key == "" {
 						r.Flag = site.Name + " · " + r.Flag
 					} else {

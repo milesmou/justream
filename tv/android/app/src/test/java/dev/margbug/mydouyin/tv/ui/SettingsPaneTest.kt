@@ -94,31 +94,6 @@ class SettingsPaneTest {
     }
 
     @Test
-    fun dynamicPluginParticipatesInVisibilityDefaultModeAndAccountFiltering() {
-        val nova = Mode.of("novavod")
-        val novaWithAuth = ModeInfo(
-            id = nova,
-            name = "NovaVOD",
-            label = "新影视",
-            group = "vod_drama",
-            accentColor = "#8B5CF6",
-            isPlugin = true,
-            capabilities = listOf("home", "cookie_auth"),
-        )
-        val allInfos = Mode.entries.map { ModeInfo(it) } + novaWithAuth
-
-        assertTrue(nova in platformSettingsVisibility(emptySet(), allInfos).accountModes)
-        assertFalse(nova in platformSettingsVisibility(setOf(nova), allInfos).accountModes)
-
-        val novaNoAuth = novaWithAuth.copy(capabilities = listOf("home", "search"))
-        assertFalse(nova in platformSettingsVisibility(emptySet(), Mode.entries.map { ModeInfo(it) } + novaNoAuth).accountModes)
-
-        assertEquals(nova, startupMode(nova, allInfos))
-        assertEquals(Mode.TVBOX, startupMode(nova, allInfos, setOf(nova)))
-        assertEquals(nova, nextDefaultMode(Mode.DONGPIAN, emptySet(), allInfos))
-    }
-
-    @Test
     fun gridFeedAspectUsesLandscapeForDouyinPicksWithoutBreakingVerticalShortFeeds() {
         val picksTab = ChannelTab("picks", "精选", ChannelKind.GRID)
         val recommendTab = ChannelTab("recommend", "推荐", ChannelKind.SHORT_FEED)

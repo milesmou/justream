@@ -184,7 +184,7 @@ internal fun phoneBrowseSections(
             hero(4); resume(); shelves()
             grid(null, PhoneCardStyle.LANDSCAPE)
         }
-        Mode.RENREN, Mode.TVBOX, Mode.DONGPIAN -> {
+        Mode.RENREN, Mode.TVBOX -> {
             hero(4); resume()
             if (tab.id != "mine") top10(if (mode == Mode.RENREN) "Top 10 口碑热播" else "Top 10 热播片单", byScore = true)
             shelves()
@@ -256,7 +256,7 @@ internal fun PhoneBrowseScreen(
         onDispose { vm.immersiveBrowseChrome = false }
     }
     Column(Modifier.fillMaxSize()) {
-        if (rail && tab != null && modeSupportsSearch(vm.mode, vm.modeInfo())) {
+        if (rail && tab != null && modeSupportsSearch(vm.mode)) {
             ModeSearchBar(vm, vm.modeInfo(), tab)
         }
         val body: @Composable () -> Unit = {
@@ -583,7 +583,7 @@ internal fun phoneCardActionLabel(action: PhoneCardAction, card: MediaCard, coll
     PhoneCardAction.DETAIL -> "查看详情"
     PhoneCardAction.COLLECT -> when (card.source) {
         Mode.FANQIE -> if (collected) "移出书架" else "加入书架"
-        Mode.HONGGUO, Mode.RENREN, Mode.TVBOX, Mode.DONGPIAN -> if (collected) "取消追剧" else "加入追剧"
+        Mode.HONGGUO, Mode.RENREN, Mode.TVBOX -> if (collected) "取消追剧" else "加入追剧"
         else -> if (collected) "移出收藏" else "加入收藏"
     }
     PhoneCardAction.CREATOR -> if (card.author.isNotBlank()) "查看创作者 · ${card.author}" else "进入作者主页"

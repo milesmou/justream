@@ -5,9 +5,7 @@ package hub
 
 import (
 	"context"
-	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -24,73 +22,22 @@ const (
 	Fanqie   Source = "fanqie"
 	Live     Source = "live"
 	Ximalaya Source = "ximalaya"
-	Dongpian Source = "dongpian"
 )
 
-var builtinSources = []Source{Douyin, Hongguo, Bili, Renren, TVBox, Fanqie, Live, Ximalaya, Dongpian}
+var builtinSources = []Source{Douyin, Hongguo, Bili, Renren, TVBox, Fanqie, Live, Ximalaya}
 
 // retiredSources were removed from the app. Their rows stay in old logs as
 // plain JSON data so an upgrade never loses the file; opening the log drops
 // them before the next save and callers never offer them.
 var retiredSources = map[Source]bool{"youtube": true, "tiktok": true}
 
-var (
-	sourceMu       sync.RWMutex
-	dynamicSources []Source
-	dynamicLabels  = map[Source]string{}
-)
-
-// RegisterSource registers or updates a dynamic plugin source and its UI label.
-// It is idempotent: re-registering an existing source updates its label without
-// duplicating it in Sources().
-func RegisterSource(src Source, label string) {
-	src = Source(strings.TrimSpace(string(src)))
-	label = strings.TrimSpace(label)
-	if src == "" {
-		return
-	}
-	sourceMu.Lock()
-	defer sourceMu.Unlock()
-	if label != "" {
-		dynamicLabels[src] = label
-	}
-	if !slices.Contains(builtinSources, src) && !slices.Contains(dynamicSources, src) {
-		dynamicSources = append(dynamicSources, src)
-	}
-}
-
-// UnregisterSource removes a dynamically registered external plugin source.
-// Built-in sources remain in Sources() and revert to their built-in labels.
-func UnregisterSource(src Source) {
-	src = Source(strings.TrimSpace(string(src)))
-	if src == "" {
-		return
-	}
-	sourceMu.Lock()
-	defer sourceMu.Unlock()
-	delete(dynamicLabels, src)
-	dynamicSources = slices.DeleteFunc(dynamicSources, func(s Source) bool { return s == src })
-}
-
-// Sources is every mode the hub can list, in the order the UI shows them:
-// built-ins followed by dynamically registered plugin sources.
+// Sources is every fixed channel the hub can list, in UI order.
 func Sources() []Source {
-	sourceMu.RLock()
-	defer sourceMu.RUnlock()
-	out := make([]Source, 0, len(builtinSources)+len(dynamicSources))
-	out = append(out, builtinSources...)
-	out = append(out, dynamicSources...)
-	return out
+	return append([]Source(nil), builtinSources...)
 }
 
 // Label is the source's name in the app's chrome.
 func (s Source) Label() string {
-	sourceMu.RLock()
-	lbl := dynamicLabels[s]
-	sourceMu.RUnlock()
-	if lbl != "" {
-		return lbl
-	}
 	switch s {
 	case Douyin, "":
 		return "抖音"
@@ -108,8 +55,6 @@ func (s Source) Label() string {
 		return "直播"
 	case Ximalaya:
 		return "喜马拉雅"
-	case Dongpian:
-		return "懂片帝"
 	default:
 		return string(s)
 	}

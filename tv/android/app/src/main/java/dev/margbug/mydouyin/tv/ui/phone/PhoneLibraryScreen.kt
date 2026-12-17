@@ -328,7 +328,7 @@ private fun ModeShelfHeader(vm: AppViewModel, mode: Mode, title: String, count: 
     PhoneSectionHeader(
         "$title · $count",
         leading = {
-            ModeIcon(mode, vm.modeInfo(mode), vm.client?.endpoint?.apiBaseUrl, Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)))
+            ModeIcon(mode, vm.modeInfo(mode), Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)))
         },
     )
 }
@@ -339,7 +339,7 @@ private fun LibraryHintCard(vm: AppViewModel, mode: Mode?, message: String, logi
     val tokens = MyDouyinColors.current
     PhoneCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (mode != null) ModeIcon(mode, vm.modeInfo(mode), vm.client?.endpoint?.apiBaseUrl, Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)))
+            if (mode != null) ModeIcon(mode, vm.modeInfo(mode), Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)))
             PhoneText(message, Modifier.weight(1f), style = PhoneTypography.caption, color = tokens.textSecondary, maxLines = 3)
             if (mode != null) {
                 if (login) {
@@ -404,7 +404,6 @@ private fun LibraryHistoryRow(
 ) {
     val tokens = MyDouyinColors.current
     val modeInfo = vm.modeInfo(card.source)
-    val apiBaseUrl = vm.client?.endpoint?.apiBaseUrl
     val modeAccent = modeAccentFor(card.source, modeInfo, tokens.isDark)
     val progress = if (card.progressSec > 0 && card.durationSec > 0) {
         (card.progressSec.toFloat() / card.durationSec.toFloat()).coerceIn(0.02f, 1f)
@@ -464,7 +463,6 @@ private fun LibraryHistoryRow(
                     ModeIcon(
                         mode = card.source,
                         info = modeInfo,
-                        apiBaseUrl = apiBaseUrl,
                         modifier = Modifier
                             .size(12.dp)
                             .clip(RoundedCornerShape(3.dp)),

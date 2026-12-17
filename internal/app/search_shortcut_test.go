@@ -9,7 +9,7 @@ import (
 )
 
 func TestFocusSearchShortcut(t *testing.T) {
-	for _, mode := range []appMode{modeDouyin, modeHongguo, modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")} {
+	for _, mode := range []appMode{modeDouyin, modeHongguo, modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya} {
 		t.Run(mode.String(), func(t *testing.T) {
 			var a *app
 			var tt *ui.Tester
@@ -34,10 +34,6 @@ func TestFocusSearchShortcut(t *testing.T) {
 				a, tt = env.a, env.tt
 			case modeXimalaya:
 				a, tt, _, _ = newXMTestApp(t, nil)
-			default:
-				env := newPluginTestEnv(t)
-				a, tt = env.a, env.tt
-				t.Cleanup(a.pluginsClose)
 			}
 			if a.mode != mode {
 				a.switchMode(mode)
@@ -53,8 +49,6 @@ func TestFocusSearchShortcut(t *testing.T) {
 			case mode == modeLive:
 				a.ml.sidebarCollapsed = true
 				query = &a.ml.rawInput
-			case mode.isPlugin():
-				query = &a.activePlugin().searchQuery
 			}
 			*query = "旧关键词 abc"
 			tt.Frame()

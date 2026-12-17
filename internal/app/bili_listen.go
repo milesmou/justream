@@ -35,7 +35,7 @@ func (a *app) biliAudioOpener(live bool) func(context.Context, string, media.Str
 		if live {
 			opts.Client = bili.LiveAudioClient(opts.Client)
 		}
-		return openPluginAudioPlayers(ctx, source, live, opts)
+		return openSourceAudioPlayers(ctx, source, live, opts)
 	}
 }
 

@@ -828,12 +828,6 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 	// Close may flush local state. Do it before mutating any profile file.
 	c.profileMu.Lock()
 	defer func() {
-		if c.plugins != nil {
-			_ = c.plugins.Close()
-			_ = c.plugins.Reload()
-			c.syncPluginModes()
-			c.env.settings.updateAllModes(c.allModes())
-		}
 		c.profileMu.Unlock()
 	}()
 	c.resetModes()

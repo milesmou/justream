@@ -103,7 +103,6 @@ internal enum class SettingsSubpage(val title: String) {
     DANMAKU("弹幕与双语字幕"),
     PLATFORMS("平台显隐与分组"),
     ACCOUNTS("平台账号"),
-    PLUGINS("插件市场"),
 }
 
 // ------------------------------------------------------------------ option pickers
@@ -140,17 +139,18 @@ internal fun danmakuAreaLabel(area: Float): String =
     if (area >= 0.99f) "全屏" else "顶部 ${(area * 100f).roundToInt()}%"
 
 /** The default platform, moved to the first visible one when the saved default is hidden. */
-internal fun effectiveDefaultMode(s: TvSettings, hidden: Set<Mode>, modes: List<ModeInfo>): Mode =
-    if (s.defaultMode in hidden) ModeGroup.visibleModes(hidden, modes).firstOrNull() ?: s.defaultMode else s.defaultMode
+internal fun effectiveDefaultMode(s: TvSettings, hidden: Set<Mode>): Mode {
+    val visible = ModeGroup.visibleModes(hidden)
+    return s.defaultMode.takeIf { it in visible } ?: visible.firstOrNull() ?: s.defaultMode
+}
 
-/** iOS `ModeID.tagline`; plugins and unknown modes show their core name. */
+/** iOS `ModeID.tagline`; unknown modes show their core name. */
 internal fun modeTagline(mode: Mode, info: ModeInfo): String = when (mode) {
     Mode.DOUYIN -> "短视频、精选长视频与直播"
     Mode.HONGGUO -> "免登录看真人短剧与漫剧"
     Mode.BILI -> "App / 网页双推荐 · 分段弹幕"
     Mode.RENREN -> "美剧、韩剧、日剧、电影与动漫"
     Mode.TVBOX -> "订阅片源、影视与综艺"
-    Mode.DONGPIAN -> "插件运行时 · 秒开切线与全量弹幕"
     Mode.LIVE -> "虎牙、斗鱼、B 站、抖音与 Twitch"
     Mode.FANQIE -> "免登录直读免费章节与听书"
     Mode.XIMALAYA -> "有声书与播客 · 后台常驻续播"
@@ -162,11 +162,11 @@ internal fun defaultModePicker(vm: AppViewModel): SettingsPicker {
     return SettingsPicker(
         title = "默认启动平台",
         message = "选择打开 JuStream 时默认进入的内容平台",
-        options = ModeGroup.visibleModes(hidden, vm.modes).map { m ->
+        options = ModeGroup.visibleModes(hidden).map { m ->
             val info = vm.modeInfo(m)
             PickerOption(m.id, info.label, modeTagline(m, info))
         },
-        selected = effectiveDefaultMode(vm.settings, hidden, vm.modes).id,
+        selected = effectiveDefaultMode(vm.settings, hidden).id,
         onSelect = { id ->
             Mode.fromId(id)?.let { m ->
                 vm.updateSettings { it.copy(defaultMode = m) }
@@ -655,7 +655,6 @@ internal fun SettingsTextField(
 internal fun PhonePlatformManagementPage(vm: AppViewModel, onBack: () -> Unit) {
     val s = vm.settings
     val hidden = vm.hiddenModes
-    val apiBaseUrl = vm.client?.endpoint?.apiBaseUrl
     SubpageScaffold(SettingsSubpage.PLATFORMS.title, onBack) {
         item(key = "policy") {
             Column {
@@ -668,13 +667,13 @@ internal fun PhonePlatformManagementPage(vm: AppViewModel, onBack: () -> Unit) {
             }
         }
         ModeGroup.entries.forEach { group ->
-            val modes = group.modes(vm.modes).filter { it in Mode.available }
+            val modes = group.modes
             if (modes.isEmpty()) return@forEach
             item(key = "group-${group.groupId}") {
                 PhoneSectionGroup(title = group.title) {
                     modes.forEachIndexed { idx, m ->
                         if (idx > 0) PhoneHairlineDivider(Modifier.padding(start = 58.dp))
-                        PlatformToggleRow(m, vm.modeInfo(m), visible = m !in hidden, apiBaseUrl = apiBaseUrl) { vm.toggleModeVisibility(m) }
+                        PlatformToggleRow(m, vm.modeInfo(m), visible = m !in hidden) { vm.toggleModeVisibility(m) }
                     }
                 }
             }
@@ -683,7 +682,7 @@ internal fun PhonePlatformManagementPage(vm: AppViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun PlatformToggleRow(mode: Mode, info: ModeInfo, visible: Boolean, apiBaseUrl: String?, onToggle: () -> Unit) {
+private fun PlatformToggleRow(mode: Mode, info: ModeInfo, visible: Boolean, onToggle: () -> Unit) {
     val tokens = MyDouyinColors.current
     Row(
         Modifier
@@ -693,28 +692,13 @@ private fun PlatformToggleRow(mode: Mode, info: ModeInfo, visible: Boolean, apiB
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ModeIcon(mode, info, apiBaseUrl, Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, tokens.hairline, RoundedCornerShape(8.dp)))
+        ModeIcon(mode, info, Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, tokens.hairline, RoundedCornerShape(8.dp)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PhoneText(info.label, style = PhoneTypography.body.copy(fontWeight = FontWeight.Medium), maxLines = 1, color = if (visible) tokens.textPrimary else tokens.textSecondary)
-                when {
-                    info.isPlugin -> TagPill("插件", Color(0xFF8B5CF6))
-                }
-            }
+            PhoneText(info.label, style = PhoneTypography.body.copy(fontWeight = FontWeight.Medium), maxLines = 1, color = if (visible) tokens.textPrimary else tokens.textSecondary)
             PhoneText(modeTagline(mode, info), style = PhoneTypography.meta, color = tokens.textSecondary, maxLines = 2)
         }
         PhoneSwitch(checked = visible, onCheckedChange = { onToggle() })
     }
-}
-
-@Composable
-private fun TagPill(text: String, ink: Color) {
-    PhoneText(
-        text,
-        style = PhoneTypography.badge,
-        color = ink,
-        modifier = Modifier.clip(RoundedCornerShape(MyDouyinRadius.badge)).background(ink.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
 }
 
 // ------------------------------------------------------------------ 平台账号
@@ -723,7 +707,7 @@ private fun TagPill(text: String, ink: Color) {
 internal fun PhoneAccountsPage(vm: AppViewModel, onBack: () -> Unit, openPicker: (SettingsPicker) -> Unit) {
     val s = vm.settings
     val hidden = vm.hiddenModes
-    val vis = remember(hidden, vm.modes) { platformSettingsVisibility(hidden, vm.modes) }
+    val vis = remember(hidden) { platformSettingsVisibility(hidden) }
     fun set(transform: (TvSettings) -> TvSettings) = vm.updateSettings(transform)
     SubpageScaffold(SettingsSubpage.ACCOUNTS.title, onBack) {
         if (Mode.TVBOX !in hidden) {
@@ -854,7 +838,7 @@ private fun AccountStatusRow(vm: AppViewModel, m: Mode) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ModeIcon(m, info, vm.client?.endpoint?.apiBaseUrl, Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)))
+        ModeIcon(m, info, Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             PhoneText(info.label, style = PhoneTypography.body.copy(fontWeight = FontWeight.Medium), maxLines = 1)
             PhoneText(subtitle, style = PhoneTypography.meta, color = tokens.textSecondary, maxLines = 1)

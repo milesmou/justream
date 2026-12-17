@@ -10,14 +10,13 @@ const (
 	BuiltinDongpianKey = "dongpian"
 	// BuiltinDongpianName is the display name shown in MyTV site pickers and search hits.
 	BuiltinDongpianName = "懂片帝"
-	// BuiltinDongpianAPI is the virtual protocol URL for the built-in Dongpian plugin site.
-	BuiltinDongpianAPI = "plugin://dongpian"
+	// BuiltinDongpianAPI is the virtual protocol URL for the built-in Dongpian source.
+	BuiltinDongpianAPI       = "builtin://dongpian"
+	legacyBuiltinDongpianAPI = "plugin://dongpian"
 )
 
-// PluginSiteBackend serves SitePlugin virtual sites (such as the built-in
-// Dongpian source) without introducing a package dependency from internal/tvbox
-// on internal/plugin.
-type PluginSiteBackend interface {
+// BuiltinSiteBackend serves compiled-in virtual sites such as Dongpian.
+type BuiltinSiteBackend interface {
 	Home(ctx context.Context, site Site) (*HomeResult, error)
 	Category(ctx context.Context, site Site, tid string, page int, filters map[string]string) (*PageResult, error)
 	Search(ctx context.Context, site Site, keyword string, page int) (*PageResult, error)
@@ -30,7 +29,7 @@ func BuiltinDongpianSite() Site {
 	return Site{
 		Key:         BuiltinDongpianKey,
 		Name:        BuiltinDongpianName,
-		Type:        SitePlugin,
+		Type:        SiteBuiltin,
 		API:         BuiltinDongpianAPI,
 		Searchable:  1,
 		QuickSearch: 1,
@@ -39,10 +38,11 @@ func BuiltinDongpianSite() Site {
 	}
 }
 
-// IsBuiltinDongpianSite reports whether s refers to the built-in Dongpian plugin site.
+// IsBuiltinDongpianSite reports whether s refers to the built-in Dongpian source.
 func IsBuiltinDongpianSite(s Site) bool {
-	return s.Type == SitePlugin && (strings.EqualFold(strings.TrimSpace(s.Key), BuiltinDongpianKey) ||
-		strings.EqualFold(strings.TrimSpace(s.API), BuiltinDongpianAPI))
+	return s.Type == SiteBuiltin && (strings.EqualFold(strings.TrimSpace(s.Key), BuiltinDongpianKey) ||
+		strings.EqualFold(strings.TrimSpace(s.API), BuiltinDongpianAPI) ||
+		strings.EqualFold(strings.TrimSpace(s.API), legacyBuiltinDongpianAPI))
 }
 
 // EnsureBuiltinDongpianSite prepends BuiltinDongpianSite to cfg.Sites when not
@@ -76,16 +76,16 @@ func BuiltinDongpianOnlyConfig() *LoadedConfig {
 	}
 }
 
-// SetPluginBackend registers the backend that handles SitePlugin sites.
-func (c *Client) SetPluginBackend(b PluginSiteBackend) {
+// SetBuiltinBackend registers the backend that handles compiled-in sites.
+func (c *Client) SetBuiltinBackend(b BuiltinSiteBackend) {
 	c.mu.Lock()
-	c.plugin = b
+	c.builtin = b
 	c.mu.Unlock()
 }
 
-func (c *Client) pluginBackend() PluginSiteBackend {
+func (c *Client) builtinBackend() BuiltinSiteBackend {
 	c.mu.RLock()
-	b := c.plugin
+	b := c.builtin
 	c.mu.RUnlock()
 	return b
 }
@@ -95,13 +95,13 @@ type episodeFlagReader interface {
 }
 
 func (c *Client) EpisodeFlags(ctx context.Context, token string) map[string]bool {
-	if b, ok := c.pluginBackend().(episodeFlagReader); ok {
+	if b, ok := c.builtinBackend().(episodeFlagReader); ok {
 		return b.EpisodeFlags(ctx, token)
 	}
 	return nil
 }
 
-// HasPluginBackend reports whether a PluginSiteBackend has been registered.
-func (c *Client) HasPluginBackend() bool {
-	return c.pluginBackend() != nil
+// HasBuiltinBackend reports whether a BuiltinSiteBackend has been registered.
+func (c *Client) HasBuiltinBackend() bool {
+	return c.builtinBackend() != nil
 }

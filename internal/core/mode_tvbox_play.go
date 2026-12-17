@@ -326,7 +326,7 @@ func (t *tvboxMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest)
 		Actions: PlayActions{CanCollect: true, Collected: t.store.IsFavorite(site.Key, vodID)},
 	}
 	actualSite, _ := route.EpisodeSource(site, ei)
-	if actualSite.Type != tvbox.SitePlugin {
+	if actualSite.Type != tvbox.SiteBuiltin {
 		tvbox.CheckEpisodeMenu(ctx, t.svc, d.Routes, ei, res)
 	}
 	for i, r := range d.Routes {

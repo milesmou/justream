@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,7 +16,6 @@ import (
 
 	"douyin/internal/hg"
 	livepkg "douyin/internal/live"
-	"douyin/internal/plugin"
 )
 
 // cliKind discriminates what a parsed command line asks MyDouyin to do.
@@ -31,11 +28,6 @@ const (
 	cliKindMode
 	cliKindHubSearch
 	cliKindControl
-	cliKindPluginList
-	cliKindPluginMarket
-	cliKindPluginVerify
-	cliKindPluginInstall
-	cliKindPluginRemove
 )
 
 // cliControl identifies a background playback control command.
@@ -57,8 +49,6 @@ type CLICommand struct {
 	SearchOnly   bool // hg: -s / --search opens results without auto-playing
 	Episode      int  // hg: -e / --ep N (1-based); 0 uses history resume or episode 1
 	Control      cliControl
-	PluginTarget string // plugin verify [id-or-dir]
-	PluginProbe  bool   // plugin verify --probe / --network
 }
 
 // cliState holds per-app runtime state for CLI dispatch.
@@ -131,16 +121,8 @@ func CLIUsage() string {
   JuStream fq [关键词...]            切到番茄小说并搜索（支持别名 fanqie、/fq）
   JuStream live [关键词|直播间链接]   切到直播搜索或直开直播间（支持别名 mylive、/live）
   JuStream xm [关键词...]            切到喜马拉雅并搜索（支持别名 ximalaya、xmly、/xm）
-  JuStream dp [关键词...]            切到懂片帝并搜索（支持别名 dongpian、mydongpian、/dp）
-  JuStream --mode <模式|插件ID> [词]  按模式或插件 ID / 别名打开并搜索
+  JuStream --mode <频道> [词...]      按频道 ID / 别名打开并搜索
   JuStream search <关键词...>        打开引力场跨平台全局搜索（别名 hub）
-
-插件市场与管理:
-  JuStream plugin market             查看插件市场可用插件列表与安装状态
-  JuStream plugin list               列出当前已安装的插件
-  JuStream plugin install <ID|URL|目录> 从插件市场、远程直链/GitHub 或本地路径一键拉取安装
-  JuStream plugin remove <插件ID>     卸载已安装的插件
-  JuStream plugin verify [ID|目录]   校验插件清单、频道与生命周期（可选 --probe 探测首页）
 
 后台播放控制（不抢窗口焦点）:
   JuStream toggle                    播放 / 暂停切换
@@ -166,35 +148,11 @@ macOS 终端快捷方式（任选其一）:
   alias justream='/Applications/JuStream.app/Contents/MacOS/JuStream'`) + "\n"
 }
 
-func defaultCLIRegistry() *plugin.Registry {
-	if cfgDir, err := appUserConfigDir(); err == nil && strings.TrimSpace(cfgDir) != "" {
-		reg, err := plugin.NewRegistry(plugin.RegistryOptions{
-			PluginsDir: plugin.DefaultPluginsDir(cfgDir),
-			ProfileDir: filepath.Join(cfgDir, "Douyin"),
-		})
-		if err == nil {
-			for _, m := range reg.Manifests() {
-				internPluginManifest(m)
-			}
-			return reg
-		}
-	}
-	return defaultPluginReg
-}
-
-// RunCLI handles terminal-only subcommands (--help, --version, plugin list/verify)
-// and rejects invalid CLI invocations before the GUI or single-instance lock starts.
-// When handled is false, main should continue to app.Run().
+// RunCLI handles terminal-only subcommands and rejects invalid CLI invocations
+// before the GUI or single-instance lock starts. When handled is false, main
+// should continue to app.Run().
 func RunCLI(args []string, stdout, stderr io.Writer) (exitCode int, handled bool) {
-	return RunCLIWithRegistry(args, defaultCLIRegistry(), stdout, stderr)
-}
-
-// RunCLIWithRegistry runs terminal-only CLI commands against reg.
-func RunCLIWithRegistry(args []string, reg *plugin.Registry, stdout, stderr io.Writer) (exitCode int, handled bool) {
-	if reg == nil {
-		reg = defaultCLIRegistry()
-	}
-	cmd, err := ParseCLIWithRegistry(args, reg)
+	cmd, err := ParseCLI(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "JuStream: %v\n", err)
 		fmt.Fprintln(stderr, "运行 \"JuStream --help\" 查看可用命令")
@@ -207,220 +165,15 @@ func RunCLIWithRegistry(args []string, reg *plugin.Registry, stdout, stderr io.W
 	case cliKindVersion:
 		fmt.Fprintln(stdout, VersionString())
 		return 0, true
-	case cliKindPluginList:
-		return runCLIPluginList(reg, stdout), true
-	case cliKindPluginMarket:
-		return runCLIPluginMarket(reg, stdout), true
-	case cliKindPluginVerify:
-		return runCLIPluginVerify(reg, cmd.PluginTarget, cmd.PluginProbe, stdout, stderr), true
-	case cliKindPluginInstall:
-		return runCLIPluginInstall(reg, cmd.PluginTarget, stdout, stderr), true
-	case cliKindPluginRemove:
-		return runCLIPluginRemove(reg, cmd.PluginTarget, stdout, stderr), true
 	default:
 		return 0, false
 	}
-}
-
-func runCLIPluginList(reg *plugin.Registry, stdout io.Writer) int {
-	var manifests []plugin.Manifest
-	if reg != nil {
-		manifests = reg.Manifests()
-	}
-	if len(manifests) == 0 {
-		fmt.Fprintln(stdout, "未发现已注册插件")
-		return 0
-	}
-	for _, m := range manifests {
-		origin := "external"
-		if m.Builtin {
-			origin = "builtin"
-		}
-		caps := strings.Join(m.Capabilities, ",")
-		if caps == "" {
-			caps = "home,catalog,detail,search"
-		}
-		fmt.Fprintf(stdout, "%s\t%s\t%s\tgroup=%s\t%s\tcaps=%s\n",
-			m.ID, pluginDisplayTitle(m), pluginDisplayLabel(m), m.EffectiveGroup(), origin, caps)
-	}
-	return 0
-}
-
-func runCLIPluginMarket(reg *plugin.Registry, stdout io.Writer) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	items, _ := plugin.FetchMarket(ctx, plugin.NewMarketHTTPClient(""), nil)
-	for _, it := range items {
-		status := "available"
-		if reg != nil {
-			if _, ok := reg.Manifest(it.ID); ok {
-				status = "installed"
-			}
-		}
-		fmt.Fprintf(stdout, "%s\t%s\tv%s\t[%s]\t%s\n", it.ID, it.Label, it.Version, status, it.Description)
-	}
-	return 0
-}
-
-func runCLIPluginInstall(reg *plugin.Registry, target string, stdout, stderr io.Writer) int {
-	if reg == nil {
-		fmt.Fprintln(stderr, "JuStream plugin install: 插件注册表未初始化")
-		return 1
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	hc := plugin.NewMarketHTTPClient("")
-	trimmed := strings.TrimSpace(target)
-
-	var (
-		bundle plugin.Bundle
-		err    error
-	)
-	if strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") {
-		bundle, err = plugin.PullBundleFromURL(ctx, hc, trimmed)
-	} else if _, serr := os.Stat(trimmed); serr == nil {
-		bundle, err = plugin.BundleFromPath(trimmed)
-	} else {
-		items, _ := plugin.FetchMarket(ctx, hc, nil)
-		var matched *plugin.MarketItem
-		for i := range items {
-			if strings.EqualFold(items[i].ID, trimmed) || strings.EqualFold(items[i].Name, trimmed) || items[i].Label == trimmed {
-				matched = &items[i]
-				break
-			}
-		}
-		if matched == nil {
-			fmt.Fprintf(stderr, "JuStream plugin install: 未在插件市场或本地路径找到 %q\n", trimmed)
-			return 1
-		}
-		bundle, err = plugin.PullMarketItem(ctx, hc, *matched)
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "JuStream plugin install: 拉取插件 %q 失败: %v\n", target, err)
-		return 1
-	}
-	m, err := reg.Install(bundle)
-	if err != nil {
-		fmt.Fprintf(stderr, "JuStream plugin install: 安装失败: %v\n", err)
-		return 1
-	}
-	internPluginManifest(m)
-	fmt.Fprintf(stdout, "INSTALLED %s\t%s\t%s\n", m.ID, pluginDisplayTitle(m), pluginDisplayLabel(m))
-	return 0
-}
-
-func runCLIPluginRemove(reg *plugin.Registry, target string, stdout, stderr io.Writer) int {
-	if reg == nil {
-		fmt.Fprintln(stderr, "JuStream plugin remove: 插件注册表未初始化")
-		return 1
-	}
-	id := strings.TrimSpace(target)
-	if _, ok := reg.Manifest(id); !ok {
-		fmt.Fprintf(stderr, "JuStream plugin remove: 未找到已安装插件 %q\n", id)
-		return 1
-	}
-	if err := reg.Uninstall(id); err != nil {
-		fmt.Fprintf(stderr, "JuStream plugin remove: %v\n", err)
-		return 1
-	}
-	fmt.Fprintf(stdout, "REMOVED %s\n", id)
-	return 0
-}
-
-func runCLIPluginVerify(reg *plugin.Registry, target string, probe bool, stdout, stderr io.Writer) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	var instances []plugin.Instance
-	var closers []plugin.Instance
-	defer func() {
-		for _, c := range closers {
-			_ = c.Close()
-		}
-	}()
-
-	trimmed := strings.TrimSpace(target)
-	if trimmed == "" {
-		if reg == nil {
-			fmt.Fprintln(stderr, "JuStream plugin verify: 插件注册表未初始化")
-			return 1
-		}
-		for _, m := range reg.Manifests() {
-			inst, err := reg.Open(m.ID)
-			if err != nil {
-				fmt.Fprintf(stderr, "FAIL %s: %v\n", m.ID, err)
-				return 1
-			}
-			instances = append(instances, inst)
-		}
-	} else if info, err := os.Stat(trimmed); err == nil && info.IsDir() {
-		inst, lerr := plugin.LoadDir(trimmed, plugin.RuntimeConfig{})
-		if lerr != nil {
-			fmt.Fprintf(stderr, "JuStream plugin verify: 加载插件目录 %q 失败: %v\n", trimmed, lerr)
-			return 1
-		}
-		instances = append(instances, inst)
-		closers = append(closers, inst)
-	} else {
-		if reg == nil {
-			fmt.Fprintf(stderr, "JuStream plugin verify: 未找到插件 %q\n", trimmed)
-			return 1
-		}
-		m, ok := reg.FindByAlias(trimmed)
-		if !ok {
-			fmt.Fprintf(stderr, "JuStream plugin verify: 未找到插件或目录 %q\n", trimmed)
-			return 1
-		}
-		inst, oerr := reg.Open(m.ID)
-		if oerr != nil {
-			fmt.Fprintf(stderr, "JuStream plugin verify: 启动插件 %q 失败: %v\n", m.ID, oerr)
-			return 1
-		}
-		instances = append(instances, inst)
-	}
-
-	if len(instances) == 0 {
-		fmt.Fprintln(stderr, "JuStream plugin verify: 没有可校验的插件")
-		return 1
-	}
-
-	exitCode := 0
-	for _, inst := range instances {
-		rep := plugin.Verify(ctx, inst, probe)
-		status := "PASS"
-		if !rep.OK {
-			status = "FAIL"
-			exitCode = 1
-		}
-		fmt.Fprintf(stdout, "%s %s\n", status, rep.PluginID)
-		for _, st := range rep.Steps {
-			stepStatus := "OK"
-			if !st.OK {
-				stepStatus = "FAIL"
-			}
-			detail := st.Detail
-			if st.Error != "" {
-				if detail != "" {
-					detail += ": " + st.Error
-				} else {
-					detail = st.Error
-				}
-			}
-			fmt.Fprintf(stdout, "  [%s] %s (%dms) %s\n", stepStatus, st.Name, st.DurationMs, detail)
-		}
-	}
-	return exitCode
 }
 
 // ParseCLI parses os.Args[1:] into a validated CLICommand while quietly
 // dropping OS launcher noise (macOS -psn_*, -NS*, -Apple*, Go -test.*) and
 // internal update-relaunch flags (--resume=...).
 func ParseCLI(args []string) (CLICommand, error) {
-	return ParseCLIWithRegistry(args, defaultPluginReg)
-}
-
-// ParseCLIWithRegistry parses args resolving plugin IDs and aliases against reg.
-func ParseCLIWithRegistry(args []string, reg *plugin.Registry) (CLICommand, error) {
 	clean := filterSystemArgs(args)
 	if len(clean) == 0 {
 		return CLICommand{Kind: cliKindNone}, nil
@@ -434,40 +187,38 @@ func ParseCLIWithRegistry(args []string, reg *plugin.Registry) (CLICommand, erro
 		return CLICommand{Kind: cliKindHelp}, nil
 	case "-v", "--version", "version":
 		return CLICommand{Kind: cliKindVersion}, nil
-	case "plugin", "plugins":
-		return parseCLIPluginArgs(rest)
 	case "-m", "--mode":
 		if len(rest) == 0 || strings.TrimSpace(rest[0]) == "" {
-			return CLICommand{}, errors.New("--mode 需要指定模式或插件名称")
+			return CLICommand{}, errors.New("--mode 需要指定频道名称")
 		}
 		if rest[0] == "-h" || rest[0] == "--help" {
 			return CLICommand{Kind: cliKindHelp}, nil
 		}
-		mode, ok := parseCLIModeWithRegistry(strings.ToLower(strings.TrimSpace(rest[0])), reg)
+		mode, ok := parseCLIMode(strings.ToLower(strings.TrimSpace(rest[0])))
 		if !ok {
-			return CLICommand{}, fmt.Errorf("未知模式或插件: %s", rest[0])
+			return CLICommand{}, fmt.Errorf("未知频道: %s", rest[0])
 		}
 		return parseCLIModeArgs(mode, rest[1:])
 	}
 	if rawMode, ok := strings.CutPrefix(sub, "--mode="); ok {
 		rawMode = strings.TrimSpace(rawMode)
 		if rawMode == "" {
-			return CLICommand{}, errors.New("--mode 需要指定模式或插件名称")
+			return CLICommand{}, errors.New("--mode 需要指定频道名称")
 		}
-		mode, ok := parseCLIModeWithRegistry(strings.ToLower(rawMode), reg)
+		mode, ok := parseCLIMode(strings.ToLower(rawMode))
 		if !ok {
-			return CLICommand{}, fmt.Errorf("未知模式或插件: %s", rawMode)
+			return CLICommand{}, fmt.Errorf("未知频道: %s", rawMode)
 		}
 		return parseCLIModeArgs(mode, rest)
 	}
 	if rawMode, ok := strings.CutPrefix(sub, "-m="); ok {
 		rawMode = strings.TrimSpace(rawMode)
 		if rawMode == "" {
-			return CLICommand{}, errors.New("-m 需要指定模式或插件名称")
+			return CLICommand{}, errors.New("-m 需要指定频道名称")
 		}
-		mode, ok := parseCLIModeWithRegistry(strings.ToLower(rawMode), reg)
+		mode, ok := parseCLIMode(strings.ToLower(rawMode))
 		if !ok {
-			return CLICommand{}, fmt.Errorf("未知模式或插件: %s", rawMode)
+			return CLICommand{}, fmt.Errorf("未知频道: %s", rawMode)
 		}
 		return parseCLIModeArgs(mode, rest)
 	}
@@ -477,7 +228,7 @@ func ParseCLIWithRegistry(args []string, reg *plugin.Registry) (CLICommand, erro
 	if lower == "search" || lower == "/search" || lower == "hub" || lower == "/hub" {
 		return parseCLIHubSearchArgs(rest)
 	}
-	if mode, ok := parseCLIModeWithRegistry(lower, reg); ok {
+	if mode, ok := parseCLIMode(lower); ok {
 		return parseCLIModeArgs(mode, rest)
 	}
 
@@ -485,70 +236,6 @@ func ParseCLIWithRegistry(args []string, reg *plugin.Registry) (CLICommand, erro
 		return CLICommand{}, fmt.Errorf("未知选项: %s", sub)
 	}
 	return CLICommand{}, fmt.Errorf("未知命令: %s", sub)
-}
-
-func parseCLIPluginArgs(rest []string) (CLICommand, error) {
-	if len(rest) == 0 {
-		return CLICommand{Kind: cliKindPluginList}, nil
-	}
-	sub := strings.ToLower(strings.TrimSpace(rest[0]))
-	switch sub {
-	case "-h", "--help", "help":
-		return CLICommand{Kind: cliKindHelp}, nil
-	case "list", "ls":
-		for _, tok := range rest[1:] {
-			if tok == "-h" || tok == "--help" {
-				return CLICommand{Kind: cliKindHelp}, nil
-			}
-			return CLICommand{}, fmt.Errorf("plugin list 不接受额外参数: %s", tok)
-		}
-		return CLICommand{Kind: cliKindPluginList}, nil
-	case "verify", "check":
-		cmd := CLICommand{Kind: cliKindPluginVerify}
-		for _, tok := range rest[1:] {
-			switch tok {
-			case "-h", "--help":
-				return CLICommand{Kind: cliKindHelp}, nil
-			case "--probe", "--network":
-				cmd.PluginProbe = true
-			default:
-				if strings.HasPrefix(tok, "-") {
-					return CLICommand{}, fmt.Errorf("未知选项: %s", tok)
-				}
-				if cmd.PluginTarget != "" {
-					return CLICommand{}, fmt.Errorf("plugin verify 只接受单个插件 ID 或目录: %s", tok)
-				}
-				cmd.PluginTarget = tok
-			}
-		}
-		return cmd, nil
-	case "market", "store":
-		for _, tok := range rest[1:] {
-			if tok == "-h" || tok == "--help" {
-				return CLICommand{Kind: cliKindHelp}, nil
-			}
-			return CLICommand{}, fmt.Errorf("plugin market 不接受额外参数: %s", tok)
-		}
-		return CLICommand{Kind: cliKindPluginMarket}, nil
-	case "install", "add", "pull":
-		if len(rest[1:]) != 1 || strings.TrimSpace(rest[1]) == "" {
-			return CLICommand{}, errors.New("plugin install 需要指定插件 ID、远程 URL 或本地路径")
-		}
-		if rest[1] == "-h" || rest[1] == "--help" {
-			return CLICommand{Kind: cliKindHelp}, nil
-		}
-		return CLICommand{Kind: cliKindPluginInstall, PluginTarget: rest[1]}, nil
-	case "remove", "rm", "uninstall":
-		if len(rest[1:]) != 1 || strings.TrimSpace(rest[1]) == "" {
-			return CLICommand{}, errors.New("plugin remove 需要指定要卸载的插件 ID")
-		}
-		if rest[1] == "-h" || rest[1] == "--help" {
-			return CLICommand{Kind: cliKindHelp}, nil
-		}
-		return CLICommand{Kind: cliKindPluginRemove, PluginTarget: rest[1]}, nil
-	default:
-		return CLICommand{}, fmt.Errorf("未知 plugin 子命令: %s（支持 market、list、install、remove、verify）", rest[0])
-	}
 }
 
 func filterSystemArgs(args []string) []string {
@@ -577,10 +264,6 @@ func filterSystemArgs(args []string) []string {
 }
 
 func parseCLIMode(token string) (appMode, bool) {
-	return parseCLIModeWithRegistry(token, defaultPluginReg)
-}
-
-func parseCLIModeWithRegistry(token string, reg *plugin.Registry) (appMode, bool) {
 	key := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(token, "/")))
 	if key == "" {
 		return modeDouyin, false
@@ -602,19 +285,6 @@ func parseCLIModeWithRegistry(token string, reg *plugin.Registry) (appMode, bool
 		return modeLive, true
 	case "xm", "xmly", "ximalaya", "myximalaya", "喜马拉雅":
 		return modeXimalaya, true
-	}
-	if reg != nil {
-		if m, ok := reg.FindByAlias(key); ok {
-			internPluginManifest(m)
-			return pluginMode(m.ID), true
-		}
-		return modeDouyin, false
-	}
-	if defaultPluginReg != nil {
-		if m, ok := defaultPluginReg.FindByAlias(key); ok {
-			internPluginManifest(m)
-			return pluginMode(m.ID), true
-		}
 	}
 	return modeDouyin, false
 }
@@ -762,7 +432,7 @@ func parsePositiveEp(raw string) (int, error) {
 // applyLaunchCLI runs any CLI command passed to a cold-started instance after
 // WhenReady initializes the window and default mode.
 func (a *app) applyLaunchCLI(args []string) {
-	cmd, err := ParseCLIWithRegistry(args, a.ensurePluginRegistry())
+	cmd, err := ParseCLI(args)
 	if err != nil {
 		log.Printf("cli: ignore launch args %q: %v", args, err)
 		return
@@ -777,7 +447,7 @@ func (a *app) applyLaunchCLI(args []string) {
 // mygo's single-instance socket.
 func (a *app) handleSecondInstance(args []string) {
 	args = stripSecondInstanceProgramArg(args)
-	cmd, err := ParseCLIWithRegistry(args, a.ensurePluginRegistry())
+	cmd, err := ParseCLI(args)
 	if err != nil {
 		log.Printf("cli: ignore second-instance args %q: %v", args, err)
 		return
@@ -874,10 +544,6 @@ func (a *app) cliRunMode(cmd CLICommand) {
 	case modeXimalaya:
 		if cmd.Query != "" {
 			a.xmSearch(cmd.Query)
-		}
-	default:
-		if cmd.Mode.isPlugin() && cmd.Query != "" {
-			a.pluginSearch(a.resolvePluginID(cmd.Mode), cmd.Query)
 		}
 	}
 }
@@ -1010,8 +676,6 @@ func (a *app) cliStep(delta int) {
 		a.rrStepEpisode(delta)
 	case a.tvPlaying():
 		a.tvStepEpisode(delta)
-	case a.pluginPlaying():
-		a.pluginStepEpisode(delta)
 	case a.mode == modeLive && a.livePlaying():
 		a.liveStepPip(delta)
 	case a.mode == modeXimalaya && a.xmPlaying():

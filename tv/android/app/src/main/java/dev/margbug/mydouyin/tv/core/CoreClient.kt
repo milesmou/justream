@@ -187,18 +187,6 @@ class CoreClient(
         send<Unit>("DELETE", v1("search", "recent").addQueryParameter("q", query))
     }
 
-    /** Asks a plugin declaring `ai_search` in plain words; answers once the plugin has finished. */
-    suspend fun aiSearch(mode: Mode, prompt: String): AISearchResponse =
-        post(v1("modes", mode.id, "ai_search"), AISearchRequest(prompt))
-
-    // --- plugins ---
-
-    suspend fun pluginMarket(): List<PluginMarketItem> = get<PluginMarketResponse>(v1("plugins", "market")).plugins
-
-    /** Installs the market's plugin [id], or updates it when installed. */
-    suspend fun installPlugin(id: String) { post<Map<String, String>, Unit>(v1("plugins", "market", id, "install"), emptyMap()) }
-    suspend fun uninstallPlugin(id: String) { send<Unit>("DELETE", v1("plugins", id)) }
-
     // --- playback ---
 
     suspend fun play(request: PlayRequest, activeSession: String? = null): PlaySession {

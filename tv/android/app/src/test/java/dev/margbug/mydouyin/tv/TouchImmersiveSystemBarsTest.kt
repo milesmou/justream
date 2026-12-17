@@ -25,7 +25,7 @@ import org.junit.Test
 class TouchImmersiveSystemBarsTest {
 
     private val allPlayerStates: List<RemoteState> = buildList {
-        // Long video player (Bilibili video, TVBox, Renren, Dongpian, plugins) across every phase.
+        // Long video player (Bilibili video, TVBox, Renren) across every phase.
         listOf(
             LongPhase.Playing,
             LongPhase.SeekPreview(10, RemoteKey.RIGHT),

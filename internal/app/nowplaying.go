@@ -192,7 +192,7 @@ func (a *app) videoSession() (mediaSession, bool) {
 		return a.shortVideoSession()
 	}
 	shows := a.hgPlaying() || a.biliPlaying() || a.biliLivePlaying() || a.rrPlaying() ||
-		a.tvPlaying() || a.tvLivePlaying() || a.pluginPlaying() || a.mode == modeLive && a.livePlaying()
+		a.tvPlaying() || a.tvLivePlaying() || a.mode == modeLive && a.livePlaying()
 	if !shows {
 		return mediaSession{}, false
 	}

@@ -287,7 +287,7 @@ func (st *settingsStore) Patch(patch []byte) (old, cur Settings, err error) {
 		for _, m := range next.HiddenModes {
 			valid, ok := parseModeIn(string(m), all)
 			if !ok {
-				// A client that saves its whole settings may still hold a plugin
+				// A client that saves its whole settings may still hold a channel
 				// removed since; hiding what is gone changes nothing (#879).
 				continue
 			}

@@ -739,92 +739,12 @@ func TestXimalayaSourceAndMerge(t *testing.T) {
 	}
 }
 
-func TestDongpianSourceAndMerge(t *testing.T) {
-	srcs := Sources()
-	if !slices.Contains(srcs, Dongpian) {
-		t.Fatalf("Sources() missing Dongpian: %v", srcs)
+func TestSourcesAreFixedToEightChannels(t *testing.T) {
+	want := []Source{Douyin, Hongguo, Bili, Renren, TVBox, Fanqie, Live, Ximalaya}
+	if got := Sources(); !slices.Equal(got, want) {
+		t.Fatalf("Sources() = %v, want %v", got, want)
 	}
-	if got := Dongpian.Label(); got != "懂片帝" {
-		t.Fatalf("Dongpian.Label() = %q, want %q", got, "懂片帝")
-	}
-
-	older := Item{
-		Source:    Dongpian,
-		ID:        "av_Rc6xUdcbw0rx-EQBfp6FDpIgOdJrTqYt",
-		Episode:   1,
-		Title:     "凡人修仙传",
-		Author:    "伍镇焯",
-		Cover:     "https://gimg0.baidu.com/gimg/app=2001&src=img.baipiaozhe.com/fanren.jpg",
-		Duration:  24 * time.Minute,
-		Progress:  6 * time.Minute,
-		WatchedAt: at(3),
-	}
-	newer := Item{
-		Source:    Dongpian,
-		ID:        "av_Rc6xUdcbw0rx-EQBfp6FDpIgOdJrTqYt",
-		Episode:   2,
-		Duration:  25 * time.Minute,
-		Progress:  11 * time.Minute,
-		WatchedAt: at(8),
-	}
-	merged := Merge([]Item{older}, []Item{newer})
-	if len(merged) != 1 {
-		t.Fatalf("want 1 merged Dongpian item, got %d: %+v", len(merged), merged)
-	}
-	got := merged[0]
-	if got.Episode != 2 || got.Progress != 11*time.Minute {
-		t.Fatalf("episode progress not advanced: %+v", got)
-	}
-	if got.Title != "凡人修仙传" || got.Author != "伍镇焯" || !got.Unfinished() {
-		t.Fatalf("unexpected merged Dongpian item: %+v", got)
-	}
-}
-
-func TestDynamicPluginSourceRegistry(t *testing.T) {
-	const nova Source = "novavod"
-	t.Cleanup(func() { UnregisterSource(nova) })
-
-	UnregisterSource(nova)
-	baseCount := len(Sources())
-
-	RegisterSource(nova, "新影视")
-	srcs := Sources()
-	if len(srcs) != baseCount+1 || srcs[len(srcs)-1] != nova {
-		t.Fatalf("Sources() after RegisterSource = %v, want %q appended", srcs, nova)
-	}
-	if got := nova.Label(); got != "新影视" {
-		t.Fatalf("nova.Label() = %q, want %q", got, "新影视")
-	}
-
-	// Idempotent re-registration updates label without duplicating source.
-	RegisterSource(nova, "新影视 Pro")
-	RegisterSource(Dongpian, "懂片帝")
-	if got := len(Sources()); got != baseCount+1 {
-		t.Fatalf("Sources() len after idempotent RegisterSource = %d, want %d", got, baseCount+1)
-	}
-	if got := nova.Label(); got != "新影视 Pro" {
-		t.Fatalf("updated nova.Label() = %q, want %q", got, "新影视 Pro")
-	}
-
-	// Log Record, Merge, and Clear work seamlessly for dynamic plugin sources.
-	l, err := OpenLog("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	l.Record(Item{Source: nova, ID: "nv_1001", Episode: 3, Title: "星河长明", Duration: 40 * time.Minute, Progress: 12 * time.Minute, WatchedAt: at(5)})
-	if rec := l.Recent(0); len(rec) != 1 || rec[0].Source != nova || !rec[0].Unfinished() {
-		t.Fatalf("unexpected dynamic source recent items: %+v", rec)
-	}
-	l.Clear(nova)
-	if rec := l.Recent(0); len(rec) != 0 {
-		t.Fatalf("expected dynamic source cleared, got %+v", rec)
-	}
-
-	UnregisterSource(nova)
-	if slices.Contains(Sources(), nova) {
-		t.Fatalf("Sources() still contains unregistered %q: %v", nova, Sources())
-	}
-	if got := nova.Label(); got != "novavod" {
-		t.Fatalf("unregistered source fallback Label() = %q, want %q", got, "novavod")
+	if got := Source("dongpian").Label(); got != "dongpian" {
+		t.Fatalf("unknown source label = %q", got)
 	}
 }

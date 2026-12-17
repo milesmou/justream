@@ -34,7 +34,6 @@ import (
 	"douyin/internal/hub"
 	"douyin/internal/live/livehub"
 	"douyin/internal/media"
-	"douyin/internal/plugin"
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
 	"douyin/internal/xm"
@@ -470,7 +469,6 @@ type app struct {
 
 	speeds         [modeCount]float64 // each mode's own speed (#217); 0 plays at 1x
 	defaultSpeeds  [modeCount]float64 // per-mode global default speed (#576); 0 remembers last speed
-	pluginSpeeds   map[string]float64 // per-plugin speeds keyed by plugin ID
 	speedStep      float64            // 调速步进, one of speedSteps; 0 for the default
 	volumeStepPct  int                // 音量步进 in percent; 0 defaults to 10
 	keys           keyBindings        // every action's keys (shortcuts.go); zero for the defaults
@@ -705,7 +703,6 @@ type app struct {
 	settingsPage             settingsPage    // the page of it shown
 	settingsModeGroup        modeGroupID     // active group in 各模式专属
 	settingsCollapsedMode    [modeCount]bool // sibling mode cards collapsed in 各模式专属
-	settingsCollapsedPlugins map[string]bool // plugin cards collapsed in 各模式专属
 	settingsQuery            string          // live global search query in settings nav
 	settingsSearchBox        ui.Handle       // focus handle for global settings search input
 	settingsKeyQuery         string          // live search query on 快捷键
@@ -750,21 +747,6 @@ type app struct {
 	fq                  *fqApp
 	ml                  *liveApp
 	xm                  *xmApp
-	activePluginID      string
-	pluginReg           *plugin.Registry
-	plugins             map[string]*pluginApp
-	pluginLogos         map[string]cachedPluginLogo
-	pluginMarketURLs    []string
-	pluginAutoUpdate    bool
-	pluginMarketItems   []plugin.MarketItem
-	pluginMarketSeeded  bool
-	pluginMarketLoading bool
-	pluginMarketFilter  string
-	pluginMarketDraft   string
-	pluginMarketURLBox  ui.Handle
-	pluginURLPulling    bool
-	pluginInstalling    map[string]bool
-	pluginVerifying     map[string]bool
 	guestSigner         guestLiveSigner
 
 	subtitlesOff         bool
@@ -808,7 +790,6 @@ type app struct {
 	openLiveStream       func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
 	newXMService         func(xm.Config) xm.Service
 	openXMAudio          func(ctx context.Context, rawURL string, opts media.StreamOptions) (xmAudioPlayer, error)
-	openPluginStream     func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
 	fqFontSize           int    // default 18 (13..32)
 	fqLineHeightPct      int    // default 175 (130..240 -> 1.30..2.40)
 	fqPageWidth          int    // default 760 (520..1200)
@@ -2015,7 +1996,6 @@ func (a *app) setVolume(v float64, muted bool) {
 		vol, _ := a.sound(modeFanqie)
 		a.fq.tts.engine.SetVolume(vol)
 	}
-	a.pluginsApplyVolume()
 }
 
 // setLoudnessNorm turns 音量均衡 on or off for every stream, open or not.
@@ -2310,12 +2290,6 @@ func (a *app) setSpeed(m appMode, s float64) {
 	if int(m) >= 0 && int(m) < modeCount {
 		a.speeds[m] = cs
 	}
-	if m.isPlugin() {
-		if a.pluginSpeeds == nil {
-			a.pluginSpeeds = map[string]float64{}
-		}
-		a.pluginSpeeds[a.resolvePluginID(m)] = cs
-	}
 	a.speedDue = time.Time{}
 	a.applyRate()
 }
@@ -2370,12 +2344,6 @@ func (a *app) keySpeed(s float64) {
 	if int(a.mode) >= 0 && int(a.mode) < modeCount {
 		a.speeds[a.mode] = cs
 	}
-	if a.mode.isPlugin() {
-		if a.pluginSpeeds == nil {
-			a.pluginSpeeds = map[string]float64{}
-		}
-		a.pluginSpeeds[a.resolvePluginID(a.mode)] = cs
-	}
 	a.speedDue = a.clockNow().Add(speedSettle)
 }
 
@@ -2412,7 +2380,6 @@ func (a *app) applyRate() {
 	a.rrApplySpeed(a.rateOf(modeRenren))
 	a.tvApplySpeed(a.rateOf(modeTVBox))
 	a.xmApplySpeed(a.rateOf(modeXimalaya))
-	a.pluginsApplySpeed()
 }
 
 func (s *slot) pruneDanmaku(at, flightDur time.Duration) {
@@ -3433,10 +3400,6 @@ func (a *app) escape() {
 		a.xmEscape()
 		return
 	}
-	if a.mode.isPlugin() {
-		a.pluginEscape()
-		return
-	}
 	if a.barMoreOpen || a.dmSettingsOpen || a.subtitleOpen || a.qualityOpen || a.speedOpen || a.volumeOpen || a.chaptersOpen || a.scaleOpen || a.moreOpen || a.shareOpen {
 		a.barMoreOpen = false
 		a.dmSettingsOpen, a.subtitleOpen, a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen, a.moreOpen, a.shareOpen = false, false, false, false, false, false, false, false, false
@@ -3599,21 +3562,6 @@ func (a *app) setSkipAds(on bool) {
 // ads are exposed as fallback lines (default false).
 func (a *app) setAllowAdSources(on bool) {
 	a.allowAdSources = on
-	if a.pluginReg != nil {
-		a.pluginReg.SetAllowAdSources(on)
-	}
-	// A player opened before the change can switch directly from its cached
-	// menu without invoking the plugin again. Leave the current stream alone.
-	if p := a.plugins["dongpian"]; !on && p != nil && p.player != nil {
-		pl := p.player
-		pl.resolvedLines = nil
-		pl.stream.Lines = plugin.FilterDongpianLines(slices.Clone(pl.stream.Lines), false)
-		lines := plugin.FilterDongpianLines(pl.lines, false)
-		pl.lines = nil
-		if len(lines) > 0 {
-			pl.setLines(p, lines)
-		}
-	}
 }
 
 // pruneSkipped takes what the pages now skip out of the lists already loaded.
@@ -4970,11 +4918,6 @@ func (a *app) syncAwake() {
 		on, display = true, true
 	case a.mode == modeXimalaya && a.xmActivelyPlaying():
 		on, display = true, false
-	case a.pluginPlaying():
-		if p := a.activePlugin(); p != nil && p.player != nil {
-			vp := p.player.pl.vp
-			on, display = vp != nil && vp.Playing(), true
-		}
 	}
 	if (!on || !display) && (a.biliAnyWindowPlaying() || a.liveAnyWindowPlaying()) {
 		on, display = true, true
@@ -5258,9 +5201,6 @@ func (a *app) awayPlaybackActive() bool {
 		return a.rr.player != nil && !a.rr.player.paused && !a.rr.player.finished
 	case a.tvPlaying() || a.tvLivePlaying():
 		return a.tv.player != nil && !a.tv.player.paused && !a.tv.player.finished
-	case a.pluginPlaying():
-		p := a.activePlugin()
-		return p != nil && p.player != nil && !p.player.paused && !p.player.finished
 	case a.mode == modeXimalaya:
 		return a.xmPlaying()
 	}
@@ -5337,12 +5277,6 @@ func (a *app) followVideo() {
 	case a.tvPlaying():
 		if tp := a.tv.player; tp != nil && !tp.paused {
 			follow(tp.pl.vp)
-		}
-	case a.pluginPlaying():
-		if p := a.activePlugin(); p != nil && p.player != nil && !p.player.paused {
-			pl := p.player
-			follow(pl.pl.vp)
-			a.pluginTick(p, pl, pl.at(), pl.duration())
 		}
 	case a.mode == modeXimalaya && a.xmPlaying():
 		a.xmTick()
@@ -5892,7 +5826,6 @@ func (a *app) shutdownBeforeDestroy() {
 	a.fqClose()
 	a.liveClose()
 	a.xmClose()
-	a.pluginsClose()
 	a.stopCompanion()
 	if a.win != nil && shutdownPlayback != nil {
 		shutdownPlayback()
@@ -6125,12 +6058,7 @@ func Run() error {
 			a.ensureXM()
 			a.xmEnsureActiveLoaded()
 		default:
-			if a.mode.isPlugin() {
-				a.ensureActivePlugin()
-				a.pluginEnsureActiveLoaded()
-			} else {
-				a.startDouyinServices()
-			}
+			a.startDouyinServices()
 		}
 		a.syncDMWatch()
 		if launchNotice != "" {
@@ -6142,7 +6070,6 @@ func Run() error {
 		a.applyLaunchCLI(os.Args[1:])
 		cliQueue.attach(a)
 		a.watchUpdates()
-		a.watchPluginUpdates()
 		mygo.Theme.OnUpdated(func() { a.post(func() {}) })
 		if dir := os.Getenv("DY_SHOT"); dir != "" {
 			go a.selfCheck(dir)

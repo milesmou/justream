@@ -29,62 +29,206 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
-func buildRealisticObfuscatedEncJS(ver, salt string) string {
-	return fmt.Sprintf(`
-var vdwdae325w_64we = ["2","8","c","a","4","f","1","9","0","e","7","b","3","d","5","6"];
-(function(){
-	var _k = [0x12345678, 0x9abcdef0, 0x0fedcba9, 0x87654321];
-	this.__dy_perm = function(hex32) {
-		var w = [];
-		for (var i = 0; i < 4; i++) {
-			w[i] = (parseInt(hex32.substr(i * 8, 8), 16) ^ _k[i]) >>> 0;
-		}
-		var mixed = [
-			((w[2] << 5) | (w[2] >>> 27)) >>> 0,
-			(w[0] ^ w[3]) >>> 0,
-			((w[1] << 11) | (w[1] >>> 21)) >>> 0,
-			(w[3] + (w[0] & 0xffff)) >>> 0
-		];
-		var out = "";
-		for (var j = 0; j < 4; j++) {
-			var s = mixed[j].toString(16);
-			while (s.length < 8) { s = "0" + s; }
-			out += s;
-		}
-		return out;
-	};
-})();
-function ub98484234(p1, p2, p3) {
-	p1 = String(p1);
-	p2 = String(p2);
-	var v = %q;
-	var rb = CryptoJS.MD5(p1 + p2 + p3 + v).toString();
-	var step = __dy_perm(rb);
-	var sign = CryptoJS.MD5(step + %q + vdwdae325w_64we.join("")).toString();
-	return "v=" + v + "&did=" + p2 + "&tt=" + p3 + "&sign=" + sign;
+type testSignerOp struct {
+	index    int
+	kind     signerOpKind
+	keyIndex int
+	right    bool
 }
-`, ver, salt)
+
+func testSignerMaterial(version, salt string) ([4]uint32, []testSignerOp) {
+	digest := md5.Sum([]byte(version + "|" + salt))
+	var key [4]uint32
+	for i := range key {
+		key[i] = binary.LittleEndian.Uint32(digest[i*4 : i*4+4])
+	}
+	ops := make([]testSignerOp, 18)
+	kinds := []signerOpKind{signerAdd, signerSub, signerXor, signerRotate, signerRotate}
+	for i := range ops {
+		ops[i] = testSignerOp{
+			index:    int(digest[(i+1)%len(digest)]) % 4,
+			kind:     kinds[i%len(kinds)],
+			keyIndex: int(digest[(i+5)%len(digest)]) % 4,
+			right:    i >= 12,
+		}
+	}
+	return key, ops
+}
+
+func testSignerOps(key [4]uint32, specs []testSignerOp) []signerOp {
+	ops := make([]signerOp, len(specs))
+	for i, spec := range specs {
+		value := key[spec.keyIndex]
+		if spec.kind == signerRotate {
+			value %= 16
+		}
+		ops[i] = signerOp{index: spec.index, kind: spec.kind, value: value, right: spec.right}
+	}
+	return ops
+}
+
+func testOpsJS(name string, keyName string, specs []testSignerOp) string {
+	var b strings.Builder
+	for _, op := range specs {
+		switch op.kind {
+		case signerAdd, signerSub, signerXor:
+			operator := map[signerOpKind]string{signerAdd: "+=", signerSub: "-=", signerXor: "^="}[op.kind]
+			fmt.Fprintf(&b, "%s[%d]%s%s[%d];", name, op.index, operator, keyName, op.keyIndex)
+		case signerRotate:
+			if op.right {
+				fmt.Fprintf(&b, "%s[%d]=(%s[%d]>>>(%s[%d]%%16))|(%s[%d]<<(32-(%s[%d]%%16)));",
+					name, op.index, name, op.index, keyName, op.keyIndex, name, op.index, keyName, op.keyIndex)
+			} else {
+				fmt.Fprintf(&b, "%s[%d]=(%s[%d]<<(%s[%d]%%16))|(%s[%d]>>>(32-(%s[%d]%%16)));",
+					name, op.index, name, op.index, keyName, op.keyIndex, name, op.index, keyName, op.keyIndex)
+			}
+		}
+	}
+	return b.String()
+}
+
+func testInnerSignerJS(version string, key [4]uint32, specs []testSignerOp) string {
+	keyJS := fmt.Sprintf("[0x%08x,0x%08x,0x%08x,0x%08x]", key[0], key[1], key[2], key[3])
+	return `(function (xx0,xx1,xx2){var cb=xx0+xx1+xx2+"` + version +
+		`";var rb=CryptoJS.MD5(cb).toString();var re=[];for(var i=0;i<rb.length/8;i++)re[i]=(parseInt(rb.substr(i*8,2),16)&0xff)|((parseInt(rb.substr(i*8+2,2),16)<<8)&0xff00)|((parseInt(rb.substr(i*8+4,2),16)<<24)>>>8)|(parseInt(rb.substr(i*8+6,2),16)<<24);var k2=` +
+		keyJS + `;for(var I=0;I<2;I++){var v0=re[I*2],v1=re[I*2+1],sum=0,i=0;var delta=0x9e3779b9;for(i=0;i<32;i++){sum+=delta;v0+=((v1<<4)+k2[0])^(v1+sum)^((v1>>>5)+k2[1]);v1+=((v0<<4)+k2[2])^(v0+sum)^((v0>>>5)+k2[3]);}re[I*2]=v0;re[I*2+1]=v1;}` +
+		testOpsJS("re", "k2", specs) +
+		`{var hc='0123456789abcdef'.split('');for(var i=0;i<re.length;i++){var j=0,s='';for(;j<4;j++)s+=hc[(re[i]>>(j*8+4))&15]+hc[(re[i]>>(j*8))&15];re[i]=s;}re=re.join('');}var rt="v=` +
+		version + `"+"&did="+xx1+"&tt="+xx2+"&sign="+re;return rt;});;;;;`
+}
+
+func testEncodeOuterWords(inner []byte, key [4]uint32, pair [2]uint32, initialXor uint32, specs []testSignerOp) []uint32 {
+	inner = append([]byte(nil), inner...)
+	for len(inner)%8 != 0 {
+		inner = append(inner, ';')
+	}
+	words := make([]uint32, len(inner)/4)
+	for i := range words {
+		words[i] = binary.LittleEndian.Uint32(inner[i*4 : i*4+4])
+	}
+	words[0] ^= initialXor
+	for i := 1; i < len(words); i++ {
+		words[i] ^= words[i-1]
+	}
+	words = testEncodeOuterCipher(words, key, pair)
+	opKeys := [4]uint32{pair[0], pair[1]}
+	inverse := make([]signerOp, 0, len(specs))
+	for i := len(specs) - 1; i >= 0; i-- {
+		op := specs[i]
+		kind := op.kind
+		if kind == signerAdd {
+			kind = signerSub
+		} else if kind == signerSub {
+			kind = signerAdd
+		}
+		value := opKeys[op.keyIndex]
+		if kind == signerRotate {
+			value %= 16
+		}
+		inverse = append(inverse, signerOp{index: op.index, kind: kind, value: value, right: !op.right})
+	}
+	applySignerOps(words, inverse)
+	for i := range words {
+		words[i] ^= initialXor
+	}
+	return words
+}
+
+func testEncodeOuterCipher(words []uint32, key [4]uint32, pair [2]uint32) []uint32 {
+	words = append([]uint32(nil), words...)
+	for block := 0; block < len(words); block += 2 {
+		v0, v1 := words[block]^pair[1], words[block+1]^pair[0]
+		var sum uint32
+		for range 32 {
+			v0 += (((v1 << 4) ^ (v1 >> 5)) + v1) ^ (sum + key[sum&3])
+			sum += 0x9e3779b9
+			v1 += (((v0 << 4) ^ (v0 >> 5)) + v0) ^ (sum + key[(sum>>11)&3])
+		}
+		words[block], words[block+1] = v0^pair[0], v1^pair[1]
+	}
+	return words
+}
+
+func testWordsJS(words []uint32) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, word := range words {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "0x%08x", word)
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+func buildRealisticObfuscatedEncJS(ver, salt string) string {
+	innerKey, innerSpecs := testSignerMaterial(ver, salt)
+	inner := []byte(testInnerSignerJS(ver, innerKey, innerSpecs))
+	outerKey := [2]uint32{0x12345678, 0x9abcdef0}
+	outerOps := []testSignerOp{
+		{index: 0, kind: signerXor, keyIndex: 0},
+		{index: 1, kind: signerAdd, keyIndex: 1},
+		{index: 2, kind: signerRotate, keyIndex: 0, right: true},
+		{index: 3, kind: signerSub, keyIndex: 1},
+		{index: 1, kind: signerRotate, keyIndex: 1},
+	}
+	initialXor := uint32(0x1920ab86)
+	encoded := testEncodeOuterWords(inner, [4]uint32{0x3bbe6784, 0x6cd672ae, 0x96496df1, 0xbfe901eb}, outerKey, initialXor, outerOps)
+	rounds := make([]uint32, len(encoded)/2)
+	for i := range rounds {
+		rounds[i] = 32
+	}
+	keyBlock := `[0x3bbe6784,0x6cd672ae,0x96496df1,0xbfe901eb]`
+	pairJS := fmt.Sprintf("[0x%08x,0x%08x]", outerKey[0], outerKey[1])
+	return `var blob7=` + testWordsJS(encoded) + `;function ub98484234(room,did,ts){var rk=` + testWordsJS(rounds) +
+		`;var pair=` + pairJS + `;var lk=` + pairJS + `;var v=blob7.slice(0);var xxkey=` + keyBlock +
+		fmt.Sprintf(`;for(var O=0;O<%d;O++){v[O]^=0x%08x;}`, len(encoded), initialXor) +
+		testOpsJS("v", "lk", outerOps) +
+		`for(var I=0;I<` + strconv.Itoa(len(encoded)) + `;I+=2){var i,v0=v[I]^pair[0],v1=v[I+1]^pair[1],d=0x9e3779b9,sum=d*rk[I/2];for(i=0;i<rk[I/2];i++){v1-=(((v0<<4)^(v0>>>5))+v0)^(sum+xxkey[(sum>>>11)&3]);sum-=d;v0-=(((v1<<4)^(v1>>>5))+v1)^(sum+xxkey[sum&3]);}v[I]=v0^pair[1];v[I+1]=v1^pair[0];}for(var O=` +
+		strconv.Itoa(len(encoded)-1) + `;O>0;O--){v[O]^=v[O-1];}` +
+		fmt.Sprintf(`v[0]^=0x%08x;var strc="";for(var i=0;i<v.length;i++){strc+=String.fromCharCode(v[i]&0xff,v[i]>>>8&0xff,v[i]>>>16&0xff,v[i]>>>24&0xff);}return eval(strc)(room,did,ts);}`, initialXor)
 }
 
 func expectedObfuscatedSign(rid, did string, ts int64, ver, salt string) string {
-	h1 := md5.Sum([]byte(fmt.Sprintf("%s%s%d%s", rid, did, ts, ver)))
-	rb := hex.EncodeToString(h1[:])
-
-	keys := [4]uint32{0x12345678, 0x9abcdef0, 0x0fedcba9, 0x87654321}
-	var w [4]uint32
-	for i := 0; i < 4; i++ {
-		rawBytes, _ := hex.DecodeString(rb[i*8 : (i+1)*8])
-		w[i] = binary.BigEndian.Uint32(rawBytes) ^ keys[i]
+	key, specs := testSignerMaterial(ver, salt)
+	digest := md5.Sum([]byte(fmt.Sprintf("%s%s%d%s", rid, did, ts, ver)))
+	var words [4]uint32
+	for i := range words {
+		words[i] = binary.LittleEndian.Uint32(digest[i*4 : i*4+4])
 	}
-	mixed := [4]uint32{
-		(w[2] << 5) | (w[2] >> 27),
-		w[0] ^ w[3],
-		(w[1] << 11) | (w[1] >> 21),
-		w[3] + (w[0] & 0xffff),
+	for block := 0; block < 4; block += 2 {
+		v0, v1 := words[block], words[block+1]
+		var sum uint32
+		for range 32 {
+			sum += 0x9e3779b9
+			v0 += ((v1 << 4) + key[0]) ^ (v1 + sum) ^ ((v1 >> 5) + key[1])
+			v1 += ((v0 << 4) + key[2]) ^ (v0 + sum) ^ ((v0 >> 5) + key[3])
+		}
+		words[block], words[block+1] = v0, v1
 	}
-	step := fmt.Sprintf("%08x%08x%08x%08x", mixed[0], mixed[1], mixed[2], mixed[3])
-	h2 := md5.Sum([]byte(step + salt + "28ca4f190e7b3d56"))
-	return hex.EncodeToString(h2[:])
+	for _, op := range specs {
+		value, constant := words[op.index], key[op.keyIndex]
+		switch op.kind {
+		case signerAdd:
+			words[op.index] = value + constant
+		case signerSub:
+			words[op.index] = value - constant
+		case signerXor:
+			words[op.index] = value ^ constant
+		case signerRotate:
+			shift := constant % 16
+			if shift != 0 {
+				if op.right {
+					words[op.index] = value>>shift | value<<(32-shift)
+				} else {
+					words[op.index] = value<<shift | value>>(32-shift)
+				}
+			}
+		}
+	}
+	return hex.EncodeToString(binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(
+		binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, words[0]), words[1]), words[2]), words[3]))
 }
 
 func TestSignObfuscatedCacheTTLAndLRU(t *testing.T) {
@@ -210,19 +354,9 @@ func TestSignObfuscatedCacheTTLAndLRU(t *testing.T) {
 	}
 }
 
-func TestSignTimeoutInterrupt(t *testing.T) {
-	prog, err := compileSignProgram("666", `function ub98484234(a, b, c) { while (true) {} }`)
-	if err != nil {
-		t.Fatalf("compileSignProgram: %v", err)
-	}
-	start := time.Now()
-	_, err = evalSignProgram(context.Background(), prog, "666", DefaultDID, 1700000000)
-	elapsed := time.Since(start)
-	if err == nil {
-		t.Fatalf("expected infinite loop in ub98484234 to be interrupted")
-	}
-	if elapsed > 2*time.Second {
-		t.Fatalf("expected 500ms vm.Interrupt to abort promptly, took %v", elapsed)
+func TestSignRejectsUnrecognizedScript(t *testing.T) {
+	if _, err := parseNativeSigner("666", `function ub98484234(a, b, c) { while (true) {} }`); err == nil {
+		t.Fatal("unrecognized script shape was accepted")
 	}
 }
 

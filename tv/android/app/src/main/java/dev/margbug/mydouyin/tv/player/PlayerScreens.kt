@@ -937,8 +937,7 @@ internal fun canOpenPlayerDetail(session: PlaySession?, card: MediaCard?): Boole
         source == Mode.TVBOX ||
         source == Mode.RENREN ||
         source == Mode.FANQIE ||
-        source == Mode.XIMALAYA ||
-        source == Mode.DONGPIAN
+        source == Mode.XIMALAYA
 }
 
 private const val BILI_SEASON_ROUTE = "season"

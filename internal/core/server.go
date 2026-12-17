@@ -55,14 +55,6 @@ func (c *Core) routes() http.Handler {
 	h("POST /api/v1/update/download", c.startDownload)
 	h("DELETE /api/v1/update/download", c.cancelDownload)
 	mode("GET /api/v1/modes", c.listModes)
-	mux.HandleFunc("GET /api/v1/modes/{mode}/icon", c.modeIcon)
-	mode("POST /api/v1/modes/{mode}/ai_search", c.modeAISearch)
-	mode("GET /api/v1/plugins", c.listPlugins)
-	h("POST /api/v1/plugins", c.installPlugin)
-	h("GET /api/v1/plugins/market", c.listPluginMarket)
-	h("POST /api/v1/plugins/market/{id}/install", c.installMarketPlugin)
-	h("DELETE /api/v1/plugins/{id}", c.removePlugin)
-	mode("POST /api/v1/plugins/{id}/verify", c.verifyPlugin)
 	mux.HandleFunc("GET /api/v1/image", c.image)
 	mode("GET /api/v1/modes/{mode}/channels", c.channels)
 	mode("GET /api/v1/modes/{mode}/feed", c.feed)
@@ -889,17 +881,6 @@ func (c *Core) itemCard(it hub.Item) MediaCard {
 		if it.Episode > 0 {
 			card.Subtitle = "听到第 " + strconv.Itoa(it.Episode) + " 集"
 		}
-	default:
-		if pm, ok := c.pluginManifest(m); ok {
-			if pm.IsVertical {
-				card.Aspect = Aspect9x16
-			} else {
-				card.Aspect = Aspect2x3
-			}
-			if it.Episode > 0 {
-				card.Subtitle = "看到第 " + strconv.Itoa(it.Episode) + " 集"
-			}
-		}
 	}
 	if !it.WatchedAt.IsZero() {
 		at := it.WatchedAt.UTC()
@@ -1105,9 +1086,6 @@ func (c *Core) putSettings(r *http.Request) (any, error) {
 // applySettings patches the settings.
 func (c *Core) applySettings(patch []byte) (Settings, error) {
 	old, cur, err := c.env.settings.Patch(patch)
-	if err == nil && c.plugins != nil {
-		c.plugins.SetAllowAdSources(cur.AllowAdSources)
-	}
 	if err != nil {
 		return cur, err
 	}

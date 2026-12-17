@@ -19,8 +19,7 @@ import (
 	"golang.org/x/image/draw"
 )
 
-// imageReferer is the Referer each built-in site's image CDN wants; plugins
-// configure theirs via Manifest.Network.ImageReferer.
+// imageReferer is the Referer each built-in site's image CDN wants.
 var imageReferer = map[Mode]string{
 	ModeBili:     "https://www.bilibili.com/",
 	ModeDouyin:   "https://www.douyin.com/",
@@ -160,9 +159,6 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	ref := imageReferer[m]
-	if pm, ok := c.pluginManifest(m); ok {
-		ref = strings.TrimSpace(pm.Network.ImageReferer)
-	}
 	if ref != "" {
 		req.Header.Set("Referer", ref)
 	}

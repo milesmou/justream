@@ -16,7 +16,6 @@ import (
 
 	"douyin/internal/fq"
 	livepkg "douyin/internal/live"
-	"douyin/internal/plugin"
 	"douyin/internal/tvbox"
 	"douyin/internal/xm"
 )
@@ -43,9 +42,6 @@ type BackupArchive struct {
 	FanqieShelf     json.RawMessage            `json:"fanqieShelf,omitempty"`
 	FanqieSources   json.RawMessage            `json:"fanqieSources,omitempty"`
 	XimalayaSubs    json.RawMessage            `json:"ximalayaSubs,omitempty"`
-	PluginsIndex    []string                   `json:"pluginsIndex,omitempty"`
-	PluginHistories map[string]json.RawMessage `json:"pluginHistories,omitempty"`
-	PluginSessions  map[string]json.RawMessage `json:"pluginSessions,omitempty"`
 }
 
 type settingsBackupEnvelope struct {
@@ -201,25 +197,6 @@ func (s *Server) buildBackupArchive(now time.Time) (BackupArchive, error) {
 		ar.XimalayaSubs = json.RawMessage(xmRaw)
 	}
 
-	idx, hists, sess, err := s.pluginBackupPayloads()
-	if err != nil {
-		return BackupArchive{}, err
-	}
-	if len(idx) > 0 {
-		ar.PluginsIndex = idx
-	}
-	if len(hists) > 0 {
-		ar.PluginHistories = make(map[string]json.RawMessage, len(hists))
-		for id, b := range hists {
-			ar.PluginHistories[id] = json.RawMessage(b)
-		}
-	}
-	if len(sess) > 0 {
-		ar.PluginSessions = make(map[string]json.RawMessage, len(sess))
-		for id, b := range sess {
-			ar.PluginSessions[id] = json.RawMessage(b)
-		}
-	}
 	return ar, nil
 }
 
@@ -264,26 +241,6 @@ func (s *Server) applyBackupArchive(ar BackupArchive) ([]string, error) {
 			return nil, err
 		}
 		restored = append(restored, "ximalayaSubs")
-	}
-
-	for id, payload := range ar.PluginHistories {
-		if len(bytes.TrimSpace(payload)) == 0 {
-			continue
-		}
-		if err := s.restorePluginHistoryBackup(id, payload); err != nil {
-			return nil, err
-		}
-		restored = append(restored, "pluginHistory:"+id)
-	}
-
-	for id, payload := range ar.PluginSessions {
-		if len(bytes.TrimSpace(payload)) == 0 {
-			continue
-		}
-		if err := s.restorePluginSessionBackup(id, payload); err != nil {
-			return nil, err
-		}
-		restored = append(restored, "pluginSession:"+id)
 	}
 
 	slices.Sort(restored)
@@ -601,128 +558,4 @@ func mergeXMAlbum(cur, inc xm.Album) xm.Album {
 		out.PlayCount = inc.PlayCount
 	}
 	return out
-}
-
-func sanitizeBackupPluginID(id string) string {
-	id = strings.TrimSpace(id)
-	if id == "" || strings.ContainsAny(id, `/\`) || strings.Contains(id, "..") {
-		return ""
-	}
-	return id
-}
-
-func (s *Server) pluginHistoryPath(id string) string {
-	id = sanitizeBackupPluginID(id)
-	if id == "" {
-		return ""
-	}
-	if s.plugins != nil {
-		if m, ok := s.plugins.Manifest(id); ok {
-			return filepath.Join(s.douyinDir(), m.HistoryFileName())
-		}
-	}
-	return filepath.Join(s.douyinDir(), id+"-history.json")
-}
-
-func (s *Server) pluginSessionPath(id string) string {
-	id = sanitizeBackupPluginID(id)
-	if id == "" {
-		return ""
-	}
-	if s.plugins != nil {
-		if m, ok := s.plugins.Manifest(id); ok {
-			return filepath.Join(s.douyinDir(), m.SessionFileName())
-		}
-	}
-	return filepath.Join(s.douyinDir(), id+"-session.json")
-}
-
-func (s *Server) knownPluginIDs() []string {
-	var ids []string
-	if s.plugins != nil {
-		for _, m := range s.plugins.Manifests() {
-			if id := sanitizeBackupPluginID(m.ID); id != "" && !slices.Contains(ids, id) {
-				ids = append(ids, id)
-			}
-		}
-	}
-	slices.Sort(ids)
-	return ids
-}
-
-func (s *Server) pluginBackupPayloads() (indexIDs []string, histories map[string][]byte, sessions map[string][]byte, err error) {
-	histories = map[string][]byte{}
-	sessions = map[string][]byte{}
-	for _, id := range s.knownPluginIDs() {
-		if hp := s.pluginHistoryPath(id); localFileExists(hp) {
-			st, herr := plugin.NewHistoryStore(hp)
-			if herr != nil {
-				return nil, nil, nil, herr
-			}
-			if list := st.List(); len(list) > 0 {
-				raw, merr := json.MarshalIndent(list, "", "  ")
-				if merr != nil {
-					return nil, nil, nil, merr
-				}
-				histories[id] = raw
-			}
-		}
-		if sp := s.pluginSessionPath(id); localFileExists(sp) {
-			raw, serr := os.ReadFile(sp)
-			if serr != nil {
-				return nil, nil, nil, serr
-			}
-			trimmed := bytes.TrimSpace(raw)
-			if len(trimmed) > 0 && string(trimmed) != "{}" && string(trimmed) != "null" && json.Valid(trimmed) {
-				sessions[id] = trimmed
-			}
-		}
-		if len(histories[id]) > 0 || len(sessions[id]) > 0 {
-			indexIDs = append(indexIDs, id)
-		}
-	}
-	slices.Sort(indexIDs)
-	return indexIDs, histories, sessions, nil
-}
-
-func (s *Server) restorePluginHistoryBackup(id string, payload []byte) error {
-	id = sanitizeBackupPluginID(id)
-	if id == "" || len(bytes.TrimSpace(payload)) == 0 {
-		return nil
-	}
-	var incoming []plugin.HistoryEntry
-	if err := json.Unmarshal(payload, &incoming); err != nil {
-		return errBadInput(fmt.Sprintf("插件 %s 历史备份格式无效：%v", id, err))
-	}
-	path := s.pluginHistoryPath(id)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	st, err := plugin.NewHistoryStore(path)
-	if err != nil {
-		return err
-	}
-	for _, e := range incoming {
-		vid := strings.TrimSpace(e.VariantID)
-		if vid == "" {
-			continue
-		}
-		if cur, ok := st.Get(vid); ok && cur.UpdatedAt.After(e.UpdatedAt) {
-			continue
-		}
-		st.Put(e)
-	}
-	return st.Flush()
-}
-
-func (s *Server) restorePluginSessionBackup(id string, payload []byte) error {
-	id = sanitizeBackupPluginID(id)
-	trimmed := bytes.TrimSpace(payload)
-	if id == "" || len(trimmed) == 0 || string(trimmed) == "{}" || string(trimmed) == "null" {
-		return nil
-	}
-	if !json.Valid(trimmed) {
-		return errBadInput(fmt.Sprintf("插件 %s 会话备份不是合法 JSON", id))
-	}
-	return writeAtomic0600(s.pluginSessionPath(id), trimmed)
 }

@@ -81,14 +81,6 @@ func (a *app) rotationVideo() (rotationTarget, videoPlayer) {
 	case (a.tvPlaying() || a.tvLivePlaying()) && a.tv.player != nil:
 		p := a.tv.player
 		return rotationTarget{p, p.epIdx}, p.pl.vp
-	case a.pluginPlaying():
-		if p := a.activePlugin(); p != nil && p.player != nil {
-			pl := p.player
-			if pl.isAudioStage() {
-				return rotationTarget{}, nil
-			}
-			return rotationTarget{pl, pl.epIdx}, pl.pl.vp
-		}
 	}
 	if s := a.shownVideo(); s != nil && !s.v.IsAlbum() {
 		if a.listen || a.pipOn {

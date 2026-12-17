@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
-	"douyin/internal/plugin"
 )
 
 // hubEnsure sets up src's mode without entering it, so the hub can search it
@@ -35,10 +33,6 @@ func (a *app) hubEnsure(src hub.Source) {
 		a.ensureLive()
 	case hub.Ximalaya:
 		a.ensureXM()
-	default:
-		if m, ok := a.lookupPluginManifest(string(src)); ok {
-			a.ensurePlugin(m.ID)
-		}
 	}
 }
 
@@ -71,18 +65,6 @@ func (a *app) hubProviders() []hub.Provider {
 	}
 	if a.xm != nil && a.xm.svc != nil {
 		ps = append(ps, xmHubProvider{x: a.xm})
-	}
-	for _, m := range a.pluginManifests() {
-		if id := strings.TrimSpace(m.ID); id != "" {
-			p := pluginHubProvider{reg: a.pluginReg, manifest: m}
-			if pa := a.plugins[id]; pa != nil {
-				p.hist = pa.hist
-			}
-			if p.hist == nil {
-				p.histPath = a.pluginHistoryPath(id)
-			}
-			ps = append(ps, p)
-		}
 	}
 	return ps
 }
@@ -191,7 +173,6 @@ func (p hgHubProvider) Recent(ctx context.Context) ([]hub.Item, error) {
 	}
 	return out, nil
 }
-
 func hgHubItem(e hg.WatchEntry) hub.Item {
 	return hub.Item{
 		Source:    hub.Hongguo,
@@ -226,7 +207,6 @@ func (p hgHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 	}
 	return out, nil
 }
-
 // biliHubProvider serves MyBili: its search, and its history when signed in.
 // A Bangumi episode goes on the timeline as its season, with the episode in
 // Ref, so the card reopens it in the Bangumi player.
@@ -564,96 +544,6 @@ func (p xmHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 			Title:  al.Title,
 			Author: al.Author,
 			Cover:  al.CoverURL,
-		})
-	}
-	return out, nil
-}
-
-type pluginHubProvider struct {
-	reg      *plugin.Registry
-	manifest plugin.Manifest
-	hist     *plugin.HistoryStore
-	histPath string
-}
-
-func (p pluginHubProvider) Source() hub.Source {
-	return hub.Source(strings.TrimSpace(p.manifest.ID))
-}
-
-func (p pluginHubProvider) Recent(context.Context) ([]hub.Item, error) {
-	hist := p.hist
-	if hist == nil {
-		if !localFileExists(p.histPath) {
-			return nil, nil
-		}
-		var err error
-		hist, err = plugin.NewHistoryStore(p.histPath)
-		if err != nil || hist == nil {
-			return nil, nil
-		}
-	}
-	entries := hist.List()
-	src := p.Source()
-	out := make([]hub.Item, 0, len(entries))
-	for _, e := range entries {
-		if strings.TrimSpace(e.VariantID) == "" {
-			continue
-		}
-		out = append(out, hub.Item{
-			Source:    src,
-			ID:        e.VariantID,
-			Episode:   e.EpisodeNum,
-			Title:     pluginFirstNonEmpty(e.Title, e.VariantID),
-			Author:    e.Remarks,
-			Cover:     e.PosterURL,
-			Duration:  pluginSecDuration(e.DurationSec),
-			Progress:  pluginSecDuration(e.PositionSec),
-			WatchedAt: e.UpdatedAt,
-		})
-	}
-	return out, nil
-}
-
-func (p pluginHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error) {
-	if p.reg == nil {
-		return nil, nil
-	}
-	id := strings.TrimSpace(p.manifest.ID)
-	if id == "" {
-		return nil, nil
-	}
-	if len(p.manifest.Capabilities) > 0 && !p.manifest.HasCapability(plugin.CapSearch) {
-		return nil, nil
-	}
-	inst, err := p.reg.Open(id)
-	if err != nil || inst == nil {
-		return nil, err
-	}
-	res, err := inst.BrowseCatalog(ctx, plugin.BrowseQuery{
-		Query: strings.TrimSpace(q),
-		Page:  1,
-		Limit: hubSearchPerSource,
-	})
-	if err != nil {
-		if errors.Is(err, plugin.ErrUnsupported) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	src := hub.Source(id)
-	out := make([]hub.Item, 0, len(res.Cards))
-	for _, c := range res.Cards {
-		if strings.TrimSpace(c.ID) == "" {
-			continue
-		}
-		meta := strings.TrimSpace(strings.Join(rrNonEmpty(c.Area, pluginKindLabel(c.ContentKind), c.Remarks), " · "))
-		out = append(out, hub.Item{
-			Source:      src,
-			ID:          c.ID,
-			Title:       c.Title,
-			Author:      meta,
-			Cover:       c.PosterURL,
-			ContentKind: c.ContentKind,
 		})
 	}
 	return out, nil

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"douyin/internal/live"
-	"douyin/internal/plugin"
 )
 
 // The phone's web remote: the TV shows remoteWebUrl as a QR code, and the
@@ -130,11 +129,15 @@ var (
 )
 
 func (c *Core) parseOpen(text string) (openTarget, bool) {
-	return parseOpenWithPlugins(text, c.plugins)
+	return parseOpen(text)
 }
 
 func (c *Core) parseOpenSearchFallback(text string) (query, mode string) {
-	return parseOpenSearchFallbackWithPlugins(text, c.plugins)
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return "", "all"
+	}
+	return trimmed, "all"
 }
 
 // parseOpen reads what a phone shared: a BV or av number, or a link to a
@@ -142,21 +145,12 @@ func (c *Core) parseOpenSearchFallback(text string) (query, mode string) {
 // fine). Short links (b23.tv, v.douyin.com) go as url, for the mode to
 // resolve.
 func parseOpen(text string) (openTarget, bool) {
-	return parseOpenWithPlugins(text, nil)
-}
-
-func parseOpenWithPlugins(text string, reg *plugin.Registry) (openTarget, bool) {
 	text = strings.TrimSpace(text)
 	if m := reBV.FindStringSubmatch(text); m != nil {
 		return openTarget{Source: ModeBili, ID: m[1]}, true
 	}
 	raw := reURL.FindString(text)
 	if raw == "" {
-		if reg != nil {
-			if pid, itemID, _, _, ok := reg.MatchOpen(text); ok && itemID != "" {
-				return openTarget{Source: Mode(pid), ID: itemID}, true
-			}
-		}
 		if m := reAVID.FindStringSubmatch(text); m != nil {
 			return openTarget{Source: ModeBili, ID: "av" + m[1]}, true
 		}
@@ -201,16 +195,6 @@ func parseOpenWithPlugins(text string, reg *plugin.Registry) (openTarget, bool) 
 		return parseXimalayaOpen(u, segs, raw), true
 	case retiredOpenHost(host):
 		return openTarget{}, false
-	}
-	if reg != nil {
-		for _, m := range reg.Manifests() {
-			if m.MatchesHost(u.Hostname()) {
-				if itemID, _, _, matched := m.MatchOpen(raw); matched && itemID != "" {
-					return openTarget{Source: Mode(m.ID), ID: itemID, URL: raw}, true
-				}
-				return openTarget{}, false
-			}
-		}
 	}
 	// Any other link: a stream or page MyTV may play.
 	return openTarget{Source: ModeTVBox, URL: raw}, true
@@ -274,31 +258,6 @@ func parseXimalayaOpen(u *url.URL, segs []string, raw string) openTarget {
 	default:
 		return openTarget{Source: ModeXimalaya, URL: raw}
 	}
-}
-
-func parseOpenSearchFallbackWithPlugins(text string, reg *plugin.Registry) (query, mode string) {
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		return "", "all"
-	}
-	if reg != nil {
-		if raw := reURL.FindString(trimmed); raw != "" {
-			if u, err := url.Parse(raw); err == nil {
-				for _, m := range reg.Manifests() {
-					if !m.MatchesHost(u.Hostname()) {
-						continue
-					}
-					if _, _, sq, matched := m.MatchOpen(raw); matched && sq != "" {
-						return sq, m.ID
-					}
-					if around := strings.TrimSpace(strings.Replace(trimmed, raw, "", 1)); around != "" {
-						return around, m.ID
-					}
-				}
-			}
-		}
-	}
-	return trimmed, "all"
 }
 
 func (c *Core) remoteSource(r *http.Request) (any, error) {

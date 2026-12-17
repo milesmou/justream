@@ -1059,7 +1059,7 @@ func (a *app) tvLoadConfig() {
 		return
 	}
 	if t.activeSub.URL == "" {
-		if cli, ok := t.svc.(*tvbox.Client); ok && cli.HasPluginBackend() {
+		if cli, ok := t.svc.(*tvbox.Client); ok && cli.HasBuiltinBackend() {
 			a.tvApplyConfig(tvbox.BuiltinDongpianOnlyConfig(), false)
 		}
 		return

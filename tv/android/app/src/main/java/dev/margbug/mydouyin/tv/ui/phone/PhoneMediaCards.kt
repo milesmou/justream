@@ -88,7 +88,7 @@ internal enum class PhoneCardStyle(val phoneColumns: Int, val minTabletWidth: Dp
 internal fun phoneCardStyleFor(mode: Mode, hongguoList: Boolean, sample: MediaCard? = null): PhoneCardStyle = when {
     sample?.isLive == true || mode == Mode.LIVE -> PhoneCardStyle.LIVE_ROOM
     mode == Mode.HONGGUO -> if (hongguoList) PhoneCardStyle.HONGGUO_ROW else PhoneCardStyle.DRAMA_POSTER
-    mode == Mode.RENREN || mode == Mode.TVBOX || mode == Mode.DONGPIAN -> PhoneCardStyle.DRAMA_POSTER
+    mode == Mode.RENREN || mode == Mode.TVBOX -> PhoneCardStyle.DRAMA_POSTER
     mode == Mode.BILI -> PhoneCardStyle.LANDSCAPE
     mode == Mode.DOUYIN -> PhoneCardStyle.SHORT_VIDEO
     mode == Mode.FANQIE -> PhoneCardStyle.BOOK_ROW
@@ -241,7 +241,7 @@ internal fun ShortVideoCard(card: MediaCard, cover: String, avatar: String, modi
     }
 }
 
-/** Hongguo / Renren / MyTV / Dongpian poster: score or episode badge, title, category · year. */
+/** Hongguo / Renren / MyTV poster: score or episode badge, title, category · year. */
 @Composable
 internal fun DramaPosterCard(card: MediaCard, cover: String, modifier: Modifier = Modifier) {
     val tokens = MyDouyinColors.current

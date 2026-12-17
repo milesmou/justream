@@ -64,8 +64,6 @@ class UpdatePaneRobolectricTest {
     private val createdVms = mutableListOf<AppViewModel>()
 
     private val notes031 = """
-- 纯 Go `moejs` 插件运行时、「插件市场」按需扩展体系与「懂片帝」插件上线（感谢 @2269347446，#427；感谢 @123456816-spec，#403）：
-  - **纯 Go TypeScript 插件引擎与按需安装**：在桌面端、无头伴侣与 Android TV 同步落地纯 Go `moejs` 插件运行时，顶栏/设置新增「插件市场」按需安装、隐藏与卸载第三方站点插件，未安装的插件不在本地运行，首批内置并上线「懂片帝」插件。
 - 无头 Linux / Docker 独立客厅伴侣服务端与响应式 WebUI（感谢 @wmdny，#416）：
   - **零 GUI / 零 CGO 无头伴侣与多架构镜像**：新增 `mydouyin-companion` 静态二进制与 `linux/amd64` / `linux/arm64` Docker 镜像（内含 JRE 21 开箱支持 TVBox T3 Spider 引擎），`43220`/`43219` 端口承载与 Android TV 的端到端加密伴侣同步，`43221` 端口提供独立鉴权的零外部依赖暗色 WebUI 管理台，支持配对码、十平台扫码/导 Cookie、订阅源与配置集中管理。
 - 同进程双屏独立副窗口与 CLI 唤醒（感谢 @cooece，#431）：

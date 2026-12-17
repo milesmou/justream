@@ -123,7 +123,7 @@ func TestDockAwayBrowse(t *testing.T) {
 	if next.dockAwayMode != dockAwayAlways || !next.current().DockAway {
 		t.Fatal("始终 not read back")
 	}
-	for _, mode := range []appMode{modeBili, modeFanqie, modeXimalaya, modeHongguo, modeTVBox, modeRenren, modePlugin} {
+	for _, mode := range []appMode{modeBili, modeFanqie, modeXimalaya, modeHongguo, modeTVBox, modeRenren} {
 		next.mode = mode
 		if next.pageLeft() != dockAwayLeft || (!embeddedDock && !next.pageDockAtEdge()) {
 			t.Errorf("%v browse page did not give its dock the left edge", mode)

@@ -227,20 +227,9 @@ textarea{min-height:96px;resize:vertical}
       .then(function(j){
         if (!j || !Array.isArray(j.modes) || !j.modes.length) return;
         var list = [['all','全部']];
-        var sel = $('cmode');
-        var existing = {};
-        [].forEach.call(sel.options, function(o){ existing[o.value] = true; });
         j.modes.forEach(function(m){
           if (!m || !m.id) return;
           list.push([m.id, m.label || m.name || m.id]);
-          var caps = Array.isArray(m.capabilities) ? m.capabilities : [];
-          if ((m.isPlugin || caps.indexOf('cookie_auth') >= 0) && !existing[m.id] && (!m.isPlugin || caps.length === 0 || caps.indexOf('cookie_auth') >= 0)) {
-            var opt = document.createElement('option');
-            opt.value = m.id;
-            opt.textContent = (m.label || m.name || m.id) + ' Cookie';
-            sel.appendChild(opt);
-            existing[m.id] = true;
-          }
         });
         renderModes(list);
       }, function(){});

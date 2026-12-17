@@ -176,7 +176,7 @@ private fun onOff(v: Boolean) = if (v) "开" else "关"
 /** iOS 「复制诊断信息」: the settings, the core bridge and the companion in a few lines for an issue. */
 private fun settingsDiagnosticsReport(vm: AppViewModel, coreSummary: String, health: Health?, cacheLabel: String): String {
     val s = vm.settings
-    val all = ModeGroup.allModes(vm.modes).filter { it in Mode.available }
+    val all = ModeGroup.allModes()
     val visible = all.count { it !in vm.hiddenModes }
     val signedIn = vm.modes.filter { vm.isSignedIn(it.id) }.joinToString(", ") { it.id.id }.ifEmpty { "无" }
     val c = vm.companion
@@ -205,7 +205,7 @@ private fun settingsDiagnosticsReport(vm: AppViewModel, coreSummary: String, hea
 /**
  * 设置 on phones and tablets (iOS `SettingsViewController`): five sections with option sheets for
  * every multi-choice preference, and pushed subpages (弹幕与双语字幕, 平台显隐与分组,
- * 平台账号, 插件市场) that pop on back or a left-edge swipe.
+ * 平台账号) that pop on back or a left-edge swipe.
  */
 private fun settingsSubpageFor(category: SettingsCategory): SettingsSubpage? = when (category) {
     SettingsCategory.GENERAL -> null
@@ -248,7 +248,6 @@ internal fun PhoneSettingsScreen(vm: AppViewModel) {
                 SettingsSubpage.DANMAKU -> PhoneDanmakuSettingsPage(vm, pop, openPicker)
                 SettingsSubpage.PLATFORMS -> PhonePlatformManagementPage(vm, pop)
                 SettingsSubpage.ACCOUNTS -> PhoneAccountsPage(vm, pop, openPicker)
-                SettingsSubpage.PLUGINS -> PhonePluginMarketScreen(vm, pop)
             }
         }
     }
@@ -270,11 +269,10 @@ private fun SettingsMainList(
     val haptics = rememberPhoneHaptics()
     val s = vm.settings
     val hidden = vm.hiddenModes
-    val allModes = remember(vm.modes) { ModeGroup.allModes(vm.modes).filter { it in Mode.available } }
+    val allModes = ModeGroup.allModes()
     val visibleModeCount = allModes.count { it !in hidden }
-    val vis = remember(hidden, vm.modes) { platformSettingsVisibility(hidden, vm.modes) }
+    val vis = remember(hidden) { platformSettingsVisibility(hidden) }
     val signedInCount = vis.accountModes.count { vm.isSignedIn(it) }
-    val installedPlugins = vm.modes.count { it.isPlugin }
     val coreSummary = coreBridgeSummary(vm.core, vm.client?.endpoint?.apiBaseUrl, maintenance.health, maintenance.probed)
     fun set(transform: (dev.margbug.mydouyin.tv.core.TvSettings) -> dev.margbug.mydouyin.tv.core.TvSettings) = vm.updateSettings(transform)
 
@@ -324,7 +322,7 @@ private fun SettingsMainList(
                     )
                 }
                 PhoneHairlineDivider()
-                SettingsValueRow(PhoneIcons.Discover, "默认启动平台", vm.modeInfo(effectiveDefaultMode(s, hidden, vm.modes)).label) {
+                SettingsValueRow(PhoneIcons.Discover, "默认启动平台", vm.modeInfo(effectiveDefaultMode(s, hidden)).label) {
                     openPicker(defaultModePicker(vm))
                 }
                 PhoneHairlineDivider()
@@ -383,10 +381,6 @@ private fun SettingsMainList(
                 SettingsValueRow(PhoneIcons.Grid, SettingsSubpage.PLATFORMS.title, "$visibleModeCount/${allModes.size}") { push(SettingsSubpage.PLATFORMS) }
                 PhoneHairlineDivider()
                 SettingsValueRow(PhoneIcons.User, SettingsSubpage.ACCOUNTS.title, "$signedInCount 已登录") { push(SettingsSubpage.ACCOUNTS) }
-                PhoneHairlineDivider()
-                SettingsValueRow(PhoneIcons.Download, SettingsSubpage.PLUGINS.title, if (installedPlugins > 0) "$installedPlugins 已安装" else "浏览") {
-                    push(SettingsSubpage.PLUGINS)
-                }
             }
         }
 

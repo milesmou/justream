@@ -34,9 +34,8 @@ val CoreJson = Json {
 private val EmptyExtra = JsonObject(emptyMap())
 
 /**
- * Open, interned platform/plugin identifier shared with Go `core.Mode`.
- * Built-in modes carry compiled-in drawable icons; runtime-installed `moejs` plugins
- * have `icon == 0` and fetch metadata/icons dynamically from `/api/v1/modes`.
+ * Open, interned platform identifier shared with Go `core.Mode`.
+ * Built-in modes carry compiled-in drawable icons.
  */
 @Serializable(with = Mode.Serializer::class)
 class Mode private constructor(
@@ -45,7 +44,7 @@ class Mode private constructor(
     val fallbackLabel: String,
     val fallbackAccent: Long,
     val vertical: Boolean,
-    /** The desktop's mode icon, copied from internal/app (0 for runtime-installed plugins). */
+    /** The desktop's mode icon, copied from internal/app. */
     @DrawableRes val icon: Int,
 ) {
     val name: String = id.uppercase()
@@ -94,21 +93,16 @@ class Mode private constructor(
         val LIVE: Mode = builtin("live", "MyLive", "聚合直播", 0xFF10B981, false, R.drawable.mode_live)
         val FANQIE: Mode = builtin("fanqie", "MyFanqie", "番茄小说", 0xFFFA541C, false, R.drawable.mode_fanqie)
         val XIMALAYA: Mode = builtin("ximalaya", "MyXimalaya", "喜马拉雅", 0xFFF86442, false, R.drawable.mode_ximalaya)
-        val DONGPIAN: Mode = builtin("dongpian", "MyDongpian", "懂片帝", 0xFF6366F1, false, R.drawable.mode_dongpian)
 
         /** Canonical built-in mode list in default order. */
         val entries: List<Mode> = listOf(
-            TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE, FANQIE, XIMALAYA, DONGPIAN,
-        )
-
-        /** Built-in modes available in JuStream (excluding Dongpian which is integrated into MyTV). */
-        val available: List<Mode> = listOf(
             TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE, FANQIE, XIMALAYA,
         )
-        /** Preinstalled plugins among [entries]: they can be uninstalled, and are then not among the core's modes (#879). */
-        val removable: Set<Mode> = setOf(DONGPIAN)
 
-        /** Interns and returns a [Mode] for any built-in or runtime plugin [id]. */
+        /** Channels offered by JuStream. */
+        val available: List<Mode> = entries
+
+        /** Interns a wire or persisted [id]; unknown legacy ids still parse for history compatibility. */
         fun of(id: String): Mode {
             val key = id.trim().lowercase()
             require(key.isNotEmpty()) { "Mode id cannot be blank" }
@@ -125,11 +119,11 @@ class Mode private constructor(
             return interned.putIfAbsent(key, created) ?: created
         }
 
-        /** Parses a non-blank mode ID (built-in or runtime plugin), returning null for empty, "all", or malformed input. */
+        /** Parses a known channel ID, returning null for unknown, empty, "all", or malformed input. */
         fun fromId(id: String): Mode? {
             val key = id.trim().lowercase()
             if (key.isEmpty() || key == "all" || !validIdRegex.matches(key)) return null
-            return of(key)
+            return interned[key]
         }
     }
 }
@@ -145,9 +139,6 @@ data class ModeInfo(
     val ready: Boolean = true,
     val signedIn: Boolean = false,
     val needsLogin: Boolean = false,
-    val capabilities: List<String> = emptyList(),
-    val iconUrl: String = "",
-    val isPlugin: Boolean = false,
 )
 
 @Serializable
@@ -619,34 +610,6 @@ data class EmotePackage(
 
 @Serializable
 data class Emote(val text: String = "", val url: String = "")
-
-/** `POST /api/v1/modes/{mode}/ai_search` for a plugin declaring `ai_search`. */
-@Serializable
-data class AISearchRequest(val prompt: String)
-
-@Serializable
-data class AISearchResponse(val answer: String = "", val items: List<MediaCard> = emptyList())
-
-/** One card of `GET /api/v1/plugins/market`; [state] is not_installed, installed or update_available. */
-@Serializable
-data class PluginMarketItem(
-    val id: String,
-    val label: String = id,
-    val description: String = "",
-    val author: String = "",
-    val version: String = "",
-    val installedVersion: String = "",
-    val state: String = "not_installed",
-    val group: String = "",
-    val accentColor: String = "",
-    val capabilities: List<String> = emptyList(),
-    val tags: List<String> = emptyList(),
-    val official: Boolean = false,
-    val iconUrl: String = "",
-)
-
-@Serializable
-data class PluginMarketResponse(val plugins: List<PluginMarketItem> = emptyList())
 
 /** `POST /api/v1/downloads`: one episode of a card at a quality, and the card shown while it saves. */
 @Serializable

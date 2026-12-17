@@ -70,7 +70,6 @@ func newCompanionClientTestApp(t *testing.T, settingsJSON string) (*app, string)
 		a.biliClose()
 		a.rrClose()
 		a.hgClose()
-		a.pluginsClose()
 		_ = a.flushSettings()
 	})
 	return a, profileDir
@@ -183,8 +182,8 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 				{Path: "Douyin/renren-session.json", Data: []byte(`{"token":"rr-nas-a"}`)},
 				{Path: "Douyin/hongguo-session.json", Data: []byte(`{"token":"hg-nas-a"}`)},
 				{Path: "Douyin/ximalaya-session.json", Data: []byte(`{"cookie":"xm-nas-a"}`)},
+				{Path: "Douyin/dongpian-session.json", Data: []byte(`{"cookie":"dp_nas_sess"}`)},
 				{Path: "Douyin/tvbox/tvbox-state.json", Data: []byte(`{"activeSubId":"sub-nas-a","subscriptions":[{"id":"sub-nas-a","name":"NAS影视源","url":"https://nas-a.example/sub.json"}],"companionDir":"/nas/linux-engine"}`)},
-				{Path: "Douyin/plugins/demo/manifest.json", Data: []byte(`{"id":"demo","name":"DemoPlugin"}`)},
 				{Path: "Douyin/live-follows.json", Data: []byte(`{"channels":[{"platform":"huya","roomId":"200","url":"https://www.huya.com/200","name":"NAS主播"}]}`)},
 				{Path: "Douyin/fanqie/fanqie-shelf.json", Data: []byte(`{"version":1,"items":[{"book_id":"8001","source_id":"fanqie","title":"NAS书架书","in_shelf":true}]}`)},
 				{Path: "Douyin/ximalaya-subs.json", Data: []byte(`[{"id":"xm-nas-1","title":"NAS喜马专辑"}]`)},
@@ -300,14 +299,14 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 		t.Fatalf("Fanqie secret store = %q, %v; want %q", gotFQ, err, wantFQSession)
 	}
 
-	// Verify platform sessions & plugins written under profileDir.
+	// Verify platform sessions, including native Dongpian, written under profileDir.
 	for rel, wantSub := range map[string]string{
-		"cookies.json":               "dy_nas_sess",
-		"bilibili-session.json":      "bili-nas-a",
-		"renren-session.json":        "rr-nas-a",
-		"hongguo-session.json":       "hg-nas-a",
-		"ximalaya-session.json":      "xm-nas-a",
-		"plugins/demo/manifest.json": "DemoPlugin",
+		"cookies.json":          "dy_nas_sess",
+		"bilibili-session.json": "bili-nas-a",
+		"renren-session.json":   "rr-nas-a",
+		"hongguo-session.json":  "hg-nas-a",
+		"ximalaya-session.json": "xm-nas-a",
+		"dongpian-session.json": "dp_nas_sess",
 	} {
 		got, err := os.ReadFile(filepath.Join(profileDir, filepath.FromSlash(rel)))
 		if err != nil || !strings.Contains(string(got), wantSub) {

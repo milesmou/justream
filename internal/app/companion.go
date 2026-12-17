@@ -236,7 +236,6 @@ var companionFiles = map[string][]string{
 		"Douyin/settings.json",
 		"Douyin/live-follows.json",
 		"Douyin/ximalaya-subs.json",
-		"Douyin/dongpian-history.json",
 		"Douyin/fanqie/fanqie-shelf.json",
 		"Douyin/tvbox/tvbox-state.json",
 		"Douyin/tvbox/tvbox-favorites.json",
@@ -274,14 +273,14 @@ func readDesktopFanqieSession() (string, error) {
 }
 
 func companionExport(ctx context.Context, parts []string) (companion.Export, error) {
-	return companionExportWithPlugins(ctx, parts, nil)
+	return companionExportFiles(ctx, parts)
 }
 
 func (a *app) companionExport(ctx context.Context, parts []string) (companion.Export, error) {
-	return companionExportWithPlugins(ctx, parts, a.pluginIDs())
+	return companionExportFiles(ctx, parts)
 }
 
-func companionExportWithPlugins(_ context.Context, parts []string, extraPluginIDs []string) (companion.Export, error) {
+func companionExportFiles(_ context.Context, parts []string) (companion.Export, error) {
 	root, err := appUserConfigDir()
 	if err != nil {
 		return companion.Export{}, err
@@ -314,18 +313,7 @@ func companionExportWithPlugins(_ context.Context, parts []string, extraPluginID
 			addFile(rel)
 		}
 		switch part {
-		case companion.PartConfig:
-			for _, id := range extraPluginIDs {
-				if cleanID := sanitizePluginFileID(id); cleanID != "" {
-					addFile("Douyin/" + cleanID + "-history.json")
-				}
-			}
 		case companion.PartSessions:
-			for _, id := range extraPluginIDs {
-				if cleanID := sanitizePluginFileID(id); cleanID != "" {
-					addFile("Douyin/" + cleanID + "-session.json")
-				}
-			}
 			if companionFanqieSessionFn != nil {
 				if raw, err := companionFanqieSessionFn(); err == nil && strings.TrimSpace(raw) != "" {
 					if encoded, err := fq.EncodeFileSecret(fq.AuthSecretKey, raw); err == nil {

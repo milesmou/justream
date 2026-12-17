@@ -3,12 +3,9 @@ package core
 import (
 	"context"
 	"net/url"
-	"slices"
-	"strings"
 	"sync"
 
 	"douyin/internal/hub"
-	"douyin/internal/plugin"
 )
 
 // adapter is one mode's way into the core: what the API asks of a mode,
@@ -135,6 +132,8 @@ func creatorExtra(followed, canFollow bool, signature string, followers any, lik
 // base answers ErrUnsupported to everything; modes embed it.
 type base struct{}
 
+const Aspect1x1 = "1:1"
+
 func (base) Info(context.Context) ModeInfo { return ModeInfo{Ready: true} }
 func (base) Channels(context.Context) ([]ChannelTab, error) {
 	return nil, ErrUnsupported("该模式没有频道")
@@ -187,47 +186,20 @@ func (base) Recent(context.Context) ([]hub.Item, error) { return nil, nil }
 func (base) Trim()                                      {}
 func (base) Close()                                     {}
 
-// modeMeta is each built-in mode's static card; plugin modes build theirs from plugin.Manifest.
+// modeMeta is each built-in channel's static card.
 var modeMeta = map[Mode]ModeInfo{
-	ModeTVBox:    {ID: ModeTVBox, Name: "MyTV", Label: "影视", Group: plugin.GroupVODDrama, AccentColor: "#0EA5E9"},
-	ModeBili:     {ID: ModeBili, Name: "MyBili", Label: "B站", Group: plugin.GroupVideoCommunity, AccentColor: "#FB7299"},
-	ModeHongguo:  {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", Group: plugin.GroupHongguo, AccentColor: "#FF4D4F", IsVertical: true},
-	ModeRenren:   {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", Group: plugin.GroupVODDrama, AccentColor: "#00B2FF"},
-	ModeDouyin:   {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", Group: plugin.GroupShortVideo, AccentColor: "#FE2C55", IsVertical: true},
-	ModeLive:     {ID: ModeLive, Name: "MyLive", Label: "聚合直播", Group: plugin.GroupLiveHub, AccentColor: "#10B981"},
-	ModeFanqie:   {ID: ModeFanqie, Name: "MyFanqie", Label: "番茄小说", Group: plugin.GroupReadListen, AccentColor: "#FA541C"},
-	ModeXimalaya: {ID: ModeXimalaya, Name: "MyXimalaya", Label: "喜马拉雅", Group: plugin.GroupReadListen, AccentColor: "#F86442"},
-}
-
-func pluginModeInfo(m plugin.Manifest) ModeInfo {
-	iconURL := ""
-	if len(m.PNGBytes) > 0 || len(m.IconBytes) > 0 {
-		iconURL = "/api/v1/modes/" + m.ID + "/icon"
-	}
-	name := strings.TrimSpace(m.Name)
-	if name == "" {
-		name = strings.TrimSpace(m.Label)
-	}
-	label := strings.TrimSpace(m.Label)
-	if label == "" {
-		label = name
-	}
-	return ModeInfo{
-		ID:           Mode(m.ID),
-		Name:         name,
-		Label:        label,
-		Group:        m.EffectiveGroup(),
-		AccentColor:  m.EffectiveAccent(),
-		IsVertical:   m.IsVertical,
-		Capabilities: slices.Clone(m.Capabilities),
-		IconURL:      iconURL,
-		IsPlugin:     true,
-	}
+	ModeTVBox:    {ID: ModeTVBox, Name: "MyTV", Label: "影视", Group: "vod_drama", AccentColor: "#0EA5E9"},
+	ModeBili:     {ID: ModeBili, Name: "MyBili", Label: "B站", Group: "video_community", AccentColor: "#FB7299"},
+	ModeHongguo:  {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", Group: "hongguo", AccentColor: "#FF4D4F", IsVertical: true},
+	ModeRenren:   {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", Group: "vod_drama", AccentColor: "#00B2FF"},
+	ModeDouyin:   {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", Group: "short_video", AccentColor: "#FE2C55", IsVertical: true},
+	ModeLive:     {ID: ModeLive, Name: "MyLive", Label: "聚合直播", Group: "live_hub", AccentColor: "#10B981"},
+	ModeFanqie:   {ID: ModeFanqie, Name: "MyFanqie", Label: "番茄小说", Group: "read_listen", AccentColor: "#FA541C"},
+	ModeXimalaya: {ID: ModeXimalaya, Name: "MyXimalaya", Label: "喜马拉雅", Group: "read_listen", AccentColor: "#F86442"},
 }
 
 // sessionFiles is where each built-in mode that signs in keeps its login, relative to
-// the config dir (os.UserConfigDir()), as on the desktop. Plugin modes store theirs
-// at <ProfileDir>/<m.SessionFileName()>.
+// the config dir (os.UserConfigDir()), as on the desktop.
 var sessionFiles = map[Mode]string{
 	ModeBili:     "Douyin/bilibili-session.json",
 	ModeHongguo:  "Douyin/hongguo-session.json",

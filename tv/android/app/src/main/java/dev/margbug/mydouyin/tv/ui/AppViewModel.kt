@@ -23,7 +23,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import coil3.ImageLoader
 import dev.margbug.mydouyin.tv.R
-import dev.margbug.mydouyin.tv.core.AISearchResponse
 import dev.margbug.mydouyin.tv.core.AddSourceRequest
 import dev.margbug.mydouyin.tv.core.AuthStatus
 import dev.margbug.mydouyin.tv.core.ChannelKind
@@ -631,8 +630,7 @@ internal fun phoneCardRouteFor(card: MediaCard): PhoneCardRoute = when {
     card.source == Mode.DOUYIN || card.source == Mode.HONGGUO -> PhoneCardRoute.SHORT_FEED
     card.source == Mode.FANQIE -> PhoneCardRoute.READER
     card.source == Mode.XIMALAYA || card.source == Mode.BILI ||
-        card.source == Mode.RENREN || card.source == Mode.TVBOX || card.source == Mode.DONGPIAN -> PhoneCardRoute.LONG_PLAYER
-    // Plugin modes keep the shared rules.
+        card.source == Mode.RENREN || card.source == Mode.TVBOX -> PhoneCardRoute.LONG_PLAYER
     else -> when (openActionFor(card)) {
         OpenAction.DYNAMIC_POST -> PhoneCardRoute.DYNAMIC_POST
         OpenAction.CREATOR -> PhoneCardRoute.CREATOR
@@ -730,14 +728,12 @@ internal fun searchQueueFeedKey(query: String, sectionKey: String): String = "se
 
 data class LoginUi(val mode: Mode, val start: Load<QrStart> = Load.Loading, val message: String = "", val retry: Boolean = false)
 
-internal data class AiSearchUi(val mode: Mode, val prompt: String, val load: Load<AISearchResponse> = Load.Loading)
-
 internal fun collectKey(card: MediaCard): String = "${card.source.id}:${card.id}"
 
 /** iOS `toggleCollection` wording: dramas are 追剧, Fanqie is 书架, the rest 收藏. */
 internal fun collectToastFor(source: Mode, collected: Boolean, title: String): String {
     val verb = when (source) {
-        Mode.HONGGUO, Mode.RENREN, Mode.TVBOX, Mode.DONGPIAN -> if (collected) "已加入追剧" else "已取消追剧"
+        Mode.HONGGUO, Mode.RENREN, Mode.TVBOX -> if (collected) "已加入追剧" else "已取消追剧"
         Mode.FANQIE -> if (collected) "已加入书架" else "已移出书架"
         else -> if (collected) "已加入收藏" else "已移出收藏"
     }
@@ -808,7 +804,6 @@ internal fun toggleModeVisibility(
     settings: TvSettings,
     activeMode: Mode,
     target: Mode,
-    modeInfos: List<ModeInfo> = emptyList(),
 ): ModeVisibilityUpdate {
     val hidden = settings.hiddenModes.toMutableList()
     if (target in hidden) {
@@ -816,7 +811,7 @@ internal fun toggleModeVisibility(
         return ModeVisibilityUpdate(settings = settings.copy(hiddenModes = hidden))
     }
     val nextHidden = (hidden + target).distinct()
-    val visible = ModeGroup.visibleModes(nextHidden.toSet(), modeInfos)
+    val visible = ModeGroup.visibleModes(nextHidden.toSet())
     if (visible.isEmpty()) {
         return ModeVisibilityUpdate(settings = settings, blockedLastVisible = true)
     }
@@ -1660,35 +1655,20 @@ class AppViewModel internal constructor(
     private suspend fun loadModes() {
         val c = client ?: return
         runCatching { c.modes() }.onSuccess { list ->
-            val available = list.filter { it.id in Mode.available }
-            if (available.isNotEmpty()) modes = available
+            val byId = list.associateBy { it.id }
+            modes = Mode.available.map { byId[it] ?: ModeInfo(it) }
         }
     }
 
-    /**
-     * After a plugin is installed, updated or removed: the core has already dropped a removed
-     * mode from its settings, so take its settings too, or the next save would send the removed
-     * mode back and be refused with 未知模式 (#879). A mode that is gone is left for the default.
-     */
-    internal fun reloadModes() {
-        val c = client ?: return
-        viewModelScope.launch {
-            loadModes()
-            val prevSettings = settings
-            runCatching { c.settings() }.onSuccess { applySavedSettings(prevSettings, it) }
-            if (modes.none { it.id == mode }) switchActiveModeInBackground(settings.defaultMode)
-        }
-    }
-
-    val hiddenModes: Set<Mode> get() = settings.hiddenModes.toSet() + (Mode.entries.toSet() - Mode.available.toSet())
+    val hiddenModes: Set<Mode> get() = settings.hiddenModes.filterTo(mutableSetOf()) { it in Mode.entries }
 
     fun modeInfo(m: Mode = mode): ModeInfo = modes.firstOrNull { it.id == m } ?: ModeInfo(m)
 
-    fun primaryMode(group: ModeGroup): Mode = groupMemory.primaryMode(group, mode, hiddenModes, modes)
+    fun primaryMode(group: ModeGroup): Mode = groupMemory.primaryMode(group, mode, hiddenModes)
 
     fun chooseMode(m: Mode) {
         if (modes.none { it.id == m } || m in hiddenModes) return
-        groupMemory = groupMemory.remember(m, modes)
+        groupMemory = groupMemory.remember(m)
         modePreferences.edit()
             .putString("groupModes", groupMemory.encode())
             .apply()
@@ -1698,7 +1678,7 @@ class AppViewModel internal constructor(
     /** Switches active mode without leaving the current pane (e.g. when hiding the active mode in Settings). */
     private fun switchActiveModeInBackground(m: Mode) {
         if (modes.none { it.id == m }) return
-        groupMemory = groupMemory.remember(m, modes)
+        groupMemory = groupMemory.remember(m)
         modePreferences.edit()
             .putString("groupModes", groupMemory.encode())
             .apply()
@@ -2221,30 +2201,6 @@ class AppViewModel internal constructor(
         audioPlayerMinimized = false
         if (remote !is RemoteState.LongPlayer) intent(UiIntent.PlayLong(live = false))
         playback.open(session, PlayRequest(item.source, item.id, episodeIndex = item.episodeIndex, episodeId = item.episodeId), origin = card)
-    }
-
-    /** The latest 「AI 找片」 question on the phone search page and the plugin's answer. */
-    internal var aiSearchUi by mutableStateOf<AiSearchUi?>(null)
-        private set
-    private var aiSearchJob: Job? = null
-
-    /** Asks [mode]'s plugin (`ai_search`) in plain words; a newer question replaces the one in flight. */
-    internal fun aiSearch(mode: Mode, prompt: String) {
-        val c = client ?: return
-        val asked = AiSearchUi(mode, prompt.trim())
-        if (asked.prompt.isEmpty()) return
-        aiSearchJob?.cancel()
-        aiSearchUi = asked
-        aiSearchJob = viewModelScope.launch {
-            val r = runCatching { c.aiSearch(mode, asked.prompt) }
-            if (r.exceptionOrNull() is CancellationException) return@launch
-            aiSearchUi = asked.copy(load = r.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) }))
-        }
-    }
-
-    internal fun clearAiSearch() {
-        aiSearchJob?.cancel()
-        aiSearchUi = null
     }
 
     /** Before a touch page is pushed: a chain rooted at the tabs starts a new stack, otherwise the covered page's state is saved. */
@@ -3875,7 +3831,7 @@ class AppViewModel internal constructor(
         targetMode: Mode = mode,
         returnPage: Page = if (page == Page.SEARCH) (searchReturnPage ?: Page.FEED) else page,
     ) {
-        if (!modeSupportsSearch(targetMode, modeInfo(targetMode))) return
+        if (!modeSupportsSearch(targetMode)) return
         if (remote !is RemoteState.Browse) {
             leaveOverlays()
         }
@@ -4460,7 +4416,7 @@ class AppViewModel internal constructor(
     }
 
     fun toggleModeVisibility(target: Mode) {
-        val update = toggleModeVisibility(settings, mode, target, modes)
+        val update = toggleModeVisibility(settings, mode, target)
         if (update.blockedLastVisible) {
             showToast("至少保留一个启用的平台", ToastLevel.WARN)
             return
@@ -4487,7 +4443,7 @@ class AppViewModel internal constructor(
             webLogin = WebLoginUi(site, searchQuery = searchQuery)
             return
         }
-        if (!modeSupportsQrLogin(m, modeInfo(m))) {
+        if (!modeSupportsQrLogin(m)) {
             closeWebLogin()
             closeLogin()
             openPhoneRemote(m)
@@ -5434,26 +5390,17 @@ class AppViewModel internal constructor(
     }
 }
 
-/** Modes that support platform search (built-ins plus plugins declaring search / ai_search or open capabilities). */
-internal fun modeSupportsSearch(mode: Mode, info: ModeInfo? = null): Boolean {
-    if (info?.isPlugin == true || mode !in Mode.entries) {
-        val caps = info?.capabilities.orEmpty()
-        return caps.isEmpty() || caps.any { it.equals("search", ignoreCase = true) || it.equals("ai_search", ignoreCase = true) }
-    }
-    return true
-}
+/** Channels that support platform search. */
+internal fun modeSupportsSearch(mode: Mode): Boolean = mode in Mode.entries
 
 internal fun modeSearchButtonLabel(info: ModeInfo): String = "搜索${info.label}"
 
 /** Modes with a direct QR / device-code login flow on TV; others use phone cookie import or companion sync. */
-internal fun modeSupportsQrLogin(mode: Mode, info: ModeInfo? = null): Boolean {
-    if (mode == Mode.TVBOX || mode == Mode.LIVE || mode == Mode.FANQIE || mode == Mode.DONGPIAN) {
+internal fun modeSupportsQrLogin(mode: Mode): Boolean {
+    if (mode == Mode.TVBOX || mode == Mode.LIVE || mode == Mode.FANQIE) {
         return false
     }
-    if (info?.isPlugin == true || mode !in Mode.entries) {
-        return info?.capabilities?.any { it.equals("qr_auth", ignoreCase = true) } == true
-    }
-    return true
+    return mode in Mode.entries
 }
 
 private const val UPDATE_STALE_MS = 2 * 60 * 1000L

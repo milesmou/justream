@@ -325,9 +325,6 @@ func feedbackPlatformLabel(goos, goarch string) string {
 }
 
 func feedbackModeLabel(m appMode) string {
-	if m.isPlugin() {
-		return "插件市场 / 扩展插件"
-	}
 	switch m {
 	case modeDouyin:
 		return "抖音"

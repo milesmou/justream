@@ -231,7 +231,7 @@ func TestFeedbackIssueURLPrefillsBodyAndBoundsLength(t *testing.T) {
 			t.Errorf("feedbackPlatformLabel(%q, %q) is empty", plat[0], plat[1])
 		}
 	}
-	for _, m := range append(append([]appMode(nil), builtinModes...), modePlugin) {
+	for _, m := range builtinModes {
 		lbl := feedbackModeLabel(m)
 		if lbl == "" {
 			t.Errorf("feedbackModeLabel(%v) is empty", m)

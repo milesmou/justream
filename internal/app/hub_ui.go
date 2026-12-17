@@ -53,7 +53,7 @@ func (a *app) recordItem(it hub.Item) {
 func (a *app) currentHubSource() hub.Source { return a.modeHubSource(a.mode) }
 
 func availableHubSources() []hub.Source {
-	return hub.Sources()
+	return slices.Clone(builtinHubSources)
 }
 
 func removedHubSource(src hub.Source) bool {
@@ -62,9 +62,6 @@ func removedHubSource(src hub.Source) bool {
 
 // modeHubSource is the hub source m stands for.
 func modeHubSource(m appMode) hub.Source {
-	if m.isPlugin() {
-		return hub.Source(m.String())
-	}
 	switch m {
 	case modeHongguo:
 		return hub.Hongguo
@@ -85,9 +82,6 @@ func modeHubSource(m appMode) hub.Source {
 }
 
 func (a *app) modeHubSource(m appMode) hub.Source {
-	if m.isPlugin() {
-		return hub.Source(a.resolvePluginID(m))
-	}
 	return modeHubSource(m)
 }
 
@@ -103,26 +97,10 @@ var builtinHubSources = []hub.Source{
 }
 
 func (a *app) allHubSources() []hub.Source {
-	pms := a.pluginManifests()
-	out := make([]hub.Source, 0, len(builtinHubSources)+len(pms))
-	out = append(out, builtinHubSources...)
-	for _, m := range pms {
-		id := strings.TrimSpace(m.ID)
-		if id == "" {
-			continue
-		}
-		src := hub.Source(id)
-		if !slices.Contains(out, src) {
-			out = append(out, src)
-		}
-	}
-	return out
+	return slices.Clone(builtinHubSources)
 }
 
 func (a *app) hubSourceLabel(src hub.Source) string {
-	if m, ok := a.lookupPluginManifest(string(src)); ok {
-		return pluginDisplayLabel(m)
-	}
 	return src.Label()
 }
 
@@ -394,12 +372,6 @@ func (a *app) hubCheckpointActive() {
 		if a.xm != nil && a.xmActivelyPlaying() {
 			a.xmCheckpoint(true)
 		}
-	default:
-		if a.mode.isPlugin() {
-			if p := a.activePlugin(); p != nil && p.player != nil && !p.player.paused {
-				a.pluginCheckpointFor(p, true)
-			}
-		}
 	}
 }
 
@@ -485,13 +457,6 @@ func (a *app) hubEnsureWatched() {
 		if hp := a.xmHistoryPath(); hp != "" {
 			if _, err := os.Stat(hp); err == nil {
 				seen[hub.Ximalaya] = true
-			}
-		}
-		for _, m := range a.pluginManifests() {
-			if hp := a.pluginHistoryPath(m.ID); hp != "" {
-				if _, err := os.Stat(hp); err == nil {
-					seen[hub.Source(m.ID)] = true
-				}
 			}
 		}
 	}
@@ -605,12 +570,6 @@ func (a *app) hubImages(src hub.Source) *images {
 		if a.xm != nil {
 			return a.xm.img
 		}
-	default:
-		if a.plugins != nil {
-			if pa := a.plugins[string(src)]; pa != nil && pa.img != nil {
-				return pa.img
-			}
-		}
 	}
 	return a.img
 }
@@ -670,11 +629,6 @@ func (a *app) hubOpenItem(it hub.Item) {
 	case hub.Ximalaya:
 		a.switchMode(modeXimalaya)
 	default:
-		if m, ok := a.lookupPluginManifest(string(it.Source)); ok {
-			a.activePluginID = m.ID
-			a.switchMode(pluginMode(m.ID))
-			break
-		}
 		a.switchMode(modeDouyin)
 		if it.Live {
 			a.hubOpenDouyinLive(it)
@@ -771,10 +725,6 @@ func (a *app) hubResume(it hub.Item) {
 		a.liveHubOpen(it)
 	case hub.Ximalaya:
 		a.xmHubOpen(it)
-	default:
-		if m, ok := a.lookupPluginManifest(string(it.Source)); ok {
-			a.pluginHubOpen(m.ID, it)
-		}
 	}
 }
 
@@ -832,12 +782,6 @@ func (a *app) hubOpenNative(src hub.Source, q string) {
 		a.switchMode(modeXimalaya)
 		a.xmSearch(q)
 	default:
-		if m, ok := a.lookupPluginManifest(string(src)); ok {
-			a.activePluginID = m.ID
-			a.switchMode(pluginMode(m.ID))
-			a.pluginSearch(m.ID, q)
-			return
-		}
 		a.switchMode(modeDouyin)
 		a.query = q
 		a.search(q)
@@ -1282,23 +1226,12 @@ const (
 )
 
 func hubPortrait(src hub.Source) bool {
-	if _, ok := knownPluginManifest(string(src)); ok {
-		return true
-	}
-	return src == hub.Douyin || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox || src == hub.Dongpian || src == hub.Fanqie || src == hub.Ximalaya
+	return src == hub.Douyin || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox || src == hub.Fanqie || src == hub.Ximalaya
 }
 
-func (a *app) hubPortrait(src hub.Source) bool {
-	if _, ok := a.lookupPluginManifest(string(src)); ok {
-		return true
-	}
-	return hubPortrait(src)
-}
+func (a *app) hubPortrait(src hub.Source) bool { return hubPortrait(src) }
 
 func hubSourceColor(src hub.Source) ui.Color {
-	if m, ok := knownPluginManifest(string(src)); ok {
-		return parsePluginAccent(m.EffectiveAccent())
-	}
 	switch src {
 	case hub.Hongguo:
 		return hongguoAccent
@@ -1314,18 +1247,11 @@ func hubSourceColor(src hub.Source) ui.Color {
 		return liveAccent
 	case hub.Ximalaya:
 		return ximalayaAccent
-	case hub.Dongpian:
-		return defaultPluginAccent
 	}
 	return douyinAccent
 }
 
-func (a *app) hubSourceColor(src hub.Source) ui.Color {
-	if m, ok := a.lookupPluginManifest(string(src)); ok {
-		return parsePluginAccent(m.EffectiveAccent())
-	}
-	return hubSourceColor(src)
-}
+func (a *app) hubSourceColor(src hub.Source) ui.Color { return hubSourceColor(src) }
 
 func (a *app) hubSourceDot(c *ui.Context, src hub.Source) {
 	ui.Box(c).Width(7).Height(7).Radius(3.5).Shrink(0).Background(a.hubSourceColor(src))

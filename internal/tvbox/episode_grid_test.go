@@ -53,8 +53,8 @@ func TestCollectionVarietyGrid(t *testing.T) {
 	if a.HasEpisode(2) || c.HasEpisode(1) || RouteForEpisode(routes, 0, 2) != 1 || RouteForEpisode(routes, 1, 3) != 0 {
 		t.Fatal("incorrect episode availability")
 	}
-	if a.ListedFor(0, &PlayResult{PluginFlags: map[string]bool{"Z": true}}) {
-		t.Fatal("missing plugin provider listed")
+	if a.ListedFor(0, &PlayResult{RouteFlags: map[string]bool{"Z": true}}) {
+		t.Fatal("missing Dongpian provider listed")
 	}
 	if HistoryIndex(a, HistoryEntry{EpisodeIdx: 2, EpisodeName: "2026-12-14 第10期 加更"}) != 3 {
 		t.Fatal("history shifted")

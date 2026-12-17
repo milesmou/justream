@@ -188,6 +188,26 @@ type openedStreamRecord struct {
 	player *fakeHGVideoPlayer
 }
 
+func retryTempDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "profile")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var err error
+		for range 20 {
+			err = os.RemoveAll(dir)
+			if err == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Errorf("remove test directory %s: %v", dir, err)
+	})
+	return dir
+}
+
 func newHGPlayerTestEnv(t *testing.T, svc *playerStubHGService, dur time.Duration) (*app, *ui.Tester, *[]openedStreamRecord, *sync.Mutex) {
 	t.Helper()
 	dir := retryTempDir(t)

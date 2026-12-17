@@ -55,7 +55,7 @@ internal fun PhoneModeDeckSheet(
     onDismiss: () -> Unit,
 ) {
     val tokens = MyDouyinColors.current
-    val groups = ModeGroup.visibleGroups(vm.hiddenModes, vm.modes)
+    val groups = ModeGroup.visibleGroups(vm.hiddenModes)
 
     // iOS presents the deck at min(78% of the window, 620pt).
     PhoneBottomSheet(onDismiss = onDismiss, detent = 0.78f, maxDetentHeight = 620.dp) {
@@ -86,7 +86,7 @@ internal fun PhoneModeDeckSheet(
                     maxLines = 1,
                 )
                 Text(
-                    text = "6 组内置平台与插件 · 记住各自浏览位置",
+                    text = "6 组内置频道 · 记住各自浏览位置",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = tokens.textSecondary,
                     maxLines = 1,
@@ -199,10 +199,9 @@ private fun ModeDeckGroupCard(
     onPick: (Mode) -> Unit,
 ) {
     val tokens = MyDouyinColors.current
-    val visibleModes = group.visibleModes(vm.hiddenModes, vm.modes).ifEmpty { group.modes(vm.modes) }
+    val visibleModes = group.visibleModes(vm.hiddenModes).ifEmpty { group.modes }
     val primary = vm.primaryMode(group)
     val primaryInfo = vm.modeInfo(primary)
-    val apiBaseUrl = vm.client?.endpoint?.apiBaseUrl
     val isActiveGroup = vm.mode in visibleModes
     val accent = modeAccentFor(primary, primaryInfo, tokens.isDark)
     val signedIn = vm.isSignedIn(primary)
@@ -242,7 +241,6 @@ private fun ModeDeckGroupCard(
                     ModeIcon(
                         mode = primary,
                         info = primaryInfo,
-                        apiBaseUrl = apiBaseUrl,
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(8.dp)),
@@ -370,7 +368,6 @@ private fun compactSubModeLabel(mode: Mode, info: ModeInfo): String = when (mode
     Mode.BILI -> "B站"
     Mode.RENREN -> "人人"
     Mode.TVBOX -> "TVBox"
-    Mode.DONGPIAN -> "懂片帝"
     Mode.FANQIE -> "番茄"
     Mode.XIMALAYA -> "喜马拉雅"
     else -> info.label

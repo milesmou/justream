@@ -633,7 +633,6 @@ internal data class PlatformSettingsVisibility(
 
 internal fun platformSettingsVisibility(
     hiddenModes: Set<Mode>,
-    modeInfos: List<ModeInfo> = emptyList(),
 ): PlatformSettingsVisibility {
     val douyinVisible = Mode.DOUYIN !in hiddenModes
     val shortVideoVisible = douyinVisible
@@ -641,7 +640,7 @@ internal fun platformSettingsVisibility(
         showShortVideoQuality = shortVideoVisible,
         showShortVideoSkipLive = shortVideoVisible,
         showDouyinOptions = douyinVisible,
-        accountModes = accountSettingsModes(hiddenModes, modeInfos),
+        accountModes = accountSettingsModes(hiddenModes),
     )
 }
 
@@ -653,9 +652,8 @@ internal fun shortVideoSettingsHeader(hiddenModes: Set<Mode>): String = when {
 internal fun nextDefaultMode(
     current: Mode,
     hiddenModes: Set<Mode>,
-    modeInfos: List<ModeInfo> = emptyList(),
 ): Mode {
-    val visible = ModeGroup.visibleModes(hiddenModes, modeInfos)
+    val visible = ModeGroup.visibleModes(hiddenModes)
     if (visible.isEmpty()) return current
     val idx = visible.indexOf(current)
     return if (idx < 0) visible.first() else visible[(idx + 1).mod(visible.size)]
@@ -761,13 +759,14 @@ private fun LazyListScope.generalSettingsItems(
     isTv: Boolean,
     set: ((TvSettings) -> TvSettings) -> Unit,
 ) {
-    val effectiveDefault = if (s.defaultMode in hidden) ModeGroup.visibleModes(hidden, vm.modes).firstOrNull() ?: s.defaultMode else s.defaultMode
+    val visibleDefault = ModeGroup.visibleModes(hidden)
+    val effectiveDefault = s.defaultMode.takeIf { it in visibleDefault } ?: visibleDefault.firstOrNull() ?: s.defaultMode
     item { SettingsHeader("启动与播放") }
     item {
         // Keep the playback controls composed together as TV focus scrolls to the timer.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingRow("默认启动平台", vm.modeInfo(effectiveDefault).label) {
-                set { it.copy(defaultMode = nextDefaultMode(it.defaultMode, hidden, vm.modes)) }
+                set { it.copy(defaultMode = nextDefaultMode(it.defaultMode, hidden)) }
             }
             SettingRow("自动连播下一集", onOff(s.autoplayNext)) { set { it.copy(autoplayNext = !it.autoplayNext) } }
             SettingRow("跳过片头片尾", onOff(s.skipIntroOutro)) { set { it.copy(skipIntroOutro = !it.skipIntroOutro) } }
@@ -877,7 +876,7 @@ private fun LazyListScope.platformManagementItems(
         }
     }
     ModeGroup.entries.forEach { group ->
-        val groupModes = group.modes(vm.modes)
+        val groupModes = group.modes
         if (groupModes.isEmpty()) return@forEach
         item(key = "grp-${group.name}") { SettingsHeader(group.title) }
         items(groupModes, key = { "vis-${it.id}" }) { m ->
@@ -903,7 +902,7 @@ private fun LazyListScope.platformAccountSettingsItems(
     picksExpanded: Boolean,
     togglePicks: () -> Unit,
 ) {
-    val vis = platformSettingsVisibility(hidden, vm.modes)
+    val vis = platformSettingsVisibility(hidden)
     if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinOptions) {
         item { SettingsHeader(shortVideoSettingsHeader(hidden)) }
         if (vis.showShortVideoQuality) {
@@ -979,7 +978,7 @@ private fun LazyListScope.platformAccountSettingsItems(
                 signedIn -> listOfNotNull("已登录", st?.account?.takeIf { it.isNotBlank() }, "管理").joinToString(" · ")
                 m == Mode.LIVE -> "未导入 · 用手机导入虎牙/斗鱼 Cookie"
                 !isTv && WebLoginSite.forMode(m) != null -> "未登录 · 网页登录"
-                !modeSupportsQrLogin(m, info) -> "未登录 · 手机导入 / 桌面伴侣"
+                !modeSupportsQrLogin(m) -> "未登录 · 手机导入 / 桌面伴侣"
                 isTv -> "未登录 · OK 扫码"
                 else -> "未登录 · 扫码登录"
             }
@@ -988,7 +987,7 @@ private fun LazyListScope.platformAccountSettingsItems(
                     signedIn -> vm.openAccount(m)
                     m == Mode.LIVE -> vm.openPhoneRemote()
                     !isTv && WebLoginSite.forMode(m) != null -> vm.startLogin(m, preferWeb = true)
-                    !modeSupportsQrLogin(m, info) -> vm.openPhoneRemote(m)
+                    !modeSupportsQrLogin(m) -> vm.openPhoneRemote(m)
                     else -> vm.startLogin(m, preferWeb = !isTv)
                 }
             }
@@ -1105,21 +1104,13 @@ private fun ReleaseNotes(notes: String) {
 
 private fun onOff(v: Boolean) = if (v) "开" else "关"
 
-internal fun modeSupportsAccount(mode: Mode, info: ModeInfo? = null): Boolean {
-    if (mode == Mode.TVBOX) return false
-    if (info?.isPlugin == true || mode !in Mode.entries) {
-        val caps = info?.capabilities.orEmpty()
-        return caps.isEmpty() || caps.any { it.equals("cookie_auth", ignoreCase = true) || it.equals("qr_auth", ignoreCase = true) }
-    }
-    return true
-}
+internal fun modeSupportsAccount(mode: Mode): Boolean = mode != Mode.TVBOX && mode in Mode.entries
 
 internal fun accountSettingsModes(
     hiddenModes: Set<Mode> = emptySet(),
-    modeInfos: List<ModeInfo> = emptyList(),
 ): List<Mode> =
-    ModeGroup.allModes(modeInfos).filter { m ->
-        m !in hiddenModes && modeSupportsAccount(m, modeInfos.firstOrNull { it.id == m })
+    ModeGroup.allModes().filter { m ->
+        m !in hiddenModes && modeSupportsAccount(m)
     }
 
 @Composable

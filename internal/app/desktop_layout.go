@@ -8,8 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// modeNone is no mode: used by plugin mode numbering and other app state
-// that is not tied to a built-in mode.
+// modeNone is no mode: used by app state that is not tied to a channel.
 const modeNone appMode = 0xffff
 
 // windowTitleBarRight returns the width of OS caption buttons at the window's
@@ -133,27 +132,6 @@ func (a *app) playback(m appMode) (playbackState, bool) {
 		}, true
 	case modeLive:
 		return a.livePlayback()
-	default:
-		if !m.isPlugin() {
-			break
-		}
-		p := a.pluginOfMode(m)
-		if p == nil || p.player == nil {
-			break
-		}
-		pl := p.player
-		title := pluginFirstNonEmpty(pl.detail.Card.Title, pl.card.Title, pl.card.ID)
-		if epTitle := pl.currentEpisodeTitle(); epTitle != "" {
-			title += " · " + epTitle
-		}
-		return playbackState{
-			vp: pl.pl.vp, title: title, paused: pl.paused,
-			at: pl.at(), dur: pl.duration(),
-			toggle:  func() { a.pluginTogglePlayFor(p) },
-			step:    func(d int) { a.pluginStepEpisodeFor(p, d) },
-			seek:    func(t time.Duration) { a.pluginSeek(p, pl, t) },
-			canPrev: pl.canPrev(), canNext: pl.canNext(),
-		}, true
 	}
 	return playbackState{}, false
 }

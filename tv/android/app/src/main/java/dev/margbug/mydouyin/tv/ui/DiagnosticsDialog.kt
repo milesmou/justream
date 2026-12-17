@@ -88,7 +88,7 @@ internal fun androidBugModeLabel(mode: Mode): String = when (mode) {
     Mode.FANQIE -> "番茄小说（MyFanqie）"
     Mode.LIVE -> "聚合直播（MyLive）"
     Mode.XIMALAYA -> "喜马拉雅（MyXimalaya）"
-    else -> "插件市场 / 扩展插件"
+    else -> "聚合视频（JuStream）"
 }
 
 internal fun androidBugOsDetail(): String =

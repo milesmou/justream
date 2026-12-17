@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,7 +25,6 @@ const (
 	webdavFQSourcesName    = "mydouyin-fanqie-sources.json"
 	webdavLiveFollowsName  = "mydouyin-live-follows.json"
 	webdavXMSubsName       = "mydouyin-ximalaya-subs.json"
-	webdavPluginsIndexName = "mydouyin-plugins-index.json"
 	webdavProbeName        = "mydouyin-test.json"
 	webdavTimeout          = 30 * time.Second
 	webdavMaxFileBytes     = 8 << 20
@@ -211,11 +209,6 @@ func (s *Server) handleWebDAVPush(w http.ResponseWriter, r *http.Request) {
 		writeAdminErr(w, err)
 		return
 	}
-	pluginIndex, pluginHists, pluginSess, err := s.pluginBackupPayloads()
-	if err != nil {
-		writeAdminErr(w, err)
-		return
-	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), webdavTimeout)
 	defer cancel()
@@ -260,24 +253,6 @@ func (s *Server) handleWebDAVPush(w http.ResponseWriter, r *http.Request) {
 	if err := putFile(webdavXMSubsName, xmSubs); err != nil {
 		writeAdminErr(w, err)
 		return
-	}
-	for _, id := range pluginIndex {
-		if err := putFile("mydouyin-"+id+"-history.json", pluginHists[id]); err != nil {
-			writeAdminErr(w, err)
-			return
-		}
-		if err := putFile("mydouyin-"+id+"-session.json", pluginSess[id]); err != nil {
-			writeAdminErr(w, err)
-			return
-		}
-	}
-	if len(pluginIndex) > 0 {
-		if idxRaw, err := json.Marshal(pluginIndex); err == nil {
-			if err := putFile(webdavPluginsIndexName, idxRaw); err != nil {
-				writeAdminErr(w, err)
-				return
-			}
-		}
 	}
 
 	writeAdminJSON(w, http.StatusOK, map[string]any{
@@ -354,43 +329,6 @@ func (s *Server) handleWebDAVPull(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if ok {
 		ar.XimalayaSubs = json.RawMessage(b)
-	}
-
-	pluginIDs := slices.Clone(s.knownPluginIDs())
-	if idxRaw, ok, err := client.getOptional(ctx, dir.JoinPath(webdavPluginsIndexName), 64<<10); err != nil {
-		writeAdminErr(w, err)
-		return
-	} else if ok {
-		var remoteIDs []string
-		if json.Unmarshal(idxRaw, &remoteIDs) == nil {
-			for _, id := range remoteIDs {
-				id = sanitizeBackupPluginID(id)
-				if id != "" && !slices.Contains(pluginIDs, id) {
-					pluginIDs = append(pluginIDs, id)
-				}
-			}
-		}
-	}
-	slices.Sort(pluginIDs)
-	for _, id := range pluginIDs {
-		if hRaw, ok, err := client.getOptional(ctx, dir.JoinPath("mydouyin-"+id+"-history.json"), webdavMaxFileBytes); err != nil {
-			writeAdminErr(w, err)
-			return
-		} else if ok {
-			if ar.PluginHistories == nil {
-				ar.PluginHistories = map[string]json.RawMessage{}
-			}
-			ar.PluginHistories[id] = json.RawMessage(hRaw)
-		}
-		if sRaw, ok, err := client.getOptional(ctx, dir.JoinPath("mydouyin-"+id+"-session.json"), 2<<20); err != nil {
-			writeAdminErr(w, err)
-			return
-		} else if ok {
-			if ar.PluginSessions == nil {
-				ar.PluginSessions = map[string]json.RawMessage{}
-			}
-			ar.PluginSessions[id] = json.RawMessage(sRaw)
-		}
 	}
 
 	restored, err := s.applyBackupArchive(ar)

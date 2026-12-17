@@ -136,10 +136,6 @@ func (a *app) playToggle() func() {
 		if tp := a.tv.player; tp != nil && !tp.paused && !tp.finished {
 			toggle = a.tvTogglePlay
 		}
-	case a.pluginPlaying():
-		if p := a.activePlugin(); p != nil && p.player != nil && !p.player.paused && !p.player.finished {
-			toggle = a.pluginTogglePlay
-		}
 	}
 	if toggle == nil && a.xmActivelyPlaying() {
 		toggle = a.xmTogglePlay
@@ -414,9 +410,6 @@ func (a *app) mainPlayControl() (toggle func(), playing bool) {
 	case a.tvPlaying() || a.tvLivePlaying():
 		tp := a.tv.player
 		return a.tvTogglePlay, tp != nil && !tp.paused && !tp.finished
-	case a.pluginPlaying():
-		p := a.activePlugin()
-		return a.pluginTogglePlay, p != nil && p.player != nil && !p.player.paused && !p.player.finished
 	case a.mode == modeLive && a.livePlaying():
 		playing := false
 		if a.ml != nil {

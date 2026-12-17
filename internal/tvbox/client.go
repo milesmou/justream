@@ -60,7 +60,7 @@ type Client struct {
 	parses        []ParseRule          // from the most recent LoadConfig, used by Play
 	httpPreferred map[string]time.Time // https hosts that only answered over http, until expiry
 	remoteTokens  map[string]remoteToken
-	plugin        PluginSiteBackend // optional built-in plugin site bridge (e.g. Dongpian)
+	builtin       BuiltinSiteBackend // optional compiled-in virtual site backend (e.g. Dongpian)
 
 	compOnce sync.Once
 	comp     *companion // type-3 engine, created on first use
@@ -474,8 +474,8 @@ func (c *Client) Home(ctx context.Context, site Site) (*HomeResult, error) {
 	var r *result
 	var err error
 	switch site.Type {
-	case SitePlugin:
-		b := c.pluginBackend()
+	case SiteBuiltin:
+		b := c.builtinBackend()
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -532,8 +532,8 @@ func (c *Client) Category(ctx context.Context, site Site, tid string, page int, 
 	var r *result
 	var err error
 	switch site.Type {
-	case SitePlugin:
-		b := c.pluginBackend()
+	case SiteBuiltin:
+		b := c.builtinBackend()
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -575,8 +575,8 @@ func (c *Client) Detail(ctx context.Context, site Site, vodID string) (*VodDetai
 	var r *result
 	var err error
 	switch site.Type {
-	case SitePlugin:
-		b := c.pluginBackend()
+	case SiteBuiltin:
+		b := c.builtinBackend()
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -610,8 +610,8 @@ func (c *Client) Search(ctx context.Context, site Site, keyword string, page int
 		page = 1
 	}
 	switch site.Type {
-	case SitePlugin:
-		b := c.pluginBackend()
+	case SiteBuiltin:
+		b := c.builtinBackend()
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -812,8 +812,8 @@ func PickDefaultRoute(routes []PlayRoute, wantFlag string) int {
 func (c *Client) Play(ctx context.Context, site Site, flag, epURL string) (*PlayResult, error) {
 	var res *PlayResult
 	switch site.Type {
-	case SitePlugin:
-		b := c.pluginBackend()
+	case SiteBuiltin:
+		b := c.builtinBackend()
 		if b == nil {
 			return nil, unsupported(site)
 		}

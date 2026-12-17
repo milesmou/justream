@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The CCTV live streams that the MyCCTV plugin receives from the VDN API are
+// The CCTV live streams received from the VDN API are
 // H5E-encrypted at the H.264 NAL layer ("cdrm"). Their video packets are valid
 // H.264 whose slice data is TEA/G-obfuscated, so a normal player decodes a
 // flat grey picture while the audio plays. A platform layer running the
@@ -49,8 +49,7 @@ func h5eDecryptNALs(nals [][]byte) ([][]byte, error) {
 	return out, nil
 }
 
-// H5EAvailable reports whether this app can decrypt CCTV H5E live video. The
-// plugin host tells plugins through host.config().cctvH5E.
+// H5EAvailable reports whether this app can decrypt CCTV H5E live video.
 func H5EAvailable() bool {
 	h5eHookMu.RLock()
 	defer h5eHookMu.RUnlock()
@@ -59,7 +58,7 @@ func H5EAvailable() bool {
 
 // cctvH5ESource reports whether a registered stream URL names CCTV's H5E
 // encrypted video family. Those are the VDN "cdrm" paths; the public clear
-// replacements the plugin also offers never match.
+// replacements never match.
 func cctvH5ESource(raw string) bool {
 	s := strings.ToLower(raw)
 	return strings.Contains(s, "cdrm") || strings.Contains(s, "cctvwbcd")

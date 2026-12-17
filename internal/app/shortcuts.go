@@ -10,7 +10,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/plugin"
 )
 
 // The players' keys are Douyin's web player's, as its list under ? has them
@@ -727,12 +726,6 @@ func (a *app) focusSearch(c *ui.Context, mode appMode) {
 		box = &a.ml.inputBox
 	case modeXimalaya:
 		box = &a.xm.searchBox
-	default:
-		p := a.activePlugin()
-		if p == nil || !p.hasCap(plugin.CapSearch) && !p.hasCap(plugin.CapAISearch) {
-			return
-		}
-		box = &p.searchBox
 	}
 	if a.theater || a.fullScreen() {
 		if mode == modeLive {
@@ -872,13 +865,6 @@ func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 			xp := &a.xm.player
 			return a.xmSeekRelative, xp.paused && xp.audio != nil, xp.ended
 		}
-	default:
-		if a.mode.isPlugin() && a.pluginPlaying() {
-			if p := a.activePlugin(); p != nil && p.player != nil {
-				pl := p.player
-				return a.pluginSeekRelative, pl.paused && pl.pl.vp != nil && !pl.isLive(), pl.finished
-			}
-		}
 	}
 	return nil, false, false
 }
@@ -915,12 +901,6 @@ func (a *app) seekStart(c *ui.Context, pip bool) {
 		a.tvSeek(a.tv.player, 0)
 	case modeXimalaya:
 		a.xmSeek(0)
-	default:
-		p := a.activePlugin()
-		if p == nil || p.player == nil || p.player.pl.vp == nil || p.player.isLive() {
-			return
-		}
-		a.pluginSeek(p, p.player, 0)
 	}
 	a.indicate("回到开头", "00:00")
 	if pip { // The minimized main stage cannot draw the indicator.
@@ -1022,7 +1002,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 		scope = scopeHG
 	case a.rrPlaying() && a.rr.player != nil:
 	case (a.tvPlaying() || a.tvLivePlaying()) && a.tv.player != nil:
-	case a.pluginPlaying() && a.activePlugin() != nil && a.activePlugin().player != nil:
 	case a.biliPlaying() || a.biliLivePlaying():
 		scope = scopeBili
 	case s != nil:
@@ -1123,8 +1102,6 @@ func (a *app) playPause(blocked, shortVideoBlocked bool) func() {
 		return a.rrTogglePlay
 	case a.tvPlaying() || a.tvLivePlaying():
 		return a.tvTogglePlay
-	case a.pluginPlaying():
-		return a.pluginTogglePlay
 	case a.mode == modeLive && a.livePlaying():
 		return a.liveToggleFocusedPlay
 	case a.mode == modeXimalaya && a.xmPlaying():

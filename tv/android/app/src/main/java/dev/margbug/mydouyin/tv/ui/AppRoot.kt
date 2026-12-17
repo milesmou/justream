@@ -431,15 +431,11 @@ internal val MODE_PICKER_H_SPACING = 16.dp
 internal val MODE_PICKER_V_SPACING = 14.dp
 internal const val MODE_PICKER_MAX_COLUMNS = 4
 
-/** Visible modes for the mode picker in JuStream's canonical order, appending dynamic plugins. */
+/** Visible channels for the mode picker in JuStream's canonical order. */
 internal fun modePickerVisibleModes(
     hidden: Set<Mode> = emptySet(),
-    modeInfos: List<ModeInfo> = emptyList(),
 ): List<Mode> {
-    val dynamic = modeInfos
-        .map { it.id }
-        .filter { it !in modePickerOrder && it != Mode.DONGPIAN }
-    val all = modePickerOrder + dynamic
+    val all = modePickerOrder
     return all.filter { it !in hidden }.ifEmpty { all }
 }
 
@@ -486,7 +482,7 @@ private fun ModePickerOverlay(vm: AppViewModel) {
 @Composable
 private fun TvModePickerOverlay(vm: AppViewModel) {
     val inputMode = LocalInputModeManager.current.inputMode
-    val modes = modePickerVisibleModes(vm.hiddenModes, vm.modes)
+    val modes = modePickerVisibleModes(vm.hiddenModes)
     val requesters = remember(modes) { modes.associateWith { FocusRequester() } }
     val targetMode = modePickerInitialFocusMode(modes, vm.mode)
     val targetFocus = targetMode?.let { requesters[it] }
@@ -538,7 +534,6 @@ private fun TvModePickerOverlay(vm: AppViewModel) {
                                                 ModeIcon(
                                                     mode = m,
                                                     info = info,
-                                                    apiBaseUrl = vm.client?.endpoint?.apiBaseUrl,
                                                     modifier = Modifier.size(40.dp),
                                                 )
                                                 if (isActive) {
@@ -957,7 +952,7 @@ fun ErrorPane(vm: AppViewModel, error: dev.margbug.mydouyin.tv.core.ErrorDetail,
     val webLogin = !isTv && WebLoginSite.forMode(vm.mode) != null
     val loginLabel = when {
         webLogin -> "网页登录"
-        !modeSupportsQrLogin(vm.mode, vm.modeInfo(vm.mode)) -> "登录 ${vm.modeInfo(vm.mode).label}"
+        !modeSupportsQrLogin(vm.mode) -> "登录 ${vm.modeInfo(vm.mode).label}"
         else -> "扫码登录"
     }
     val (label, action) = when (error.action) {

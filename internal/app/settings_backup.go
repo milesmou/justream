@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,7 +22,6 @@ import (
 	"douyin/internal/fq"
 	livepkg "douyin/internal/live"
 	"douyin/internal/netproxy"
-	"douyin/internal/plugin"
 	"douyin/internal/tvbox"
 	"douyin/internal/xm"
 )
@@ -32,31 +30,20 @@ import (
 // is, so 导入设置 and 从云端恢复 refuse any other file and a newer format.
 // MyDouyin on Windows, macOS and Linux writes and reads the same one.
 const (
-	settingsBackupFormat   = "mydouyin-settings"
-	settingsBackupVersion  = 1
-	webdavBackupName       = "mydouyin-settings.json"
-	webdavFQShelfName      = "mydouyin-fanqie-shelf.json"
-	webdavFQSourcesName    = "mydouyin-fanqie-sources.json"
-	webdavLiveFollowsName  = "mydouyin-live-follows.json"
-	webdavXMSubsName       = "mydouyin-ximalaya-subs.json"
-	webdavTVBoxStateName   = "mydouyin-tvbox-state.json"
-	webdavPluginsIndexName = "mydouyin-plugins-index.json"
-	webdavProbeName        = "mydouyin-test.json" // 测试连接 puts it and takes it away
-	webdavTimeout          = 30 * time.Second
-	liveMaxFollowsBytes    = 8 << 20
-	xmMaxSubsBytes         = 8 << 20
-	tvboxMaxStateBytes     = 8 << 20
-	pluginMaxHistoryBytes  = 8 << 20
-	pluginMaxSessionBytes  = 2 << 20
+	settingsBackupFormat  = "mydouyin-settings"
+	settingsBackupVersion = 1
+	webdavBackupName      = "mydouyin-settings.json"
+	webdavFQShelfName     = "mydouyin-fanqie-shelf.json"
+	webdavFQSourcesName   = "mydouyin-fanqie-sources.json"
+	webdavLiveFollowsName = "mydouyin-live-follows.json"
+	webdavXMSubsName      = "mydouyin-ximalaya-subs.json"
+	webdavTVBoxStateName  = "mydouyin-tvbox-state.json"
+	webdavProbeName       = "mydouyin-test.json" // 测试连接 puts it and takes it away
+	webdavTimeout         = 30 * time.Second
+	liveMaxFollowsBytes   = 8 << 20
+	xmMaxSubsBytes        = 8 << 20
+	tvboxMaxStateBytes    = 8 << 20
 )
-
-func webdavPluginHistoryName(id string) string {
-	return "mydouyin-" + strings.TrimSpace(id) + "-history.json"
-}
-
-func webdavPluginSessionName(id string) string {
-	return "mydouyin-" + strings.TrimSpace(id) + "-session.json"
-}
 
 type backupFile struct {
 	Format     string          `json:"format"`
@@ -220,16 +207,14 @@ func (d davClient) dav() davsync.Client {
 }
 
 type davBackupBundle struct {
-	logins          []davsync.File // opened from davsync.AccountsName
-	loginsLocked    bool           // the folder has sealed logins, and no passphrase was given
-	settings        []byte
-	fqShelf         []byte
-	fqSources       []byte
-	liveFollows     []byte
-	xmSubs          []byte
-	tvboxState      []byte
-	pluginHistories map[string][]byte
-	pluginSessions  map[string][]byte
+	logins       []davsync.File // opened from davsync.AccountsName
+	loginsLocked bool           // the folder has sealed logins, and no passphrase was given
+	settings     []byte
+	fqShelf      []byte
+	fqSources    []byte
+	liveFollows  []byte
+	xmSubs       []byte
+	tvboxState   []byte
 }
 
 func (d davClient) upload(ctx context.Context, data []byte) error {
@@ -268,45 +253,6 @@ func (d davClient) uploadBundle(ctx context.Context, bundle davBackupBundle) err
 	if len(bundle.tvboxState) > 0 {
 		if err := dav.Put(ctx, dir.JoinPath(webdavTVBoxStateName), bundle.tvboxState); err != nil {
 			return err
-		}
-	}
-	var indexIDs []string
-	addIndexID := func(id string) {
-		id = strings.TrimSpace(id)
-		if id != "" && !slices.Contains(indexIDs, id) {
-			indexIDs = append(indexIDs, id)
-		}
-	}
-	for id, data := range bundle.pluginHistories {
-		if len(data) == 0 {
-			continue
-		}
-		addIndexID(id)
-	}
-	for id, data := range bundle.pluginSessions {
-		if len(data) == 0 {
-			continue
-		}
-		addIndexID(id)
-	}
-	slices.Sort(indexIDs)
-	for _, id := range indexIDs {
-		if data := bundle.pluginHistories[id]; len(data) > 0 {
-			if err := dav.Put(ctx, dir.JoinPath(webdavPluginHistoryName(id)), data); err != nil {
-				return err
-			}
-		}
-		if data := bundle.pluginSessions[id]; len(data) > 0 {
-			if err := dav.Put(ctx, dir.JoinPath(webdavPluginSessionName(id)), data); err != nil {
-				return err
-			}
-		}
-	}
-	if len(indexIDs) > 0 {
-		if idxJSON, err := json.Marshal(indexIDs); err == nil {
-			if err := dav.Put(ctx, dir.JoinPath(webdavPluginsIndexName), idxJSON); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -360,39 +306,6 @@ func (d davClient) downloadBundle(ctx context.Context, includeFQ bool) (davBacku
 			return davBackupBundle{}, err
 		} else if exists {
 			bundle.tvboxState = tvState
-		}
-		pluginIDs := slices.Clone(knownPluginIDs())
-		if idxRaw, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavPluginsIndexName), 64<<10); err != nil {
-			return davBackupBundle{}, err
-		} else if exists {
-			var remoteIDs []string
-			if json.Unmarshal(idxRaw, &remoteIDs) == nil {
-				for _, id := range remoteIDs {
-					id = strings.TrimSpace(id)
-					if id != "" && !slices.Contains(pluginIDs, id) {
-						pluginIDs = append(pluginIDs, id)
-					}
-				}
-			}
-		}
-		slices.Sort(pluginIDs)
-		for _, id := range pluginIDs {
-			if pHist, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavPluginHistoryName(id)), pluginMaxHistoryBytes); err != nil {
-				return davBackupBundle{}, err
-			} else if exists {
-				if bundle.pluginHistories == nil {
-					bundle.pluginHistories = map[string][]byte{}
-				}
-				bundle.pluginHistories[id] = pHist
-			}
-			if pSess, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavPluginSessionName(id)), pluginMaxSessionBytes); err != nil {
-				return davBackupBundle{}, err
-			} else if exists {
-				if bundle.pluginSessions == nil {
-					bundle.pluginSessions = map[string][]byte{}
-				}
-				bundle.pluginSessions[id] = pSess
-			}
 		}
 	}
 	return bundle, nil
@@ -585,155 +498,6 @@ func (a *app) xmHistoryPath() string {
 		return filepath.Join(dir, "ximalaya-history.json")
 	}
 	return ""
-}
-
-func sanitizePluginFileID(id string) string {
-	id = strings.TrimSpace(id)
-	if id == "" || strings.ContainsAny(id, `/\`) || strings.Contains(id, "..") {
-		return ""
-	}
-	return id
-}
-
-func (a *app) pluginSessionPath(id string) string {
-	id = sanitizePluginFileID(id)
-	if id == "" {
-		return ""
-	}
-	if dir := strings.TrimSpace(a.pluginProfileDir()); dir != "" {
-		if m, ok := a.lookupPluginManifest(id); ok {
-			return filepath.Join(dir, m.SessionFileName())
-		}
-		return filepath.Join(dir, id+"-session.json")
-	}
-	return ""
-}
-
-func (a *app) pluginHistoryPath(id string) string {
-	id = sanitizePluginFileID(id)
-	if id == "" {
-		return ""
-	}
-	if dir := strings.TrimSpace(a.pluginProfileDir()); dir != "" {
-		if m, ok := a.lookupPluginManifest(id); ok {
-			return filepath.Join(dir, m.HistoryFileName())
-		}
-		return filepath.Join(dir, id+"-history.json")
-	}
-	return ""
-}
-
-func (a *app) pluginHistoryBackupPayload(id string) ([]byte, error) {
-	id = sanitizePluginFileID(id)
-	if id == "" {
-		return nil, nil
-	}
-	if a.plugins != nil {
-		if pa := a.plugins[id]; pa != nil && pa.hist != nil {
-			list := pa.hist.List()
-			if len(list) == 0 {
-				return nil, nil
-			}
-			return json.MarshalIndent(list, "", "  ")
-		}
-	}
-	path := a.pluginHistoryPath(id)
-	if path == "" || !localFileExists(path) {
-		return nil, nil
-	}
-	st, err := plugin.NewHistoryStore(path)
-	if err != nil {
-		return nil, err
-	}
-	list := st.List()
-	if len(list) == 0 {
-		return nil, nil
-	}
-	return json.MarshalIndent(list, "", "  ")
-}
-
-func (a *app) restorePluginHistoryBackup(id string, payload []byte) error {
-	id = sanitizePluginFileID(id)
-	if id == "" || len(payload) == 0 {
-		return nil
-	}
-	var incoming []plugin.HistoryEntry
-	if err := json.Unmarshal(payload, &incoming); err != nil {
-		return err
-	}
-	var st *plugin.HistoryStore
-	if a.plugins != nil {
-		if pa := a.plugins[id]; pa != nil && pa.hist != nil {
-			st = pa.hist
-		}
-	}
-	if st == nil {
-		path := a.pluginHistoryPath(id)
-		if path == "" {
-			return errors.New("找不到设置文件夹")
-		}
-		var err error
-		st, err = plugin.NewHistoryStore(path)
-		if err != nil {
-			return err
-		}
-	}
-	for _, e := range incoming {
-		vid := strings.TrimSpace(e.VariantID)
-		if vid == "" {
-			continue
-		}
-		if cur, ok := st.Get(vid); ok && cur.UpdatedAt.After(e.UpdatedAt) {
-			continue
-		}
-		st.Put(e)
-	}
-	return st.Flush()
-}
-
-func (a *app) pluginSessionBackupPayload(id string) ([]byte, error) {
-	path := a.pluginSessionPath(id)
-	if path == "" || !localFileExists(path) {
-		return nil, nil
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || string(trimmed) == "{}" || string(trimmed) == "null" {
-		return nil, nil
-	}
-	return raw, nil
-}
-
-func (a *app) restorePluginSessionBackup(id string, payload []byte) error {
-	if sanitizePluginFileID(id) == "" || len(bytes.TrimSpace(payload)) == 0 {
-		return nil
-	}
-	path := a.pluginSessionPath(id)
-	if path == "" {
-		return errors.New("找不到设置文件夹")
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, payload, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	if a.plugins != nil {
-		if pa := a.plugins[id]; pa != nil {
-			pa.authChecked = false
-		}
-	}
-	return nil
 }
 
 func (a *app) xmBackupPayload() ([]byte, error) {
@@ -1012,32 +776,6 @@ func (a *app) webdavBackupBundle(now time.Time) (davBackupBundle, error) {
 			return davBackupBundle{}, err
 		}
 		bundle.tvboxState = tvState
-		for _, m := range a.pluginManifests() {
-			id := sanitizePluginFileID(m.ID)
-			if id == "" {
-				continue
-			}
-			pHist, err := a.pluginHistoryBackupPayload(id)
-			if err != nil {
-				return davBackupBundle{}, err
-			}
-			if len(pHist) > 0 {
-				if bundle.pluginHistories == nil {
-					bundle.pluginHistories = map[string][]byte{}
-				}
-				bundle.pluginHistories[id] = pHist
-			}
-			pSess, err := a.pluginSessionBackupPayload(id)
-			if err != nil {
-				return davBackupBundle{}, err
-			}
-			if len(pSess) > 0 {
-				if bundle.pluginSessions == nil {
-					bundle.pluginSessions = map[string][]byte{}
-				}
-				bundle.pluginSessions[id] = pSess
-			}
-		}
 	}
 	return bundle, nil
 }
@@ -1082,26 +820,7 @@ func (a *app) restoreWebDAVBundle(bundle davBackupBundle) (backupFile, bool, err
 			return bk, false, err
 		}
 	}
-	hasPlugins := false
-	for id, payload := range bundle.pluginHistories {
-		if len(payload) == 0 {
-			continue
-		}
-		hasPlugins = true
-		if err := a.restorePluginHistoryBackup(id, payload); err != nil {
-			return bk, false, err
-		}
-	}
-	for id, payload := range bundle.pluginSessions {
-		if len(payload) == 0 {
-			continue
-		}
-		hasPlugins = true
-		if err := a.restorePluginSessionBackup(id, payload); err != nil {
-			return bk, false, err
-		}
-	}
-	return bk, hasFQ || hasLive || hasXM || hasTVBox || hasPlugins, nil
+	return bk, hasFQ || hasLive || hasXM || hasTVBox, nil
 }
 
 // backupState is the settings' 备份 page: the WebDAV fields being edited,
@@ -1223,7 +942,7 @@ func (a *app) webdavUpload() {
 		return
 	}
 	hasFQ := len(bundle.fqShelf) > 0 || len(bundle.fqSources) > 0
-	pass, pluginIDs := a.backup.dav.Passphrase, a.pluginIDs()
+	pass := a.backup.dav.Passphrase
 	if pass != "" && len([]rune(pass)) < davsync.MinPassphrase {
 		a.backup.busy, a.toast = "", fmt.Sprintf("上传失败：账号口令至少 %d 个字符", davsync.MinPassphrase)
 		return
@@ -1233,7 +952,7 @@ func (a *app) webdavUpload() {
 		if err := d.uploadBundle(ctx, bundle); err != nil || pass == "" {
 			return davBackupBundle{}, err
 		}
-		exp, err := companionExportWithPlugins(ctx, []string{companion.PartSessions}, pluginIDs)
+		exp, err := companionExportFiles(ctx, []string{companion.PartSessions})
 		if err != nil {
 			return davBackupBundle{}, err
 		}

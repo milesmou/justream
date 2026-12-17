@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
@@ -62,14 +61,11 @@ import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.ModeGroup
 import dev.margbug.mydouyin.tv.ui.StatusMessage
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
-import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneCard
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneHairlineDivider
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcon
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIconButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcons
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSectionGroup
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSegmentedControl
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
@@ -87,14 +83,10 @@ internal fun PhoneSearchScreen(vm: AppViewModel) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val activeAccent = locked?.let { modeAccentFor(it, lockedInfo, tokens.isDark) } ?: LocalAccent.current
-    val visibleModes = remember(vm.hiddenModes, vm.modes) {
-        ModeGroup.visibleModes(vm.hiddenModes, vm.modes).filter { modeSupportsSearch(it, vm.modeInfo(it)) }
+    val visibleModes = remember(vm.hiddenModes) {
+        ModeGroup.visibleModes(vm.hiddenModes).filter(::modeSupportsSearch)
     }
 
-    // A plugin declaring `ai_search` also answers plain-words questions (iOS 「搜索 / AI 找片」).
-    val aiCapable = locked != null && lockedInfo?.capabilities?.any { it.equals("ai_search", ignoreCase = true) } == true
-    var aiMode by rememberSaveable(locked?.id) { mutableStateOf(false) }
-    val aiActive = aiCapable && aiMode
     var menu by remember { mutableStateOf<CardMenuTarget?>(null) }
     val hotModes = remember(visibleModes) { HotSearchModes.filter { it in visibleModes } }
     val hotByMode = remember { mutableStateMapOf<Mode, List<String>>() }
@@ -112,7 +104,7 @@ internal fun PhoneSearchScreen(vm: AppViewModel) {
         val trimmed = word.trim()
         if (trimmed.isEmpty()) return
         if (trimmed != state.text) vm.setSearchText(trimmed)
-        if (aiActive) vm.aiSearch(locked, trimmed) else vm.submitSearch(trimmed, allSources = allSources)
+        vm.submitSearch(trimmed, allSources = allSources)
         keyboard?.hide()
         focus.clearFocus()
     }
@@ -207,18 +199,6 @@ internal fun PhoneSearchScreen(vm: AppViewModel) {
                     }
                 }
 
-                if (aiCapable) {
-                    PhoneSegmentedControl(
-                        items = listOf(false, true),
-                        selected = aiMode,
-                        label = { if (it) "AI 找片" else "搜索" },
-                        onSelect = {
-                            aiMode = it
-                            if (!it) vm.clearAiSearch()
-                        },
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                    )
-                }
             }
         }
         val results: @Composable () -> Unit = {
@@ -255,9 +235,7 @@ internal fun PhoneSearchScreen(vm: AppViewModel) {
                     contentPadding = PaddingValues(top = 12.dp, bottom = phoneListBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (aiActive) {
-                        phoneAiSearchItems(vm, locked, activeAccent, availableWidth) { menu = it }
-                    } else if (submission == null) {
+                    if (submission == null) {
                         if (state.text.isBlank()) {
                             val recent = state.suggest.recent.distinct()
                             // 全部 shows each hot-search platform's top five; one platform shows its whole list.
@@ -485,7 +463,6 @@ private fun RecentSearchSection(
         }
     }
 }
-
 @Composable
 private fun HotTrendsSection(
     title: String,
@@ -555,7 +532,6 @@ private fun HotTrendsSection(
         }
     }
 }
-
 @Composable
 private fun SuggestionsSection(
     words: List<String>,
@@ -599,47 +575,6 @@ private fun SuggestionsSection(
             if (index < words.lastIndex) {
                 PhoneHairlineDivider(Modifier.padding(start = 39.dp))
             }
-        }
-    }
-}
-
-/** The plugin's AI answer above the titles it found (iOS `SearchAIAnswerCell`). */
-@Composable
-private fun SearchAIAnswerCell(answer: String, label: String, accent: Color) {
-    PhoneCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(MyDouyinRadius.control)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PhoneText("AI 找片 · $label", style = PhoneTypography.badge, color = accent)
-            PhoneText(answer, style = PhoneTypography.body)
-        }
-    }
-}
-
-/** 「AI 找片」 results: the question's state, the answer, and the titles as the platform's cards. */
-private fun LazyListScope.phoneAiSearchItems(
-    vm: AppViewModel,
-    mode: Mode,
-    accent: Color,
-    availableWidth: Dp,
-    onLongPress: (CardMenuTarget) -> Unit,
-) {
-    val ui = vm.aiSearchUi?.takeIf { it.mode == mode }
-    val label = vm.modeInfo(mode).label
-    when (val load = ui?.load) {
-        null -> item(key = "ai-idle") { StatusMessage("用一句话描述想看的内容，$label 帮你找片") }
-        Load.Loading -> item(key = "ai-loading") { StatusMessage("AI 正在找「${ui.prompt}」…") }
-        is Load.Failed -> item(key = "ai-error") { ErrorPane(vm, load.error) { vm.aiSearch(mode, ui.prompt) } }
-        is Load.Ready -> {
-            val found = load.value
-            if (found.answer.isNotBlank()) item(key = "ai-answer") { SearchAIAnswerCell(found.answer, label, accent) }
-            if (found.items.isEmpty() && found.answer.isBlank()) {
-                item(key = "ai-empty") { StatusMessage("没有找到「${ui.prompt}」相关内容") }
-            }
-            val style = phoneCardStyleFor(mode, vm.hongguoList, found.items.firstOrNull())
-            val contentWidth = (availableWidth - 32.dp).coerceAtLeast(240.dp)
-            phoneCardRows(
-                vm, "ai-items", style, found.items, phoneGridColumns(style, contentWidth),
-                { vm.openCard(it, found.items) },
-            ) { onLongPress(CardMenuTarget(it, found.items, null)) }
         }
     }
 }

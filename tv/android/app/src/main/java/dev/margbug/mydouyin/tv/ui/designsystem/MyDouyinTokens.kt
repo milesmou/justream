@@ -223,7 +223,6 @@ private val BuiltInModeAccents: Map<String, ModeAccentPair> = mapOf(
     ),
     Mode.RENREN.id to ModeAccentPair(light = Color(0xFF006CE0), dark = Color(0xFF0A84FF)),
     Mode.TVBOX.id to ModeAccentPair(light = Color(0xFF6242E6), dark = Color(0xFF8B6FFF)),
-    Mode.DONGPIAN.id to ModeAccentPair(light = Color(0xFF4F46E5), dark = Color(0xFF7A7DFF)),
     Mode.LIVE.id to ModeAccentPair(light = Color(0xFF059669), dark = Color(0xFF10B981)),
     Mode.FANQIE.id to ModeAccentPair(light = Color(0xFFDC4410), dark = Color(0xFFFA541C)),
     Mode.XIMALAYA.id to ModeAccentPair(light = Color(0xFFD94E2C), dark = Color(0xFFF86442)),
@@ -242,7 +241,6 @@ fun onModeAccentInkFor(mode: Mode, darkTheme: Boolean): Color =
 fun detailMoodCanvasFor(mode: Mode): Color = when (mode) {
     Mode.HONGGUO, Mode.DOUYIN -> Color(0xFF120A0E)
     Mode.RENREN, Mode.TVBOX -> Color(0xFF0B111C)
-    Mode.DONGPIAN -> Color(0xFF0E0E1C)
     Mode.BILI -> Color(0xFF140B11)
     Mode.LIVE -> Color(0xFF0A1411)
     Mode.FANQIE, Mode.XIMALAYA -> Color(0xFF120D0B)

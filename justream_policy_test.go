@@ -20,7 +20,7 @@ func TestJuStreamPolicy(t *testing.T) {
 		tv + "res/values/strings.xml":     {`name="app_name">聚合视频</string>`},
 		"tv/android/app/build.gradle.kts": {`applicationId = "com.tv.justream"`, `"arm64-v8a"`},
 		kt + "core/Models.kt":             {"val defaultMode: Mode = Mode.HONGGUO"},
-		kt + "ui/AppRoot.kt":              {"it !in modePickerOrder && it != Mode.DONGPIAN"},
+		kt + "ui/AppRoot.kt":              {"val all = modePickerOrder"},
 		kt + "player/PlayerScreens.kt":    {"val docked = state.phase == ShortPhase.ACTION_DOCK", "if (docked && !cleanScreen)"},
 	}
 	for path, wants := range checks {
@@ -34,7 +34,7 @@ func TestJuStreamPolicy(t *testing.T) {
 			}
 		}
 	}
-	// Pin the complete TV menu, including dongpian staying out of the picker.
+	// Pin the complete TV menu to the 8 fixed channels.
 	root, err := os.ReadFile(kt + "ui/AppRoot.kt")
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +42,24 @@ func TestJuStreamPolicy(t *testing.T) {
 	compact := strings.Join(strings.Fields(string(root)), "")
 	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.DOUYIN,Mode.FANQIE,Mode.LIVE,Mode.XIMALAYA,)") {
 		t.Error("check Android TV channel order")
+	}
+	for _, forbidden := range []string{"Mode.DONGPIAN", "isPlugin", "moejs"} {
+		raw, err := os.ReadFile(kt + "core/Models.kt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), forbidden) {
+			t.Errorf("Android TV models still contain removed plugin/mode marker %q", forbidden)
+		}
+	}
+	gomod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"github.com/MoeForge/moejs", "github.com/MoeForge/moego"} {
+		if strings.Contains(string(gomod), forbidden) {
+			t.Errorf("go.mod still depends on removed JS engine %q", forbidden)
+		}
 	}
 	for path, wants := range map[string][]string{
 		"AGENTS.md": {

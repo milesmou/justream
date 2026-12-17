@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"douyin/internal/hub"
-	"douyin/internal/plugin"
+	"douyin/internal/dongpian"
 	"douyin/internal/tvbox"
 )
 
@@ -102,15 +102,20 @@ type tvboxSession struct {
 }
 
 // enableTVBoxBuiltinDefaults seeds the built-in CineFlow subscription and
-// attaches the built-in Dongpian plugin site in production; offline TVBox unit
+// attaches the built-in Dongpian source in production; offline TVBox unit
 // tests may disable it via swap.
 var enableTVBoxBuiltinDefaults = true
 
 func newTVBoxMode(e *env) (adapter, error) {
 	dir := filepath.Join(e.profileDir, "tvbox")
 	svc := tvbox.New(tvbox.Config{ProfileDir: dir})
-	if enableTVBoxBuiltinDefaults && e.plugins != nil {
-		svc.SetPluginBackend(plugin.NewDongpianTVBoxBridge(e.plugins))
+	if enableTVBoxBuiltinDefaults {
+		svc.SetBuiltinBackend(dongpian.NewTVBoxBackend(dongpian.New(dongpian.Config{
+			ProfileDir: e.profileDir,
+			AllowAdSources: func() bool {
+				return e.settings != nil && e.settings.Get().AllowAdSources
+			},
+		})))
 	}
 	store := tvbox.NewStore(dir)
 	if e.profileDir != "" {
@@ -199,7 +204,7 @@ func (t *tvboxMode) config(ctx context.Context) (*tvbox.LoadedConfig, error) {
 	st := t.store.LoadState()
 	sub, ok := activeSubscription(st)
 	if !ok {
-		if t.svc != nil && t.svc.HasPluginBackend() {
+		if t.svc != nil && t.svc.HasBuiltinBackend() {
 			return tvbox.BuiltinDongpianOnlyConfig(), nil
 		}
 		return nil, nil

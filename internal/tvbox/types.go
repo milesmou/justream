@@ -43,12 +43,12 @@ const (
 	SiteCMSJSON SiteType = 1
 	SiteSpider  SiteType = 3
 	SiteT4      SiteType = 4
-	SitePlugin  SiteType = 100
+	SiteBuiltin SiteType = 100
 )
 
 // Supported reports whether MyDouyin's pure-Go HTTP client can query this site.
 func (t SiteType) Supported() bool {
-	return t == SiteCMSXML || t == SiteCMSJSON || t == SiteT4 || t == SitePlugin
+	return t == SiteCMSXML || t == SiteCMSJSON || t == SiteT4 || t == SiteBuiltin
 }
 
 // Label returns a short human-readable protocol badge label.
@@ -62,7 +62,7 @@ func (t SiteType) Label() string {
 		return "T4"
 	case SiteSpider:
 		return "T3 JAR"
-	case SitePlugin:
+	case SiteBuiltin:
 		return "内置"
 	default:
 		return "其他"
@@ -271,17 +271,17 @@ type SubtitleTrack struct {
 
 // PlayResult holds the resolved playback payload for one episode.
 type PlayResult struct {
-	PluginFlags map[string]bool `json:"-"`
-	URL         string
-	Streams     []PlayStream
-	Headers     map[string]string
-	Parse       bool
-	JX          bool
-	PlayURL     string
-	Format      string
-	Subs        []SubtitleTrack
-	DanmakuURL  string
-	Message     string
+	RouteFlags map[string]bool `json:"-"`
+	URL        string
+	Streams    []PlayStream
+	Headers    map[string]string
+	Parse      bool
+	JX         bool
+	PlayURL    string
+	Format     string
+	Subs       []SubtitleTrack
+	DanmakuURL string
+	Message    string
 }
 
 // LiveChannel is one live TV channel with one or more stream URLs (lines).

@@ -308,21 +308,7 @@ class ContractJsonTest {
     }
 
     @Test
-    fun pluginsAiSearchAndDownloads() {
-        val market = fixture("pluginMarketResponse", PluginMarketResponse.serializer()).plugins
-        val dongpian: PluginMarketItem = market.first()
-        assertEquals("update_available", dongpian.state)
-        assertEquals("0.1.0", dongpian.installedVersion)
-        assertEquals(listOf("search", "ai_search"), dongpian.capabilities)
-        assertTrue(dongpian.official)
-        assertEquals("not_installed", market[1].state)
-
-        val ask = fixture("aiSearchRequest", AISearchRequest.serializer())
-        assertEquals(fixtures["aiSearchRequest"], CoreJson.parseToJsonElement(CoreJson.encodeToString(AISearchRequest.serializer(), ask)))
-        val ai = fixture("aiSearchResponse", AISearchResponse.serializer())
-        assertEquals("推荐《三体》", ai.answer)
-        assertEquals("BV1xx411c7mD", ai.items.single().id)
-
+    fun downloads() {
         val dlReq = fixture("downloadRequest", DownloadRequest.serializer())
         assertEquals(Mode.BILI, dlReq.source)
         assertEquals(fixtures["downloadRequest"], CoreJson.parseToJsonElement(CoreJson.encodeToString(DownloadRequest.serializer(), dlReq)))
@@ -373,13 +359,11 @@ class ContractJsonTest {
             """{"type":"remote.open","payload":{"source":"renren","id":"abc"}}""" to CoreEvent.RemoteOpen(Mode.RENREN, "abc"),
             """{"type":"remote.open","payload":{"source":"live","id":"huya:660000"}}""" to CoreEvent.RemoteOpen(Mode.LIVE, "huya:660000"),
             """{"type":"remote.open","payload":{"source":"ximalaya","id":"12580785:98765432"}}""" to CoreEvent.RemoteOpen(Mode.XIMALAYA, "12580785:98765432"),
-            """{"type":"remote.open","payload":{"source":"dongpian","id":"av_Rc6xUdcbw0rx"}}""" to CoreEvent.RemoteOpen(Mode.DONGPIAN, "av_Rc6xUdcbw0rx"),
             """{"type":"remote.source_added","payload":{"kind":"sub","name":"饭太硬"}}""" to CoreEvent.SourceAdded("sub", "饭太硬"),
             """{"type":"remote.key","payload":{"key":"play_pause"}}""" to CoreEvent.RemoteKeyPressed("play_pause"),
             """{"type":"companion.status","payload":{"paired":true,"online":true,"peerName":"书房"}}""" to CoreEvent.CompanionChanged(true, true, "书房"),
             """{"type":"auth.updated","payload":{"mode":"bili","signedIn":true,"account":"u"}}""" to CoreEvent.AuthUpdated(Mode.BILI, true, "u"),
             """{"type":"auth.updated","payload":{"mode":"ximalaya","signedIn":true,"account":"客厅听友"}}""" to CoreEvent.AuthUpdated(Mode.XIMALAYA, true, "客厅听友"),
-            """{"type":"auth.updated","payload":{"mode":"dongpian","signedIn":true,"account":"懂片影迷"}}""" to CoreEvent.AuthUpdated(Mode.DONGPIAN, true, "懂片影迷"),
             """{"type":"toast","payload":{"message":"已添加","level":"warn"}}""" to CoreEvent.Toast("已添加", ToastLevel.WARN),
             """{"type":"future.thing","payload":{}}""" to CoreEvent.Unknown("future.thing"),
         )
@@ -583,75 +567,25 @@ class ContractJsonTest {
     }
 
     @Test
-    fun dongpianModeModelsAndStreamsRoundTrip() {
-        assertEquals(Mode.DONGPIAN, Mode.fromId("dongpian"))
-        assertEquals("dongpian", Mode.DONGPIAN.id)
-        assertEquals("MyDongpian", Mode.DONGPIAN.fallbackName)
-        assertEquals("懂片帝", Mode.DONGPIAN.fallbackLabel)
-        assertFalse(Mode.DONGPIAN.vertical)
+    fun fixedChannelsRejectRemovedModes() {
+        assertEquals(8, Mode.entries.size)
+        assertEquals(Mode.entries, Mode.available)
+        assertNull(Mode.fromId("dongpian"))
+        assertNull(Mode.fromId("novavod"))
+
+        val legacyDongpian = Mode.of("dongpian")
+        assertEquals("dongpian", legacyDongpian.id)
+        assertEquals(0, legacyDongpian.icon)
+        assertFalse(legacyDongpian in Mode.entries)
+        val legacyOpen = CoreEvent.parse("""{"type":"remote.open","payload":{"source":"dongpian","id":"av1"}}""")
+        assertEquals(legacyDongpian, (legacyOpen as CoreEvent.RemoteOpen).source)
 
         val info = CoreJson.decodeFromString(
             ModeInfo.serializer(),
-            """{"id":"dongpian","name":"MyDongpian","label":"懂片帝","accentColor":"#6366F1","ready":true,"signedIn":false}""",
+            """{"id":"tvbox","name":"MyTV","label":"影视","accentColor":"#0EA5E9","ready":true,"capabilities":["search"],"iconUrl":"/icon","isPlugin":true}""",
         )
-        assertEquals(Mode.DONGPIAN, info.id)
-        assertFalse(info.signedIn)
-
-        val detail = CoreJson.decodeFromString(
-            Detail.serializer(),
-            """{"card":{"source":"dongpian","id":"av_fanren_s1","title":"凡人修仙传","aspect":"2:3","badge":"更新至203集","score":"9.6","totalEpisodes":2},"routes":[{"id":"auto","name":"智能优选","episodes":[{"index":0,"id":"av_tok_101|av_ep_101","title":"第1集"}]},{"id":"bytevod-lv5","name":"专享4K-Y","episodes":[{"index":0,"id":"av_tok_101|av_ep_101","title":"第1集"}]}],"resumeRouteId":"auto","resumeEpisodeIndex":0,"resumePositionSec":0}""",
-        )
-        val detailCard = requireNotNull(detail.card)
-        assertEquals(Mode.DONGPIAN, detailCard.source)
-        assertEquals(Aspect.POSTER, detailCard.aspect)
-        assertEquals(2, detail.routes.size)
-
-        val camouflagedMp4 = CoreJson.decodeFromString(
-            PlaySession.serializer(),
-            """{"sessionId":"dp-1","source":"dongpian","id":"av_fanren_s1","title":"凡人修仙传","subtitle":"第1集","streamUrl":"http://127.0.0.1:43211/stream/camouflaged.jpg","streamType":"mp4","currentEpisodeIndex":0}""",
-        )
-        assertEquals(Mode.DONGPIAN, camouflagedMp4.source)
-        assertEquals(StreamType.PROGRESSIVE, camouflagedMp4.streamKind)
-        assertEquals(StreamType.HLS, camouflagedMp4.copy(streamType = "hls").streamKind)
-    }
-
-    @Test
-    fun dynamicRuntimePluginModeDeserializesAndRoundTripsAcrossWireModels() {
-        val modesPayload = CoreJson.decodeFromString(
-            ModesResponse.serializer(),
-            """{"modes":[{"id":"tvbox","name":"MyTV","label":"影视","group":"vod_drama","accentColor":"#0EA5E9","ready":true},{"id":"novavod","name":"NovaVOD","label":"新影视","group":"vod_drama","accentColor":"#8B5CF6","ready":true,"signedIn":false,"capabilities":["home","detail","search","cookie_auth"],"iconUrl":"/api/v1/modes/novavod/icon","isPlugin":true}]}""",
-        )
-        assertEquals(2, modesPayload.modes.size)
-        val novaInfo = modesPayload.modes[1]
-        val nova = Mode.of("novavod")
-        assertTrue(nova === novaInfo.id)
-        assertEquals(nova, Mode.fromId("novavod"))
-        assertEquals("novavod", nova.id)
-        assertEquals(0, nova.icon)
-        assertEquals("vod_drama", novaInfo.group)
-        assertEquals("#8B5CF6", novaInfo.accentColor)
-        assertTrue(novaInfo.isPlugin)
-        assertEquals("/api/v1/modes/novavod/icon", novaInfo.iconUrl)
-        assertEquals(listOf("home", "detail", "search", "cookie_auth"), novaInfo.capabilities)
-        // Mode.entries stays fixed at the 9 canonical built-ins.
-        assertEquals(9, Mode.entries.size)
-
-        assertEquals(
-            CoreEvent.RemoteOpen(nova, "nv_1001"),
-            CoreEvent.parse("""{"type":"remote.open","payload":{"source":"novavod","id":"nv_1001"}}"""),
-        )
-        assertEquals(
-            CoreEvent.AuthUpdated(nova, true, "新影视会员"),
-            CoreEvent.parse("""{"type":"auth.updated","payload":{"mode":"novavod","signedIn":true,"account":"新影视会员"}}"""),
-        )
-
-        val settings = TvSettings(defaultMode = nova, hiddenModes = listOf(Mode.RENREN), knownModes = Mode.entries + nova)
-        val roundTripped = CoreJson.decodeFromString(
-            TvSettings.serializer(),
-            CoreJson.encodeToString(TvSettings.serializer(), settings),
-        )
-        assertEquals(nova, roundTripped.defaultMode)
-        assertTrue(nova in roundTripped.knownModes)
+        assertEquals(Mode.TVBOX, info.id)
+        assertEquals("MyTV", info.name)
     }
 
     @Test

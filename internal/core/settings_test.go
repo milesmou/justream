@@ -117,9 +117,9 @@ func TestOpenSettingsNewModesDisabledReconcilesUnseenModes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tv-settings.json")
 
-	// Simulate an installation that previously knew 8 modes and enabled NewModesDisabled.
-	previousKnown := AllModes[:8]
-	unseen := AllModes[8:] // ModeFanqie, ModeXimalaya
+	// Simulate an installation that previously knew 6 modes and enabled NewModesDisabled.
+	previousKnown := AllModes[:6]
+	unseen := AllModes[6:] // ModeFanqie, ModeXimalaya
 	raw, err := json.Marshal(Settings{
 		DefaultMode:      ModeBili,
 		HiddenModes:      []Mode{ModeDouyin},
@@ -224,8 +224,8 @@ func TestSettingsPatchHiddenModesValidationAndDefaultFallback(t *testing.T) {
 		t.Fatalf("DefaultMode = %s, want tvbox", s.DefaultMode)
 	}
 
-	// A mode no longer there (a removed plugin, still in a client's whole
-	// settings) is dropped from hiddenModes, and the rest still saves (#879).
+	// A mode no longer there (still in a client's whole settings) is dropped
+	// from hiddenModes, and the rest still saves (#879).
 	var stale Settings
 	if st := call(t, c, "PUT", "/api/v1/settings", map[string]any{
 		"hiddenModes":  []string{"hongguo", "bogus", "douyin"},

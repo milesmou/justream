@@ -447,7 +447,6 @@ func TestBrandLogoPerMode(t *testing.T) {
 		{modeFanqie, fanqieLogo},
 		{modeLive, liveLogo},
 		{modeXimalaya, ximalayaLogo},
-		{pluginMode("dongpian"), modeLogo(pluginMode("dongpian"))},
 	}
 	seen := make(map[*ui.Bitmap]appMode, len(cases))
 	for _, tc := range cases {
@@ -522,7 +521,6 @@ func allModesApp(t *testing.T) (*app, *ui.Tester) {
 		newFQService:   newOfflineFQService,
 		newXMService:   func(xm.Config) xm.Service { return newFakeXMService() },
 	})
-	registerFakeDPPlugin(a)
 	tt := newTester(a)
 	tt.Frame()
 	return a, tt
@@ -598,7 +596,7 @@ func TestModeLayoutSettings(t *testing.T) {
 func TestModeListsFollowLayout(t *testing.T) {
 	a, tt := allModesApp(t)
 	a.modes.move(modeHongguo, slices.Index(a.modes.ordered(), modeDouyin))
-	for _, m := range []appMode{modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")} {
+	for _, m := range []appMode{modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya} {
 		a.modes.hide(m, true)
 	}
 	if err := tt.Click("切换模式"); err != nil {
@@ -630,7 +628,7 @@ func TestModeSettingsPage(t *testing.T) {
 	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
 	tt := newTester(a)
 	a.modes.move(modeHongguo, 1)
-	for _, m := range []appMode{modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")} {
+	for _, m := range []appMode{modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya} {
 		a.modes.hide(m, true)
 	}
 	a.openSettings(settingsChannels)
@@ -951,36 +949,4 @@ func TestHideSiblingDegradesGroupToSingleMode(t *testing.T) {
 		t.Fatalf("degraded single-mode Fanqie still showed multi-mode tag 阅读听书: %q", tt.Texts())
 	}
 	a.brandMenuOpen = false
-}
-
-func TestMultiPluginVODGroupCyclingBrandMenuAndHideByStringID(t *testing.T) {
-	a, tt := allModesApp(t)
-	registerFakeNovaPlugin(a)
-	novaMode := pluginMode("novavod")
-
-	// External plugin novavod appears in visibleModeGroups() under VOD; built-in dongpian is integrated into MyTV.
-	vodGroup, ok := a.visibleModeGroupOf(novaMode)
-	if !ok || !slices.Equal(vodGroup.modes, []appMode{modeRenren, modeTVBox, novaMode}) {
-		t.Fatalf("VOD group modes = %+v, want [renren tvbox novavod]", vodGroup.modes)
-	}
-
-	// Cmd+3 cycles Renren -> TV -> MyNova -> Renren.
-	for i, want := range []appMode{modeRenren, modeTVBox, novaMode, modeRenren} {
-		tt.Key(ui.Cmd, ui.Key3)
-		tt.Frame()
-		if a.mode != want {
-			t.Fatalf("Cmd+3 step %d: mode=%v, want %v", i, a.mode, want)
-		}
-	}
-
-	// Hiding "novavod" by string ID removes it from visibleModeGroups() while keeping dongpian.
-	a.modes.hide(novaMode, true)
-	_, hiddenNames := a.modes.names()
-	if !slices.Contains(hiddenNames, "novavod") {
-		t.Fatalf("hiddenNames = %v, want novavod", hiddenNames)
-	}
-	vodAfter, ok := a.visibleModeGroupOf(modeTVBox)
-	if !ok || !slices.Equal(vodAfter.modes, []appMode{modeRenren, modeTVBox}) {
-		t.Fatalf("VOD group after hiding novavod = %+v", vodAfter.modes)
-	}
 }

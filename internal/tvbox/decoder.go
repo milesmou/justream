@@ -72,7 +72,7 @@ func (c *Client) useConfig(cfg *LoadedConfig, err error) (*LoadedConfig, error) 
 	if err != nil {
 		return nil, err
 	}
-	if c.pluginBackend() != nil {
+	if c.builtinBackend() != nil {
 		EnsureBuiltinDongpianSite(cfg)
 	}
 	c.mu.Lock()

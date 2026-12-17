@@ -9,7 +9,6 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/hg"
-	"douyin/internal/plugin"
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
 )
@@ -48,11 +47,6 @@ func TestTailSeeksEndTheEpisode(t *testing.T) {
 		a.tv = &tvApp{player: tp, stack: []*tvPage{{kind: tvPagePlayer}}}
 		modes[modeTVBox] = mode{tp.pl.vp.(*fakeHGVideoPlayer), func() { a.tvTick(tp, tp.at(), tp.duration()) }, func() bool { return tp.finished }, func() *bool { return &tp.paused }}
 
-		dp := pluginMode("dongpian")
-		pl := &pluginPlayer{pl: players{vp: vp()}, episodes: []plugin.EpisodeItem{{ID: "1"}, {ID: "2"}}}
-		p := &pluginApp{id: "dongpian", player: pl, stack: []*pluginPage{{kind: pluginPagePlayer}}}
-		a.plugins = map[string]*pluginApp{p.id: p}
-		modes[dp] = mode{pl.pl.vp.(*fakeHGVideoPlayer), func() { a.pluginTick(p, pl, pl.at(), pl.duration()) }, func() bool { return pl.finished }, func() *bool { return &pl.paused }}
 		return modes
 	}
 

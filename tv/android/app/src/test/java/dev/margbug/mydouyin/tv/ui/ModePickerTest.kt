@@ -1,23 +1,20 @@
 package dev.margbug.mydouyin.tv.ui
 
 import androidx.compose.ui.unit.dp
-import dev.margbug.mydouyin.tv.core.CoreJson
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.core.ModeInfo
-import dev.margbug.mydouyin.tv.core.ModesResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Mode picker groups all 9 modes into Scheme B's 6 cards with remembered sub-modes and symmetrical rows. */
+/** Mode picker groups all 8 channels into Scheme B's 6 cards with remembered sub-modes and symmetrical rows. */
 class ModePickerTest {
     @Test
-    fun schemeBSixGroupsCoverAllElevenModesWithoutDuplicatesOrOmissions() {
+    fun schemeBSixGroupsCoverAllEightChannelsWithoutDuplicatesOrOmissions() {
         val groups = ModeGroup.entries
         assertEquals(6, groups.size)
-        assertEquals(9, Mode.entries.size)
+        assertEquals(8, Mode.entries.size)
         assertEquals(
             listOf(
                 ModeGroup.SHORT_VIDEO,
@@ -40,15 +37,13 @@ class ModePickerTest {
             }
         }
 
-        assertEquals(listOf(Mode.RENREN, Mode.DONGPIAN, Mode.TVBOX), ModeGroup.VOD_DRAMA.modes)
+        assertEquals(listOf(Mode.RENREN, Mode.TVBOX), ModeGroup.VOD_DRAMA.modes)
         assertNull(ModeGroup.SHORT_VIDEO.siblingOf(Mode.DOUYIN))
         assertNull(ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.BILI))
-        assertEquals(Mode.DONGPIAN, ModeGroup.VOD_DRAMA.siblingOf(Mode.RENREN))
+        assertEquals(Mode.TVBOX, ModeGroup.VOD_DRAMA.siblingOf(Mode.RENREN))
         assertEquals(Mode.RENREN, ModeGroup.VOD_DRAMA.siblingOf(Mode.TVBOX))
-        assertEquals(Mode.TVBOX, ModeGroup.VOD_DRAMA.siblingOf(Mode.DONGPIAN))
-        assertEquals(listOf(Mode.DONGPIAN, Mode.TVBOX), ModeGroup.VOD_DRAMA.siblingsOf(Mode.RENREN))
-        assertEquals(listOf(Mode.RENREN, Mode.DONGPIAN), ModeGroup.VOD_DRAMA.siblingsOf(Mode.TVBOX))
-        assertEquals(listOf(Mode.RENREN, Mode.TVBOX), ModeGroup.VOD_DRAMA.siblingsOf(Mode.DONGPIAN))
+        assertEquals(listOf(Mode.TVBOX), ModeGroup.VOD_DRAMA.siblingsOf(Mode.RENREN))
+        assertEquals(listOf(Mode.RENREN), ModeGroup.VOD_DRAMA.siblingsOf(Mode.TVBOX))
         assertEquals(Mode.XIMALAYA, ModeGroup.READ_LISTEN.siblingOf(Mode.FANQIE))
         assertEquals(Mode.FANQIE, ModeGroup.READ_LISTEN.siblingOf(Mode.XIMALAYA))
 
@@ -57,7 +52,6 @@ class ModePickerTest {
         assertTrue(ModeGroup.HONGGUO.siblingsOf(Mode.HONGGUO).isEmpty())
         assertFalse(ModeGroup.LIVE_HUB.isMulti)
         assertNull(ModeGroup.LIVE_HUB.siblingOf(Mode.LIVE))
-        assertFalse(modeSupportsQrLogin(Mode.DONGPIAN))
     }
 
     @Test
@@ -131,11 +125,11 @@ class ModePickerTest {
 
         // Choosing sibling modes updates memory and persists across switching to another group.
         val updated = fresh
-            .remember(Mode.DONGPIAN)
+            .remember(Mode.TVBOX)
             .remember(Mode.XIMALAYA)
             .remember(Mode.HONGGUO)
 
-        assertEquals(Mode.DONGPIAN, updated.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO))
+        assertEquals(Mode.TVBOX, updated.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO))
         assertEquals(Mode.XIMALAYA, updated.primaryMode(ModeGroup.READ_LISTEN, currentMode = Mode.HONGGUO))
 
         // Flipping back to the first sibling overwrites the remembered sub-mode for that group only.
@@ -169,11 +163,10 @@ class ModePickerTest {
         )
         assertTrue(ModeGroup.SHORT_VIDEO.visibleModes(hidden).isEmpty())
 
-        // 3-mode VOD_DRAMA with TVBOX hidden cycles cleanly between RENREN and DONGPIAN.
-        assertEquals(listOf(Mode.RENREN, Mode.DONGPIAN), ModeGroup.VOD_DRAMA.visibleModes(hidden))
-        assertEquals(Mode.DONGPIAN, ModeGroup.VOD_DRAMA.siblingOf(Mode.RENREN, hidden))
-        assertEquals(Mode.RENREN, ModeGroup.VOD_DRAMA.siblingOf(Mode.DONGPIAN, hidden))
-        assertEquals(listOf(Mode.DONGPIAN), ModeGroup.VOD_DRAMA.siblingsOf(Mode.RENREN, hidden))
+        // 2-mode VOD_DRAMA with TVBOX hidden leaves only RENREN visible.
+        assertEquals(listOf(Mode.RENREN), ModeGroup.VOD_DRAMA.visibleModes(hidden))
+        assertNull(ModeGroup.VOD_DRAMA.siblingOf(Mode.RENREN, hidden))
+        assertTrue(ModeGroup.VOD_DRAMA.siblingsOf(Mode.RENREN, hidden).isEmpty())
 
         assertEquals(listOf(Mode.BILI), ModeGroup.VIDEO_COMMUNITY.visibleModes(hidden))
         assertNull(ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.BILI, hidden))
@@ -183,57 +176,4 @@ class ModePickerTest {
         assertEquals(Mode.RENREN, mem.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO, hidden = hidden))
     }
 
-    @Test
-    fun dynamicRuntimePluginJoinsVodDramaCyclesSiblingsRemembersSubModeAndRespectsHiddenModes() {
-        val novaJson = """
-            {"modes":[
-              {"id":"renren","name":"MyRenren","label":"人人视频","group":"vod_drama","accentColor":"#00B2FF","ready":true},
-              {"id":"tvbox","name":"MyTV","label":"影视","group":"vod_drama","accentColor":"#0EA5E9","ready":true},
-              {"id":"dongpian","name":"MyDongpian","label":"懂片帝","group":"vod_drama","accentColor":"#6366F1","ready":true,"isPlugin":true},
-              {"id":"novavod","name":"NovaVOD","label":"新影视","group":"vod_drama","accentColor":"#8B5CF6","ready":true,"isPlugin":true,"capabilities":["home","detail","cookie_auth"],"iconUrl":"/api/v1/modes/novavod/icon"}
-            ]}
-        """.trimIndent()
-        val modeInfos = CoreJson.decodeFromString(ModesResponse.serializer(), novaJson).modes
-        val nova = Mode.of("novavod")
-        val novaInfo = modeInfos.first { it.id == nova }
-
-        assertEquals(0, nova.icon)
-        assertFalse(modeSupportsQrLogin(nova, novaInfo))
-        assertTrue(modeSupportsQrLogin(nova, novaInfo.copy(capabilities = listOf("qr_auth"))))
-
-        assertEquals(ModeGroup.VOD_DRAMA, ModeGroup.of(nova, modeInfos))
-        assertEquals(
-            listOf(Mode.RENREN, Mode.DONGPIAN, Mode.TVBOX, nova),
-            ModeGroup.VOD_DRAMA.modes(modeInfos),
-        )
-        assertEquals(nova, modePickerInitialFocusMode(modePickerVisibleModes(modeInfos = modeInfos), nova))
-
-        // Sibling cycling across all 4 modes in VOD_DRAMA.
-        assertEquals(Mode.DONGPIAN, ModeGroup.VOD_DRAMA.siblingOf(Mode.RENREN, modeInfos = modeInfos))
-        assertEquals(Mode.TVBOX, ModeGroup.VOD_DRAMA.siblingOf(Mode.DONGPIAN, modeInfos = modeInfos))
-        assertEquals(nova, ModeGroup.VOD_DRAMA.siblingOf(Mode.TVBOX, modeInfos = modeInfos))
-        assertEquals(Mode.RENREN, ModeGroup.VOD_DRAMA.siblingOf(nova, modeInfos = modeInfos))
-        assertEquals(
-            listOf(Mode.RENREN, Mode.DONGPIAN, Mode.TVBOX),
-            ModeGroup.VOD_DRAMA.siblingsOf(nova, modeInfos = modeInfos),
-        )
-
-        // Sub-mode memory remembers novavod across encode/decode (including cold boot before modeInfos load).
-        val mem = ModeGroupMemory().remember(nova, modeInfos)
-        assertEquals(nova, mem.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO, modeInfos = modeInfos))
-        val coldDecoded = ModeGroupMemory.decode(mem.encode())
-        assertEquals(nova, coldDecoded.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO, modeInfos = modeInfos))
-
-        // Hiding novavod removes it from visible siblings and falls back remembered primaryMode cleanly.
-        val hiddenNova = setOf(nova)
-        assertEquals(
-            listOf(Mode.RENREN, Mode.DONGPIAN, Mode.TVBOX),
-            ModeGroup.VOD_DRAMA.visibleModes(hiddenNova, modeInfos),
-        )
-        assertEquals(Mode.TVBOX, ModeGroup.VOD_DRAMA.siblingOf(Mode.DONGPIAN, hiddenNova, modeInfos))
-        assertEquals(
-            Mode.RENREN,
-            coldDecoded.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO, hidden = hiddenNova, modeInfos = modeInfos),
-        )
-    }
 }

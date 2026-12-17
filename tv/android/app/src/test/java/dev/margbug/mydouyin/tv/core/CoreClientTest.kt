@@ -235,25 +235,7 @@ class CoreClientTest {
     }
 
     @Test
-    fun aiSearchPluginMarketAndDownloads() = runBlocking {
-        server.enqueue(json("""{"answer":"推荐","items":[{"source":"dongpian","id":"av1"}]}"""))
-        assertEquals("推荐", client.aiSearch(Mode.DONGPIAN, "硬科幻").answer)
-        val ai = server.takeRequest()
-        assertEquals("POST" to "/api/v1/modes/dongpian/ai_search", ai.method to ai.path)
-        assertEquals("硬科幻", CoreJson.decodeFromString(AISearchRequest.serializer(), ai.body.readUtf8()).prompt)
-
-        server.enqueue(json("""{"plugins":[{"id":"radio","label":"网络电台","version":"0.1.0","state":"not_installed","capabilities":[],"tags":[]}]}"""))
-        assertEquals("radio", client.pluginMarket().single().id)
-        assertEquals("/api/v1/plugins/market", server.takeRequest().path)
-        server.enqueue(json("""{"ok":true,"plugin":{"id":"radio"}}"""))
-        client.installPlugin("radio")
-        val install = server.takeRequest()
-        assertEquals("POST" to "/api/v1/plugins/market/radio/install", install.method to install.path)
-        server.enqueue(json("""{"ok":true}"""))
-        client.uninstallPlugin("radio")
-        val uninstall = server.takeRequest()
-        assertEquals("DELETE" to "/api/v1/plugins/radio", uninstall.method to uninstall.path)
-
+    fun downloads() = runBlocking {
         val item = """{"jobId":"dl-1","source":"bili","id":"BV1","status":"queued"}"""
         server.enqueue(json("""{"items":[$item]}"""))
         assertEquals("dl-1", client.downloads().single().jobId)

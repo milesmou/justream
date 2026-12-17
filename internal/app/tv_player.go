@@ -1298,7 +1298,7 @@ func (a *app) tvResolve(tp *tvPlayer) {
 			}
 		} else {
 			res, err = svc.Play(rctx, site, flag, ep.URL)
-			if err == nil && site.Type != tvbox.SitePlugin {
+			if err == nil && site.Type != tvbox.SiteBuiltin {
 				tvbox.CheckEpisodeMenu(rctx, svc, routes, index, res)
 			}
 		}

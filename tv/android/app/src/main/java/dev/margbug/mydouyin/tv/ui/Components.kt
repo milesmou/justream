@@ -308,14 +308,13 @@ fun Cover(url: String, modifier: Modifier = Modifier, contentScale: ContentScale
 }
 
 /**
- * Renders a built-in drawable icon when `mode.icon != 0`, or a monogram badge overlaid with
- * Coil [AsyncImage] from `info.iconUrl` for runtime-installed plugins (`mode.icon == 0`).
+ * Renders a built-in drawable icon when `mode.icon != 0`, or a monogram badge for legacy
+ * wire modes that have no compiled-in icon.
  */
 @Composable
 fun ModeIcon(
     mode: Mode,
     info: ModeInfo,
-    apiBaseUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
     if (mode.icon != 0) {
@@ -328,16 +327,6 @@ fun ModeIcon(
     }
     val accent = accentOf(mode, info)
     val monogram = info.label.trim().take(1).ifEmpty { mode.id.take(1).uppercase() }
-    val resolvedUrl = remember(info.iconUrl, apiBaseUrl) {
-        val raw = info.iconUrl.trim()
-        when {
-            raw.isEmpty() -> ""
-            raw.startsWith("http://") || raw.startsWith("https://") -> raw
-            !apiBaseUrl.isNullOrBlank() -> "${apiBaseUrl.trimEnd('/')}/${raw.trimStart('/')}"
-            else -> ""
-        }
-    }
-    val loader = LocalImageLoader.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -351,16 +340,6 @@ fun ModeIcon(
             color = TvColors.text,
             maxLines = 1,
         )
-        if (resolvedUrl.isNotEmpty() && loader != null) {
-            AsyncImage(
-                model = resolvedUrl,
-                imageLoader = loader,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                filterQuality = FilterQuality.Low,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
     }
 }
 

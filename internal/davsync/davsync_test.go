@@ -131,7 +131,7 @@ func TestOnlyLoginsAreSealedOrOpened(t *testing.T) {
 		"Douyin/bilibili-session.json":       true,
 		"Douyin/bilibili-device.json":        true,
 		"Douyin/huya-cookies.json":           true,
-		"Douyin/dongpian-session.json":       true, // a plugin's
+		"Douyin/dongpian-session.json":       true,
 		"Douyin/fanqie/fanqie-session.json":  true,
 		"TikTok/cookies.json":                true,
 		"Douyin/settings.json":               false,

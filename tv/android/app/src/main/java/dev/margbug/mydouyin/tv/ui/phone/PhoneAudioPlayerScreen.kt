@@ -226,7 +226,6 @@ private fun AudioTopBar(vm: AppViewModel) {
             ModeIcon(
                 mode = Mode.XIMALAYA,
                 info = vm.modeInfo(Mode.XIMALAYA),
-                apiBaseUrl = vm.client?.endpoint?.apiBaseUrl,
                 modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)),
             )
             Text(

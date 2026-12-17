@@ -850,16 +850,6 @@ dialog[open] {
   gap: 6px;
   flex-wrap: wrap;
 }
-.plugin-verify-box {
-  width: 100%;
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  font-size: 12px;
-  color: var(--muted);
-}
 .divider-line {
   height: 1px;
   background: var(--line-soft);
@@ -1204,24 +1194,6 @@ dialog[open] {
         </div>
       </div>
 
-      <div class="card" id="pluginsCard">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">动态插件管理</h2>
-            <p class="card-desc">安装或更新 <code>.mdp</code> / <code>.zip</code> / GitHub 插件扩展，并同步至已配对的 Android TV</p>
-          </div>
-          <span class="pill accent" id="pluginsCountPill">0 个</span>
-        </div>
-        <form id="pluginInstallForm">
-          <label for="pluginUrlInput">插件包 URL（支持 .mdp / .zip / GitHub 仓库或 manifest.json 地址）</label>
-          <div class="inline-form">
-            <input id="pluginUrlInput" type="text" inputmode="url" autocapitalize="off" class="mono" placeholder="https://github.com/owner/repo/releases/download/v1/example.mdp" required>
-            <button type="submit" class="btn" id="btnInstallPlugin">安装 / 更新插件</button>
-          </div>
-        </form>
-        <div id="pluginList" class="list-rows" style="margin-top:12px"></div>
-      </div>
-
       <div class="card" id="livesCard" hidden>
         <div class="card-head">
           <div>
@@ -1439,13 +1411,6 @@ dialog[open] {
     ttsKeySet: false,
     davPassSet: false,
     confirmAction: null
-  };
-
-  var PLUGIN_GROUP_LABELS = {
-    'vod_drama': '影视短剧',
-    'read_listen': '听书阅读',
-    'live': '直播',
-    'short_video': '短视频'
   };
 
   var SITE_TYPE_LABELS = {
@@ -1685,7 +1650,7 @@ dialog[open] {
     if (!state.authenticated) return;
     var p;
     if (state.activeTab === 'status') p = loadStatus();
-    else if (state.activeTab === 'tvbox') p = Promise.all([loadTvbox(), loadPlugins()]);
+    else if (state.activeTab === 'tvbox') p = loadTvbox();
     else if (state.activeTab === 'accounts') p = loadAccounts();
     else if (state.activeTab === 'settings') p = Promise.all([loadSettings(), loadWebDAV()]);
     if (manual && p) {
@@ -2505,167 +2470,6 @@ dialog[open] {
     $('probeTargetDesc').textContent = '默认检测当前激活订阅源；也可在上方任一订阅源点击「测速」';
   });
 
-  // Tab 2C: Dynamic Plugins Management
-  function renderPlugins(data) {
-    var plugins = (data && Array.isArray(data.plugins)) ? data.plugins : [];
-    $('pluginsCountPill').textContent = plugins.length + ' 个';
-    var box = $('pluginList');
-    box.textContent = '';
-    if (plugins.length === 0) {
-      var empty = document.createElement('div');
-      empty.className = 'empty';
-      empty.textContent = '暂未安装任何动态插件。请在上方输入 .mdp / .zip / GitHub 插件地址安装。';
-      box.appendChild(empty);
-      return;
-    }
-
-    plugins.forEach(function(p) {
-      var row = document.createElement('div');
-      row.className = 'list-item';
-
-      var main = document.createElement('div');
-      main.className = 'list-main';
-
-      var title = document.createElement('div');
-      title.className = 'list-title';
-      title.appendChild(document.createTextNode(p.label || p.name || p.id));
-
-      var idBadge = document.createElement('span');
-      idBadge.className = 'nic-badge';
-      idBadge.textContent = p.id;
-      title.appendChild(idBadge);
-
-      if (p.version) {
-        var verBadge = document.createElement('span');
-        verBadge.className = 'pill accent';
-        verBadge.textContent = 'v' + p.version;
-        title.appendChild(verBadge);
-      }
-
-      if (p.group) {
-        var grpBadge = document.createElement('span');
-        grpBadge.className = 'pill';
-        grpBadge.textContent = PLUGIN_GROUP_LABELS[p.group] || p.group;
-        title.appendChild(grpBadge);
-      }
-
-      if (p.builtin) {
-        var biBadge = document.createElement('span');
-        biBadge.className = 'pill ok';
-        biBadge.textContent = '内置';
-        title.appendChild(biBadge);
-      }
-
-      var sub = document.createElement('div');
-      sub.className = 'list-sub';
-      var caps = Array.isArray(p.capabilities) && p.capabilities.length > 0 ? p.capabilities.join(' · ') : '标准插件';
-      sub.textContent = (p.name && p.name !== p.label ? (p.name + ' · ') : '') + '能力：' + caps;
-
-      main.appendChild(title);
-      main.appendChild(sub);
-
-      var verifyBox = document.createElement('div');
-      verifyBox.className = 'plugin-verify-box';
-      verifyBox.hidden = true;
-
-      var actions = document.createElement('div');
-      actions.className = 'list-actions';
-
-      var verifyBtn = document.createElement('button');
-      verifyBtn.type = 'button';
-      verifyBtn.className = 'btn alt sm';
-      verifyBtn.textContent = '测试可用性';
-      verifyBtn.addEventListener('click', function() {
-        verifyBtn.disabled = true;
-        verifyBtn.textContent = '检测中…';
-        api('POST', '/admin/api/plugins/' + encodeURIComponent(p.id) + '/verify', { probeNetwork: true }).then(function(rep) {
-          var checks = Array.isArray(rep.checks) ? rep.checks : [];
-          var summary = rep.ok ? '检测通过' : '检测异常';
-          if (checks.length > 0) {
-            var details = checks.map(function(c) {
-              var mark = c.ok ? '✓' : '✗';
-              return mark + ' ' + (c.name || '') + (c.detail ? ('：' + c.detail) : '');
-            });
-            verifyBox.textContent = summary + ' · ' + details.join(' | ');
-          } else {
-            verifyBox.textContent = summary + (rep.error ? ('：' + rep.error) : '');
-          }
-          verifyBox.style.color = rep.ok ? '#86efac' : '#fda4af';
-          verifyBox.hidden = false;
-          toast((p.label || p.id) + ' ' + summary, !rep.ok);
-        }).catch(function(err) {
-          verifyBox.textContent = '检测失败：' + (err.message || '未知错误');
-          verifyBox.style.color = '#fda4af';
-          verifyBox.hidden = false;
-          toast(err.message || '插件检测失败', true);
-        }).finally(function() {
-          verifyBtn.disabled = false;
-          verifyBtn.textContent = '测试可用性';
-        });
-      });
-      actions.appendChild(verifyBtn);
-
-      if (!p.builtin) {
-        var delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'btn danger sm';
-        delBtn.textContent = '卸载';
-        delBtn.addEventListener('click', function() {
-          openConfirm(
-            '卸载动态插件',
-            '确定要卸载插件「' + (p.label || p.id) + '」吗？',
-            '卸载',
-            function() {
-              delBtn.disabled = true;
-              api('DELETE', '/admin/api/plugins/' + encodeURIComponent(p.id), {}).then(function() {
-                toast('已卸载插件 ' + (p.label || p.id));
-                loadPlugins();
-              }).catch(function(err) {
-                toast(err.message || '卸载插件失败', true);
-                delBtn.disabled = false;
-              });
-            }
-          );
-        });
-        actions.appendChild(delBtn);
-      }
-
-      row.appendChild(main);
-      row.appendChild(actions);
-      row.appendChild(verifyBox);
-      box.appendChild(row);
-    });
-  }
-
-  function loadPlugins() {
-    return api('GET', '/admin/api/plugins').then(renderPlugins).catch(function(err) {
-      toast(err.message || '读取插件列表失败', true);
-    });
-  }
-
-  $('pluginInstallForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-    var rawUrl = $('pluginUrlInput').value.trim();
-    if (!rawUrl) {
-      toast('请填写插件包 URL', true);
-      return;
-    }
-    var btn = $('btnInstallPlugin');
-    btn.disabled = true;
-    btn.textContent = '安装中…';
-    api('POST', '/admin/api/plugins', { url: rawUrl }).then(function(res) {
-      $('pluginUrlInput').value = '';
-      var label = (res && res.plugin && (res.plugin.label || res.plugin.id)) || '插件';
-      toast('已安装 / 更新 ' + label);
-      loadPlugins();
-    }).catch(function(err) {
-      toast(err.message || '安装插件失败', true);
-    }).finally(function() {
-      btn.disabled = false;
-      btn.textContent = '安装 / 更新插件';
-    });
-  });
-
   // Tab 3: Platform Accounts, QR Modal & Cookie Modal
   function renderAccounts(data) {
     var accounts = (data && Array.isArray(data.accounts)) ? data.accounts : [];
@@ -3108,7 +2912,7 @@ dialog[open] {
       }
       openConfirm(
         '导入还原备份',
-        '确定从「' + file.name + '」合并还原配置吗？书架、关注、订阅源与插件历史将按合并方式恢复，不会清空本地记录，也不会更改本机管理口令与端口。',
+        '确定从「' + file.name + '」合并还原配置吗？书架、关注、订阅源与登录状态将按合并方式恢复，不会清空本地记录，也不会更改本机管理口令与端口。',
         '确认导入',
         function() {
           var btn = $('btnImportBackup');

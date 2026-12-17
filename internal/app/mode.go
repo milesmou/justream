@@ -14,9 +14,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
+	"douyin/internal/dongpian"
 	"douyin/internal/fq"
 	"douyin/internal/hg"
-	"douyin/internal/plugin"
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
 	"douyin/internal/xm"
@@ -25,8 +25,6 @@ import (
 // appMode selects which top-level product surface is active in the window.
 type appMode uint16
 
-// modePlugin is the base index for dynamic plugins registered in plugin.Registry
-// ("dongpian" is interned at modePlugin, with external plugins assigned modePlugin+1…).
 const (
 	modeDouyin appMode = iota
 	modeHongguo
@@ -36,7 +34,6 @@ const (
 	modeFanqie
 	modeLive
 	modeXimalaya
-	modePlugin
 )
 
 var builtinModes = []appMode{
@@ -51,12 +48,6 @@ var builtinModes = []appMode{
 }
 
 func (m appMode) String() string {
-	if m.isPlugin() {
-		if id := m.pluginID(); id != "" {
-			return id
-		}
-		return "dongpian"
-	}
 	switch m {
 	case modeHongguo:
 		return "hongguo"
@@ -98,55 +89,9 @@ func parseBuiltinAppMode(s string) (appMode, bool) {
 	return availableModes[0], false
 }
 
-func parseSupportedAppModeWith(s string, reg *plugin.Registry) (appMode, bool) {
-	if m, ok := parseBuiltinAppMode(s); ok {
-		return m, true
-	}
-	if reg != nil {
-		if pm, ok := reg.FindByAlias(s); ok {
-			if strings.EqualFold(strings.TrimSpace(pm.ID), tvbox.BuiltinDongpianKey) {
-				return availableModes[0], false
-			}
-			internPluginManifest(pm)
-			return pluginMode(pm.ID), true
-		}
-		return availableModes[0], false
-	}
-	if defaultPluginReg != nil {
-		if pm, ok := defaultPluginReg.FindByAlias(s); ok {
-			if strings.EqualFold(strings.TrimSpace(pm.ID), tvbox.BuiltinDongpianKey) {
-				return availableModes[0], false
-			}
-			internPluginManifest(pm)
-			return pluginMode(pm.ID), true
-		}
-	}
-	pluginModesMu.RLock()
-	for _, pm := range pluginKnownManifests {
-		if pm.MatchesAlias(s) {
-			id := pm.ID
-			pluginModesMu.RUnlock()
-			if strings.EqualFold(strings.TrimSpace(id), tvbox.BuiltinDongpianKey) {
-				return availableModes[0], false
-			}
-			return pluginMode(id), true
-		}
-	}
-	pluginModesMu.RUnlock()
-	return availableModes[0], false
-}
-
-func parseModeWith(s string, reg *plugin.Registry) appMode {
-	m, _ := parseSupportedAppModeWith(s, reg)
-	return m
-}
-
 func parseAppMode(s string) appMode {
-	return parseModeWith(s, defaultPluginReg)
-}
-
-func (a *app) parseMode(s string) appMode {
-	return parseModeWith(s, a.ensurePluginRegistry())
+	m, _ := parseBuiltinAppMode(s)
+	return m
 }
 
 // isShortVideo reports whether the short-video surface owns the active window state.
@@ -159,36 +104,15 @@ func (a *app) windowTitle() string { return a.modeAboutOf(a.mode).short }
 func (a *app) brandLogo() *ui.Bitmap { return a.modeLogo(a.mode) }
 
 func modeTitle(m appMode) string {
-	if m.isPlugin() {
-		id := m.pluginID()
-		if pm, ok := knownPluginManifest(id); ok {
-			return pluginDisplayTitle(pm)
-		}
-		if id != "" {
-			return id
-		}
-		return "懂片帝"
-	}
 	if int(m) >= 0 && int(m) < len(builtinModeAbout) {
 		return builtinModeAbout[m].short
 	}
 	return builtinModeAbout[modeDouyin].short
 }
 
-func (a *app) modeTitle(m appMode) string {
-	if m.isPlugin() {
-		id := a.resolvePluginID(m)
-		if pm, ok := a.lookupPluginManifest(id); ok {
-			return pluginDisplayTitle(pm)
-		}
-	}
-	return modeTitle(m)
-}
+func (a *app) modeTitle(m appMode) string { return modeTitle(m) }
 
 func modeLogo(m appMode) *ui.Bitmap {
-	if m.isPlugin() {
-		return defaultPluginLogo(m.pluginID())
-	}
 	switch m {
 	case modeHongguo:
 		return hongguoLogo
@@ -208,12 +132,7 @@ func modeLogo(m appMode) *ui.Bitmap {
 	return logo
 }
 
-func (a *app) modeLogo(m appMode) *ui.Bitmap {
-	if m.isPlugin() {
-		return a.pluginLogo(a.resolvePluginID(m))
-	}
-	return modeLogo(m)
-}
+func (a *app) modeLogo(m appMode) *ui.Bitmap { return modeLogo(m) }
 
 // hgDir returns the persistent directory for Hongguo profile and history files,
 // or "" when running without a settings file (such as in tests).
@@ -554,7 +473,12 @@ func (a *app) ensureTV() *tvApp {
 	var svc tvbox.Service
 	if newSvc == nil {
 		cli := tvbox.New(cfg)
-		cli.SetPluginBackend(plugin.NewDongpianTVBoxBridge(a.ensurePluginRegistry()))
+		cli.SetBuiltinBackend(dongpian.NewTVBoxBackend(dongpian.New(dongpian.Config{
+			ProfileDir: filepath.Dir(a.settingsFile),
+			AllowAdSources: func() bool {
+				return a.allowAdSources
+			},
+		})))
 		svc = cli
 		store.EnsureDefaultBuiltinSubscription()
 	} else {
@@ -735,8 +659,8 @@ func (a *app) xmClose() {
 	a.xm = nil
 }
 
-// switchMode transitions cleanly between built-in modes and registered plugins,
-// releasing active media from the outgoing mode and lazily initializing the target mode.
+// switchMode transitions cleanly between channels, releasing active media from
+// the outgoing channel and lazily initializing the target channel.
 func (a *app) switchMode(next appMode) {
 	returningToBili := next == modeBili && a.mode != modeBili
 	a.switchMainMode(next)
@@ -756,7 +680,7 @@ func (a *app) switchMainMode(next appMode) {
 }
 
 func (a *app) applyMode(next appMode) {
-	if next == a.mode && (!next.isPlugin() || a.resolvePluginID(next) == a.activePluginID) {
+	if next == a.mode {
 		return
 	}
 	a.sheet, a.notes, a.dms = nil, nil, nil
@@ -778,11 +702,6 @@ func (a *app) applyMode(next appMode) {
 
 	a.recordGroupMode(out)
 	a.mode = next
-	if next.isPlugin() {
-		a.activePluginID = a.resolvePluginID(next)
-	} else {
-		a.activePluginID = ""
-	}
 	a.recordGroupMode(next)
 	if a.win != nil {
 		a.win.SetTitle(tl(a.windowTitle()))
@@ -837,10 +756,10 @@ func (a *app) scheduleHeapTrim() {
 	}()
 }
 
-const modeCount = int(modePlugin) + 1
+const modeCount = int(modeXimalaya) + 1
 
 func (m appMode) available() bool {
-	return m.isPlugin() || int(m) < int(modePlugin)
+	return int(m) < modeCount
 }
 
 var availableModes = []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeDouyin, modeFanqie, modeLive, modeXimalaya}
@@ -874,23 +793,6 @@ func (id modeGroupID) String() string {
 	return "short"
 }
 
-func pluginModeGroupID(group string) modeGroupID {
-	switch strings.ToLower(strings.TrimSpace(group)) {
-	case plugin.GroupShortVideo:
-		return modeGroupShort
-	case plugin.GroupHongguo:
-		return modeGroupHongguo
-	case plugin.GroupVideoCommunity:
-		return modeGroupVideo
-	case plugin.GroupLiveHub:
-		return modeGroupLive
-	case plugin.GroupReadListen:
-		return modeGroupRead
-	default:
-		return modeGroupVOD
-	}
-}
-
 type modeGroupDef struct {
 	id    modeGroupID
 	name  string
@@ -916,12 +818,6 @@ type modeGroup struct {
 }
 
 func modeGroupOf(m appMode) modeGroupID {
-	if m.isPlugin() {
-		if pm, ok := knownPluginManifest(m.pluginID()); ok {
-			return pluginModeGroupID(pm.EffectiveGroup())
-		}
-		return modeGroupVOD
-	}
 	for _, def := range modeGroupDefs {
 		if slices.Contains(def.modes, m) {
 			return def.id
@@ -930,63 +826,17 @@ func modeGroupOf(m appMode) modeGroupID {
 	return modeGroupShort
 }
 
-func (a *app) modeGroupOf(m appMode) modeGroupID {
-	if m.isPlugin() {
-		if pm, ok := a.lookupPluginManifest(a.resolvePluginID(m)); ok {
-			return pluginModeGroupID(pm.EffectiveGroup())
-		}
-		return modeGroupVOD
-	}
-	return modeGroupOf(m)
-}
-
-func (l modeLayout) manifests() []plugin.Manifest {
-	if l.reg != nil {
-		ms := l.reg.Manifests()
-		for _, m := range ms {
-			internPluginManifest(m)
-		}
-		return ms
-	}
-	if defaultPluginReg != nil {
-		return defaultPluginReg.Manifests()
-	}
-	return nil
-}
+func (a *app) modeGroupOf(m appMode) modeGroupID { return modeGroupOf(m) }
 
 func (l modeLayout) availableModes() []appMode {
-	pms := l.manifests()
-	out := make([]appMode, 0, len(builtinModes)+len(pms))
-	out = append(out, builtinModes...)
-	for _, pm := range pms {
-		id := strings.TrimSpace(pm.ID)
-		if id == "" || strings.EqualFold(id, tvbox.BuiltinDongpianKey) {
-			continue
-		}
-		m := pluginMode(id)
-		if !slices.Contains(out, m) {
-			out = append(out, m)
-		}
-	}
-	return out
+	return slices.Clone(builtinModes)
 }
 
 func (l modeLayout) groupModes(gid modeGroupID) []appMode {
-	out := slices.Clone(modeGroupDefs[gid].modes)
-	for _, pm := range l.manifests() {
-		id := strings.TrimSpace(pm.ID)
-		if id != "" && !strings.EqualFold(id, tvbox.BuiltinDongpianKey) && pluginModeGroupID(pm.EffectiveGroup()) == gid {
-			m := pluginMode(id)
-			if !slices.Contains(out, m) {
-				out = append(out, m)
-			}
-		}
-	}
-	return out
+	return slices.Clone(modeGroupDefs[gid].modes)
 }
 
 func (a *app) groupModes(gid modeGroupID) []appMode {
-	a.ensurePluginRegistry()
 	return a.modes.groupModes(gid)
 }
 
@@ -1047,7 +897,6 @@ func (l modeLayout) groups() []modeGroup {
 }
 
 func (a *app) visibleModeGroups() []modeGroup {
-	a.ensurePluginRegistry()
 	return a.modes.groups()
 }
 
@@ -1106,10 +955,9 @@ func (a *app) triggerModeGroupKey(idx int) {
 
 // modeLayout is the order the modes are listed in and the ones the lists
 // leave out (#197), which the brand menu and 循环切换模式 go
-// by alike. Modes and plugins are stored by string ID so any built-in or
-// external plugin can be reordered and hidden/unhidden.
+// by alike. Modes are stored by stable string ID so they can be reordered and
+// hidden/unhidden.
 type modeLayout struct {
-	reg    *plugin.Registry
 	order  []string
 	hidden map[string]bool
 }
@@ -1242,11 +1090,7 @@ func (l modeLayout) names() (order, hidden []string) {
 // list come after those it does, as one added in an update; a name it
 // does not know is left out; and with every mode hidden, the first shows.
 func parseModeLayout(order, hidden []string) modeLayout {
-	return parseModeLayoutWithRegistry(order, hidden, nil)
-}
-
-func parseModeLayoutWithRegistry(order, hidden []string, reg *plugin.Registry) modeLayout {
-	l := modeLayout{reg: reg}
+	l := modeLayout{}
 	seenOrder := map[string]bool{}
 	for _, raw := range order {
 		s := strings.TrimSpace(raw)
@@ -1270,7 +1114,6 @@ func parseModeLayoutWithRegistry(order, hidden []string, reg *plugin.Registry) m
 // cycleMode switches to the mode after this one in the lists (#194), past
 // any that cannot open now; from a mode they leave out, to their first.
 func (a *app) cycleMode() {
-	a.ensurePluginRegistry()
 	ms := a.modes.shown()
 	i := slices.Index(ms, a.mode)
 	for n := 1; n <= len(ms); n++ {
@@ -1321,10 +1164,6 @@ func (a *app) suspendMode(m appMode) {
 		a.liveSuspend()
 	case modeXimalaya:
 		a.xmSuspend()
-	default:
-		if m.isPlugin() {
-			a.pluginSuspend(a.resolvePluginID(m))
-		}
 	}
 }
 
@@ -1354,14 +1193,7 @@ func (a *app) enterMode(m appMode) {
 		a.ensureXM()
 		a.xmEnsureActiveLoaded()
 	default:
-		if m.isPlugin() {
-			id := a.resolvePluginID(m)
-			a.activePluginID = id
-			a.ensurePlugin(id)
-			a.pluginEnsureActiveLoaded()
-		} else {
-			a.startDouyinServices()
-		}
+		a.startDouyinServices()
 	}
 }
 
@@ -1492,7 +1324,7 @@ type modeAboutInfo struct {
 }
 
 // builtinModeAbout is what the brand menu says under each built-in mode's name.
-var builtinModeAbout = [int(modePlugin)]modeAboutInfo{
+var builtinModeAbout = [modeCount]modeAboutInfo{
 	modeDouyin:   {"抖音", "刷抖音 · 直播 · 精选"},
 	modeHongguo:  {"红果", "免费短剧 · 漫剧 · 榜单"},
 	modeBili:     {"B站", "B站首页 · 热门 · 弹幕"},
@@ -1504,26 +1336,13 @@ var builtinModeAbout = [int(modePlugin)]modeAboutInfo{
 }
 
 func modeAboutOf(m appMode) modeAboutInfo {
-	if m.isPlugin() {
-		if pm, ok := knownPluginManifest(m.pluginID()); ok {
-			return modeAboutInfo{short: pluginDisplayLabel(pm), sub: pluginSubtitle(pm)}
-		}
-		return modeAboutInfo{short: "懂片帝", sub: "懂片帝 · AI 找片 · 影视 · 短剧"}
-	}
 	if int(m) >= 0 && int(m) < len(builtinModeAbout) {
 		return builtinModeAbout[m]
 	}
 	return builtinModeAbout[modeDouyin]
 }
 
-func (a *app) modeAboutOf(m appMode) modeAboutInfo {
-	if m.isPlugin() {
-		if pm, ok := a.lookupPluginManifest(a.resolvePluginID(m)); ok {
-			return modeAboutInfo{short: pluginDisplayLabel(pm), sub: pluginSubtitle(pm)}
-		}
-	}
-	return modeAboutOf(m)
-}
+func (a *app) modeAboutOf(m appMode) modeAboutInfo { return modeAboutOf(m) }
 
 func modeGroupKeyName(idx int) string {
 	if idx < 0 || idx >= 9 {
@@ -1542,7 +1361,6 @@ func (l modeLayout) modeKeyName(m appMode) string {
 }
 
 func (a *app) modeKeyName(m appMode) string {
-	a.ensurePluginRegistry()
 	return a.modes.modeKeyName(m)
 }
 
@@ -1578,7 +1396,6 @@ func (a *app) brandMenu(c *ui.Context, x float32) {
 			return false
 		})
 
-	a.ensurePluginRegistry()
 	modes := a.modes.shown()
 
 	menu := ui.Column(c.Key("brand-menu")).Absolute().Top(50).Left(x).Width(312).Padding(8).Gap(6).Radius(14).
@@ -1708,7 +1525,6 @@ func (a *app) brandMenuModeCard(c *ui.Context, m appMode) {
 
 // modeSettings is 设置 → 频道与账号's mode ordering, visibility and launch page controls.
 func (a *app) modeSettings(c *ui.Context, group func(string, func()), row func(string, string, func()), seg func(string, string, string, []string, func(string))) {
-	a.ensurePluginRegistry()
 	group("频道顺序与显示", func() {
 		ms := a.modes.ordered()
 		lastShown := len(a.modes.shown()) == 1

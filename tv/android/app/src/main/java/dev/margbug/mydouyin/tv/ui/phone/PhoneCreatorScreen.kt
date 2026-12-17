@@ -810,7 +810,7 @@ private fun StandardCreatorHeader(vm: AppViewModel, p: CreatorPage, actions: Cre
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            ModeIcon(mode = p.ui.source, info = p.modeInfo, apiBaseUrl = vm.client?.endpoint?.apiBaseUrl, modifier = Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)))
+                            ModeIcon(mode = p.ui.source, info = p.modeInfo, modifier = Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)))
                             PhoneText(p.modeInfo.label, style = PhoneTypography.badge, color = tokens.textSecondary, maxLines = 1)
                         }
                     }

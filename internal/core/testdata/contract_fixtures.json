@@ -19,36 +19,6 @@
     "password": "secret",
     "token": ""
   },
-  "aiSearchRequest": {
-    "prompt": "想看硬科幻"
-  },
-  "aiSearchResponse": {
-    "answer": "推荐《三体》",
-    "items": [
-      {
-        "source": "bili",
-        "id": "BV1xx411c7mD",
-        "title": "标题",
-        "subtitle": "副标题或更新时间",
-        "author": "UP主/导演",
-        "authorId": "12345",
-        "cover": "https://example.com/cover.jpg",
-        "coverFormat": "auto",
-        "aspect": "16:9",
-        "badge": "4K · 12集全",
-        "score": "9.2",
-        "durationSec": 620,
-        "progressSec": 145,
-        "episode": 2,
-        "totalEpisodes": 12,
-        "ref": 0,
-        "isLive": false,
-        "isVertical": false,
-        "watchedAt": "2026-12-03T18:00:00Z",
-        "extra": {}
-      }
-    ]
-  },
   "authAccounts": {
     "accounts": [
       {
@@ -920,39 +890,6 @@
     },
     "nextCard": null,
     "seekPreviewEndpoint": "/api/v1/seek-preview?ep=0\u0026id=BV1xx411c7mD\u0026source=bili"
-  },
-  "pluginMarketResponse": {
-    "plugins": [
-      {
-        "id": "dongpian",
-        "label": "懂片帝",
-        "description": "聚合影视与 AI 找片",
-        "author": "MyDouyin Official",
-        "version": "0.2.0",
-        "installedVersion": "0.1.0",
-        "state": "update_available",
-        "group": "vod_drama",
-        "accentColor": "#6366F1",
-        "capabilities": [
-          "search",
-          "ai_search"
-        ],
-        "tags": [
-          "官方精选"
-        ],
-        "official": true,
-        "iconUrl": "/api/v1/modes/dongpian/icon"
-      },
-      {
-        "id": "radio",
-        "label": "网络电台",
-        "description": "",
-        "version": "0.1.0",
-        "state": "not_installed",
-        "capabilities": [],
-        "tags": []
-      }
-    ]
   },
   "progressReport": {
     "sessionId": "sess-1",

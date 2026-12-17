@@ -1,8 +1,6 @@
 package companiond
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,12 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"douyin/internal/fq"
-	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
-	"douyin/internal/plugin"
 	"douyin/internal/xm"
 )
 
@@ -133,91 +128,6 @@ func TestAdminTVBoxProbeLivenessAndKeywordSearch(t *testing.T) {
 	}
 }
 
-func TestAdminPluginInstallFromMDPURL(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Cleanup(func() { hub.UnregisterSource("urlplug") })
-
-	var zipBuf bytes.Buffer
-	zw := zip.NewWriter(&zipBuf)
-	manifestRaw, err := json.Marshal(plugin.Manifest{
-		ID:          "urlplug",
-		Version:     "2.0.1",
-		Name:        "URLPlug",
-		Label:       "远程测试插件",
-		Group:       plugin.GroupVODDrama,
-		AccentColor: "#10B981",
-		Entry:       "index.js",
-		Capabilities: []string{
-			plugin.CapHome,
-			plugin.CapSearch,
-		},
-		Channels: []plugin.ChannelSpec{{ID: "home", Title: "首页", Kind: "shelves"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string][]byte{
-		"manifest.json": manifestRaw,
-		"index.js":      []byte(`module.exports = {};`),
-	} {
-		fw, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := fw.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	mdpBytes := zipBuf.Bytes()
-
-	pkgSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/urlplug.mdp" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/zip")
-		_, _ = w.Write(mdpBytes)
-	}))
-	defer pkgSrv.Close()
-
-	srv := startTestDaemon(t, func(c *Config) {
-		c.AdminToken = "urlplug-token"
-		c.HTTPClient = pkgSrv.Client()
-	})
-	authHdr := map[string]string{
-		"Authorization": "Bearer urlplug-token",
-		"Content-Type":  "application/json",
-	}
-
-	var installResp struct {
-		OK     bool       `json:"ok"`
-		Plugin PluginView `json:"plugin"`
-	}
-	resp, raw := doAdminReq(t, nil, http.MethodPost, srv.AdminURL()+"/admin/api/plugins", authHdr, map[string]string{
-		"url": pkgSrv.URL + "/urlplug.mdp",
-	})
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &installResp) != nil || !installResp.OK {
-		t.Fatalf("POST /admin/api/plugins by URL status=%d body=%s", resp.StatusCode, raw)
-	}
-	if installResp.Plugin.ID != "urlplug" || installResp.Plugin.Version != "2.0.1" || installResp.Plugin.Label != "远程测试插件" {
-		t.Fatalf("unexpected installed plugin: %+v", installResp.Plugin)
-	}
-
-	// Verify & delete cleanly.
-	var rep plugin.VerifyReport
-	resp, raw = doAdminReq(t, nil, http.MethodPost, srv.AdminURL()+"/admin/api/plugins/urlplug/verify", authHdr, map[string]bool{"probeNetwork": false})
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &rep) != nil || !rep.OK {
-		t.Fatalf("verify urlplug status=%d body=%s", resp.StatusCode, raw)
-	}
-	resp, raw = doAdminReq(t, nil, http.MethodDelete, srv.AdminURL()+"/admin/api/plugins/urlplug", authHdr, "{}")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("delete urlplug status=%d body=%s", resp.StatusCode, raw)
-	}
-}
-
 func seedRichBackupState(t *testing.T, srv *Server, suffix string) {
 	t.Helper()
 	authHdr := map[string]string{
@@ -306,21 +216,8 @@ func seedRichBackupState(t *testing.T, srv *Server, suffix string) {
 		t.Fatalf("seed xm subs: %v", err)
 	}
 
-	// Plugin history & session (dongpian)
-	histStore, err := plugin.NewHistoryStore(srv.pluginHistoryPath("dongpian"))
-	if err != nil {
-		t.Fatalf("plugin history store: %v", err)
-	}
-	histStore.Put(plugin.HistoryEntry{
-		VariantID: "vid-" + suffix,
-		Title:     "Show-" + suffix,
-		UpdatedAt: time.Now().UTC(),
-	})
-	if err := histStore.Flush(); err != nil {
-		t.Fatalf("flush plugin history: %v", err)
-	}
-	if err := writeAtomic0600(srv.pluginSessionPath("dongpian"), []byte(`{"cookie":"dp_tok_`+suffix+`"}`)); err != nil {
-		t.Fatalf("seed plugin session: %v", err)
+	if err := writeAtomic0600(filepath.Join(srv.dataDir, "Douyin", "dongpian-session.json"), []byte(`{"cookie":"dp_tok_`+suffix+`"}`)); err != nil {
+		t.Fatalf("seed Dongpian session: %v", err)
 	}
 }
 
@@ -389,7 +286,7 @@ func TestAdminBackupExportImportPreservesTokenAndMergesAdditively(t *testing.T) 
 		t.Fatalf("danmakuBlock not merged additively: %v", bSettings.DanmakuBlock)
 	}
 
-	// Verify additive merge across TVBox, live follows, fanqie shelf & sources, ximalaya subs, plugin history.
+	// Verify additive merge across TVBox, live follows, fanqie shelf & sources, ximalaya subs.
 	tvState := srvB.tvbox.store.LoadState()
 	if len(tvState.Subscriptions) != 2 {
 		t.Fatalf("TVBox subscriptions not merged additively: %+v", tvState.Subscriptions)
@@ -411,10 +308,6 @@ func TestAdminBackupExportImportPreservesTokenAndMergesAdditively(t *testing.T) 
 	_ = json.Unmarshal(xmRaw, &xmList)
 	if len(xmList) != 2 {
 		t.Fatalf("ximalaya subs not merged additively: %+v", xmList)
-	}
-	histStore, _ := plugin.NewHistoryStore(srvB.pluginHistoryPath("dongpian"))
-	if len(histStore.List()) != 2 {
-		t.Fatalf("plugin history not merged additively: %+v", histStore.List())
 	}
 }
 
@@ -591,9 +484,6 @@ func TestAdminWebDAVConfigTestPushAndPull(t *testing.T) {
 		"/dav/MyDouyin/nas-home/mydouyin-fanqie-sources.json",
 		"/dav/MyDouyin/nas-home/mydouyin-live-follows.json",
 		"/dav/MyDouyin/nas-home/mydouyin-ximalaya-subs.json",
-		"/dav/MyDouyin/nas-home/mydouyin-plugins-index.json",
-		"/dav/MyDouyin/nas-home/mydouyin-dongpian-history.json",
-		"/dav/MyDouyin/nas-home/mydouyin-dongpian-session.json",
 	}
 	for _, remotePath := range wantRemoteFiles {
 		if len(files[remotePath]) == 0 {

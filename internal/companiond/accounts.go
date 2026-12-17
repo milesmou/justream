@@ -31,7 +31,6 @@ import (
 	"douyin/internal/hg"
 	"douyin/internal/live"
 	"douyin/internal/live/huya"
-	"douyin/internal/plugin"
 	"douyin/internal/rr"
 	"douyin/internal/xm"
 )
@@ -84,7 +83,6 @@ type platformSpec struct {
 	supportsQR     bool
 	supportsCookie bool
 	relSessionPath string
-	isPlugin       bool
 }
 
 var allPlatforms = []platformSpec{
@@ -136,7 +134,6 @@ type accountManager struct {
 	dataDir    string
 	httpClient *http.Client
 	endpoints  accountEndpoints
-	plugins    *plugin.Registry
 
 	mu     sync.Mutex
 	bili   *bili.Client
@@ -148,10 +145,6 @@ type accountManager struct {
 }
 
 func newAccountManager(dataDir string, hc *http.Client, ep accountEndpoints) *accountManager {
-	return newAccountManagerWithPlugins(dataDir, hc, ep, nil)
-}
-
-func newAccountManagerWithPlugins(dataDir string, hc *http.Client, ep accountEndpoints, reg *plugin.Registry) *accountManager {
 	if hc == nil {
 		hc = &http.Client{Timeout: 20 * time.Second}
 	}
@@ -159,36 +152,12 @@ func newAccountManagerWithPlugins(dataDir string, hc *http.Client, ep accountEnd
 		dataDir:    dataDir,
 		httpClient: hc,
 		endpoints:  ep,
-		plugins:    reg,
 		qrs:        map[string]*activeQR{},
 	}
 }
 
 func (m *accountManager) allPlatformSpecs() []platformSpec {
-	out := make([]platformSpec, 0, len(allPlatforms)+4)
-	seen := make(map[string]bool, len(allPlatforms)+4)
-	for _, p := range allPlatforms {
-		out = append(out, p)
-		seen[p.id] = true
-	}
-	if m.plugins != nil {
-		for _, pm := range m.plugins.Manifests() {
-			id := strings.ToLower(strings.TrimSpace(pm.ID))
-			if id == "" || seen[id] || !pm.HasCapability(plugin.CapCookieAuth) {
-				continue
-			}
-			seen[id] = true
-			out = append(out, platformSpec{
-				id:             pm.ID,
-				label:          firstNonEmpty(pm.Label, pm.Name, pm.ID),
-				supportsQR:     false,
-				supportsCookie: true,
-				relSessionPath: "Douyin/" + pm.SessionFileName(),
-				isPlugin:       true,
-			})
-		}
-	}
-	return out
+	return append([]platformSpec(nil), allPlatforms...)
 }
 
 func (m *accountManager) lookupPlatformSpec(id string) (platformSpec, bool) {
@@ -266,7 +235,7 @@ func (m *accountManager) ensureRRLocked() *rr.Client {
 	return m.rr
 }
 
-// List returns all built-in and CapCookieAuth plugin account cards in canonical UI order.
+// List returns all built-in account cards in canonical UI order.
 func (m *accountManager) List() []AccountView {
 	specs := m.allPlatformSpecs()
 	out := make([]AccountView, 0, len(specs))
@@ -402,67 +371,8 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 			view.VIP = sess.Account.IsVIP
 			view.UpdatedAt = modTime
 		}
-	default:
-		if spec.isPlugin {
-			m.populatePluginAccountView(&view, spec.id, raw, modTime)
-		}
 	}
 	return view
-}
-
-func (m *accountManager) populatePluginAccountView(view *AccountView, pluginID string, raw []byte, modTime string) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return
-	}
-	switch {
-	case strings.HasPrefix(trimmed, "{"):
-		var sess struct {
-			Cookie          string `json:"cookie"`
-			AnonymousID     string `json:"anonymous_id"`
-			IsAuthenticated *bool  `json:"is_authenticated"`
-			UserID          string `json:"user_id"`
-			Nickname        string `json:"nickname"`
-		}
-		if json.Unmarshal([]byte(trimmed), &sess) == nil && strings.TrimSpace(sess.Cookie) != "" {
-			authed := (sess.IsAuthenticated != nil && *sess.IsAuthenticated) ||
-				(sess.IsAuthenticated == nil && strings.TrimSpace(sess.AnonymousID) == "") ||
-				strings.TrimSpace(sess.UserID) != "" ||
-				strings.TrimSpace(sess.Nickname) != ""
-			if authed {
-				view.LoggedIn = true
-				view.Username = firstNonEmpty(sess.Nickname, sess.UserID, "已导入 Cookie")
-				view.UpdatedAt = modTime
-			}
-		}
-	case strings.HasPrefix(trimmed, "["):
-		var cs []dy.Cookie
-		if json.Unmarshal([]byte(trimmed), &cs) == nil && len(cs) > 0 {
-			view.LoggedIn = true
-			view.Username = firstNonEmpty(cookieVal(cs, "nickname"), cookieVal(cs, "uid"), "已导入 Cookie")
-			view.UpdatedAt = modTime
-		}
-	default:
-		if strings.Contains(trimmed, "=") {
-			view.LoggedIn = true
-			view.Username = "已导入 Cookie"
-			view.UpdatedAt = modTime
-		}
-	}
-	if m.plugins != nil {
-		if inst := m.plugins.Loaded(pluginID); inst != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			st, err := inst.AuthStatus(ctx)
-			cancel()
-			if err == nil && st.SignedIn {
-				view.LoggedIn = true
-				view.Username = firstNonEmpty(st.Nickname, st.UserID, view.Username, "已导入 Cookie")
-				if view.UpdatedAt == "" {
-					view.UpdatedAt = modTime
-				}
-			}
-		}
-	}
 }
 
 // IsSessionExportable checks whether a relative session path under dataDir holds
@@ -946,55 +856,9 @@ func (m *accountManager) ImportCookie(ctx context.Context, platform, rawInput st
 			return AccountView{}, err
 		}
 		return m.inspectAccount(spec), nil
-	default:
-		if spec.isPlugin {
-			if err := m.importPluginCookie(spec, trimmed); err != nil {
-				return AccountView{}, err
-			}
-			return m.inspectAccount(spec), nil
-		}
 	}
 
 	return AccountView{}, errBadInput("不支持导入：" + spec.label)
-}
-
-func (m *accountManager) importPluginCookie(spec platformSpec, trimmed string) error {
-	cs, err := parseDomainCookies(trimmed, "", "")
-	if err != nil {
-		return errBadInput(spec.label + " Cookie 格式错误：" + err.Error())
-	}
-	pairs := make([]string, 0, len(cs))
-	for _, ck := range cs {
-		if ck.Name != "" && ck.Value != "" {
-			pairs = append(pairs, ck.Name+"="+ck.Value)
-		}
-	}
-	cookieHeader := strings.Join(pairs, "; ")
-	if cookieHeader == "" {
-		return errBadInput("未解析到有效的 Cookie 键值对")
-	}
-
-	if m.plugins != nil {
-		if inst, err := m.plugins.Open(spec.id); err == nil && inst != nil {
-			if ierr := inst.ImportCookie(cookieHeader); ierr != nil && !errors.Is(ierr, plugin.ErrUnsupported) {
-				return errBadInput(spec.label + " Cookie 导入失败：" + ierr.Error())
-			}
-		}
-	}
-	if !m.inspectAccount(spec).LoggedIn {
-		doc := map[string]any{
-			"cookie":           cookieHeader,
-			"is_authenticated": true,
-		}
-		raw, err := json.MarshalIndent(doc, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := writeAtomic0600(m.sessionAbsPath(spec), raw); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Logout clears in-memory state and deletes the persisted session file on disk.
@@ -1046,12 +910,6 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 	case "renren":
 		if rrCli != nil {
 			_ = rrCli.Logout(ctx)
-		}
-	default:
-		if spec.isPlugin && m.plugins != nil {
-			if inst := m.plugins.Loaded(spec.id); inst != nil {
-				_ = inst.Logout(ctx)
-			}
 		}
 	}
 
