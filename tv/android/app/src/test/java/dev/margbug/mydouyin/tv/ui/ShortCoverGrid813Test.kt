@@ -2,7 +2,9 @@ package dev.margbug.mydouyin.tv.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -111,10 +113,10 @@ class ShortCoverGrid813UiTest {
         assertTrue("the fourth starts the second row", bounds(3).top > bounds(0).bottom)
 
         compose.runOnIdle { vm.openSettingsCategory(SettingsCategory.PLATFORM_ACCOUNTS) }
-        compose.onNodeWithText("更多设置").performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("平台账号"))
-        compose.onNodeWithText("平台账号").performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("紧凑（3 列）"))
+        compose.waitForIdle()
+        compose.onNode(
+            hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+        ).performScrollToNode(hasText("紧凑（3 列）"))
         compose.onNodeWithText("紧凑（3 列）").performClick()
         await { vm.shortCoversLarge }
         compose.onNodeWithText("大图（2 列）").assertExists()

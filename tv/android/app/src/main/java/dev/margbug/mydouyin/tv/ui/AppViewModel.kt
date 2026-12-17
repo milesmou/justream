@@ -127,7 +127,6 @@ import dev.margbug.mydouyin.tv.DeepLink
 import dev.margbug.mydouyin.tv.ui.phone.DownloadsStore
 import dev.margbug.mydouyin.tv.ui.phone.PhoneNavStack
 import dev.margbug.mydouyin.tv.ui.phone.PhoneRoute
-import dev.margbug.mydouyin.tv.ui.theme.AppThemeMode
 import java.io.File
 import java.util.Calendar
 import kotlin.math.abs
@@ -354,9 +353,7 @@ const val READER_TOUCH_FONT_DEFAULT = 18
 
 private const val PREF_HONGGUO_LIST = "hongguoList"
 private const val PREF_SHORT_COVERS_LARGE = "shortCoversLarge"
-private const val PREF_TABLET_SIDEBAR_COLLAPSED = "tabletSidebarCollapsed"
 
-internal const val PREF_THEME_MODE = "themeMode"
 internal const val PREF_TOUCH_ORIENTATION = "touchOrientation"
 internal const val PREF_TV_PLAYER_CLOCK = "tvPlayerClock"
 
@@ -392,21 +389,6 @@ internal fun loadTouchOrientation(prefs: SharedPreferences): TouchScreenOrientat
 
 internal fun loadTvPlayerClockMode(prefs: SharedPreferences): TvPlayerClockMode =
     TvPlayerClockMode.fromId(prefs.getString(PREF_TV_PLAYER_CLOCK, null))
-
-internal fun loadThemeMode(prefs: SharedPreferences): AppThemeMode =
-    AppThemeMode.fromId(prefs.getString(PREF_THEME_MODE, null))
-
-/** Phones default to SYSTEM (跟随系统) while TV boxes keep DARK default for dark-room viewing. */
-internal fun loadThemeMode(prefs: SharedPreferences, isTv: Boolean): AppThemeMode {
-    val saved = prefs.getString(PREF_THEME_MODE, null)
-    return if (saved != null) AppThemeMode.fromId(saved)
-    else if (isTv) AppThemeMode.DARK else AppThemeMode.SYSTEM
-}
-
-internal fun saveThemeMode(prefs: SharedPreferences, mode: AppThemeMode): AppThemeMode {
-    prefs.edit().putString(PREF_THEME_MODE, mode.id).apply()
-    return mode
-}
 
 internal const val READER_PREF_PAPER_THEME = "paperTheme"
 
@@ -1007,15 +989,6 @@ class AppViewModel internal constructor(
         modePreferences.edit().putBoolean(PREF_HONGGUO_LIST, hongguoList).apply()
     }
 
-    /** The tablet sidebar folded away by its 收起 button, so the content takes the whole width (#894). */
-    var tabletSidebarCollapsed by mutableStateOf(modePreferences.getBoolean(PREF_TABLET_SIDEBAR_COLLAPSED, false))
-        private set
-
-    fun toggleTabletSidebar() {
-        tabletSidebarCollapsed = !tabletSidebarCollapsed
-        modePreferences.edit().putBoolean(PREF_TABLET_SIDEBAR_COLLAPSED, tabletSidebarCollapsed).apply()
-    }
-
     /** A phone's 9:16 browse grid in two big columns instead of three compact ones (#813), switched in its top bar. */
     var shortCoversLarge by mutableStateOf(modePreferences.getBoolean(PREF_SHORT_COVERS_LARGE, false))
         private set
@@ -1023,17 +996,6 @@ class AppViewModel internal constructor(
     fun toggleShortCoversSize() {
         shortCoversLarge = !shortCoversLarge
         modePreferences.edit().putBoolean(PREF_SHORT_COVERS_LARGE, shortCoversLarge).apply()
-    }
-
-    var themeMode by mutableStateOf(loadThemeMode(modePreferences, isTv))
-        private set
-
-    fun chooseThemeMode(mode: AppThemeMode) {
-        themeMode = saveThemeMode(modePreferences, mode)
-    }
-
-    fun cycleThemeMode() {
-        chooseThemeMode(AppThemeMode.next(themeMode))
     }
 
     var touchOrientation by mutableStateOf(loadTouchOrientation(modePreferences))

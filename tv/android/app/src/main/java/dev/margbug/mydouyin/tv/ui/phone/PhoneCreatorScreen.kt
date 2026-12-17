@@ -236,7 +236,7 @@ internal fun PhoneCreatorScreen(
     val onAccent = onAccentInkOf(ui.source, darkTheme = outerTokens.isDark)
     val context = LocalContext.current
 
-    MyDouyinTvTheme(accent = accent, darkTheme = outerTokens.isDark, onAccent = onAccent) {
+    MyDouyinTvTheme(accent = accent, onAccent = onAccent) {
         val key = vm.feedKey(ui.source, ui.channel)
         val nameSearch = creatorUsesNameSearch(ui)
         val feed = vm.feeds[key] ?: FeedState(Load.Loading)

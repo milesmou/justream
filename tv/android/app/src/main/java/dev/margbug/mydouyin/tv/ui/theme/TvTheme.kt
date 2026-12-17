@@ -13,38 +13,13 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
-import androidx.tv.material3.lightColorScheme
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.ui.designsystem.BlackHoleDarkTokens
 import dev.margbug.mydouyin.tv.ui.designsystem.LocalMyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.LocalOnAccent
-import dev.margbug.mydouyin.tv.ui.designsystem.PorcelainLightTokens
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
 import dev.margbug.mydouyin.tv.ui.designsystem.onModeAccentInkFor
-
-/** User-selectable app appearance mode (#561); dark stays default for TV dark-room viewing. */
-enum class AppThemeMode(val id: String, val label: String) {
-    DARK("dark", "深色"),
-    LIGHT("light", "浅色"),
-    SYSTEM("system", "跟随系统");
-
-    fun isDark(systemDark: Boolean): Boolean = when (this) {
-        DARK -> true
-        LIGHT -> false
-        SYSTEM -> systemDark
-    }
-
-    companion object {
-        val DEFAULT = DARK
-
-        fun fromId(id: String?): AppThemeMode =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DEFAULT
-
-        fun next(current: AppThemeMode): AppThemeMode =
-            entries[(entries.indexOf(current) + 1) % entries.size]
-    }
-}
 
 /** 10-foot layout constants: a 960x540dp canvas (1920x1080) with a 5% overscan safe area. */
 object TvDims {
@@ -119,33 +94,6 @@ val DarkTvPalette = TvPalette(
     readerNotice = Color(0xFFE0A050),
 )
 
-val LightTvPalette = TvPalette(
-    isDark = false,
-    ground = PorcelainLightTokens.canvas,
-    surface = PorcelainLightTokens.surface,
-    surfaceHigh = PorcelainLightTokens.surfaceElevated,
-    text = PorcelainLightTokens.textPrimary,
-    textDim = PorcelainLightTokens.textSecondary,
-    textFaint = PorcelainLightTokens.textTertiary,
-    danger = PorcelainLightTokens.danger,
-    ok = PorcelainLightTokens.positive,
-    border = PorcelainLightTokens.hairlineStrong,
-    focusRing = Color(0xFF11141E),
-    focusFill = Color(0xFF9BA5B6),
-    focusText = Color(0xFF11141E),
-    focusPillFill = Color(0xFF11141E),
-    focusPillText = Color(0xFFF5F7FB),
-    focusInnerScrim = Color(0xCCFFFFFF),
-    scrim = PorcelainLightTokens.scrim,
-    keycapBg = Color(0x1A11141E),
-    railGradientExpanded = listOf(Color(0xFCFFFFFF), Color(0xF5F5F7FB), Color(0xE0F5F7FB)),
-    railGradientCollapsed = listOf(Color(0xE6F5F7FB), Color.Transparent),
-    readerPaper = Color(0xFFF7F4EC),
-    readerInk = Color(0xFF22201B),
-    readerInkDim = Color(0xFF6B6559),
-    readerNotice = Color(0xFFB45309),
-)
-
 val LocalTvPalette = staticCompositionLocalOf { DarkTvPalette }
 
 object TvColors {
@@ -216,37 +164,22 @@ private val TvType = Typography(
 @Composable
 fun MyDouyinTvTheme(
     accent: Color,
-    darkTheme: Boolean = true,
     onAccent: Color = Color.White,
     content: @Composable () -> Unit,
 ) {
-    val palette = if (darkTheme) DarkTvPalette else LightTvPalette
-    val tokens = if (darkTheme) BlackHoleDarkTokens else PorcelainLightTokens
-    val colorScheme = if (darkTheme) {
-        darkColorScheme(
-            primary = accent,
-            onPrimary = onAccent,
-            background = palette.ground,
-            onBackground = palette.text,
-            surface = palette.surface,
-            onSurface = palette.text,
-            surfaceVariant = palette.surfaceHigh,
-            onSurfaceVariant = palette.textDim,
-            border = Color(0x33FFFFFF),
-        )
-    } else {
-        lightColorScheme(
-            primary = accent,
-            onPrimary = onAccent,
-            background = palette.ground,
-            onBackground = palette.text,
-            surface = palette.surface,
-            onSurface = palette.text,
-            surfaceVariant = palette.surfaceHigh,
-            onSurfaceVariant = palette.textDim,
-            border = palette.border,
-        )
-    }
+    val palette = DarkTvPalette
+    val tokens = BlackHoleDarkTokens
+    val colorScheme = darkColorScheme(
+        primary = accent,
+        onPrimary = onAccent,
+        background = palette.ground,
+        onBackground = palette.text,
+        surface = palette.surface,
+        onSurface = palette.text,
+        surfaceVariant = palette.surfaceHigh,
+        onSurfaceVariant = palette.textDim,
+        border = Color(0x33FFFFFF),
+    )
     MaterialTheme(
         colorScheme = colorScheme,
         typography = TvType,

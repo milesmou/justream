@@ -44,7 +44,6 @@ import dev.margbug.mydouyin.tv.ui.designsystem.MediaArtworkView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcon
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIconButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcons
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
@@ -59,25 +58,13 @@ internal fun TabletSidebarShell(vm: AppViewModel, rail: @Composable () -> Unit, 
     val session = vm.backgroundAudio.session
     Box(Modifier.fillMaxSize().background(tokens.canvas)) {
         Row(Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (!vm.tabletSidebarCollapsed) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.weight(1f)) { rail() }
-                    PhoneIconButton(PhoneIcons.PanelLeft, "收起侧边栏", vm::toggleTabletSidebar, size = 40.dp)
-                }
-            }
+            rail()
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .padding(start = 12.dp, end = 12.dp, top = 8.dp),
             ) { content() }
-        }
-        if (vm.tabletSidebarCollapsed) {
-            PhoneIconButton(
-                PhoneIcons.PanelLeft, "展开侧边栏", vm::toggleTabletSidebar,
-                Modifier.align(Alignment.CenterStart).safeDrawingPadding(),
-                size = 40.dp, containerColor = tokens.surface.copy(alpha = 0.9f),
-            )
         }
         AnimatedVisibility(
             visible = vm.hasMinimizedAudio && session != null,

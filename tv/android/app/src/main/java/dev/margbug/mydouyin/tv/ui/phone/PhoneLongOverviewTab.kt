@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,6 +118,7 @@ private fun MediaCard?.extraCount(key: String): Long = (this?.extra?.get(key) as
 /** A count as the action bar shows it, or the bare caption while there is none. */
 internal fun actionCaption(count: Long, caption: String): String = if (count > 0) compactCount(count) else caption
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PhoneLongOverviewTab(
     vm: AppViewModel,
@@ -166,8 +166,14 @@ internal fun PhoneLongOverviewTab(
                 }
                 if (session.routes.size > 1) item("routes") {
                     StripHeader("线路")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-                        items(session.routes, key = { it.id }) { r -> PhoneChip(r.name, r.active, { if (!r.active) vm.switchRoute(r.id) }) }
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        session.routes.forEach { r ->
+                            PhoneChip(r.name, r.active, { if (!r.active) vm.switchRoute(r.id) })
+                        }
                     }
                 }
                 if (session.episodes.size > 1) item("episodes") { EpisodeStrip(vm, session, numbered = true) { host.openPicker(LongPickerTab.EPISODES) } }
@@ -464,22 +470,24 @@ private fun ChapterStrip(vm: AppViewModel, s: PlaySession, positionMs: () -> Lon
     }
 }
 
-/** The inline 选集 row, kept centred on the playing episode; 全部 opens the picker sheet. */
+/** The inline 选集 row wraps within the available width; 全部 opens the picker sheet. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EpisodeStrip(vm: AppViewModel, s: PlaySession, numbered: Boolean, openAll: () -> Unit) {
     val tokens = MyDouyinColors.current
     val accent = LocalAccent.current
-    val currentPos = s.episodes.indexOfFirst { it.index == s.currentEpisodeIndex }.coerceAtLeast(0)
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = (currentPos - 2).coerceAtLeast(0))
-    LaunchedEffect(s.sessionId, currentPos) { state.animateScrollToItem((currentPos - 2).coerceAtLeast(0)) }
     StripHeader("选集 (${s.episodes.size})") {
         PhoneText(
             "全部 ›", style = PhoneTypography.caption, color = tokens.textSecondary,
             modifier = Modifier.clip(CircleShape).clickable(onClick = openAll).padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
-    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-        itemsIndexed(s.episodes, key = { i, ep -> "${ep.index}:$i" }) { pos, ep ->
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        s.episodes.forEachIndexed { pos, ep ->
             val current = ep.index == s.currentEpisodeIndex
             val shape = RoundedCornerShape(MyDouyinRadius.control)
             Box(

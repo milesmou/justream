@@ -4,21 +4,15 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.ui.theme.AppThemeMode
 import dev.margbug.mydouyin.tv.ui.theme.DarkTvPalette
-import dev.margbug.mydouyin.tv.ui.theme.LightTvPalette
 import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.accentOf
@@ -28,7 +22,6 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -39,7 +32,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
-/** Unit and Robolectric Compose tests for Android dark/light/system appearance mode (#561). */
+/** Verifies that TV, phone and tablet chrome always use the fixed dark palette. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26], qualifiers = "w960dp-h540dp-land-xhdpi")
 class ThemeModeTest {
@@ -89,83 +82,28 @@ class ThemeModeTest {
     }
 
     @Test
-    fun appThemeModeResolutionCycleAndPersistence() {
-        assertEquals(AppThemeMode.DARK, AppThemeMode.DEFAULT)
-        assertEquals(AppThemeMode.DARK, AppThemeMode.fromId(null))
-        assertEquals(AppThemeMode.DARK, AppThemeMode.fromId("unknown"))
-        assertEquals(AppThemeMode.LIGHT, AppThemeMode.fromId("light"))
-        assertEquals(AppThemeMode.SYSTEM, AppThemeMode.fromId("SYSTEM"))
-
-        assertTrue(AppThemeMode.DARK.isDark(systemDark = false))
-        assertTrue(AppThemeMode.DARK.isDark(systemDark = true))
-        assertFalse(AppThemeMode.LIGHT.isDark(systemDark = false))
-        assertFalse(AppThemeMode.LIGHT.isDark(systemDark = true))
-        assertFalse(AppThemeMode.SYSTEM.isDark(systemDark = false))
-        assertTrue(AppThemeMode.SYSTEM.isDark(systemDark = true))
-
-        assertEquals(AppThemeMode.LIGHT, AppThemeMode.next(AppThemeMode.DARK))
-        assertEquals(AppThemeMode.SYSTEM, AppThemeMode.next(AppThemeMode.LIGHT))
-        assertEquals(AppThemeMode.DARK, AppThemeMode.next(AppThemeMode.SYSTEM))
-
-        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("theme_test", Context.MODE_PRIVATE)
-        assertEquals(AppThemeMode.DARK, loadThemeMode(prefs))
-        assertEquals(AppThemeMode.DARK, loadThemeMode(prefs, isTv = true))
-        assertEquals(AppThemeMode.SYSTEM, loadThemeMode(prefs, isTv = false))
-        saveThemeMode(prefs, AppThemeMode.LIGHT)
-        assertEquals(AppThemeMode.LIGHT, loadThemeMode(prefs))
-        assertEquals(AppThemeMode.LIGHT, loadThemeMode(prefs, isTv = false))
-        saveThemeMode(prefs, AppThemeMode.SYSTEM)
-        assertEquals(AppThemeMode.SYSTEM, loadThemeMode(prefs))
-        assertEquals(AppThemeMode.SYSTEM, loadThemeMode(prefs, isTv = true))
-    }
-
-    @Test
-    fun themeSwitchesPaletteAndPreservesDarkScopedPlayer() {
-        var darkApp by mutableStateOf(true)
-        var appGround = Color.Unspecified
-        var appText = Color.Unspecified
-        var playerGround = Color.Unspecified
-        var playerIsDark = false
+    fun appThemeAlwaysUsesDarkPalette() {
+        var renderedDark = false
+        var renderedGround = Color.Unspecified
 
         composeRule.setContent {
-            val accent = accentOf(Mode.BILI, null)
-            MyDouyinTvTheme(accent, darkTheme = darkApp) {
-                appGround = TvColors.ground
-                appText = TvColors.text
-                MyDouyinTvTheme(accent, darkTheme = true) {
-                    playerGround = TvColors.ground
-                    playerIsDark = TvColors.isDark
-                }
+            MyDouyinTvTheme(accentOf(Mode.TVBOX, null)) {
+                renderedDark = TvColors.isDark
+                renderedGround = TvColors.ground
             }
         }
 
         composeRule.waitForIdle()
-        assertEquals(DarkTvPalette.ground, appGround)
-        assertEquals(DarkTvPalette.text, appText)
-        assertEquals(DarkTvPalette.ground, playerGround)
-        assertTrue(playerIsDark)
-
-        composeRule.runOnIdle { darkApp = false }
-        composeRule.waitForIdle()
-        assertEquals(LightTvPalette.ground, appGround)
-        assertEquals(LightTvPalette.text, appText)
-        // Video player wrapper stays dark even when app theme is light.
-        assertEquals(DarkTvPalette.ground, playerGround)
-        assertTrue(playerIsDark)
+        assertTrue(renderedDark)
+        assertEquals(DarkTvPalette.ground, renderedGround)
     }
 
     @Test
-    fun settingsThemeRowCyclesModesAndPersistsAcrossViewModels() {
+    fun tvSettingsNoLongerOffersThemeSelection() {
         val vm = createReadyVm()
-        // Touch/phone devices default to SYSTEM (跟随系统) when unset.
-        assertEquals(AppThemeMode.SYSTEM, vm.themeMode)
-
-        var renderedDark = false
         composeRule.setContent {
-            val isDark = vm.themeMode.isDark(systemDark = false)
-            MyDouyinTvTheme(accentOf(Mode.TVBOX, null, isDark), darkTheme = isDark) {
-                renderedDark = TvColors.isDark
-                CompositionLocalProvider(LocalIsTv provides false) {
+            MyDouyinTvTheme(accentOf(Mode.TVBOX, null)) {
+                CompositionLocalProvider(LocalIsTv provides true) {
                     Box(Modifier.size(960.dp, 540.dp)) {
                         SettingsPane(vm)
                     }
@@ -174,32 +112,8 @@ class ThemeModeTest {
         }
 
         composeRule.waitForIdle()
-        assertFalse(renderedDark)
-        composeRule.onNodeWithText("外观主题").assertExists()
-        composeRule.onNodeWithText("跟随系统").assertExists()
-
-        // The shared theme row cycles on tap: 跟随系统 -> 深色
-        composeRule.onNodeWithText("外观主题").performClick()
-        composeRule.waitForIdle()
-        assertEquals(AppThemeMode.DARK, vm.themeMode)
-        assertTrue(renderedDark)
-        composeRule.onNodeWithText("深色").assertExists()
-
-        // 深色 -> 浅色
-        composeRule.onNodeWithText("外观主题").performClick()
-        composeRule.waitForIdle()
-        assertEquals(AppThemeMode.LIGHT, vm.themeMode)
-        assertFalse(renderedDark)
-        composeRule.onNodeWithText("浅色").assertExists()
-
-        // Persisted to SharedPreferences so a freshly created ViewModel restores LIGHT.
-        val reloaded = createReadyVm()
-        assertEquals(AppThemeMode.LIGHT, reloaded.themeMode)
-
-        // 浅色 -> 跟随系统
-        composeRule.onNodeWithText("外观主题").performClick()
-        composeRule.waitForIdle()
-        assertEquals(AppThemeMode.SYSTEM, vm.themeMode)
-        composeRule.onNodeWithText("跟随系统").assertExists()
+        composeRule.onNodeWithText("外观主题").assertDoesNotExist()
+        composeRule.onNodeWithText("跟随系统").assertDoesNotExist()
+        composeRule.onNodeWithText("浅色").assertDoesNotExist()
     }
 }

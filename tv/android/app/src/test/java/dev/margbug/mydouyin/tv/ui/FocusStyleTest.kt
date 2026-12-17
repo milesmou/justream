@@ -11,17 +11,15 @@ import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.isTvPromotionKey
 import dev.margbug.mydouyin.tv.shouldRestoreTouchMode
 import dev.margbug.mydouyin.tv.ui.theme.DarkTvPalette
-import dev.margbug.mydouyin.tv.ui.theme.LightTvPalette
 import dev.margbug.mydouyin.tv.ui.theme.TvPalette
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The focused item reads from 2–3 m in both dark and light themes in every mode (#311, #489, #561). */
+/** The focused item reads from 2–3 m in the fixed dark theme in every mode (#311, #489, #561). */
 class FocusStyleTest {
     private val palettes: List<Pair<String, TvPalette>> = listOf(
         "dark" to DarkTvPalette,
-        "light" to LightTvPalette,
     )
 
     private fun contrast(a: Color, b: Color): Float {

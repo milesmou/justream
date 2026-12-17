@@ -36,6 +36,7 @@ import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.core.RouteOption
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
@@ -44,12 +45,16 @@ import dev.margbug.mydouyin.tv.ui.CoreUi
 import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
+import dev.margbug.mydouyin.tv.ui.phone.LONG_PANEL_TAG
+import dev.margbug.mydouyin.tv.ui.phone.LONG_STAGE_TAG
 import dev.margbug.mydouyin.tv.ui.phone.LongPanelTab
 import dev.margbug.mydouyin.tv.ui.phone.OVERVIEW_TAG
 import dev.margbug.mydouyin.tv.ui.phone.StageSwipe
 import dev.margbug.mydouyin.tv.ui.phone.phoneLongFullscreenRotates
+import dev.margbug.mydouyin.tv.ui.phone.phoneLongSidePanelWidth
 import dev.margbug.mydouyin.tv.ui.phone.phoneLongStageHeight
 import dev.margbug.mydouyin.tv.ui.phone.phoneLongTabs
+import dev.margbug.mydouyin.tv.ui.phone.phoneLongUsesSidePanel
 import dev.margbug.mydouyin.tv.ui.phone.stageSwipeFor
 import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
 import androidx.compose.ui.unit.dp
@@ -209,6 +214,50 @@ class PhoneLongPlayerTest {
         compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
         compose.onNodeWithContentDescription("全屏").performClick()
         compose.runOnIdle { assertEquals(true, vm.playback.manualLandscape) }
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
+    fun wideTabletOverviewSitsBesideVideo() {
+        open(session(Mode.TVBOX, "tv1"), VideoSize(1920, 1080))
+        render()
+        compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
+        val stage = compose.onNodeWithTag(LONG_STAGE_TAG).fetchSemanticsNode().boundsInRoot
+        val panel = compose.onNodeWithTag(LONG_PANEL_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue("panel starts to the right of the video", panel.left >= stage.right - 1f)
+        assertTrue("video remains the wider pane", stage.width > panel.width)
+        assertTrue("side panel uses the available height", panel.height > stage.height)
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
+    fun wideTabletRouteAndEpisodeChipsWrap() {
+        fun routeName(marker: Char) = "Route-" + marker.toString().repeat(114)
+        val routes = listOf(
+            RouteOption("r1", routeName('A')),
+            RouteOption("r2", routeName('B')),
+            RouteOption("r3", routeName('C')),
+        )
+        val episodes = (0..11).map { Episode(it) }
+        open(
+            session(Mode.TVBOX, "wrap", *episodes.toTypedArray()).copy(routes = routes),
+            VideoSize(1920, 1080),
+        )
+        render()
+        compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
+        compose.waitForIdle()
+
+        val firstRoute = compose.onNodeWithText(routes[0].name).fetchSemanticsNode().boundsInRoot
+        val thirdRoute = compose.onNodeWithText(routes[2].name).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "third route wraps to a later row: first=$firstRoute third=$thirdRoute",
+            thirdRoute.top > firstRoute.top,
+        )
+
+        val firstEpisode = compose.onNodeWithText("1").fetchSemanticsNode().boundsInRoot
+        val seventhEpisode = compose.onNodeWithText("7").fetchSemanticsNode().boundsInRoot
+        assertTrue("seventh episode wraps to the next row", seventhEpisode.top > firstEpisode.bottom)
     }
 
     @Test fun verticalVideoStartsFullscreenAndBackReturnsToBrowse() {
@@ -395,6 +444,13 @@ class PhoneLongPlayerTest {
         assertEquals(412.dp * (9f / 16f), phoneLongStageHeight(412.dp, 844.dp, 16f / 9f, grid = false))
         assertEquals(844.dp * 0.56f, phoneLongStageHeight(412.dp, 844.dp, 9f / 16f, grid = false))
         assertEquals(412.dp * (9f / 16f) + 96.dp, phoneLongStageHeight(412.dp, 844.dp, 16f / 9f, grid = true))
+        assertFalse(phoneLongUsesSidePanel(800.dp, landscape = true, fullscreen = false, grid = false))
+        assertTrue(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = false, grid = false))
+        assertFalse(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = true, grid = false))
+        assertFalse(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = false, grid = true))
+        assertEquals(360f, phoneLongSidePanelWidth(960.dp).value, 0.01f)
+        assertEquals(435.2f, phoneLongSidePanelWidth(1280.dp).value, 0.01f)
+        assertEquals(440f, phoneLongSidePanelWidth(1600.dp).value, 0.01f)
         assertTrue(phoneLongFullscreenRotates(16f / 9f, 412))
         assertFalse("vertical video fills in place", phoneLongFullscreenRotates(9f / 16f, 412))
         assertFalse("tablets fill in place", phoneLongFullscreenRotates(16f / 9f, 800))

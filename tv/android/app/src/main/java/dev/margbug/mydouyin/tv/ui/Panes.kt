@@ -61,6 +61,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +81,7 @@ import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.SavedCompanion
 import dev.margbug.mydouyin.tv.core.SearchResponse
 import dev.margbug.mydouyin.tv.core.SearchSection
+import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.TvUpdate
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
@@ -87,12 +89,14 @@ import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.player.DANMAKU_LINES
+import dev.margbug.mydouyin.tv.player.MOBILE_DATA_MAX_HEIGHTS
 import dev.margbug.mydouyin.tv.player.danmakuLinesLabel
+import dev.margbug.mydouyin.tv.player.mobileDataQualityLabel
 import dev.margbug.mydouyin.tv.ui.phone.PhoneCompanionScreen
 import dev.margbug.mydouyin.tv.ui.phone.CardMenuTarget
+import dev.margbug.mydouyin.tv.ui.phone.PhoneDanmakuPreview
 import dev.margbug.mydouyin.tv.ui.phone.PhoneLibraryScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneSearchScreen
-import dev.margbug.mydouyin.tv.ui.phone.PhoneSettingsScreen
 import dev.margbug.mydouyin.tv.ui.phone.phoneListBottomPadding
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
@@ -662,20 +666,6 @@ internal fun nextDefaultMode(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsPane(vm: AppViewModel) {
-    var advanced by rememberSaveable { mutableStateOf(false) }
-    if (!LocalIsTv.current && advanced) {
-        BackHandler { advanced = false }
-        Column(Modifier.fillMaxSize()) {
-            PillButton(
-                "返回设置",
-                { advanced = false },
-                Modifier.padding(horizontal = if (LocalTouchRail.current) 0.dp else 12.dp, vertical = 8.dp),
-                leading = "‹",
-            )
-            Box(Modifier.weight(1f)) { PhoneSettingsScreen(vm) }
-        }
-        return
-    }
     val s = vm.settings
     val hidden = vm.hiddenModes
     val isTv = LocalIsTv.current
@@ -707,7 +697,6 @@ fun SettingsPane(vm: AppViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (isTv) "设置" else "系统设置", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
-            if (!isTv) PillButton("更多设置", { advanced = true })
         }
         LazyRow(
             modifier = Modifier.fillMaxWidth().then(if (isTv) Modifier.focusRestorer(selectedTabFocus) else Modifier),
@@ -740,7 +729,7 @@ fun SettingsPane(vm: AppViewModel) {
                 ) {
                     when (category) {
                         SettingsCategory.GENERAL -> generalSettingsItems(vm, s, hidden, isTv, ::set)
-                        SettingsCategory.DANMAKU_SUBTITLE -> danmakuSubtitleSettingsItems(s, ::set)
+                        SettingsCategory.DANMAKU_SUBTITLE -> danmakuSubtitleSettingsItems(s, isTv, ::set)
                         SettingsCategory.PLATFORMS -> platformManagementItems(vm, s, hidden, ::set)
                         SettingsCategory.PLATFORM_ACCOUNTS -> platformAccountSettingsItems(vm, s, hidden, isTv, ::set, picksExpanded) {
                             picksExpanded = !picksExpanded
@@ -787,6 +776,17 @@ private fun LazyListScope.generalSettingsItems(
                     }
                 }
             }
+            if (!isTv) {
+                SettingRow("流量时清晰度", mobileDataQualityLabel(vm.mobileDataMaxHeight)) {
+                    vm.chooseMobileDataMaxHeight(cycle(MOBILE_DATA_MAX_HEIGHTS, vm.mobileDataMaxHeight))
+                }
+                SettingRow("暂停手势", s.tapToPause.label) {
+                    set { it.copy(tapToPause = cycle(TapToPause.entries, it.tapToPause)) }
+                }
+                SettingRow("后台播放", onOff(s.backgroundPlayback)) {
+                    set { it.copy(backgroundPlayback = !it.backgroundPlayback) }
+                }
+            }
         }
     }
     item {
@@ -799,11 +799,6 @@ private fun LazyListScope.generalSettingsItems(
         }
     }
     item { SettingsHeader("外观") }
-    item {
-        SettingRow("外观主题", vm.themeMode.label) {
-            vm.cycleThemeMode()
-        }
-    }
     item {
         if (isTv) {
             SettingRow("播放时间显示", vm.tvPlayerClockMode.label) { vm.cycleTvPlayerClockMode() }
@@ -828,6 +823,8 @@ private fun LazyListScope.generalSettingsItems(
     item { SettingRow("检查更新", updateLabel(vm.update)) { vm.checkUpdate() } }
     item { SettingRow("诊断信息", "查看与复制") { vm.openDiagnostics() } }
     vm.update.release?.let { release -> item(key = "update-card") { UpdateCard(vm, vm.update, release) } }
+    item { SettingsHeader("内核与本地数据") }
+    item { SettingsMaintenanceRows(vm) }
     item { SettingsHeader("播放恢复与诊断") }
     item { SettingRow("播放诊断", onOff(vm.diagnosticsEnabled)) { vm.toggleDiagnostics() } }
     if (vm.diagnosticsEnabled) {
@@ -844,19 +841,74 @@ private fun LazyListScope.generalSettingsItems(
 
 private fun LazyListScope.danmakuSubtitleSettingsItems(
     s: TvSettings,
+    isTv: Boolean,
     set: ((TvSettings) -> TvSettings) -> Unit,
 ) {
     item { SettingsHeader("弹幕") }
+    if (!isTv) {
+        item(key = "danmaku-preview") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { PhoneDanmakuPreview(s) }
+        }
+    }
     item { SettingRow("弹幕", onOff(s.danmakuEnabled)) { set { it.copy(danmakuEnabled = !it.danmakuEnabled) } } }
     item { SettingRow("密度", pct(s.danmakuDensity)) { set { it.copy(danmakuDensity = cycle(listOf(0.3f, 0.6f, 1f), it.danmakuDensity)) } } }
     item { SettingRow("字号", pct(s.danmakuFontScale)) { set { it.copy(danmakuFontScale = cycle(listOf(0.8f, 1f, 1.2f, 1.4f), it.danmakuFontScale)) } } }
     item { SettingRow("不透明度", pct(s.danmakuOpacity)) { set { it.copy(danmakuOpacity = cycle(listOf(0.5f, 0.7f, 0.85f, 1f), it.danmakuOpacity)) } } }
     item { SettingRow("显示区域", "顶部 ${pct(s.danmakuArea)}") { set { it.copy(danmakuArea = cycle(listOf(0.25f, 0.35f, 0.5f, 1f), it.danmakuArea)) } } }
     item { SettingRow("最多行数", danmakuLinesLabel(s.danmakuLines)) { set { it.copy(danmakuLines = cycle(DANMAKU_LINES, it.danmakuLines)) } } }
+    item(key = "danmaku-block-words") {
+        DanmakuBlockWordsEditor(s.danmakuBlock) { words -> set { it.copy(danmakuBlock = words) } }
+    }
     item { SettingsHeader("字幕") }
     item { SettingRow("字幕", onOff(s.subtitlesEnabled)) { set { it.copy(subtitlesEnabled = !it.subtitlesEnabled) } } }
     item { SettingRow("中英双语", onOff(s.subtitlesBilingual)) { set { it.copy(subtitlesBilingual = !it.subtitlesBilingual) } } }
     item { SettingRow("字号", pct(s.subtitleFontScale)) { set { it.copy(subtitleFontScale = cycle(listOf(0.8f, 1f, 1.2f, 1.5f), it.subtitleFontScale)) } } }
+}
+
+@Composable
+private fun DanmakuBlockWordsEditor(
+    words: List<String>,
+    onChange: (List<String>) -> Unit,
+) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    fun add() {
+        val word = draft.trim().take(30)
+        if (word.isNotEmpty() && word !in words) onChange(words + word)
+        draft = ""
+    }
+    Column(
+        Modifier.fillMaxWidth().background(TvColors.surface, RoundedCornerShape(12.dp)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("弹幕屏蔽词", style = MaterialTheme.typography.titleMedium, color = LocalAccent.current)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SystemInputField(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = "输入要屏蔽的关键词",
+                onSubmit = ::add,
+                modifier = Modifier.weight(1f),
+            )
+            PillButton("添加", ::add, selected = draft.isNotBlank())
+        }
+        if (words.isEmpty()) {
+            Text("还没有屏蔽词", style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
+        } else {
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                words.forEach { word ->
+                    PillButton("$word ×", { onChange(words - word) })
+                }
+            }
+        }
+        Text("包含屏蔽词的弹幕不再显示，点关键词即可移除。", style = MaterialTheme.typography.bodySmall, color = TvColors.textFaint)
+    }
 }
 
 private fun LazyListScope.platformManagementItems(
@@ -914,6 +966,14 @@ private fun LazyListScope.platformAccountSettingsItems(
         }
         if (vis.showShortVideoSkipLive) {
             item { SettingRow("刷视频时跳过直播", onOff(s.skipLive)) { set { it.copy(skipLive = !it.skipLive) } } }
+        }
+        if (!isTv && vis.showShortVideoQuality) {
+            item {
+                SettingRow(
+                    "短视频封面大小",
+                    if (vm.shortCoversLarge) "大图（2 列）" else "紧凑（3 列）",
+                ) { vm.toggleShortCoversSize() }
+            }
         }
         if (vis.showDouyinOptions) {
             item {
@@ -991,6 +1051,59 @@ private fun LazyListScope.platformAccountSettingsItems(
                     else -> vm.startLogin(m, preferWeb = !isTv)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsMaintenanceRows(vm: AppViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val maintenance = remember { SettingsMaintenance(context.applicationContext) }
+    LaunchedEffect(vm.client) {
+        launch { maintenance.probe(vm.client) }
+        maintenance.measureCache()
+    }
+    val coreSummary = coreBridgeSummary(vm.core, vm.client?.endpoint?.apiBaseUrl, maintenance.health, maintenance.probed)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingRow(
+            label = "内核桥接状态",
+            value = when {
+                maintenance.health?.ok == true -> "正常"
+                maintenance.probed -> "异常"
+                else -> "检测中…"
+            },
+            valueColor = when {
+                maintenance.health?.ok == true -> TvColors.ok
+                maintenance.probed -> TvColors.danger
+                else -> TvColors.textDim
+            },
+        ) {
+            scope.launch { maintenance.probe(vm.client) }
+        }
+        SettingRow("重置内核连接", if (maintenance.resetting) "重置中…" else "重新检测") {
+            if (maintenance.resetting) return@SettingRow
+            maintenance.resetting = true
+            scope.launch {
+                vm.client?.http?.connectionPool?.evictAll()
+                maintenance.probe(vm.client)
+                maintenance.resetting = false
+                vm.showToast(if (maintenance.health?.ok == true) "内核连接已重置并恢复正常" else "内核重置未就绪，请稍后重试")
+            }
+        }
+        SettingRow("清理图片缓存", maintenance.cacheLabel) {
+            if (maintenance.clearing) return@SettingRow
+            scope.launch {
+                maintenance.clearCache()
+                vm.showToast("已清理图片缓存")
+            }
+        }
+        SettingRow("复制诊断摘要", "复制到剪贴板") {
+            val copied = copyToClipboard(
+                context,
+                settingsDiagnosticsReport(vm, coreSummary, maintenance.health, maintenance.cacheLabel),
+            )
+            vm.showToast(if (copied) "已复制诊断摘要到剪贴板" else "无法访问剪贴板")
         }
     }
 }

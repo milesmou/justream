@@ -287,7 +287,7 @@ class TouchImmersiveSystemBarsRobolectricTest {
                 this.orientation = orientation
             }
             CompositionLocalProvider(LocalConfiguration provides config) {
-                MyDouyinTvTheme(accentOf(Mode.BILI, null), darkTheme = true) {
+                MyDouyinTvTheme(accentOf(Mode.BILI, null)) {
                     Box(Modifier.fillMaxSize()) {
                         TouchPlayerHeader(
                             pb = pb,

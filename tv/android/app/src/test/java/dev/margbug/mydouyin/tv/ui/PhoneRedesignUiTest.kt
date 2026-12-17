@@ -3,10 +3,13 @@ package dev.margbug.mydouyin.tv.ui
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -39,11 +42,9 @@ import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.designsystem.BlackHoleDarkTokens
-import dev.margbug.mydouyin.tv.ui.designsystem.PorcelainLightTokens
 import dev.margbug.mydouyin.tv.ui.designsystem.ReaderPaperTheme
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
 import dev.margbug.mydouyin.tv.ui.designsystem.onModeAccentInkFor
-import dev.margbug.mydouyin.tv.ui.theme.AppThemeMode
 import dev.margbug.mydouyin.tv.ui.theme.accentOf
 import dev.margbug.mydouyin.tv.ui.theme.onAccentInkOf
 import java.util.concurrent.CopyOnWriteArrayList
@@ -68,10 +69,10 @@ import org.robolectric.shadows.ShadowLooper
 
 /**
  * End-to-end unit and Robolectric Compose tests for the iOS-aligned Android phone redesign:
- * - Unified Porcelain Light / Black Hole Dark tokens, contrast-safe mode accents, 3 reader paper themes
+ * - Dark app tokens, contrast-safe mode accents, 3 reader paper themes
  * - Option A floating capsule bottom dock + Ximalaya background audio minimize-to-orb continuity
  * - Phone Library cross-search filtering and embedded T3 sources
- * - Phone Settings theme segmented control, pushed Danmaku preview subpage, and the proxy URL editor
+ * - Phone Settings Danmaku preview subpage and proxy removal
  * - Phone Companion 2-row peer card width fit at 390dp without overflow
  * - Phone Creator adaptive 2-col (landscape) / 3-col (vertical) grid columns
  */
@@ -245,8 +246,6 @@ class PhoneRedesignUiTest {
 
     @Test
     fun designTokensContrastSafetyAndIndependentReaderPaperThemes() {
-        assertEquals(Color(0xFFF5F7FB), PorcelainLightTokens.canvas)
-        assertEquals(Color(0xFFFFFFFF), PorcelainLightTokens.surface)
         assertEquals(Color(0xFF000000), BlackHoleDarkTokens.canvas)
         assertEquals(Color(0xFF15161C), BlackHoleDarkTokens.surface)
 
@@ -254,20 +253,16 @@ class PhoneRedesignUiTest {
         assertEquals(Color(0xFFFB7299), accentOf(Mode.BILI, null, darkTheme = true))
         assertEquals(Color(0xFF1A0810), onAccentInkOf(Mode.BILI, darkTheme = true))
 
-        // Reader paper themes default to app appearance until explicitly selected, then persist independently.
-        assertEquals(ReaderPaperTheme.WARM_PAPER, ReaderPaperTheme.defaultForAppDark(appDark = false))
+        // Reader paper themes default from the fixed dark app appearance, then persist independently.
         assertEquals(ReaderPaperTheme.OLED_INK, ReaderPaperTheme.defaultForAppDark(appDark = true))
         val vm = createReadyVm()
-        assertEquals(AppThemeMode.SYSTEM, vm.themeMode)
         assertEquals(null, vm.readerPaperTheme)
         vm.selectReaderPaperTheme(ReaderPaperTheme.SAGE_EYE)
         assertEquals(ReaderPaperTheme.SAGE_EYE, vm.readerPaperTheme)
-        assertEquals(AppThemeMode.SYSTEM, vm.themeMode)
 
         vm.selectReaderPaperTheme(ReaderPaperTheme.OLED_INK)
         val reloaded = createReadyVm()
         assertEquals(ReaderPaperTheme.OLED_INK, reloaded.readerPaperTheme)
-        assertEquals(AppThemeMode.SYSTEM, reloaded.themeMode)
     }
 
     @Test
@@ -420,7 +415,7 @@ class PhoneRedesignUiTest {
     }
 
     @Test
-    fun phoneSettingsThemeSegmentedControlDanmakuPreviewAndInlineProxy() {
+    fun phoneSettingsRemoveThemeControlAndKeepDanmakuPreview() {
         val vm = createReadyVm()
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         awaitCondition { vm.channels is Load.Ready }
@@ -429,20 +424,21 @@ class PhoneRedesignUiTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("通用与播放").assertIsDisplayed()
-        compose.onNodeWithText("更多设置").performClick()
-        // Segmented theme control defaults to SYSTEM on phones and switches cleanly.
-        assertEquals(AppThemeMode.SYSTEM, vm.themeMode)
-        compose.onNodeWithText("浅色").assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        assertEquals(AppThemeMode.LIGHT, vm.themeMode)
+        compose.onNodeWithText("更多设置").assertDoesNotExist()
+        compose.onNodeWithText("外观主题").assertDoesNotExist()
+        compose.onNodeWithText("跟随系统").assertDoesNotExist()
+        compose.onNodeWithText("浅色").assertDoesNotExist()
 
-        // Scroll to Danmaku row and push its subpage with the live preview.
-        val list = compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
-        list.performScrollToNode(hasText("弹幕与双语字幕"))
-        compose.onNodeWithText("弹幕与双语字幕").performClick()
+        // The shared Danmaku category keeps the phone live preview and block list.
+        compose.onNodeWithText("弹幕与字幕").performClick()
         compose.waitForIdle()
-        list.performScrollToNode(hasText("播放时默认叠加滚动弹幕"))
-        compose.onNodeWithText("播放时默认叠加滚动弹幕").assertIsDisplayed()
+        val list = compose.onNode(
+            hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+        )
+        list.performScrollToNode(hasText("实时预览", substring = true))
+        compose.onNodeWithText("实时预览", substring = true).assertIsDisplayed()
+        list.performScrollToNode(hasText("弹幕屏蔽词"))
+        compose.onNodeWithText("弹幕屏蔽词").assertIsDisplayed()
 
         // JuStream removes proxy settings on phone as well.
         compose.onNodeWithText("海外代理", substring = true).assertDoesNotExist()

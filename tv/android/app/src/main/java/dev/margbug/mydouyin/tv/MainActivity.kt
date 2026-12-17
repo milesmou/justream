@@ -20,7 +20,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,7 +107,6 @@ class MainActivity : ComponentActivity() {
                     maybeRequestPostNotifications()
                 }
             }
-            val appDark = vm.themeMode.isDark(isSystemInDarkTheme())
             val inDarkPlayer = isPlayerRemoteState(vm.remote)
             LaunchedEffect(isTv, vm.touchOrientation, inDarkPlayer) {
                 val target = when {
@@ -118,10 +116,9 @@ class MainActivity : ComponentActivity() {
                 }
                 if (requestedOrientation != target) requestedOrientation = target
             }
-            val systemBarsDark = appDark || inDarkPlayer
             val hideSystemBars = shouldHideTouchSystemBars(isTv, orientation, vm.remote, fillsScreen.value)
-            LaunchedEffect(isTv, appDark, systemBarsDark, hideSystemBars) {
-                applyWindowAppearance(appDark, systemBarsDark, hideSystemBars)
+            LaunchedEffect(isTv, hideSystemBars) {
+                applyWindowAppearance(hideSystemBars)
             }
             val session = vm.playback.session
             val eligible = pip.supported && isPipEligibleLongPlayer(isTv, vm.remote, session?.source, vm.playback.isPlaying, pip.blocked)
@@ -179,24 +176,21 @@ class MainActivity : ComponentActivity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
-    private fun applyWindowAppearance(appDark: Boolean, systemBarsDark: Boolean, hideSystemBars: Boolean) {
-        window.decorView.setBackgroundColor(if (appDark) Color.BLACK else 0xFFF5F7FB.toInt())
+    private fun applyWindowAppearance(hideSystemBars: Boolean) {
+        window.decorView.setBackgroundColor(Color.BLACK)
         if (!isTv) {
             applyTouchSystemBars(
                 controller = WindowCompat.getInsetsController(window, window.decorView),
                 hideSystemBars = hideSystemBars,
-                systemBarsDark = systemBarsDark,
+                systemBarsDark = true,
             )
         }
     }
 
     private fun syncTouchSystemBars(config: Configuration = resources.configuration) {
         if (orientation != config.orientation) orientation = config.orientation
-        val systemDark = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val appDark = vm.themeMode.isDark(systemDark)
-        val systemBarsDark = appDark || isPlayerRemoteState(vm.remote)
         val hideSystemBars = shouldHideTouchSystemBars(isTv, config.orientation, vm.remote, fillsScreen.value)
-        applyWindowAppearance(appDark, systemBarsDark, hideSystemBars)
+        applyWindowAppearance(hideSystemBars)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -429,7 +423,7 @@ internal fun parseDeepLink(uri: Uri?): DeepLink? {
     }
 }
 
-/** Applies touch system-bar visibility and icon contrast for the current playback & theme state (#568). */
+/** Applies touch system-bar visibility and light icons for the fixed dark app appearance (#568). */
 internal fun applyTouchSystemBars(
     controller: WindowInsetsControllerCompat,
     hideSystemBars: Boolean,

@@ -11,7 +11,6 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -25,7 +24,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -38,6 +36,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -211,6 +210,17 @@ internal fun phoneLongStageHeight(width: Dp, screenHeight: Dp, videoAspect: Floa
     return height.coerceAtMost(screenHeight * 0.62f)
 }
 
+/** Wide landscape tablets keep the video beside the overview instead of stretching the phone panel. */
+internal fun phoneLongUsesSidePanel(
+    maxWidth: Dp,
+    landscape: Boolean,
+    fullscreen: Boolean,
+    grid: Boolean,
+): Boolean = !fullscreen && landscape && !grid && maxWidth >= 960.dp
+
+internal fun phoneLongSidePanelWidth(maxWidth: Dp): Dp =
+    (maxWidth * 0.34f).coerceIn(360.dp, 440.dp)
+
 /** Fullscreen turns a phone for landscape video; vertical or square video, and tablets, fill in place. */
 internal fun phoneLongFullscreenRotates(videoAspect: Float, smallestWidthDp: Int): Boolean =
     videoAspect > 1.05f && smallestWidthDp in 1..599
@@ -278,7 +288,8 @@ private enum class MeterKind { BRIGHTNESS, VOLUME }
 // ---------------------------------------------------------------- screen
 
 /**
- * Videos open fullscreen. Leaving fullscreen keeps playback above the overview and comments.
+ * Videos open fullscreen. Leaving fullscreen keeps playback above the overview, or beside it on
+ * wide landscape tablets.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -292,7 +303,6 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     val fills = LocalFillsScreen.current
     val scope = rememberCoroutineScope()
     val haptics = rememberPhoneHaptics()
-    val appDark = vm.themeMode.isDark(isSystemInDarkTheme())
 
 
     val tablet = config.smallestScreenWidthDp >= 600
@@ -303,19 +313,6 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     TouchPlayerOrientation(pb, autoLandscape = inPlaceFullscreen, orientationPref = vm.touchOrientation)
     val fullscreen = phoneLongIsFullscreen(inPlaceFullscreen, landscape, tablet, lockedLandscape)
     LaunchedEffect(inPlaceFullscreen) { fills.value = inPlaceFullscreen }
-    DisposableEffect(activity, fullscreen, appDark) {
-        val window = activity?.window
-        val controller = window?.let { WindowInsetsControllerCompat(it, it.decorView) }
-        val previousLightNav = controller?.isAppearanceLightNavigationBars
-        if (controller != null) {
-            controller.isAppearanceLightNavigationBars = !fullscreen && !appDark
-        }
-        onDispose {
-            if (controller != null && previousLightNav != null) {
-                controller.isAppearanceLightNavigationBars = previousLightNav
-            }
-        }
-    }
     DisposableEffect(activity) {
         onDispose {
             fills.value = false
@@ -441,120 +438,145 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val sidePanel = phoneLongUsesSidePanel(maxWidth, landscape, fullscreen, grid)
+        val panelWidth = phoneLongSidePanelWidth(maxWidth)
+        val stageAspect = pb.videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
         val stageHeight by animateDpAsState(phoneLongStageHeight(maxWidth, maxHeight, pb.videoAspect, grid), label = "stageHeight")
-        Column(Modifier.fillMaxSize()) {
-            val stageMod = if (fullscreen) {
-                Modifier.fillMaxSize()
+        // A mouse wheel steps episodes or the queue, as on every player, unless something holds the stage.
+        val stageInteraction = Modifier.clipToBounds().testTag(LONG_STAGE_TAG)
+            .playerWheel(vm) { lock.locked || scrub != null || barPreviewMs != null || sheet != null || grid }
+        val stageContent: @Composable BoxScope.() -> Unit = {
+            if (grid) {
+                LiveGrid(vm, pool, onAdd = { sheet = LongSheet.Channels(addToGrid = true) }, onActiveTap = { if (hud) hud = false else pokeHud() })
             } else {
-                Modifier.fillMaxWidth().background(Color.Black)
-                    .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
-                    .height(stageHeight)
+                TouchPlayerSurface(pb, Modifier.fillMaxSize())
+                StageCover(vm, session, card)
+                DanmakuLayer(
+                    pb, vm.settings, state.live,
+                    Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 12.dp else 4.dp),
+                    baseSp = 14.5f, paused = !pb.isPlaying,
+                )
+                SubtitleLayer(
+                    pb, vm.settings,
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = if (hud) (if (fullscreen) 104.dp else 52.dp) else 12.dp, start = 16.dp, end = 16.dp),
+                    primarySp = 13f, secondarySp = 11f, pillBackdrop = true,
+                )
+                if (session != null && !lock.locked) {
+                    StageGestureLayer(
+                        pb = pb,
+                        live = state.live,
+                        fullscreen = fullscreen,
+                        tapToPause = vm.settings.tapToPause,
+                        onTap = { action ->
+                            when (action) {
+                                // iOS: pausing brings the controls up, playing hides them.
+                                StageTap.PLAY_PAUSE -> {
+                                    pb.togglePlayPause()
+                                    hud = pb.player?.playWhenReady != true
+                                    if (hud) hudTick++
+                                }
+                                StageTap.TOGGLE_CONTROLS -> if (hud) hud = false else pokeHud()
+                                else -> Unit
+                            }
+                        },
+                        onSwipe = { swipe ->
+                            when (swipe) {
+                                StageSwipe.ENTER_FULLSCREEN -> enterFullscreen()
+                                StageSwipe.EXIT_FULLSCREEN -> exitFullscreen()
+                                StageSwipe.DISMISS -> { haptics.tap(); close() }
+                                StageSwipe.NONE -> Unit
+                            }
+                        },
+                        onScrub = { scrub = it },
+                        onTick = haptics::tick,
+                        onLongPress = haptics::longPress,
+                    )
+                }
+                StageStatus(vm, pb, state.live, Modifier.align(Alignment.Center))
+                if (pb.boosted) {
+                    StagePill("2.0x 倍速播放中 ▶▶", Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 44.dp))
+                }
+                (scrub ?: barPreviewMs?.let { ms -> ScrubState(position.value, ms, pb.durationMs(), session?.chapters?.let { ch -> ch.getOrNull(ch.activeChapterIndex(ms))?.title }) })?.let {
+                    ScrubPill(it, seekPreview, if (fullscreen) 176.dp else 120.dp, Modifier.align(Alignment.Center))
+                }
             }
-            // A mouse wheel steps episodes or the queue, as on every player, unless something holds the stage.
-            Box(stageMod.clipToBounds().testTag(LONG_STAGE_TAG).playerWheel(vm) { lock.locked || scrub != null || barPreviewMs != null || sheet != null || grid }) {
-                if (grid) {
-                    LiveGrid(vm, pool, onAdd = { sheet = LongSheet.Channels(addToGrid = true) }, onActiveTap = { if (hud) hud = false else pokeHud() })
-                } else {
-                    TouchPlayerSurface(pb, Modifier.fillMaxSize())
-                    StageCover(vm, session, card)
-                    DanmakuLayer(
-                        pb, vm.settings, state.live,
-                        Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 12.dp else 4.dp),
-                        baseSp = 14.5f, paused = !pb.isPlaying,
+            HudFade(hud && !lock.locked) {
+                Box(Modifier.fillMaxSize()) {
+                    StageTopBar(
+                        vm, session, card, state.live, fullscreen,
+                        showGridToggle = gridSupported,
+                        grid = pool.mode,
+                        showPip = pip?.supported == true && !grid && session != null,
+                        onBack = ::close,
+                        onGrid = { setGrid(LiveGridMode.entries[(pool.mode.ordinal + 1) % LiveGridMode.entries.size]) },
+                        onPip = { if (pip?.enter() != true) vm.showToast("当前设备暂不支持画中画") },
+                        onMore = { sheet = LongSheet.More },
+                        modifier = Modifier.align(Alignment.TopCenter),
                     )
-                    SubtitleLayer(
-                        pb, vm.settings,
-                        Modifier.align(Alignment.BottomCenter)
-                            .padding(bottom = if (hud) (if (fullscreen) 104.dp else 52.dp) else 12.dp, start = 16.dp, end = 16.dp),
-                        primarySp = 13f, secondarySp = 11f, pillBackdrop = true,
-                    )
-                    if (session != null && !lock.locked) {
-                        StageGestureLayer(
-                            pb = pb,
-                            live = state.live,
-                            fullscreen = fullscreen,
-                            tapToPause = vm.settings.tapToPause,
-                            onTap = { action ->
-                                when (action) {
-                                    // iOS: pausing brings the controls up, playing hides them.
-                                    StageTap.PLAY_PAUSE -> {
-                                        pb.togglePlayPause()
-                                        hud = pb.player?.playWhenReady != true
-                                        if (hud) hudTick++
-                                    }
-                                    StageTap.TOGGLE_CONTROLS -> if (hud) hud = false else pokeHud()
-                                    else -> Unit
-                                }
-                            },
-                            onSwipe = { swipe ->
-                                when (swipe) {
-                                    StageSwipe.ENTER_FULLSCREEN -> enterFullscreen()
-                                    StageSwipe.EXIT_FULLSCREEN -> exitFullscreen()
-                                    StageSwipe.DISMISS -> { haptics.tap(); close() }
-                                    StageSwipe.NONE -> Unit
-                                }
-                            },
-                            onScrub = { scrub = it },
-                            onTick = haptics::tick,
-                            onLongPress = haptics::longPress,
+                    if (session != null && !(grid && !fullscreen)) {
+                        StageBottomBar(
+                            vm, session, position, fullscreen,
+                            onPreview = { barPreviewMs = it },
+                            onFullscreen = { if (fullscreen) exitFullscreen() else enterFullscreen() },
+                            onPicker = { sheet = LongSheet.Picker(it) },
+                            onSpeed = { sheet = LongSheet.Settings(SettingsSection.SPEED) },
+                            onPoke = ::pokeHud,
+                            modifier = Modifier.align(Alignment.BottomCenter),
                         )
-                    }
-                    StageStatus(vm, pb, state.live, Modifier.align(Alignment.Center))
-                    if (pb.boosted) {
-                        StagePill("2.0x 倍速播放中 ▶▶", Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 44.dp))
-                    }
-                    (scrub ?: barPreviewMs?.let { ms -> ScrubState(position.value, ms, pb.durationMs(), session?.chapters?.let { ch -> ch.getOrNull(ch.activeChapterIndex(ms))?.title }) })?.let {
-                        ScrubPill(it, seekPreview, if (fullscreen) 176.dp else 120.dp, Modifier.align(Alignment.Center))
-                    }
-                }
-                HudFade(hud && !lock.locked) {
-                    Box(Modifier.fillMaxSize()) {
-                        StageTopBar(
-                            vm, session, card, state.live, fullscreen,
-                            showGridToggle = gridSupported,
-                            grid = pool.mode,
-                            showPip = pip?.supported == true && !grid && session != null,
-                            onBack = ::close,
-                            onGrid = { setGrid(LiveGridMode.entries[(pool.mode.ordinal + 1) % LiveGridMode.entries.size]) },
-                            onPip = { if (pip?.enter() != true) vm.showToast("当前设备暂不支持画中画") },
-                            onMore = { sheet = LongSheet.More },
-                            modifier = Modifier.align(Alignment.TopCenter),
-                        )
-                        if (session != null && !(grid && !fullscreen)) {
-                            StageBottomBar(
-                                vm, session, position, fullscreen,
-                                onPreview = { barPreviewMs = it },
-                                onFullscreen = { if (fullscreen) exitFullscreen() else enterFullscreen() },
-                                onPicker = { sheet = LongSheet.Picker(it) },
-                                onSpeed = { sheet = LongSheet.Settings(SettingsSection.SPEED) },
-                                onPoke = ::pokeHud,
-                                modifier = Modifier.align(Alignment.BottomCenter),
-                            )
-                        }
-                    }
-                }
-                if (fullscreen) {
-                    TouchLockLayer(lock, controlsShown = hud && session != null && !grid) { next ->
-                        if (next.locked != lock.locked) {
-                            haptics.tap()
-                            hud = !next.locked
-                            vm.showToast(if (next.locked) "已锁定屏幕" else "已解锁屏幕")
-                        }
-                        lock = next
                     }
                 }
             }
-            if (!fullscreen) {
-                MyDouyinTvTheme(LocalAccent.current, darkTheme = appDark, onAccent = LocalOnAccent.current) {
-                    LowerPanel(
-                        vm, session, detail, card, host, comments, position,
-                        onDanmakuSettings = { sheet = LongSheet.Settings(SettingsSection.DANMAKU) },
-                        modifier = Modifier.weight(1f),
-                    )
+            if (fullscreen) {
+                TouchLockLayer(lock, controlsShown = hud && session != null && !grid) { next ->
+                    if (next.locked != lock.locked) {
+                        haptics.tap()
+                        hud = !next.locked
+                        vm.showToast(if (next.locked) "已锁定屏幕" else "已解锁屏幕")
+                    }
+                    lock = next
                 }
             }
         }
-        MyDouyinTvTheme(LocalAccent.current, darkTheme = appDark, onAccent = LocalOnAccent.current) {
+        if (sidePanel) {
+            Row(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.aspectRatio(stageAspect).then(stageInteraction)) { stageContent() }
+                }
+                MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
+                    LowerPanel(
+                        vm, session, detail, card, host, comments, position,
+                        onDanmakuSettings = { sheet = LongSheet.Settings(SettingsSection.DANMAKU) },
+                        modifier = Modifier.width(panelWidth).fillMaxHeight(),
+                        sidePanel = true,
+                    )
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                val stageMod = if (fullscreen) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.fillMaxWidth().background(Color.Black)
+                        .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                        .height(stageHeight)
+                }
+                Box(stageMod.then(stageInteraction)) { stageContent() }
+                if (!fullscreen) {
+                    MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
+                        LowerPanel(
+                            vm, session, detail, card, host, comments, position,
+                            onDanmakuSettings = { sheet = LongSheet.Settings(SettingsSection.DANMAKU) },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+        MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
             // A sheet about the session closes with it (a failed switch, the player closing).
             if (session == null && sheet != null && sheet !is LongSheet.Channels) LaunchedEffect(Unit) { sheet = null }
             when (val open = sheet) {
@@ -1131,14 +1153,15 @@ private fun LowerPanel(
     position: State<Long>,
     onDanmakuSettings: () -> Unit,
     modifier: Modifier,
+    sidePanel: Boolean = false,
 ) {
     val tokens = MyDouyinColors.current
     val accent = LocalAccent.current
-    val panelBg = if (tokens.isDark) tokens.canvas else tokens.surface
+    val panelBg = if (sidePanel || !tokens.isDark) tokens.surface else tokens.canvas
     val tabs = phoneLongTabs(session)
     val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()
-    Column(modifier.fillMaxWidth().background(panelBg).navigationBarsPadding().testTag(LONG_PANEL_TAG)) {
+    Column(modifier.background(panelBg).navigationBarsPadding().testTag(LONG_PANEL_TAG)) {
         Row(
             Modifier.fillMaxWidth().height(44.dp).padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

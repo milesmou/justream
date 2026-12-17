@@ -15,9 +15,8 @@ import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.ui.theme.parseHex
 
 /**
- * Unified MyDouyin design system tokens shared across Android Phone (Phase 1), Tablet, and
- * future Android TV (Phase 2). Grounded in ios/MyDouyin/DesignSystem/Theme.swift
- * (Porcelain Light & Black Hole Dark) with WCAG-AA ink roles and contrast-safe dual accents.
+ * Unified JuStream design-system tokens shared across Android phone, tablet and TV. The app uses
+ * the fixed Black Hole Dark palette with WCAG-AA ink roles and contrast-safe dual accents.
  */
 @Immutable
 data class MyDouyinColorTokens(
@@ -43,31 +42,6 @@ data class MyDouyinColorTokens(
     val dockTopSpecular: Color,
     val headerFrosted: Color,
     val cardShadow: Color,
-)
-
-val PorcelainLightTokens = MyDouyinColorTokens(
-    isDark = false,
-    canvas = Color(0xFFF5F7FB),
-    surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFEDF1F7),
-    surfacePopover = Color(0xFFFFFFFF),
-    well = Color(0xFFE4E7EE),
-    textPrimary = Color(0xF011141E),     // rgba(17,20,30,0.94)
-    textSecondary = Color(0xB311141E),   // rgba(17,20,30,0.70) WCAG AA
-    textTertiary = Color(0x9411141E),    // rgba(17,20,30,0.58) WCAG AA
-    hairline = Color(0x140F172A),        // rgba(15,23,42,0.08)
-    hairlineStrong = Color(0x290F172A),  // rgba(15,23,42,0.16)
-    positive = Color(0xFF16A34A),
-    warning = Color(0xFFD97706),
-    danger = Color(0xFFDC2626),
-    scoreGold = Color(0xFFD97706),
-    scrim = Color(0x700F172A),
-    dockSurface = Color(0xEBFFFFFF),     // High-clarity frosted capsule light
-    dockHighlight = Color(0x140F172A),   // Option A iOS full-tab capsule highlight
-    dockBorder = Color(0x1F0F172A),
-    dockTopSpecular = Color(0xCCFFFFFF),
-    headerFrosted = Color(0xDBF5F7FB),
-    cardShadow = Color(0x170F172A),
 )
 
 val BlackHoleDarkTokens = MyDouyinColorTokens(

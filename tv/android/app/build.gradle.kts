@@ -46,7 +46,7 @@ android {
         targetSdk = 35
         versionCode = explicitVersionCode ?: 31
         versionName = "0.1.26" + if (api22) "-api22" else ""
-        // Package arm64-v8a only.
+        // Release and prebuilt packages stay arm64-v8a only.
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -64,6 +64,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (!usePrebuiltTvCore) {
+                ndk {
+                    abiFilters += listOf("x86_64")
+                }
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

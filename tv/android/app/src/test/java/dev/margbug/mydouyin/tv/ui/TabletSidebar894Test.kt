@@ -6,9 +6,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
 import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.CoreJson
 import dev.margbug.mydouyin.tv.core.FeedPage
@@ -16,8 +13,6 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import kotlinx.serialization.encodeToString
 import org.junit.After
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -27,7 +22,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
-/** #894: on a landscape tablet the sidebar could not fold away and the Douyin feed had no full screen. */
+/** #894: the landscape tablet sidebar stays fixed open without collapse or edge-expand controls. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -66,23 +61,10 @@ class TabletSidebar894Test {
         core.stop()
     }
 
-    private fun cardLeft(): Float = compose.onAllNodesWithText("抖音0").onFirst().fetchSemanticsNode().boundsInRoot.left
-
     @Test
-    fun theSidebarFoldsAwayToAnEdgeHandleAndComesBack() {
+    fun theSidebarStaysVisibleWithoutCollapseButtons() {
         compose.onNodeWithText("热门").assertIsDisplayed()
-        val leftWithSidebar = cardLeft()
-
-        compose.onNodeWithContentDescription("收起侧边栏").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("热门").assertDoesNotExist()
-        compose.onNodeWithContentDescription("展开侧边栏").assertIsDisplayed()
-        assertTrue("the content takes the sidebar's width", cardLeft() < leftWithSidebar - 60f)
-
-        compose.onNodeWithContentDescription("展开侧边栏").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("热门").assertIsDisplayed()
+        compose.onNodeWithContentDescription("收起侧边栏").assertDoesNotExist()
         compose.onNodeWithContentDescription("展开侧边栏").assertDoesNotExist()
-        assertFalse(vm.tabletSidebarCollapsed)
     }
 }

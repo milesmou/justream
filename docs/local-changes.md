@@ -49,7 +49,7 @@ JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最�
 
 JuStream 固定保留 8 个频道：红果、B 站、人人、MyTV/TVBox、抖音、番茄小说、聚合直播与喜马拉雅。桌面端、共享核心、伴侣服务与 Android TV 不再提供动态频道、站点插件市场、插件安装/卸载、远程插件图标、AI 找片或插件管理入口；旧配置与旧事件中的已下线频道只做最小解析，打开时拒绝并回退到首个可见频道。`internal/plugin/`、`internal/app/plugin_*.go`、`internal/core/mode_plugin.go`、`internal/core/plugin_market.go`、`internal/companiond/plugins.go`、`internal/tvbox/plugin_site.go` 以及 Android 的插件市场与 AI 搜索页面均已删除。通用 JS 运行时已随 `moejs`、`moego` 依赖一并移除，`go.mod`、`go.sum` 与 `NOTICE` 不再包含相关条目。
 
-Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/phone/PhoneSettingsScreen.kt`、`PhoneSettingsSubpages.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
+Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/Panes.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
@@ -162,15 +162,23 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ## Android TV
 
+### 固定深色外观
+
+手机、平板与 TV 统一使用固定深色 App 外观。`ui/theme/TvTheme.kt` 的 `MyDouyinTvTheme` 不再提供浅色切换，`MainActivity.kt` 固定黑色窗口背景和浅色系统栏图标，`ui/AppRoot.kt`、`ui/AppViewModel.kt`、`ui/Panes.kt` 与 `PhoneLongPlayerScreen.kt` 移除外观主题状态、持久化和设置入口，旧的 `themeMode` 偏好不再生效。阅读器的纸张主题仍由 `readerPaperTheme` 独立选择。用 `ThemeModeTest` 和 `PhoneRedesignUiTest` 核对设置页不再出现「外观主题」「浅色」「跟随系统」，系统切换浅色后 App 仍保持深色。
+
+### 模拟器原生 x86_64 内核
+
+`tv/android/app/go-core.gradle.kts` 分别构建并校验 `arm64-v8a` 与 `x86_64` Go 核心的 ELF、16 KB 对齐和 JNI 导出；`tv/android/app/build.gradle.kts` 只在调试包中同时打包两套 ABI，发布包和预编译核心仍只保留 `arm64-v8a`。`scripts/build-tv-debug.ps1` 校验两套 `libmydouyin_core.so` 的存在与构建输出哈希，并输出 `arm64-v8a-x86_64` 调试包。x86_64 模拟器改用原生 Go 核心，不再经 Houdini 转译 ARM64 内核，避免持续高 CPU 与旋转后 `BLASTSyncEngine`、`AsyncRotation` 超时黑屏。用 `./scripts/build-tv-debug.ps1 -Test` 构建，并在模拟器冷启动后反复切换横竖屏，确认进程不重启、窗口保持 `HAS_DRAWN` 且无旋转超时。
+
 ### 手机和平板横竖屏导航
 
-`ui/AppRoot.kt` 按可用宽度切换导航。宽度达到 600 dp 时，`ui/phone/TabletSidebarShell.kt` 复用 TV 的 `ui/Rail.kt` 和平台选择网格，搜索、续看、模式、频道和设置集中在 80 dp 左栏。高度不足 400 dp 时整栏可滚动。平板折叠按钮位于窄栏底部，折叠后从左侧展开，并记录折叠偏好。用 `TabletSidebar894Test` 核对内容宽度及恢复。窄屏保留手机底栏和顶部频道。旋转时复用内容区域，手机横屏保留紧凑详情页。用 `CompactTouchLayoutAndGridTest` 核对横屏侧栏滚动、切换平台和竖屏导航。
+`ui/AppRoot.kt` 按可用宽度切换导航。宽度达到 600 dp 时，`ui/phone/TabletSidebarShell.kt` 复用 TV 的 `ui/Rail.kt` 和平台选择网格，搜索、续看、模式、频道和设置集中在 80 dp 左栏。高度不足 400 dp 时整栏可滚动。平板侧栏固定展开，不提供折叠按钮或边缘展开手柄。用 `TabletSidebar894Test` 核对导航项持续显示且不存在折叠、展开按钮。窄屏保留手机底栏和顶部频道。旋转时复用内容区域，手机横屏保留紧凑详情页。用 `CompactTouchLayoutAndGridTest` 核对横屏侧栏滚动、切换平台和竖屏导航。
 
 ### 手机和平板浏览与全屏播放
 
 `ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。不提供嵌入式滑动流的侧栏全屏按钮。触控热区见 `ui/Components.kt`。
 
-`ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。横屏锁定时退出全屏保持横屏并在原位切换详情，AUTO 退出则回到竖屏。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest` 和 `ShortProgressUiTest` 核对。
+`ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。横屏锁定时退出全屏保持横屏并在原位切换详情，AUTO 退出则回到竖屏。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。宽屏横屏退出全屏后，视频保持比例居中留在左侧，简介或评论以固定宽度侧栏显示在右侧；窄横屏仍是视频在上、信息在下。`ui/phone/PhoneLongOverviewTab.kt` 的线路和选集在可用宽度内自动换行，不再横向滚动。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest` 和 `ShortProgressUiTest` 核对。
 
 ### 手机和平板轮播
 
@@ -220,7 +228,7 @@ Android TV 会清理旧伴侣同步遗留的本机回环家庭影视源 `http://
 
 ### 触控设备的搜索、续看和设置
 
-`ui/Panes.kt` 共用 TV 搜索结果、续看网格和设置分类。触控搜索通过 `ui/phone/PhoneSearchScreen.kt` 在宽屏左右分栏、窄屏上下排列，保留跨平台热搜，不再提供插件 AI 搜索模式。`PhoneLibraryScreen.kt` 在续看网格上方保留片库筛选、收藏、书架、影视源和离线下载。设置保留触屏方向和「更多设置」入口。用 `PhoneNavStackTest`、`PhoneLibraryUiTest`、`PhoneRedesignUiTest` 和 `PhoneSettingsPickersTest` 核对。
+`ui/Panes.kt` 共用 TV 搜索结果、续看网格和设置分类。触控搜索通过 `ui/phone/PhoneSearchScreen.kt` 在宽屏左右分栏、窄屏上下排列，保留跨平台热搜，不再提供插件 AI 搜索模式。`PhoneLibraryScreen.kt` 在续看网格上方保留片库筛选、收藏、书架、影视源和离线下载。设置统一保留「通用与播放」「弹幕与字幕」「平台管理」「平台与账号」分类，不再提供重复的「更多设置」页面；触屏独有的流量时清晰度、暂停手势、后台播放、短视频封面大小、弹幕实时预览与屏蔽词、内核连接重置、图片缓存清理和诊断摘要复制均并入对应分类。用 `PhoneNavStackTest`、`PhoneLibraryUiTest`、`PhoneRedesignUiTest` 和 `PhoneSettingsPickersTest` 核对。
 
 `MainActivity.kt` 在触屏设备上把页面方向键和确认键交给 Compose，播放器继续接收快捷键。按方向键不再强制横屏或加入电视安全边距。用 `FocusStyleTest` 并在模拟器上交替输入方向键和触摸，检查侧栏位置及搜索输入光标。
 
@@ -232,7 +240,7 @@ TVBox 可一键添加内置 CineFlow 源。
 
 搜索和文本字段调用系统文本键盘。订阅与电脑地址使用 URI 键盘，配对码使用数字键盘，保留手机扫码输入。原 T9 输入面板移除，`ui/SearchInitials.kt` 保留首字母检索。
 
-Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Bash 打包和发布工作流仍使用各自预编译核心。
+Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。调试包同时生成 `arm64-v8a` 与 `x86_64` 内核，发布包只保留 `arm64-v8a`。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Bash 打包和发布工作流仍使用各自预编译核心。
 
 主要文件有 `ui/SystemInputField.kt`、`ui/CompanionManual.kt`、`tv/android/app/src/main/AndroidManifest.xml`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`。
 

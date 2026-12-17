@@ -602,24 +602,6 @@ object PhoneIcons {
         }
     }
 
-    /** A window with its left panel: the tablet sidebar's 收起 / 展开 toggle. */
-    val PanelLeft: ImageVector by lazy {
-        strokeIcon("PanelLeft") {
-            moveTo(5f, 3f)
-            horizontalLineTo(19f)
-            arcTo(2f, 2f, 0f, false, true, 21f, 5f)
-            verticalLineTo(19f)
-            arcTo(2f, 2f, 0f, false, true, 19f, 21f)
-            horizontalLineTo(5f)
-            arcTo(2f, 2f, 0f, false, true, 3f, 19f)
-            verticalLineTo(5f)
-            arcTo(2f, 2f, 0f, false, true, 5f, 3f)
-            close()
-            moveTo(9f, 3f)
-            verticalLineTo(21f)
-        }
-    }
-
     val Download: ImageVector by lazy {
         strokeIcon("Download") {
             moveTo(21f, 15f)

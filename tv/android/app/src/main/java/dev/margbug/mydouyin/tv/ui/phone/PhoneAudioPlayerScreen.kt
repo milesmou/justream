@@ -142,7 +142,7 @@ internal fun PhoneAudioPlayerScreen(
     val baseBg = CinemaColors.surface // #15161C
     val mood = remember(session.id) { ArtworkMood.of(session.id) }
 
-    MyDouyinTvTheme(accent = accent, darkTheme = true, onAccent = onAccent) {
+    MyDouyinTvTheme(accent = accent, onAccent = onAccent) {
         var tab by rememberSaveable { mutableStateOf(AudioPlayerTab.NOW_PLAYING) }
         var speedSheet by remember { mutableStateOf(false) }
         var positionMs by remember(session.sessionId) { mutableLongStateOf(pb.positionMs()) }

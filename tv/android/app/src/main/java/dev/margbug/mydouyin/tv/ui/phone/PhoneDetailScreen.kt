@@ -545,7 +545,7 @@ internal fun PhoneDetailScreen(
         }
     }
 
-    MyDouyinTvTheme(accent = theme.action, darkTheme = true, onAccent = Color.White) {
+    MyDouyinTvTheme(accent = theme.action, onAccent = Color.White) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

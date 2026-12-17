@@ -19,7 +19,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -119,12 +118,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppRoot(vm: AppViewModel, onExit: () -> Unit = vm::exitForSleep) {
     val isTv = LocalIsTv.current
-    val darkTheme = vm.themeMode.isDark(isSystemInDarkTheme())
     SideEffect { vm.setTouchRouting(!isTv) }
     MyDouyinTvTheme(
-        accent = accentOf(vm.mode, vm.modeInfo(), darkTheme),
-        darkTheme = darkTheme,
-        onAccent = onAccentInkOf(vm.mode, darkTheme),
+        accent = accentOf(vm.mode, vm.modeInfo()),
+        onAccent = onAccentInkOf(vm.mode, darkTheme = true),
     ) {
         // The touch form factor is decided once for the whole window, above every layer and overlay
         // ([touchLayoutFor]): a phone stays a phone in landscape.
@@ -259,10 +256,10 @@ private fun ReadyRoot(vm: AppViewModel) {
     // where it needs the drag itself. They are not on phoneNav, so the tabs show under them only
     // when nothing else is.
     if (base is RemoteState.LongPlayer) SwipeBackPage(vm, !pageBlocked, browseUnderlay, edgeWidth = 32.dp, underlayMaxDepth = 0) {
-        MyDouyinTvTheme(LocalAccent.current, darkTheme = true) { LongPlayerScreen(vm, base) }
+        MyDouyinTvTheme(LocalAccent.current) { LongPlayerScreen(vm, base) }
     }
     if (base is RemoteState.ShortFeed) SwipeBackPage(vm, !pageBlocked, browseUnderlay, edgeWidth = 44.dp, underlayMaxDepth = 0) {
-        MyDouyinTvTheme(LocalAccent.current, darkTheme = true) { ShortFeedScreen(vm, base) }
+        MyDouyinTvTheme(LocalAccent.current) { ShortFeedScreen(vm, base) }
     }
     if (base is RemoteState.Reader) SwipeBackPage(vm, !pageBlocked, browseUnderlay, edgeWidth = 28.dp, underlayMaxDepth = 0) {
         ReaderScreen(vm, base)
