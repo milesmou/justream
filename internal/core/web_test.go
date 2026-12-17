@@ -13,7 +13,6 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"douyin/internal/dy"
-	"douyin/internal/tiktok"
 )
 
 func TestWebDouyinPastedLoginReachesBothDouyinHosts(t *testing.T) {
@@ -45,7 +44,7 @@ func TestWebDouyinPastedLoginReachesBothDouyinHosts(t *testing.T) {
 	}
 	check(2)
 	// Older imports used the shared header parser's default domain.
-	legacy, err := tiktok.ParseImportedCookies("sessionid=old")
+	legacy, err := parseImportedCookies("sessionid=old", "tiktok.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,8 +215,6 @@ func TestWebBridgeSeedsCurrentLoginOnlyOnLocalPlatformPage(t *testing.T) {
 	writeCookies(c.env.profileDir, `[{"name":"sessionid","value":"second"}]`)
 	check(douyin, "second")
 	check(&brokerWeb{e: c.env, platform: "douyin", pageURL: "https://www.douyin.com.example.org/"}, "")
-	writeCookies(filepath.Join(filepath.Dir(c.env.profileDir), "TikTok"), `[{"name":"sid_tt","value":"other"}]`)
-	check(&brokerWeb{e: c.env, platform: "tiktok"}, "other")
 	c.env.paired = func() bool { return true }
 	if _, err := douyin.Eval(ctx, "return true"); err == nil || ctx.Err() != nil {
 		t.Fatal("paired offline Douyin should refuse local evaluation immediately")

@@ -407,10 +407,8 @@ func TestShortcutSeekStartShortVideos(t *testing.T) {
 		video dy.Video
 		want  bool
 	}{
-		{modeTikTok, dy.Video{ID: "clip"}, true},
 		{modeDouyin, dy.Video{ID: localIDPrefix + "clip"}, true},
 		{modeDouyin, dy.Video{Live: &dy.Live{}}, false},
-		{modeTikTok, dy.Video{Album: &dy.PhotoAlbum{Photos: []dy.Photo{{}, {}}}}, false},
 	} {
 		a.mode, s.v, a.indicator = tc.mode, tc.video, indicator{}
 		s.seeking, s.seekTarget = false, 42*time.Second
@@ -453,14 +451,13 @@ func TestShortcutSeekStartPlayers(t *testing.T) {
 		pages:   []*page{stub("推荐", 1)},
 		hg:      &hgApp{player: &hgPlayer{pl: player(modeHongguo)}, stack: []*hgPage{{kind: hgPagePlayer}}},
 		bili:    &biliApp{player: &biliPlayer{pl: player(modeBili)}, stack: []*biliPage{{kind: biliPagePlayer}}},
-		yt:      &ytApp{player: &ytPlayer{pl: player(modeYouTube)}, stack: []*ytPage{{kind: ytPagePlayer}}},
 		rr:      &rrApp{player: &rrPlayer{pl: player(modeRenren)}, stack: []*rrPage{{kind: rrPagePlayer}}},
 		tv:      &tvApp{player: &tvPlayer{pl: player(modeTVBox)}, stack: []*tvPage{{kind: tvPagePlayer}}},
 		xm:      &xmApp{player: xmPlayerState{active: true, audio: audio}},
 		plugins: map[string]*pluginApp{plugin.id: plugin},
 	})
 	tt := ui.NewTester(func(c *ui.Context) { a.playerKeys(c, false, false) }, 800, 450)
-	for _, mode := range []appMode{modeHongguo, modeBili, modeYouTube, modeRenren, modeTVBox, dp, modeXimalaya} {
+	for _, mode := range []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, dp, modeXimalaya} {
 		a.mode, a.indicator = mode, indicator{}
 		tt.Frame()
 		tt.Key(0, ui.Key0)
@@ -494,8 +491,8 @@ func TestShortcutSeekStartPlayers(t *testing.T) {
 	a.keys = defaultBindings
 	a.bili.top().kind = biliPageLive
 	a.tv.top().kind, a.tv.player.live = tvPageLive, true
-	a.yt.player.video.IsLive, plugin.player.stream.IsLive = true, true
-	for _, mode := range []appMode{modeBili, modeTVBox, modeYouTube, dp, modeLive} {
+	plugin.player.stream.IsLive = true
+	for _, mode := range []appMode{modeBili, modeTVBox, dp, modeLive} {
 		a.mode, a.indicator = mode, indicator{}
 		if video[mode] != nil {
 			video[mode].setPos(mid)
@@ -666,14 +663,6 @@ func TestBoostBadgeAcrossLongVideoStages(t *testing.T) {
 			},
 		},
 		{
-			name: "YouTube",
-			stage: func(a *app, vp *fakeHGVideoPlayer) func(*ui.Context) {
-				yp := &ytPlayer{pl: players{vp: vp}}
-				a.mode, a.yt = modeYouTube, &ytApp{player: yp}
-				return func(c *ui.Context) { a.ytStage(c, a.yt, yp) }
-			},
-		},
-		{
 			name: "Renren",
 			stage: func(a *app, vp *fakeHGVideoPlayer) func(*ui.Context) {
 				rp := &rrPlayer{pl: players{vp: vp}}
@@ -779,11 +768,8 @@ func TestNewDefaultsYieldToCustomKeys(t *testing.T) {
 	if b[actClear].name != "N" || len(b[actHGNextDrama].combos) != 0 || b[actTheater].name != "M" || len(b[actCycleMode].combos) != 0 {
 		t.Fatalf("clear %q 换一部 %q theater %q 循环切换模式 %q", b[actClear].name, b[actHGNextDrama].name, b[actTheater].name, b[actCycleMode].name)
 	}
-	if d := resolveKeys(nil); d[actHGNextDrama].name != "N" || d[actCycleMode].name != "M" || d[actSplit].name != "T" {
-		t.Fatalf("defaults: 换一部 %q 循环切换模式 %q 分屏 %q", d[actHGNextDrama].name, d[actCycleMode].name, d[actSplit].name)
-	}
-	if b := resolveKeys(map[string]string{"like": "T"}); b[actLike].name != "T" || len(b[actSplit].combos) != 0 { // #288
-		t.Fatalf("T bound to 点赞 before 分屏 had it: 点赞 %q 分屏 %q", b[actLike].name, b[actSplit].name)
+	if d := resolveKeys(nil); d[actHGNextDrama].name != "N" || d[actCycleMode].name != "M" {
+		t.Fatalf("defaults: 换一部 %q 循环切换模式 %q", d[actHGNextDrama].name, d[actCycleMode].name)
 	}
 }
 

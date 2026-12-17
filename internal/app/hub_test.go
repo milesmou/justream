@@ -17,10 +17,8 @@ import (
 	"douyin/internal/hub"
 	"douyin/internal/live/livehub"
 	"douyin/internal/rr"
-	"douyin/internal/tiktok"
 	"douyin/internal/tvbox"
 	"douyin/internal/xm"
-	"douyin/internal/yt"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -38,18 +36,12 @@ func newHubApp(t *testing.T) *app {
 	a.posted = make(chan func(), 64)
 	a.newHGService = func(hg.Config) (hg.Service, error) { return &fakeHGService{}, nil }
 	a.newBiliService = func(bili.Config) bili.Service { return &stubBiliService{} }
-	a.newYTService = func(yt.Config) yt.Service { return &stubYTService{} }
 	a.newRRService = func(rr.Config) rr.Service { return &stubRRService{} }
 	a.newTVService = func(tvbox.Config) tvbox.Service { return &fakeTVService{} }
 	a.newFQService = newOfflineFQService
 	a.newXMService = func(xm.Config) xm.Service { return newFakeXMService() }
 	a.newLiveService = func(livehub.Config, *livehub.Hub) liveService { return newStubLiveBackend() }
 	registerFakeDPPlugin(a)
-	tt, err := tiktok.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.tt = tt
 	return a
 }
 
@@ -345,7 +337,7 @@ func TestHubDouyinHistoryAutoNext(t *testing.T) {
 func TestHubRejectsRemovedPlatformItem(t *testing.T) {
 	a := newHubApp(t)
 	a.hubUI.open = true
-	a.hubOpenItem(hub.Item{Source: hub.TikTok, ID: "v9"})
+	a.hubOpenItem(hub.Item{Source: hub.Source("tiktok"), ID: "v9"})
 	if !a.hubUI.open || a.mode != modeDouyin {
 		t.Fatal("a removed platform changed the current page")
 	}
@@ -397,11 +389,6 @@ func TestHubSearchReachesModesNeverEntered(t *testing.T) {
 			return []bili.Video{{BVID: "BV1cat", Title: "B站的猫"}}, false, nil
 		}}
 	}
-	a.newYTService = func(yt.Config) yt.Service {
-		return &stubYTService{searchFn: func(context.Context, string, string) (yt.FeedPage, error) {
-			return yt.FeedPage{Items: []yt.Video{{ID: "ytcat", Title: "YouTube 的猫"}}}, nil
-		}}
-	}
 	a.newRRService = func(rr.Config) rr.Service {
 		return &stubRRService{searchFn: func(context.Context, string, string, int) (rr.Page[rr.Drama], error) {
 			return rr.Page[rr.Drama]{Items: []rr.Drama{{ID: "rrcat", Title: "人人视频的猫"}}}, nil
@@ -416,10 +403,10 @@ func TestHubSearchReachesModesNeverEntered(t *testing.T) {
 		drainPost(t, a)
 	}
 	tt.Frame()
-	if !tt.HasText("B站的猫") || tt.HasText("YouTube 的猫") || !tt.HasText("人人视频的猫") {
+	if !tt.HasText("B站的猫") || !tt.HasText("人人视频的猫") {
 		t.Fatalf("texts = %q", tt.Texts())
 	}
-	if !tt.HasText("红果") || tt.HasText("TikTok") || !tt.HasText("人人视频") {
+	if !tt.HasText("红果") || !tt.HasText("人人视频") || tt.HasText("TikTok") || tt.HasText("YouTube") {
 		t.Fatalf("a source went missing: %q", tt.Texts())
 	}
 }
@@ -609,13 +596,13 @@ func TestHubForgetSingleItem(t *testing.T) {
 
 func TestHubHidesOldRemovedPlatformHistory(t *testing.T) {
 	a := newHubApp(t)
-	for _, src := range []hub.Source{hub.Douyin, hub.TikTok, hub.YouTube} {
-		a.hub.Record(hub.Item{Source: src, ID: string(src), WatchedAt: time.Now()})
-	}
+	a.hub.Record(hub.Item{Source: hub.Douyin, ID: "douyin", WatchedAt: time.Now()})
+	a.hub.Record(hub.Item{Source: hub.Source("tiktok"), ID: "tiktok", WatchedAt: time.Now()})
+	a.hub.Record(hub.Item{Source: hub.Source("youtube"), ID: "youtube", WatchedAt: time.Now()})
 	if got := a.hubHistoryNow(t.Context(), nil); len(got) != 1 || got[0].Source != hub.Douyin {
 		t.Fatalf("visible history: %+v", got)
 	}
-	if got := a.hub.Recent(0); len(got) != 3 {
+	if got := a.hub.Recent(0); len(got) != 1 || got[0].Source != hub.Douyin {
 		t.Fatalf("stored history: %+v", got)
 	}
 }

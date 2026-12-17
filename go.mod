@@ -32,13 +32,4 @@ require (
 
 tool github.com/egoist/mygo/cmd/mygo
 
-// Temporary: upstream PR #25 (keep x-medusa on /novel/player/video_model/v1/,
-// required by Hongguo since 2026-11-23), PR #26 (search series cards keep
-// their series_cover), plus zeroing x-medusa device flags (playback rejects
-// bit 8 in 04 05 since 2026-12-02), and series search tabs leaving out the
-// discussion posts and readers interleaved in them (blank cards), on
-// margbug01/openhongguo's mydouyin branch. Remove once openhongguo releases
-// them.
-replace github.com/beilunyang/openhongguo => github.com/margbug01/openhongguo v0.4.2-0.20261203031615-37a904767800
-
-replace github.com/egoist/mygo => github.com/margbug01/mygo v0.11.2-0.20261215104506-1c354b0262ef
+ignore ./build.noindex

@@ -250,15 +250,9 @@ class PhoneRedesignUiTest {
         assertEquals(Color(0xFF000000), BlackHoleDarkTokens.canvas)
         assertEquals(Color(0xFF15161C), BlackHoleDarkTokens.surface)
 
-        // TikTok cyan adapts between light (#008A82) and dark (#25F4EE) with dark ink on cyan fills.
-        assertEquals(Color(0xFF008A82), modeAccentFor(Mode.TIKTOK, null, darkTheme = false))
-        assertEquals(Color(0xFF25F4EE), modeAccentFor(Mode.TIKTOK, null, darkTheme = true))
-        assertEquals(Color(0xFF071414), onModeAccentInkFor(Mode.TIKTOK, darkTheme = true))
-        assertEquals(Color(0xFF071414), onAccentInkOf(Mode.TIKTOK, darkTheme = true))
         // Dark Bili bright pink uses deep dark ink for contrast.
         assertEquals(Color(0xFFFB7299), accentOf(Mode.BILI, null, darkTheme = true))
         assertEquals(Color(0xFF1A0810), onAccentInkOf(Mode.BILI, darkTheme = true))
-        assertEquals(Color.White, onAccentInkOf(Mode.YOUTUBE, darkTheme = false))
 
         // Reader paper themes default to app appearance until explicitly selected, then persist independently.
         assertEquals(ReaderPaperTheme.WARM_PAPER, ReaderPaperTheme.defaultForAppDark(appDark = false))
@@ -451,7 +445,7 @@ class PhoneRedesignUiTest {
         compose.onNodeWithText("播放时默认叠加滚动弹幕").assertIsDisplayed()
 
         // JuStream removes proxy settings on phone as well.
-        compose.onNodeWithText("海外代理（YouTube / TikTok）").assertDoesNotExist()
+        compose.onNodeWithText("海外代理", substring = true).assertDoesNotExist()
     }
 
     @Test

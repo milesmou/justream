@@ -97,18 +97,25 @@ func OpenLog(path string) (*Log, error) {
 		return l, nil
 	}
 	for _, it := range f.Watched {
-		if it.ID == "" {
+		if it.ID == "" || retiredSources[it.Source] {
 			continue
 		}
 		l.watched[it.Key()] = it
 	}
-	l.searches = f.Searches
+	for _, q := range f.Searches {
+		if !retiredSources[q.Source] {
+			l.searches = append(l.searches, q)
+		}
+	}
 	sort.SliceStable(l.searches, func(i, j int) bool { return l.searches[i].At.After(l.searches[j].At) })
 	for src, t := range f.Cleared {
-		l.cleared[src] = t
+		if !retiredSources[src] {
+			l.cleared[src] = t
+		}
 	}
 	for k, t := range f.Hidden {
-		if k != "" && !t.IsZero() {
+		src, _, _ := strings.Cut(k, ":")
+		if k != "" && !t.IsZero() && !retiredSources[Source(src)] {
 			l.hidden[k] = t
 		}
 	}
@@ -143,6 +150,9 @@ func (l *Log) RecordBatch(items []Item) {
 }
 
 func (l *Log) recordLocked(it Item) bool {
+	if retiredSources[it.Source] {
+		return false
+	}
 	if it.WatchedAt.IsZero() {
 		it.WatchedAt = l.now()
 	}
@@ -193,7 +203,7 @@ func (l *Log) Recent(limit int) []Item {
 // the front instead of listing it twice.
 func (l *Log) RecordSearch(q string, source Source) {
 	q = strings.TrimSpace(q)
-	if l == nil || q == "" {
+	if l == nil || q == "" || retiredSources[source] {
 		return
 	}
 	l.mu.Lock()
@@ -289,6 +299,9 @@ func (l *Log) Visible(items []Item) []Item {
 	defer l.mu.Unlock()
 	out := items[:0:0]
 	for _, it := range items {
+		if retiredSources[it.Source] {
+			continue
+		}
 		if t, ok := l.cleared[it.Source]; ok && !it.WatchedAt.After(t) {
 			continue
 		}

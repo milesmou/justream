@@ -19,7 +19,6 @@ import kotlinx.coroutines.ensureActive
 import okhttp3.Request
 
 private val BVID = Regex("BV[0-9A-Za-z]{10}")
-private val YOUTUBE_ID = Regex("[0-9A-Za-z_-]{11}")
 private val DIGITS = Regex("\\d+")
 
 /** The public web page of a video or live room (#742), or null where the platform has no stable link for it. */
@@ -31,13 +30,11 @@ internal fun shareUrl(source: Mode, id: String): String? {
             DIGITS.matches(id) -> "https://www.douyin.com/video/$id"
             else -> null
         }
-        Mode.TIKTOK -> if (DIGITS.matches(id)) "https://www.tiktok.com/@/video/$id" else null
         Mode.BILI -> when {
             live != null -> live.takeIf { DIGITS.matches(it) }?.let { "https://live.bilibili.com/$it" }
             id.startsWith("ss") || id.startsWith("ep") -> id.takeIf { DIGITS.matches(it.drop(2)) }?.let { "https://www.bilibili.com/bangumi/play/$it" }
             else -> BVID.find(id)?.value?.let { "https://www.bilibili.com/video/$it" }
         }
-        Mode.YOUTUBE -> if (YOUTUBE_ID.matches(id)) "https://youtu.be/$id" else null
         else -> null
     }
 }

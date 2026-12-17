@@ -106,9 +106,9 @@ class DouyinAccountsTest {
     @Test fun addingAnAccountForgetsOnlyDouyinsWebLogin() {
         val manager = CookieManager.getInstance()
         manager.setCookie("https://www.douyin.com/", "sessionid=alice; Domain=.douyin.com; Path=/")
-        manager.setCookie("https://www.tiktok.com/", "sessionid=tt; Domain=.tiktok.com; Path=/")
+        manager.setCookie("https://example.org/", "sessionid=other; Domain=example.org; Path=/")
         clearDouyinCookies(manager)
         assertFalse(manager.getCookie("https://www.douyin.com/").orEmpty().contains("sessionid=alice"))
-        assertTrue(manager.getCookie("https://www.tiktok.com/").orEmpty().contains("sessionid=tt"))
+        assertTrue(manager.getCookie("https://example.org/").orEmpty().contains("sessionid=other"))
     }
 }

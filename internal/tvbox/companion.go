@@ -55,9 +55,9 @@ var (
 	engineSourceVersionRe = regexp.MustCompile(`(?i)\bxiugou-tv\s+v([0-9]+(?:\.[0-9]+)*)\b`)
 )
 
-// engineManifestURL lists the official engine package of each platform, so
-// installing needs no path or URL from the user.
-var engineManifestURL = "https://dl.imclawd.tech/mydouyin/tvbox-engine.json"
+// engineManifestURL is optional. Operators that distribute their own signed
+// engine packages can set it; local ZIP import and explicit URLs work without it.
+var engineManifestURL = strings.TrimSpace(os.Getenv("JUSTREAM_TVBOX_ENGINE_MANIFEST_URL"))
 
 // enginePackage is one platform's entry in the engine manifest, keyed by
 // GOOS-GOARCH under "packages".
@@ -1063,7 +1063,11 @@ func (c *Client) spiderResult(ctx context.Context, site Site, method string, fie
 
 // officialEngine reads the manifest entry for this platform.
 func (c *Client) officialEngine(ctx context.Context) (enginePackage, error) {
-	data, _, err := c.do(ctx, http.MethodGet, engineManifestURL, nil, nil, DefaultUserAgent, 1<<20)
+	manifestURL := strings.TrimSpace(engineManifestURL)
+	if manifestURL == "" {
+		return enginePackage{}, errors.New("tvbox: 未配置安卓源引擎下载源，请使用本地 ZIP 或明确填写安装包地址")
+	}
+	data, _, err := c.do(ctx, http.MethodGet, manifestURL, nil, nil, DefaultUserAgent, 1<<20)
 	if err != nil {
 		return enginePackage{}, fmt.Errorf("tvbox: 读取安卓源引擎下载信息失败：%w", err)
 	}

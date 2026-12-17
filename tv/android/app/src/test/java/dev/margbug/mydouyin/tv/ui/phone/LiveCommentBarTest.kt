@@ -13,7 +13,7 @@ class LiveCommentBarTest {
         assertTrue(isDouyinLiveRoom(live(Mode.DOUYIN, "live:123456")))
         assertTrue(isDouyinLiveRoom(live(Mode.LIVE, "douyin:123456")))
         assertFalse(isDouyinLiveRoom(live(Mode.LIVE, "huya:660000")))
-        assertFalse(isDouyinLiveRoom(live(Mode.TIKTOK, "live:abc")))
+        assertFalse(isDouyinLiveRoom(live(Mode.BILI, "live:abc")))
         assertFalse(isDouyinLiveRoom(live(Mode.DOUYIN, "7400000000000000001")))
         assertFalse(isDouyinLiveRoom(live(Mode.DOUYIN, "live:123456", isLive = false)))
     }

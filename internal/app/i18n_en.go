@@ -16,7 +16,6 @@ var enText = mergeEnTextOverrides(
 		enTextFanqie,
 		enTextLive,
 		enTextTVBox,
-		enTextYouTube,
 		enTextRenren,
 		enTextSettings,
 		enTextMedia,

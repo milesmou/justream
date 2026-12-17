@@ -18,9 +18,7 @@ type Source string
 const (
 	Douyin   Source = "douyin"
 	Hongguo  Source = "hongguo"
-	TikTok   Source = "tiktok"
 	Bili     Source = "bili"
-	YouTube  Source = "youtube"
 	Renren   Source = "renren"
 	TVBox    Source = "tvbox"
 	Fanqie   Source = "fanqie"
@@ -29,7 +27,12 @@ const (
 	Dongpian Source = "dongpian"
 )
 
-var builtinSources = []Source{Douyin, Hongguo, TikTok, Bili, YouTube, Renren, TVBox, Fanqie, Live, Ximalaya, Dongpian}
+var builtinSources = []Source{Douyin, Hongguo, Bili, Renren, TVBox, Fanqie, Live, Ximalaya, Dongpian}
+
+// retiredSources were removed from the app. Their rows stay in old logs as
+// plain JSON data so an upgrade never loses the file; opening the log drops
+// them before the next save and callers never offer them.
+var retiredSources = map[Source]bool{"youtube": true, "tiktok": true}
 
 var (
 	sourceMu       sync.RWMutex
@@ -93,12 +96,8 @@ func (s Source) Label() string {
 		return "抖音"
 	case Hongguo:
 		return "红果"
-	case TikTok:
-		return "TikTok"
 	case Bili:
 		return "B站"
-	case YouTube:
-		return "YouTube"
 	case Renren:
 		return "人人视频"
 	case TVBox:

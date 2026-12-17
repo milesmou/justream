@@ -91,20 +91,20 @@ class VideoShareTest {
         assertEquals("https://www.bilibili.com/bangumi/play/ss28747", shareUrl(Mode.BILI, "ss28747"))
         assertEquals("https://www.bilibili.com/bangumi/play/ep331", shareUrl(Mode.BILI, "ep331"))
         assertEquals("https://live.bilibili.com/21452505", shareUrl(Mode.BILI, "live:21452505"))
-        assertEquals("https://youtu.be/dQw4w9WgXcQ", shareUrl(Mode.YOUTUBE, "dQw4w9WgXcQ"))
-        assertEquals("https://www.tiktok.com/@/video/7300", shareUrl(Mode.TIKTOK, "7300"))
+        assertNull(shareUrl(Mode.of("youtube"), "dQw4w9WgXcQ"))
+        assertNull(shareUrl(Mode.of("tiktok"), "7300"))
         assertNull(shareUrl(Mode.TVBOX, "anything"))
 
         // A Douyin mix shares the video on screen, not the mix.
         val mix = PlaySession("m", Mode.DOUYIN, "mix:99", streamUrl = "", episodes = listOf(Episode(0, "111"), Episode(1, "222")), currentEpisodeIndex = 1)
         assertEquals("https://www.douyin.com/video/222", sessionShareUrl(mix))
 
-        val chooser = shareIntent("标题", "https://youtu.be/dQw4w9WgXcQ")
+        val chooser = shareIntent("标题", "https://example.org/video")
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
         @Suppress("DEPRECATION")
         val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
         assertEquals(Intent.ACTION_SEND, send.action)
-        assertEquals("标题\nhttps://youtu.be/dQw4w9WgXcQ", send.getStringExtra(Intent.EXTRA_TEXT))
+        assertEquals("标题\nhttps://example.org/video", send.getStringExtra(Intent.EXTRA_TEXT))
     }
 
     @Test

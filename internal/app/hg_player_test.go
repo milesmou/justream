@@ -25,7 +25,6 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/hg"
 	"douyin/internal/media"
-	"douyin/internal/tvbox"
 )
 
 type fakeHGVideoPlayer struct {
@@ -253,16 +252,6 @@ func TestScreenLockPausesHongguoAndPendingEpisode(t *testing.T) {
 	if !hp.pl.vp.Playing() {
 		t.Fatal("explicit play did not resume the player")
 	}
-
-	a.splitOpen()
-	if a.split.side != modeHongguo {
-		t.Fatal("Hongguo is not in the side pane")
-	}
-	a.pauseOnScreenLock()
-	if !hp.paused || hp.pl.vp.Playing() {
-		t.Fatal("lock did not pause the side player")
-	}
-	a.screenLocked = false
 	a.hgPlayEpisode(1)
 	if !hp.loading {
 		t.Fatal("the second episode did not start loading")
@@ -3164,40 +3153,6 @@ func TestPlayerLeftEdgeDoesNotOpenModeMenu(t *testing.T) {
 	}
 }
 
-// The mode menu can still switch to the mode playing in the side pane.
-func TestBrandMenuModeInSplit(t *testing.T) {
-	t.Parallel()
-	svc := &playerStubHGService{
-		resolveFn: func(_ context.Context, epID string) (hg.Playback, error) {
-			return hg.Playback{
-				EpisodeID: epID, Duration: 90 * time.Second, ExpiresAt: time.Now().Add(10 * time.Minute),
-				Streams: []hg.Stream{{Definition: "720p", Codec: "h264", URL: "https://cdn.example/" + epID + ".mp4", Height: 720}},
-			}, nil
-		},
-	}
-	a, tt, _, _ := newHGPlayerTestEnv(t, svc, 90*time.Second)
-	a.switchMode(modeHongguo)
-	tt.Frame()
-	a.hgOpenPlayer(hg.Series{ID: "ser-s", Title: "分屏短剧"}, []hg.Episode{{ID: "ep-1", Index: 1}}, 0)
-	waitUntil(t, a, tt, "episode 1 playing", func() bool { return a.hg.player.pl.vp != nil && !a.hg.player.loading })
-	a.splitOpen()
-	tt.Frame()
-	if !a.split.on || a.split.side != modeHongguo || a.mode != modeDouyin {
-		t.Fatalf("分屏: on %v, side %v, main %v", a.split.on, a.split.side, a.mode)
-	}
-	if err := tt.Click("切换模式"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("切换到 红果"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.mode != modeHongguo || a.split.side != modeNone || !a.split.on {
-		t.Fatalf("dock 红果: main %v, side %v, split %v", a.mode, a.split.side, a.split.on)
-	}
-}
-
 func TestHGPlayerHidesLeftDockWhilePlaying(t *testing.T) {
 	t.Parallel()
 	svc := &playerStubHGService{
@@ -3235,15 +3190,13 @@ func TestHGPlayerHidesLeftDockWhilePlaying(t *testing.T) {
 
 // Issue #486: when every Hongguo route yields only bytevc2 (VVC/H.266) and
 // Media Foundation rejects it with 0xc00d5212, the player must NOT blame
-// Windows' HEVC extension (even when hevcFixInstalled is set). Instead it
-// shows an accurate ByteVC2 banner with external-player handoff and copy-URL
-// actions backed by the local decrypted loopback proxy.
-func TestHGPlayerByteVC2OnlyShowsHonestBannerAndExternalHandoff(t *testing.T) {
+// Windows' HEVC extension (even when hevcFixInstalled is set). It shows an
+// accurate ByteVC2 banner with a retry action instead.
+func TestHGPlayerByteVC2OnlyShowsHonestBanner(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	const (
 		keyHex    = "0102030405060708090a0b0c0d0e0f10"
 		streamURL = "https://cdn.example/ep83-bytevc2.mp4"
-		proxyURL  = "http://127.0.0.1:43210/decrypted.mp4"
 	)
 	mfCodecErr := errors.New("video: Media Foundation could not play the video (error 4, 0xc00d5212)")
 	var resolves atomic.Int32
@@ -3265,43 +3218,6 @@ func TestHGPlayerByteVC2OnlyShowsHonestBannerAndExternalHandoff(t *testing.T) {
 
 	a, tt, _, _ := newHGPlayerTestEnv(t, svc, 51*time.Second)
 	a.hevc.state = hevcFixInstalled // the exact state that previously triggered the false HEVC message
-	a.ext.players, a.ext.scanned = []tvbox.ExternalPlayer{{ID: "mpv", Name: "mpv", Path: "/usr/bin/mpv"}}, true
-
-	var (
-		mu             sync.Mutex
-		exposedSource  []string
-		exposedKeyLen  []int
-		releasedCount  int
-		launchedPlayer string
-		launchedURL    string
-	)
-	a.exposeStream = func(_ context.Context, source string, opts media.StreamOptions, _ bool) (string, func(), error) {
-		mu.Lock()
-		exposedSource = append(exposedSource, source)
-		exposedKeyLen = append(exposedKeyLen, len(opts.DecryptKey))
-		mu.Unlock()
-		return proxyURL, func() {
-			mu.Lock()
-			releasedCount++
-			mu.Unlock()
-		}, nil
-	}
-	a.launchExternalPlayer = func(p tvbox.ExternalPlayer, rawURL, _ string, _ map[string]string) error {
-		mu.Lock()
-		launchedPlayer = p.Name
-		launchedURL = rawURL
-		mu.Unlock()
-		return nil
-	}
-	origCopy := copyText
-	t.Cleanup(func() { copyText = origCopy })
-	var copied string
-	copyText = func(text string) error {
-		mu.Lock()
-		copied = text
-		mu.Unlock()
-		return nil
-	}
 
 	// Simulate Media Foundation failing at open time with 0xc00d5212.
 	a.openHGStream = func(_ context.Context, _ string, _ media.StreamOptions, _ bool) (players, error) {
@@ -3325,48 +3241,14 @@ func TestHGPlayerByteVC2OnlyShowsHonestBannerAndExternalHandoff(t *testing.T) {
 	if tt.HasText("HEVC") || tt.HasText("一键安装") || tt.HasText("一键修复") {
 		t.Fatalf("bytevc2 banner falsely blamed HEVC: texts=%q", tt.Texts())
 	}
-	if !tt.HasText("用外部播放器打开") || !tt.HasText("复制播放地址") {
-		t.Fatalf("bytevc2 banner missing external-player/copy actions: texts=%q", tt.Texts())
+	if !tt.HasText("重试") {
+		t.Fatalf("bytevc2 banner missing retry action: texts=%q", tt.Texts())
+	}
+	if tt.HasText("用外部播放器打开") || tt.HasText("复制播放地址") {
+		t.Fatalf("bytevc2 banner still offers external playback: texts=%q", tt.Texts())
 	}
 
-	// 1. Clicking "用外部播放器打开" hands the local decrypted proxy URL to mpv.
-	if err := tt.Click("用外部播放器打开"); err != nil {
-		t.Fatalf("click 用外部播放器打开: %v", err)
-	}
-	waitUntil(t, a, tt, "external player launched", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return launchedURL != "" && !a.ext.handing
-	})
-	mu.Lock()
-	if launchedPlayer != "mpv" || launchedURL != proxyURL {
-		t.Fatalf("launched = (%q, %q), want (mpv, %s)", launchedPlayer, launchedURL, proxyURL)
-	}
-	if len(exposedSource) != 1 || exposedSource[0] != streamURL || exposedKeyLen[0] != 16 {
-		t.Fatalf("exposeStream calls = (%v, keyLens=%v), want ([%s], [16])", exposedSource, exposedKeyLen, streamURL)
-	}
-	mu.Unlock()
-
-	// 2. Clicking "复制播放地址" exposes the decrypted proxy URL, replaces the
-	// prior proxy release, and writes the proxy URL to the clipboard.
-	if err := tt.Click("复制播放地址"); err != nil {
-		t.Fatalf("click 复制播放地址: %v", err)
-	}
-	waitUntil(t, a, tt, "stream URL copied", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return copied != "" && !a.ext.handing
-	})
-	mu.Lock()
-	if copied != proxyURL || releasedCount != 1 || len(exposedKeyLen) != 2 || exposedKeyLen[1] != 16 {
-		t.Fatalf("copy state: copied=%q released=%d keyLens=%v", copied, releasedCount, exposedKeyLen)
-	}
-	mu.Unlock()
-	if !tt.HasText("本地解密播放地址") {
-		t.Fatalf("texts = %q, want decrypted stream copy toast", tt.Texts())
-	}
-
-	// 3. Also verify post-open async player error (vp.Err() = 0xc00d5212) on a
+	// Also verify post-open async player error (vp.Err() = 0xc00d5212) on a
 	// bytevc2-only episode never blames HEVC either.
 	vp := &fakeHGVideoPlayer{dur: 51 * time.Second}
 	a.openHGStream = func(_ context.Context, _ string, _ media.StreamOptions, _ bool) (players, error) {

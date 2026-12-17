@@ -333,12 +333,8 @@ func feedbackModeLabel(m appMode) string {
 		return "抖音（MyDouyin）"
 	case modeHongguo:
 		return "红果短剧（MyHongguo）"
-	case modeTikTok:
-		return "TikTok（MyTikTok）"
 	case modeBili:
 		return "哔哩哔哩（MyBili）"
-	case modeYouTube:
-		return "YouTube（MyYouTube）"
 	case modeRenren:
 		return "人人视频（MyRenren）"
 	case modeTVBox:

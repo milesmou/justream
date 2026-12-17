@@ -497,19 +497,6 @@ func (a *app) startLogin() {
 		a.post(func() {
 			a.acctBusy = false
 			defer dmLoginChanged(a)
-			if a.isTikTok() {
-				if a.dySnap == nil {
-					a.dySnap = &platformSnapshot{}
-				}
-				switch action {
-				case startupLoginSignedIn:
-					a.dySnap.signedIn = true
-					a.loadAccount()
-				case startupLoginLoggedOut:
-					a.dySnap.signedIn = false
-				}
-				return
-			}
 			if err != nil {
 				a.toast = "登录状态没读到：" + err.Error()
 			}
@@ -672,7 +659,7 @@ func (w *web) checkSignedIn(ctx context.Context) loginCheck {
 // under the app, to scan with the Douyin app. The login is in once Douyin,
 // asked from the page, says so; a cookie alone is not enough.
 func (a *app) openLogin() {
-	if !a.signedIn && !a.isTikTok() {
+	if !a.signedIn {
 		dmLoginChanged(a) // an expired login also ends its notification session
 	}
 	if a.loginOpen {

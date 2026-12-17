@@ -71,17 +71,9 @@ func (a *app) prepareAlbum(ctx context.Context, s *slot) {
 	cancel := s.cancel
 	go func() {
 		var fresh *dy.Video
-		if cached && v.ID != "" && a.c != nil && !a.isTikTok() {
+		if cached && v.ID != "" && a.c != nil {
 			if fv, err := a.c.Video(v.ID); err == nil && fv.IsAlbum() {
 				v, fresh = fv, &fv
-			}
-		}
-		// TikTok's lists leave out the music's address; its item detail has it.
-		if a.isTikTok() && a.tt != nil && v.ID != "" && v.Album.MusicURL == "" {
-			if fv, err := a.tt.Video(v.ID); err == nil && fv.IsAlbum() && fv.Album.MusicURL != "" {
-				v, fresh = fv, &fv
-			} else if err != nil {
-				log.Printf("tiktok: detail of photo post %s: %v", v.ID, err)
 			}
 		}
 		var music musicPlayer
@@ -256,7 +248,7 @@ func (a *app) refreshPhotos(s *slot) {
 // the signed addresses of a list loaded long ago, or of the disk cache,
 // expired.
 func (a *app) refreshAlbum(s *slot) {
-	if s.photosFresh || a.c == nil || a.isTikTok() { // a.c reads Douyin, not TikTok
+	if s.photosFresh || a.c == nil {
 		return
 	}
 	s.photosFresh = true
@@ -314,7 +306,7 @@ func (a *app) tickAlbum(s *slot, now time.Time) time.Duration {
 	case i < n-1:
 		s.clock.show(i+1, now)
 	case a.autoNext && a.hasAutoNext(p) && p.list[p.idx] == s:
-		s.clock.stop(now) // once: the step comes after this frame
+		s.clock.stop(now)    // once: the step comes after this frame
 		s.clock.show(0, now) // keep watched time, but start fresh on return
 		a.advanceAfterFrame(p, s)
 		return 0
@@ -915,7 +907,7 @@ func (a *app) saveShownPhoto(s *slot) {
 		s.saved = "下载失败：" + err.Error()
 		return
 	}
-	dir := filepath.Join(downloads, albumDir(onOff(a.isTikTok(), platformTikTok, platformDouyin), s.v))
+	dir := filepath.Join(downloads, albumDir(platformDouyin, s.v))
 	ps := s.photos()
 	_, from := s.photoAt()
 	n := len(ps)

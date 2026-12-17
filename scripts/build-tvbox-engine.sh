@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build or install the standalone local TVBox T3 companion engine (GPL-3.0 upstream)
-# from qfw66/xiugou-tv into an external directory or portable .zip archive.
+# from the configured xiugou-tv repository (default qfw66/xiugou-tv) into an
+# external directory or portable .zip archive.
 #
-# MyDouyin itself stays Apache-2.0 pure Go and never embeds upstream GPL sources;
+# JuStream itself stays Apache-2.0 pure Go and never embeds upstream GPL sources;
 # this script builds the out-of-process HTTP companion JAR on demand.
 #
 # Usage:
@@ -91,7 +92,7 @@ JDK_HOME="$(find_jdk_home)" || {
 export PATH="$JDK_HOME/bin:$PATH"
 echo "Using JDK: $JDK_HOME ($(javac -version 2>&1))"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/mydouyin-tvbox-engine.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/justream-tvbox-engine.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 SRC="$WORK/src"

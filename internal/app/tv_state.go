@@ -210,15 +210,6 @@ type tvApp struct {
 	diagDismissed bool
 	pendingOpen   *tvOpenReq
 
-	extProxyRelease func()
-
-	// DLNA 投屏: renderers found on the LAN, kept across players.
-	castBackend  tvCastBackend
-	castDevices  []tvbox.CastDevice
-	castScanning bool
-	castErr      string
-	castScanGen  int
-
 	// 片库: home categories + recommended items, active category & filters.
 	homeLoading bool
 	homeLoaded  bool
@@ -326,14 +317,8 @@ type tvApp struct {
 
 	configCardGen int // cancels stale config-center detail callbacks (#200)
 
-	// Download link and file chooser state on the Android engine settings card.
-	compFilePicking     bool
-	compDownloadOpen    bool
-	compDownloadLoading bool
-	compDownloadURL     string
-	compDownloadErr     string
-	compLatestChecked   bool
-	compLatestVer       string
+	// File chooser state on the Android engine settings card.
+	compFilePicking bool
 
 	// 安卓源引擎（T3 单机）: the cached engine status, the action in flight and
 	// its verdict, and the 配置路径 drafts that mirror the saved paths until edited.
@@ -395,12 +380,11 @@ type tvApp struct {
 
 func newTVApp(cfg tvbox.Config, svc tvbox.Service, store *tvbox.Store) *tvApp {
 	t := &tvApp{
-		cfg:         cfg,
-		svc:         svc,
-		store:       store,
-		filterSel:   map[string]string{},
-		vodList:     newTVVodList(),
-		castBackend: tvCastDefault,
+		cfg:       cfg,
+		svc:       svc,
+		store:     store,
+		filterSel: map[string]string{},
+		vodList:   newTVVodList(),
 	}
 	if store != nil {
 		t.state = store.LoadState()
@@ -432,8 +416,7 @@ func (t *tvApp) cine() tvbox.CineService {
 	return c
 }
 
-// extra is the Movy 4K / online subtitle / TMDB test backend, nil when the
-// service lacks it.
+// extra is the Movy 4K / TMDB test backend, nil when the service lacks it.
 func (t *tvApp) extra() tvbox.ExtraCineService {
 	e, _ := t.svc.(tvbox.ExtraCineService)
 	return e
@@ -584,13 +567,6 @@ func (t *tvApp) activeCategory() (tvbox.Category, bool) {
 	return tvbox.Category{}, false
 }
 
-func (t *tvApp) releaseExtProxy() {
-	if t != nil && t.extProxyRelease != nil {
-		t.extProxyRelease()
-		t.extProxyRelease = nil
-	}
-}
-
 func (t *tvApp) saveState() {
 	if t.store != nil {
 		_ = t.store.SaveState(t.state)
@@ -652,18 +628,6 @@ func (a *app) tvEnsureActiveLoaded() {
 	t := a.ensureTV()
 	if t.svc == nil {
 		return
-	}
-	// MyTV kept a 外部播放器 of its own before 设置 → 通用 held the one
-	// choice (#319): one chosen there carries over once, unless 设置 has one.
-	if t.state.ExternalPlayerID != "" || t.state.CustomPlayerPath != "" {
-		if a.ext.id == "" {
-			a.ext.id = t.state.ExternalPlayerID
-			if p := t.state.CustomPlayerPath; p != "" {
-				a.ext.path, a.ext.scanned = p, false
-			}
-		}
-		t.state.ExternalPlayerID, t.state.CustomPlayerPath = "", ""
-		t.saveState()
 	}
 	if t.loaded == nil && !t.configLoading && t.configErr == "" {
 		if sub, ok := t.initialSub(); ok {
@@ -2047,7 +2011,6 @@ func (a *app) tvRefreshCompanion() {
 	}
 	dir, javaPath, extURL := a.tvEffectiveCompanionConfig(t)
 	st := cs.ConfigureCompanion(dir, javaPath, extURL)
-	t.compLatestChecked = false
 	t.compStatus, t.compPolled = st, time.Now()
 	t.compOK, t.compMsg = st.Err == "", onOff(st.Err == "", "已重新探测安卓源引擎", "")
 }
@@ -2824,54 +2787,6 @@ func (a *app) tvSaveCompanionConfig(dir, javaPath, extURL string) {
 	a.tvCompanionDone(t, cst, cst.Err == "", tvFirst(cst.Err, "已保存引擎配置"), true)
 }
 
-func (a *app) tvCheckCompanionUpdate(t *tvApp) {
-	if t == nil || t.svc == nil || t.compLatestChecked {
-		return
-	}
-	checker, ok := t.svc.(tvbox.CompanionVersionChecker)
-	if !ok {
-		return
-	}
-	t.compLatestChecked = true
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tvRequestTimeout)
-		defer cancel()
-		v, err := checker.CompanionLatestVersion(ctx)
-		if err != nil || strings.TrimSpace(v) == "" {
-			return
-		}
-		a.post(func() {
-			if a.tv == t {
-				t.compLatestVer = strings.TrimSpace(v)
-			}
-		})
-	}()
-}
-
-func (a *app) tvLoadCompanionDownload(t *tvApp) {
-	cs := t.companion()
-	if cs == nil || t.compDownloadLoading {
-		return
-	}
-	t.compDownloadLoading, t.compDownloadErr = true, ""
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tvRequestTimeout)
-		defer cancel()
-		u, err := cs.CompanionDownloadURL(ctx)
-		a.post(func() {
-			if a.tv != t {
-				return
-			}
-			t.compDownloadLoading = false
-			if err != nil {
-				t.compDownloadErr = tvErrorText(err)
-				return
-			}
-			t.compDownloadURL = u
-		})
-	}()
-}
-
 func (a *app) tvPickCompanionPackage() {
 	t := a.ensureTV()
 	if t.compFilePicking || t.compInstallBusy || t.compBusy {
@@ -2897,9 +2812,8 @@ func (a *app) tvPickCompanionPackage() {
 	}()
 }
 
-// tvInstallCompanion installs an engine package from a local .zip, an HTTP(S)
-// .zip URL, or, when source is empty, the official package for this platform,
-// showing progress on the install button.
+// tvInstallCompanion installs an engine package from a local .zip or an explicit
+// HTTP(S) URL, showing progress on the install button.
 func (a *app) tvInstallCompanion(source string) {
 	t := a.ensureTV()
 	cs := t.companion()
@@ -2953,7 +2867,7 @@ func (a *app) tvInstallCompanion(source string) {
 			if err != nil {
 				msg := "安装失败：" + tvErrorText(err)
 				if online && errors.Is(err, context.DeadlineExceeded) {
-					msg = "安装超时。可打开「下载链接」，用浏览器下载后再从文件安装"
+					msg = "安装超时。请改用本地 .zip 文件，或确认自备下载地址可访问后重试"
 				}
 				a.tvCompanionDone(t, cs.CompanionStatus(), false, msg, false)
 				return
@@ -3040,15 +2954,6 @@ func (t *tvApp) liveChannels() []tvbox.LiveChannel {
 	return out
 }
 
-// --- External players ---
-
-func (a *app) tvToggleDefaultExternal() {
-	t := a.ensureTV()
-	t.state.DefaultExternalPlayer = !t.state.DefaultExternalPlayer
-	t.saveState()
-	a.toast = onOff(t.state.DefaultExternalPlayer, "点播影片会直接用外部播放器打开，直播仍用内置播放器", "已改回内置播放器播放")
-}
-
 // tvErrorText is a calm Chinese message for the client's known errors.
 func tvErrorText(err error) string {
 	switch {
@@ -3057,14 +2962,14 @@ func tvErrorText(err error) string {
 	case errors.Is(err, tvbox.ErrEmptySubscription):
 		return "订阅为空或无法解析"
 	case errors.Is(err, tvbox.ErrUnsupportedType3):
-		return "该站点是安卓 JAR / 脚本爬虫（type 3），在「设置 → MyTV」一键安装安卓源引擎后就能用"
+		return "该站点是安卓 JAR / 脚本爬虫（type 3），在「设置 → MyTV」安装安卓源引擎包后就能用"
 	case errors.Is(err, tvbox.ErrNoPlayableURL):
 		if detail, ok := strings.CutPrefix(err.Error(), tvbox.ErrNoPlayableURL.Error()+": "); ok && strings.TrimSpace(detail) != "" {
 			return strings.TrimSpace(detail)
 		}
 		return "站点没有返回可播放的地址"
 	case errors.Is(err, tvbox.ErrNeedWebSniff):
-		return "该线路需要网页嗅探或解析，建议用外部播放器打开或换一条线路"
+		return "该线路需要网页嗅探或解析，请换一条线路"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "请求超时，请稍后重试"
 	case errors.Is(err, tvbox.ErrNotSubscription):

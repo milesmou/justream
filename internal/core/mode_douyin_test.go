@@ -223,7 +223,7 @@ func TestShortCommentImages(t *testing.T) {
 	pics := []dy.CommentPic{
 		{Thumb: "https://cdn/thumb", Origin: "https://cdn/full"}, {}, {Thumb: "https://cdn/sticker", Sticker: true},
 	}
-	for _, mode := range []Mode{ModeDouyin, ModeTikTok} {
+	for _, mode := range []Mode{ModeDouyin} {
 		page := shortComments(e, mode, []dy.Comment{{ID: "1", Pics: pics}}, "")
 		want := []string{e.ImageURL(mode, "https://cdn/full"), e.ImageURL(mode, "https://cdn/sticker")}
 		if len(page.Items) != 1 || !slices.Equal(page.Items[0].Images, want) {

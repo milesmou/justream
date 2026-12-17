@@ -2,7 +2,6 @@ package bili
 
 import (
 	"context"
-	"errors"
 	"math"
 	"net"
 	"net/http"
@@ -115,75 +114,5 @@ func TestMediaClientGivesUpOnSilentCDNHost(t *testing.T) {
 				t.Fatalf("gave up after %v, want under 6s: %v", took.Round(time.Millisecond), err)
 			}
 		})
-	}
-}
-
-// #334: an SDROnly client (Windows' built-in player) still leaves HDR out of
-// PlayURL and PGCPlayURL, while HDRPlayURL fetches the 125 真彩 HDR tier for
-// 外部播放, and says ErrNoHDR for a video without one.
-func TestHDRPlayURLBypassesSDROnly(t *testing.T) {
-	const hdrTrack = `{"id":125,"baseUrl":"https://upos.bilivideo.com/hdr125.m4s","bandwidth":12000000,"codecs":"hvc1.2.4.L153.90","codecid":12,"width":3840,"height":2160,"SegmentBase":{"Initialization":"0-999","indexRange":"1000-1500"}},`
-	payload := func(hdr bool) string {
-		accept, tracks := `[120,80]`, ``
-		if hdr {
-			accept, tracks = `[125,120,80]`, hdrTrack
-		}
-		return `{"quality":120,"timelength":60000,"accept_quality":` + accept + `,"dash":{"duration":60,"video":[` + tracks +
-			`{"id":120,"baseUrl":"https://upos.bilivideo.com/4k.m4s","bandwidth":9000000,"codecs":"avc1.640033","codecid":7,"width":3840,"height":2160,"SegmentBase":{"Initialization":"0-999","indexRange":"1000-1500"}},` +
-			`{"id":80,"baseUrl":"https://upos.bilivideo.com/1080.m4s","bandwidth":3000000,"codecs":"avc1.640032","codecid":7,"width":1920,"height":1080,"SegmentBase":{"Initialization":"0-999","indexRange":"1000-1500"}}],` +
-			`"audio":[{"id":30280,"baseUrl":"https://upos.bilivideo.com/a192.m4s","bandwidth":192000,"codecs":"mp4a.40.2","SegmentBase":{"Initialization":"0-600","indexRange":"601-900"}}]}}`
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		switch r.URL.Path {
-		case "/x/frontend/finger/spi":
-			_, _ = w.Write([]byte(`{"code":0,"data":{"b_3":"B3","b_4":"B4"}}`))
-		case "/x/web-interface/nav":
-			_, _ = w.Write([]byte(`{"code":-101,"data":{"wbi_img":{"img_url":"https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}`))
-		case "/x/player/wbi/playurl":
-			_, _ = w.Write([]byte(`{"code":0,"data":` + payload(q.Get("bvid") == "BV1uV4y1d7K2") + `}`))
-		case "/pgc/player/web/v2/playurl":
-			_, _ = w.Write([]byte(`{"code":0,"result":{"video_info":` + payload(q.Get("ep_id") == "733316") + `}}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	c := New(Config{BaseURL: srv.URL, HTTPClient: srv.Client(), SDROnly: true})
-	c.SetSession(Session{SESSDATA: "s", BiliJCT: "j", Account: Account{MID: 77, VIPType: 2}})
-	ctx := context.Background()
-
-	for _, tc := range []struct {
-		name  string
-		sdr   func() (Playback, error)
-		hdr   func() (Playback, error)
-		noHDR func() (Playback, error)
-	}{
-		{"ugc",
-			func() (Playback, error) { return c.PlayURL(ctx, "BV1uV4y1d7K2", 1001, 125) },
-			func() (Playback, error) { return c.HDRPlayURL(ctx, "BV1uV4y1d7K2", 0, 1001) },
-			func() (Playback, error) { return c.HDRPlayURL(ctx, "BV1sdrOnly00", 0, 1001) }},
-		{"pgc",
-			func() (Playback, error) { return c.PGCPlayURL(ctx, 733316, 1002, 125) },
-			func() (Playback, error) { return c.HDRPlayURL(ctx, "BV1uV4y1d7K2", 733316, 1002) },
-			func() (Playback, error) { return c.HDRPlayURL(ctx, "BV1uV4y1d7K2", 733317, 1002) }},
-	} {
-		sdr, err := tc.sdr()
-		if err != nil || sdr.Quality != 120 {
-			t.Fatalf("%s: SDROnly playurl(125) qn=%d err=%v, want 4K 120", tc.name, sdr.Quality, err)
-		}
-		for _, q := range sdr.AcceptQualities {
-			if q.QN == 125 {
-				t.Fatalf("%s: SDROnly still offers HDR: %+v", tc.name, sdr.AcceptQualities)
-			}
-		}
-		hdr, err := tc.hdr()
-		if err != nil || hdr.Quality != 125 || hdr.DASH == nil || hdr.DASH.Video.URLs[0] != "https://upos.bilivideo.com/hdr125.m4s" ||
-			hdr.DASH.Video.Codecs != "hvc1.2.4.L153.90" || hdr.DASH.Audio == nil {
-			t.Fatalf("%s: HDRPlayURL qn=%d dash=%+v err=%v, want 125 hvc1 with audio", tc.name, hdr.Quality, hdr.DASH, err)
-		}
-		if _, err := tc.noHDR(); !errors.Is(err, ErrNoHDR) {
-			t.Fatalf("%s: HDRPlayURL on an SDR video: err=%v, want ErrNoHDR", tc.name, err)
-		}
 	}
 }

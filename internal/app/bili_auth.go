@@ -1305,7 +1305,7 @@ func (a *app) biliLoginDialog(c *ui.Context) {
 
 func (a *app) biliLoginQRBody(c *ui.Context, b *biliApp, appAuth bool) {
 	restart := a.biliStartQR
-	hint := "登录后解锁 1080P+/4K DASH 高清画质、AI 字幕、云端进度及完整互动"
+	hint := "登录后解锁 1080P+/4K DASH 高清画质、字幕、云端进度及完整互动"
 	if appAuth {
 		restart = a.biliStartAppQR
 		hint = "使用哔哩哔哩 App 扫码完成客户端授权，开启个性化 App 推荐（同时支持直接登录）"

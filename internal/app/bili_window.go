@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"math"
@@ -14,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
-	"douyin/internal/media"
 )
 
 const (
@@ -38,7 +36,7 @@ func (a *app) biliMultiWindow() bool {
 }
 
 func (a *app) biliShouldOpenInWindow() bool {
-	return a.biliMultiWindow() && !(a.split.on && a.split.side == modeBili)
+	return a.biliMultiWindow()
 }
 
 func (a *app) setBiliWindowMode(mode string) {
@@ -387,55 +385,6 @@ func (a *app) biliBelowSplit(c *ui.Context, bw *biliWindow, key string, stageMin
 		ui.Row(c.Key(key + "-pane")).Fill().MinWidth(0).AlignItems(ui.Stretch).Children(panel)
 	}).SplitSecond().SplitReset(def).SplitLimits(ui.SplitLimits{FirstMin: stageMin, SecondMin: commentsMinH}).
 		SplitGap(12).Label(tl("互动面板分隔条")).Grow(1).AlignSelf(ui.Stretch).MinWidth(0).MinHeight(0)
-}
-
-// biliHandoffFor hands bp's active stream over to the configured external
-// player, pausing bp and posting notifications to bp's host window.
-func (a *app) biliHandoffFor(bp *biliPlayer) {
-	b := a.bili
-	if b == nil || b.svc == nil || bp == nil {
-		return
-	}
-	if bp.owner == nil && bp == b.player {
-		a.biliHandoff()
-		return
-	}
-	if bp.pl.vp == nil {
-		a.biliNotify(bp, "视频还没开始播放，等它开始播放后再试")
-		return
-	}
-	pb, client := bp.pb, b.svc.MediaClient()
-	s := extStream{title: bp.video.Title, at: bp.at()}
-	s.url, s.opts = biliExtSource(pb, client)
-	var epID int64
-	if ep, ok := bp.currentPGCEpisode(); ok {
-		epID = ep.EPID
-		s.title = strings.TrimSpace(biliFirstNonEmpty(bp.pgc.Title, bp.video.Title) + " " + biliFirstNonEmpty(ep.LongTitle, ep.Title))
-	} else if pg, ok := bp.currentPart(); ok && len(bp.detail.Pages) > 1 {
-		s.title += " " + pg.Part
-	}
-	src, ok := b.svc.(biliHDRSource)
-	if ok && src.SDROnly() && b.svc.LoggedIn() && b.svc.CurrentAccount().IsVIP() &&
-		(bp.wantQN == 0 || bp.wantQN == 120) && pb.Quality != 125 && pb.Quality != 126 {
-		bvid, cid := bp.video.BVID, pb.CID
-		s.upgrade = func(ctx context.Context) (string, media.StreamOptions, bool) {
-			ctx, cancel := context.WithTimeout(ctx, biliHDRTimeout)
-			defer cancel()
-			hdr, err := src.HDRPlayURL(ctx, bvid, epID, cid)
-			if err != nil {
-				log.Printf("bilibili: %s hands over qn=%d, no HDR: %v", bvid, pb.Quality, err)
-				return "", media.StreamOptions{}, false
-			}
-			log.Printf("bilibili: %s hands over qn=%d %s", bvid, hdr.Quality, hdr.DASH.Video.Codecs)
-			u, opts := biliExtSource(hdr, client)
-			return u, opts, true
-		}
-	}
-	a.extHandoff(s, func() {
-		if !bp.paused {
-			a.biliTogglePlayFor(bp)
-		}
-	})
 }
 
 // --- App-level multi-window lifecycle hooks ---

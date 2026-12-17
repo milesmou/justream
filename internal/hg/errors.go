@@ -95,9 +95,9 @@ func ClassifyError(err error) ErrorInfo {
 		if codec == "" {
 			codec = "bytevc2"
 		}
-		msg := "该集仅提供 ByteVC2（H.266/VVC）编码，系统内置解码器暂不支持。可点「用外部播放器打开」（如 mpv / PotPlayer / VLC）或「复制播放地址」播放"
+		msg := "该集仅提供 ByteVC2（H.266/VVC）编码，系统内置解码器暂不支持"
 		if !isByteVC2Codec(codec) {
-			msg = fmt.Sprintf("该集仅提供 %s 编码，系统内置解码器暂不支持。可点「用外部播放器打开」或「复制播放地址」播放", codec)
+			msg = fmt.Sprintf("该集仅提供 %s 编码，系统内置解码器暂不支持", codec)
 		}
 		return ErrorInfo{
 			Kind:             ErrKindCodecUnsupported,

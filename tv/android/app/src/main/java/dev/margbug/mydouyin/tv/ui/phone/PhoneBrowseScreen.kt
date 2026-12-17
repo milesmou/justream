@@ -89,7 +89,7 @@ import dev.margbug.mydouyin.tv.ui.reservationOnly
 import dev.margbug.mydouyin.tv.ui.valueOrNull
 import kotlin.math.abs
 
-/** Swipe channels (Douyin 推荐, TikTok For You, Hongguo 刷剧) play full screen; every other channel is editorial (iOS `isImmersiveSwipe`). */
+/** Swipe channels (Douyin 推荐, Hongguo 刷剧) play full screen; every other channel is editorial (iOS `isImmersiveSwipe`). */
 internal fun ChannelTab.isImmersiveSwipe(mode: Mode): Boolean =
     kind == ChannelKind.SHORT_FEED || (mode == Mode.HONGGUO && id == "recommend")
 
@@ -184,18 +184,13 @@ internal fun phoneBrowseSections(
             hero(4); resume(); shelves()
             grid(null, PhoneCardStyle.LANDSCAPE)
         }
-        Mode.YOUTUBE -> {
-            if (page.hero != null) hero(4)
-            resume(); shelves()
-            grid(null, PhoneCardStyle.LANDSCAPE)
-        }
         Mode.RENREN, Mode.TVBOX, Mode.DONGPIAN -> {
             hero(4); resume()
             if (tab.id != "mine") top10(if (mode == Mode.RENREN) "Top 10 口碑热播" else "Top 10 热播片单", byScore = true)
             shelves()
             grid("全部片单", PhoneCardStyle.DRAMA_POSTER)
         }
-        Mode.DOUYIN, Mode.TIKTOK -> {
+        Mode.DOUYIN -> {
             if (page.hero != null) hero(4)
             resume(); shelves()
             val landscape = items.isNotEmpty() && items.all { it.aspect == Aspect.LANDSCAPE }
@@ -403,7 +398,6 @@ private fun EditorialFeed(vm: AppViewModel, tab: ChannelTab) {
                     is PhoneBrowseSection.Grid -> {
                         item(key = "grid-head:$index") { GridHeader(vm, section) }
                         val columns = when {
-                            mode == Mode.YOUTUBE && section.style == PhoneCardStyle.LANDSCAPE && vm.youtubeList -> 1
                             section.style == PhoneCardStyle.SHORT_VIDEO && contentWidth < CompactTouchWidth -> if (vm.shortCoversLarge) 2 else 3
                             else -> phoneGridColumns(section.style, contentWidth)
                         }
@@ -444,12 +438,10 @@ private fun LoadMoreNearEnd(listState: LazyListState, key: String, cursor: Strin
 @Composable
 private fun GridHeader(vm: AppViewModel, section: PhoneBrowseSection.Grid) {
     val hongguo = vm.mode == Mode.HONGGUO
-    val youtube = vm.mode == Mode.YOUTUBE
-    if (section.title == null && !hongguo && !youtube) return
+    if (section.title == null && !hongguo) return
     Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         PhoneSectionHeader(section.title.orEmpty(), Modifier.weight(1f))
         if (hongguo) HongguoViewToggle(vm)
-        if (youtube) PhoneChip(if (vm.youtubeList) "网格" else "列表", selected = false, onClick = vm::toggleYouTubeLayout)
     }
 }
 

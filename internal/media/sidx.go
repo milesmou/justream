@@ -532,8 +532,8 @@ func parseInitStsd(payload []byte, meta *InitTrackMeta) error {
 				}
 			}
 		case fourCC("av01"):
-			// Only the fMP4 muxes carry AV1 (sabrPlan's muxed mode, DownloadSABR):
-			// they copy its av1C as it is and need nothing out of it.
+			// Only the fMP4 muxes carry AV1: they copy its av1C as it is and
+			// need nothing out of it.
 			meta.Codec = "av1"
 			return nil
 		case fourCC("mp4a"):
@@ -566,8 +566,8 @@ func parseInitStsd(payload []byte, meta *InitTrackMeta) error {
 	return errors.New("media: no supported avc/hevc/av01/mp4a entry in stsd")
 }
 
-// tsUncarriedCodecs are the sample entries DASH and SABR sources offer that
-// the MPEG-TS bridge has no stream type or framing for.
+// tsUncarriedCodecs are the sample entries DASH sources offer that the
+// MPEG-TS bridge has no stream type or framing for.
 var tsUncarriedCodecs = map[[4]byte]string{
 	fourCC("dvh1"): "Dolby Vision", fourCC("dvhe"): "Dolby Vision",
 	fourCC("vp09"): "VP9",

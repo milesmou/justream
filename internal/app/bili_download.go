@@ -1277,7 +1277,7 @@ func (a *app) biliPlayDownloadedJob(j *dyDownloadJob) {
 	if j == nil {
 		return
 	}
-	a.biliPlayLocalFile(j.Dst, ytFirstNonEmpty(j.Title, filepath.Base(j.Dst)), j.Author, j.BVID)
+	a.biliPlayLocalFile(j.Dst, cmp.Or(strings.TrimSpace(j.Title), filepath.Base(j.Dst)), j.Author, j.BVID)
 }
 
 // biliPlayLocalFile plays a local video file inside the built-in 16:9 player
@@ -1288,9 +1288,6 @@ func (a *app) biliPlayLocalFile(dst, title, author, bvid string) {
 		return
 	}
 	a.dl.open = false
-	if a.yt != nil {
-		a.yt.downloadsOpen = false
-	}
 	a.switchMainMode(modeBili)
 	b := a.ensureBili()
 	a.biliReleasePlayer()

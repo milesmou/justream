@@ -1,8 +1,8 @@
 // Package companion is the LAN link between the desktop MyDouyin (the
 // companion server, "客厅伴侣服务") and the Android TV core (its client):
 // discovery, pairing by a 6-digit code, config and session export, watch
-// history sync, offloaded YouTube signing and Douyin/TikTok page scripts,
-// the desktop's TVBox T3 engine, and handoff of what plays to the TV.
+// history sync, offloaded Douyin page scripts, the desktop's TVBox T3
+// engine, and handoff of what plays to the TV.
 //
 // Pairing agrees a key by X25519, so no later request carries a secret: each
 // is signed with an HMAC of the key, and every JSON body both ways is sealed
@@ -49,7 +49,6 @@ const (
 const (
 	CapExport   = "export"
 	CapHistory  = "history"
-	CapYTSign   = "yt-sign"
 	CapWebEval  = "web-eval"
 	CapTVEngine = "tvbox-engine"
 	CapHandoff  = "handoff"
@@ -114,22 +113,6 @@ type HistorySync struct {
 	Items []hub.Item `json:"items"`
 }
 
-// YTPrepareRequest asks the desktop's YouTube signer: with ServerABRURL the n
-// parameter solved and a poToken minted for VideoID; with VideoID alone a
-// poToken; with OrigN and PlayerJSURL alone n solved.
-type YTPrepareRequest struct {
-	VideoID      string `json:"videoId"`
-	ServerABRURL string `json:"serverAbrUrl"`
-	PlayerJSURL  string `json:"playerJsUrl"`
-	OrigN        string `json:"origN"`
-}
-
-type YTPrepareResult struct {
-	SolvedURL string `json:"solvedUrl"`
-	SolvedN   string `json:"solvedN"`
-	PoToken   []byte `json:"poToken"`
-}
-
 // Web ops: eval runs JS (the body of an async function) in the page, load
 // goes to URL, cookies reads the page's cookies.
 const (
@@ -138,9 +121,9 @@ const (
 	OpCookies = "cookies"
 )
 
-// WebEvalRequest runs on the desktop's Douyin or TikTok page.
+// WebEvalRequest runs on the desktop's Douyin page.
 type WebEvalRequest struct {
-	Platform string `json:"platform"` // douyin tiktok
+	Platform string `json:"platform"` // douyin
 	Op       string `json:"op"`
 	URL      string `json:"url"`
 	JS       string `json:"js"`

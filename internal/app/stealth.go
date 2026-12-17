@@ -14,15 +14,14 @@ import (
 // back over its screen bounds. On for this run alone, so that no launch
 // starts with a window that vanishes.
 type stealth struct {
-	on         bool
-	hid        stealthWindow // the window made invisible, nil while it shows
-	shadow     bool          // its shadow before, to give back
-	hidMain    bool          // Windows task switcher entry hidden by stealth
-	raised     stealthMain   // temporarily topmost while hovering the revealed main window
-	outAt      time.Time     // when the pointer was first seen out of it, zero while in
-	stop       chan struct{} // ends the look at the pointer every stealthTick
-	resume     func()        // resumes main playback paused by stealth hide
-	sideResume func()        // resumes in-window split playback paused by stealth hide
+	on      bool
+	hid     stealthWindow // the window made invisible, nil while it shows
+	shadow  bool          // its shadow before, to give back
+	hidMain bool          // Windows task switcher entry hidden by stealth
+	raised  stealthMain   // temporarily topmost while hovering the revealed main window
+	outAt   time.Time     // when the pointer was first seen out of it, zero while in
+	stop    chan struct{} // ends the look at the pointer every stealthTick
+	resume  func()        // resumes main playback paused by stealth hide
 
 	acc, keyErr string // its key taken system wide, and why one was not
 }
@@ -123,7 +122,7 @@ func (a *app) shownOpacity(w stealthWindow) float64 {
 
 // stealthStep looks at the pointer, on the main thread.
 func (a *app) stealthStep() {
-	hold := a.bossHidden || a.inTray || a.quitting || a.dl.pickingDir || a.ext.picking || a.dragging || a.pipPress.down
+	hold := a.bossHidden || a.inTray || a.quitting || a.dl.pickingDir || a.dragging || a.pipPress.down
 	var p mygo.Point
 	if a.stealth.on && !hold {
 		p = mygo.Screen.CursorScreenPoint()
@@ -150,7 +149,7 @@ func (a *app) stealthApply(w stealthWindow, main stealthMain, p mygo.Point, hold
 	}
 	switch {
 	case wasHid == nil && nowHid != nil:
-		a.stealthPausePlayback(nowHid)
+		a.stealthPausePlayback()
 		// The Windows switcher can show even a transparent window's last
 		// thumbnail. The main window owns our entry, including during PiP.
 		if main != nil && main.IsVisible() {
@@ -179,21 +178,15 @@ func (a *app) stealthApply(w stealthWindow, main stealthMain, p mygo.Point, hold
 	a.redraw()
 }
 
-func (a *app) stealthPausePlayback(hiddenWin stealthWindow) {
+func (a *app) stealthPausePlayback() {
 	if a.stealth.resume == nil && (!a.isShortVideo() || (len(a.pages) > 0 && a.cur().plays())) {
 		a.stealth.resume = a.pausePlayback()
-	}
-	if a.stealth.sideResume == nil && a.win != nil && hiddenWin == stealthWindow(a.win) && a.splitWin == nil {
-		if sp, ok := a.sidePlayback(); ok && !sp.paused && sp.vp != nil && sp.vp.Playing() {
-			sp.toggle()
-			a.stealth.sideResume = sp.toggle
-		}
 	}
 }
 
 func (a *app) stealthRestorePlayback(keepPaused bool) {
-	resume, sideResume := a.stealth.resume, a.stealth.sideResume
-	a.stealth.resume, a.stealth.sideResume = nil, nil
+	resume := a.stealth.resume
+	a.stealth.resume = nil
 	if keepPaused {
 		if a.bossHidden && a.bossResume == nil && resume != nil {
 			a.bossResume = resume
@@ -202,11 +195,6 @@ func (a *app) stealthRestorePlayback(keepPaused bool) {
 	}
 	if resume != nil && a.playToggle() == nil {
 		resume()
-	}
-	if sideResume != nil {
-		if sp, ok := a.sidePlayback(); ok && sp.paused {
-			sideResume()
-		}
 	}
 }
 

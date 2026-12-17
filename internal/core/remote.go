@@ -123,7 +123,6 @@ type openTarget struct {
 var (
 	reBV      = regexp.MustCompile(`\b(BV[0-9A-Za-z]{10})\b`)
 	reURL     = regexp.MustCompile(`https?://[^\s<>"'，。]+`)
-	reYTID    = regexp.MustCompile(`^[0-9A-Za-z_-]{11}$`)
 	reDigits  = regexp.MustCompile(`^\d{8,}$`)
 	reXMNum   = regexp.MustCompile(`^\d+$`)
 	reAVID    = regexp.MustCompile(`(?i)\bav(\d+)\b`)
@@ -140,8 +139,8 @@ func (c *Core) parseOpenSearchFallback(text string) (query, mode string) {
 
 // parseOpen reads what a phone shared: a BV or av number, or a link to a
 // video on one of the modes' sites (a share text with words around it is
-// fine). Short links (b23.tv, v.douyin.com, vm.tiktok.com) go as url, for
-// the mode to resolve.
+// fine). Short links (b23.tv, v.douyin.com) go as url, for the mode to
+// resolve.
 func parseOpen(text string) (openTarget, bool) {
 	return parseOpenWithPlugins(text, nil)
 }
@@ -184,15 +183,6 @@ func parseOpenWithPlugins(text string, reg *plugin.Registry) (openTarget, bool) 
 		if parsed.NeedsShortResolve {
 			return openTarget{Source: ModeLive, URL: raw}, true
 		}
-	case host == "youtu.be" && reYTID.MatchString(segs[0]):
-		return openTarget{Source: ModeYouTube, ID: segs[0]}, true
-	case host == "youtube.com" || host == "music.youtube.com":
-		if v := u.Query().Get("v"); reYTID.MatchString(v) {
-			return openTarget{Source: ModeYouTube, ID: v}, true
-		}
-		if len(segs) == 2 && (segs[0] == "shorts" || segs[0] == "live") && reYTID.MatchString(segs[1]) {
-			return openTarget{Source: ModeYouTube, ID: segs[1]}, true
-		}
 	case host == "b23.tv" || host == "bilibili.com" || strings.HasSuffix(host, ".bilibili.com"):
 		return openTarget{Source: ModeBili, URL: raw}, true
 	case host == "douyin.com" || strings.HasSuffix(host, ".douyin.com") || host == "iesdouyin.com" || strings.HasSuffix(host, ".iesdouyin.com"):
@@ -203,17 +193,14 @@ func parseOpenWithPlugins(text string, reg *plugin.Registry) (openTarget, bool) 
 			return openTarget{Source: ModeDouyin, ID: id, URL: raw}, true
 		}
 		return openTarget{Source: ModeDouyin, URL: raw}, true
-	case host == "tiktok.com" || strings.HasSuffix(host, ".tiktok.com"):
-		if m := reDYVideo.FindStringSubmatch(u.Path); m != nil {
-			return openTarget{Source: ModeTikTok, ID: m[1], URL: raw}, true
-		}
-		return openTarget{Source: ModeTikTok, URL: raw}, true
 	case host == "fanqienovel.com" || strings.HasSuffix(host, ".fanqienovel.com"):
 		if len(segs) >= 2 && segs[0] == "page" && reXMNum.MatchString(segs[1]) {
 			return openTarget{Source: ModeFanqie, ID: segs[1], URL: raw}, true
 		}
 	case host == "ximalaya.com" || strings.HasSuffix(host, ".ximalaya.com") || host == "xmly.com" || strings.HasSuffix(host, ".xmly.com"):
 		return parseXimalayaOpen(u, segs, raw), true
+	case retiredOpenHost(host):
+		return openTarget{}, false
 	}
 	if reg != nil {
 		for _, m := range reg.Manifests() {
@@ -227,6 +214,15 @@ func parseOpenWithPlugins(text string, reg *plugin.Registry) (openTarget, bool) 
 	}
 	// Any other link: a stream or page MyTV may play.
 	return openTarget{Source: ModeTVBox, URL: raw}, true
+}
+
+func retiredOpenHost(host string) bool {
+	for _, domain := range []string{"youtube.com", "youtu.be", "tiktok.com"} {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseXimalayaOpen(u *url.URL, segs []string, raw string) openTarget {

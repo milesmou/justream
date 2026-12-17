@@ -1041,7 +1041,6 @@ dialog[open] {
           <div id="engBaseUrlBox" class="alert" hidden></div>
           <div id="engErrorBox" class="alert err" hidden></div>
           <div class="btn-row">
-            <button type="button" class="btn alt grow" id="btnEngInstall">下载安装引擎</button>
             <button type="button" class="btn grow" id="btnEngStart">启动引擎</button>
             <button type="button" class="btn danger grow" id="btnEngStop">停止引擎</button>
           </div>
@@ -1216,7 +1215,7 @@ dialog[open] {
         <form id="pluginInstallForm">
           <label for="pluginUrlInput">插件包 URL（支持 .mdp / .zip / GitHub 仓库或 manifest.json 地址）</label>
           <div class="inline-form">
-            <input id="pluginUrlInput" type="text" inputmode="url" autocapitalize="off" class="mono" placeholder="https://dl.imclawd.tech/mydouyin/plugins/example.mdp" required>
+            <input id="pluginUrlInput" type="text" inputmode="url" autocapitalize="off" class="mono" placeholder="https://github.com/owner/repo/releases/download/v1/example.mdp" required>
             <button type="submit" class="btn" id="btnInstallPlugin">安装 / 更新插件</button>
           </div>
         </form>
@@ -1261,16 +1260,6 @@ dialog[open] {
             </div>
             <label for="setServerName">伴侣显示名称</label>
             <input id="setServerName" type="text" placeholder="例如：NAS 客厅伴侣">
-
-            <label for="setTiktokRegion">TikTok 内容地区代码</label>
-            <input id="setTiktokRegion" type="text" class="mono" maxlength="8" placeholder="如 US / JP / KR / TW">
-            <div class="chips" id="regionChips">
-              <button type="button" class="chip-btn" data-region="US">US 美国</button>
-              <button type="button" class="chip-btn" data-region="JP">JP 日本</button>
-              <button type="button" class="chip-btn" data-region="KR">KR 韩国</button>
-              <button type="button" class="chip-btn" data-region="TW">TW 台湾</button>
-              <button type="button" class="chip-btn" data-region="SG">SG 新加坡</button>
-            </div>
 
             <label for="setDanmakuBlock">弹幕屏蔽词（每行一个，或用逗号分隔）</label>
             <textarea id="setDanmakuBlock" placeholder="剧透&#10;打卡&#10;第一"></textarea>
@@ -1991,7 +1980,7 @@ dialog[open] {
       : '未检测到 Java (需 JRE 21+)';
     $('engInstallInfo').textContent = eng.installed
       ? (eng.running ? '组件已安装并运行' : '组件已安装（未启动）')
-      : '尚未下载引擎 Jar';
+      : '尚未安装引擎（请从本机导入引擎组件）';
 
     if (eng.baseUrl) {
       $('engBaseUrlBox').textContent = '引擎内部监听地址：' + eng.baseUrl;
@@ -2007,7 +1996,6 @@ dialog[open] {
       $('engErrorBox').hidden = true;
     }
 
-    $('btnEngInstall').disabled = Boolean(eng.running);
     $('btnEngStart').disabled = !eng.javaFound || Boolean(eng.running);
     $('btnEngStop').disabled = !eng.running;
   }
@@ -2380,7 +2368,7 @@ dialog[open] {
   });
 
   function runEngineAction(action, okMsg) {
-    var btns = [$('btnEngInstall'), $('btnEngStart'), $('btnEngStop')];
+    var btns = [$('btnEngStart'), $('btnEngStop')];
     btns.forEach(function(b) { b.disabled = true; });
     api('POST', '/admin/api/tvbox/engine', { action: action }).then(function(res) {
       toast(okMsg);
@@ -2392,7 +2380,6 @@ dialog[open] {
     });
   }
 
-  $('btnEngInstall').addEventListener('click', function() { runEngineAction('install', 'TVBox 引擎安装完成'); });
   $('btnEngStart').addEventListener('click', function() { runEngineAction('start', 'TVBox 引擎已启动'); });
   $('btnEngStop').addEventListener('click', function() { runEngineAction('stop', 'TVBox 引擎已停止'); });
 
@@ -2935,24 +2922,6 @@ dialog[open] {
   });
 
   // Tab 4: Network & TTS Settings
-  function syncRegionChips(region) {
-    var upper = (region || '').trim().toUpperCase();
-    Array.prototype.forEach.call($('regionChips').querySelectorAll('button[data-region]'), function(b) {
-      b.classList.toggle('on', b.getAttribute('data-region') === upper);
-    });
-  }
-
-  $('regionChips').addEventListener('click', function(e) {
-    var btn = e.target.closest('button[data-region]');
-    if (!btn) return;
-    var r = btn.getAttribute('data-region');
-    $('setTiktokRegion').value = r;
-    syncRegionChips(r);
-  });
-  $('setTiktokRegion').addEventListener('input', function() {
-    syncRegionChips($('setTiktokRegion').value);
-  });
-
   function parseDanmakuBlock(text) {
     if (!text) return [];
     var seen = Object.create(null);
@@ -2970,8 +2939,6 @@ dialog[open] {
   function renderSettings(data) {
     data = data || {};
     $('setServerName').value = data.serverName || '';
-    $('setTiktokRegion').value = data.tiktokRegion || '';
-    syncRegionChips(data.tiktokRegion || '');
 
     var block = Array.isArray(data.danmakuBlock) ? data.danmakuBlock : [];
     $('setDanmakuBlock').value = block.join('\n');
@@ -3009,7 +2976,6 @@ dialog[open] {
     }
     return {
       serverName: $('setServerName').value.trim(),
-      tiktokRegion: $('setTiktokRegion').value.trim().toUpperCase(),
       danmakuBlock: parseDanmakuBlock($('setDanmakuBlock').value),
       tts: tts
     };

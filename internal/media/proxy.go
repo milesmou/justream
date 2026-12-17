@@ -31,7 +31,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 
 	"golang.org/x/net/http/httpproxy"
@@ -55,15 +54,13 @@ var ErrSourceForbidden = errors.New("media: HTTP 403")
 // StreamOptions configures custom HTTP headers and optional ISO-BMFF CENC
 // (AES-128-CTR) streaming decryption for a media stream. Client, when set,
 // fetches the stream instead of the loopback proxy's own (which follows the
-// environment's proxy), as TikTok's goes through its proxy and nothing else
-// does; a stream with one always goes through the loopback proxy.
+// environment's proxy); a stream with one always goes through the loopback proxy.
 type StreamOptions struct {
 	Headers         map[string]string
 	FallbackSources []string // backup upstream URLs tried in order during preflight on failure/403/410/5xx
 	DecryptKey      []byte   // optional 16-byte AES-128-CTR (cenc) key
 	Client          *http.Client
 	DASH            *DASHSource // optional split-track DASH stream bridged to HLS
-	SABR            *SABRSource // optional YouTube SABR stream bridged to HLS
 	FilterAds       bool        // strip short inserted HLS ad bursts on VOD playlists
 	// SplitAudio plays a VOD HLS or DASH stream's sound apart from its
 	// picture, where splitAudioSupported, so that a change of speed does not
@@ -148,7 +145,6 @@ type proxyRoute struct {
 	passthrough bool
 	plan        *cencPlan
 	dash        *dashPlan
-	sabr        *sabrPlan
 	mkvPlan     *mkvPlan
 	flv         *flvPlan
 	ctx         context.Context
@@ -647,22 +643,6 @@ var localProxy = &streamProxy{
 			IdleConnTimeout:       60 * time.Second,
 		},
 	},
-}
-
-// lanProxy serves streams to LAN players (DLNA renderers). It keeps routes
-// of its own, so a loopback route never becomes reachable from the network.
-var lanProxy = &streamProxy{
-	listen: lanProxyListenAddr(testing.Testing()),
-	routes: make(map[string]*proxyRoute),
-	client: localProxy.client,
-}
-
-// Tests exercise LAN URL rewriting without exposing a port to other devices.
-func lanProxyListenAddr(test bool) string {
-	if test {
-		return "127.0.0.1:0"
-	}
-	return ":0"
 }
 
 // DropIdleConnections closes the proxies' pooled upstream connections, for
@@ -1251,8 +1231,8 @@ func newRouteToken() (string, error) {
 }
 
 // queryNamesMP3 reports whether rawURL says in its query that it is MP3:
-// TikTok's music addresses carry mime_type=audio_mpeg while their server
-// answers Content-Type video/mp4.
+// some servers label audio-only MP4 addresses mime_type=audio_mpeg while
+// answering Content-Type video/mp4.
 func queryNamesMP3(rawURL string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -1375,20 +1355,19 @@ func singleLineHTTPURL(s string) string {
 	return s
 }
 
-// errNotMuxable is why the DASH or SABR bridge cannot serve its tracks as one
-// fMP4 stream: a codec the muxer does not carry.
+// errNotMuxable is why the DASH bridge cannot serve its tracks as one fMP4
+// stream: a codec the muxer does not carry.
 var errNotMuxable = errors.New("media: tracks cannot be muxed into one stream")
 
 // ExposeProxy exposes an HTTP(S) media stream through the local loopback proxy
-// so external players (IINA, mpv, PotPlayer, VLC) can play header-protected
+// so external players (IINA, mpv, VLC) can play header-protected
 // streams without needing player-specific header CLI flags. The stream's
 // bytes go through as they are: only its headers are added and Range passed
 // on. Call release when the route is no longer needed.
 //
-// Split DASH and SABR tracks reach the player as one stream with both in
-// where the codecs allow: libavformat (mpv, IINA, mpv.net, MPC-HC) decodes
-// next to nothing of split HLS renditions from a start mid-way, as --start
-// asks (TestExposeProxyDASHPlaysWithBothTracksInFFmpeg).
+// Split DASH tracks reach the player as one stream with both in where the
+// codecs allow: libavformat (mpv, IINA, mpv.net, MPC-HC) decodes next to
+// nothing of split HLS renditions from a start mid-way, as --start asks.
 func ExposeProxy(ctx context.Context, source string, opts StreamOptions, vod bool) (string, func(), error) {
 	opts.passthrough = true
 	if muxed, ok := muxedForExternal(opts); ok {
@@ -1398,139 +1377,6 @@ func ExposeProxy(ctx context.Context, source string, opts StreamOptions, vod boo
 		}
 	}
 	return localProxy.registerOptions(ctx, source, opts, vod)
-}
-
-// PlaylistURLs lets mpv scope --start to one file between two playlists.
-// Players taking a single M3U open FromCurrent instead.
-type PlaylistURLs struct {
-	Before, Current, After, FromCurrent string
-}
-
-// ExposePlaylist resolves signed streams only when the external player
-// reaches them, including jumps (#591).
-func ExposePlaylist(titles []string, start int, at time.Duration, open func(context.Context, int) (string, func(), error)) (PlaylistURLs, func(), error) {
-	var urls PlaylistURLs
-	if start < 0 || start >= len(titles) {
-		return urls, nil, errors.New("media: invalid playlist position")
-	}
-	addr, err := LoopbackAddr()
-	if err != nil {
-		return urls, nil, err
-	}
-	token, err := newRouteToken()
-	if err != nil {
-		return urls, nil, err
-	}
-	base := "http://" + addr + "/s/" + token + "/"
-	episodeURL := func(i int) string { return base + strconv.Itoa(i+1) + ".mp4" }
-	clean := strings.NewReplacer("\r", " ", "\n", " ", "\x00", "")
-	lists := make(map[string]string)
-	playlist := func(name string, from, to int) string {
-		if from == to {
-			return ""
-		}
-		var list strings.Builder
-		list.WriteString("#EXTM3U\n")
-		for i := from; i < to; i++ {
-			fmt.Fprintf(&list, "#EXTINF:-1,%s\n", clean.Replace(titles[i]))
-			if i == start && at >= 3*time.Second {
-				fmt.Fprintf(&list, "#EXTVLCOPT:start-time=%d\n", at/time.Second)
-			}
-			fmt.Fprintln(&list, episodeURL(i))
-		}
-		lists[name] = list.String()
-		return base + name
-	}
-	urls.Before = playlist("before.m3u", 0, start)
-	urls.Current = episodeURL(start)
-	urls.After = playlist("after.m3u", start+1, len(titles))
-	urls.FromCurrent = playlist("series.m3u", start, len(titles))
-	ctx, cancel := context.WithCancel(context.Background())
-	// Keep the current stream and its neighbours for range requests and
-	// prefetch. A long series must not retain every episode's media cache.
-	type entry struct {
-		index int
-		url   string
-		close func()
-	}
-	var mu sync.Mutex
-	var recent []entry
-	opening := make([]sync.Mutex, len(titles))
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		leaf := path.Base(r.URL.Path)
-		if body, ok := lists[leaf]; ok {
-			w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
-			http.ServeContent(w, r, leaf, time.Time{}, strings.NewReader(body))
-			return
-		}
-		n, err := strconv.Atoi(strings.TrimSuffix(leaf, ".mp4"))
-		if err != nil || n < 1 || n > len(titles) || leaf != strconv.Itoa(n)+".mp4" {
-			http.NotFound(w, r)
-			return
-		}
-		// A player may probe and open the same episode concurrently.
-		opening[n-1].Lock()
-		defer opening[n-1].Unlock()
-		if ctx.Err() != nil || r.Context().Err() != nil {
-			return
-		}
-		mu.Lock()
-		for _, e := range recent {
-			if e.index == n {
-				mu.Unlock()
-				http.Redirect(w, r, e.url, http.StatusTemporaryRedirect)
-				return
-			}
-		}
-		mu.Unlock()
-		req, stop := context.WithCancel(r.Context())
-		defer stop()
-		stopCancel := context.AfterFunc(ctx, stop)
-		defer stopCancel()
-		u, closeStream, err := open(req, n-1)
-		if err != nil {
-			http.Error(w, "episode unavailable", http.StatusBadGateway)
-			return
-		}
-		if closeStream == nil {
-			closeStream = func() {}
-		}
-		mu.Lock()
-		if ctx.Err() != nil {
-			mu.Unlock()
-			closeStream()
-			return
-		}
-		recent = append(recent, entry{n, u, closeStream})
-		if len(recent) > 3 {
-			defer recent[0].close()
-			recent = recent[1:]
-		}
-		mu.Unlock()
-		http.Redirect(w, r, u, http.StatusTemporaryRedirect)
-	}
-	localProxy.mu.Lock()
-	localProxy.routes[token] = &proxyRoute{ctx: ctx, playlist: handler}
-	localProxy.mu.Unlock()
-	release := func() {
-		localProxy.mu.Lock()
-		delete(localProxy.routes, token)
-		localProxy.mu.Unlock()
-		cancel()
-		mu.Lock()
-		old := recent
-		recent = nil
-		mu.Unlock()
-		for _, e := range old {
-			e.close()
-		}
-	}
-	return urls, release, nil
 }
 
 // ExposeCoreProxy exposes an HTTP(S) media stream for core API clients such as
@@ -1544,58 +1390,16 @@ func ExposeCoreProxy(ctx context.Context, source string, opts StreamOptions, vod
 	return localProxy.registerOptions(ctx, source, opts, false)
 }
 
-// muxedForExternal is opts with its DASH or SABR tracks muxed into one fMP4
-// stream; false when opts has neither or a live SABR, which muxes not.
+// muxedForExternal is opts with its DASH tracks muxed into one fMP4 stream;
+// false when opts has no DASH source.
 func muxedForExternal(opts StreamOptions) (StreamOptions, bool) {
-	switch {
-	case opts.DASH != nil:
+	if opts.DASH != nil {
 		d := *opts.DASH
 		d.ForceMuxedFMP4 = true
 		opts.DASH = &d
-	case opts.SABR != nil && !opts.SABR.Live:
-		s := *opts.SABR
-		s.ForceMuxedFMP4, s.ForceMPEGTS = true, false
-		opts.SABR = &s
-	default:
-		return opts, false
+		return opts, true
 	}
-	return opts, true
-}
-
-// ExposeLANProxy works like ExposeProxy but binds a LAN-reachable listener and
-// rewrites playlist URLs using the local IP facing targetHost so LAN DLNA
-// renderers can fetch the stream.
-func ExposeLANProxy(ctx context.Context, source string, opts StreamOptions, vod bool, targetHost string) (string, func(), error) {
-	ip, err := lanIPFor(targetHost)
-	if err != nil {
-		return "", nil, err
-	}
-	opts.passthrough = true
-	return lanProxy.registerAt(ctx, ip, source, opts, vod)
-}
-
-// lanIPFor returns this machine's IPv4 address on the route to targetHost (a
-// host or host:port; "" means the SSDP multicast group). Dialing UDP sends
-// nothing, it only picks the route.
-func lanIPFor(targetHost string) (string, error) {
-	host := strings.TrimSpace(targetHost)
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
-	if host == "" {
-		host = "239.255.255.250"
-	}
-	conn, err := net.Dial("udp", net.JoinHostPort(host, "1900"))
-	if err != nil {
-		return "", fmt.Errorf("media: no route to %s: %w", host, err)
-	}
-	defer conn.Close()
-	ip := conn.LocalAddr().(*net.UDPAddr).IP.To4()
-	if ip == nil {
-		return "", fmt.Errorf("media: no IPv4 address on the route to %s", host)
-	}
-	return ip.String(), nil
+	return opts, false
 }
 
 // register exposes an HTTP(S) media stream through a loopback URL that injects
@@ -1609,13 +1413,12 @@ func (p *streamProxy) registerOptions(ctx context.Context, source string, opts S
 	if p == localProxy {
 		SyncLoopbackProxy()
 	}
-	return p.registerAt(ctx, "", source, opts, vod)
+	return p.registerAt(ctx, source, opts, vod)
 }
 
 // registerAt registers a route whose URLs, its playlists' included, name the
-// proxy as host (an IP the player reaches it at) instead of its listen
-// address; "" keeps the listen address.
-func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts StreamOptions, vod bool) (string, func(), error) {
+// proxy at its listen address.
+func (p *streamProxy) registerAt(ctx context.Context, source string, opts StreamOptions, vod bool) (string, func(), error) {
 	if len(opts.DecryptKey) != 0 && len(opts.DecryptKey) != 16 {
 		return "", nil, errors.New("media: decrypt key must be 16 bytes")
 	}
@@ -1625,7 +1428,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 	}
 	var sourceHost string
 	var sourcePrivate bool
-	if opts.DASH == nil && opts.SABR == nil {
+	if opts.DASH == nil {
 		u, err := url.Parse(source)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			return "", nil, errors.New("media: unsupported stream URL")
@@ -1637,10 +1440,6 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 		return "", nil, err
 	}
 	addr := p.addr
-	if host != "" {
-		_, port, _ := net.SplitHostPort(p.addr)
-		addr = net.JoinHostPort(host, port)
-	}
 	token, err := newRouteToken()
 	if err != nil {
 		return "", nil, err
@@ -1673,7 +1472,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 
 		segmentAudio: opts.onSegmentAudio,
 	}
-	if opts.SplitAudio && vod && splitAudioSupported && !opts.passthrough && len(opts.DecryptKey) == 0 && opts.DASH == nil && opts.SABR == nil {
+	if opts.SplitAudio && vod && splitAudioSupported && !opts.passthrough && len(opts.DecryptKey) == 0 && opts.DASH == nil {
 		route.split = &hlsSplit{ctx: routeCtx}
 	}
 
@@ -1691,37 +1490,6 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 		}
 		dp.setOnBytes(route.noteBytes)
 		route.dash = dp
-		p.mu.Lock()
-		p.routes[token] = route
-		p.mu.Unlock()
-
-		var once sync.Once
-		release := func() {
-			once.Do(func() {
-				p.mu.Lock()
-				delete(p.routes, token)
-				p.mu.Unlock()
-				routeCancel()
-			})
-		}
-		u := fmt.Sprintf("http://%s/s/%s/stream.m3u8", addr, token)
-		route.setPlayerURL(u)
-		return u, release, nil
-	}
-
-	if opts.SABR != nil {
-		// No deadline over the whole: before a video starts YouTube may hold it
-		// back as long as the ad it would have shown, 24 s and more (measured
-		// 2026-11-30), and each request has its own timeouts.
-		sp, serr := newSABRPlan(ctx, routeCtx, client, opts.SABR, hdrs)
-		if serr != nil {
-			routeCancel()
-			return "", nil, serr
-		}
-		route.sabr = sp
-		if opts.SABR.Live {
-			go sp.followLive(routeCtx)
-		}
 		p.mu.Lock()
 		p.routes[token] = route
 		p.mu.Unlock()
@@ -2306,14 +2074,6 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		route.dash.serve(reqCtx, w, r, leaf)
 		return
 	}
-	if route.sabr != nil {
-		reqCtx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-		stop := context.AfterFunc(route.ctx, cancel)
-		defer stop()
-		route.sabr.serve(reqCtx, w, r, leaf)
-		return
-	}
 	if route.mkvPlan != nil {
 		reqCtx, cancel := context.WithCancel(r.Context())
 		defer cancel()
@@ -2436,7 +2196,7 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-		if route.split.accept(ts) && r.Header.Get(subtitleAudioHeader) == "" {
+		if route.split.accept(ts) {
 			ts = stripTS(ts, false)
 		}
 		serveBytesWithRange(w, r, "video/mp2t", ts)

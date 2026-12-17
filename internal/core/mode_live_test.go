@@ -601,9 +601,6 @@ func (f fakeCompanionOffloader) Online() bool { return true }
 func (f fakeCompanionOffloader) WebEval(_ context.Context, _, _, _, _ string) (WebResult, error) {
 	return WebResult{Value: []byte(f.val)}, nil
 }
-func (f fakeCompanionOffloader) YTPrepare(context.Context, YTPrepare) (YTPrepared, error) {
-	return YTPrepared{}, nil
-}
 
 func TestPhoneRemoteLiveFollowAndPlayAndCookieImport(t *testing.T) {
 	swap(t, &newLiveHTTPClient, func() *http.Client {

@@ -1,22 +1,17 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
-	"time"
 
 	"douyin/internal/companion"
 	"douyin/internal/dy"
 	"douyin/internal/fq"
-	"douyin/internal/tiktok"
-	"douyin/internal/tvbox"
 )
 
 // Turning on 客厅伴侣服务 serves a TV that pairs by the code shown: it gets
@@ -55,38 +50,6 @@ func TestCompanionServiceServesAPairedTV(t *testing.T) {
 	a.setCompanion(false, false)
 	if a.comp.srv != nil || a.current().Companion {
 		t.Fatal("service still on")
-	}
-}
-
-func TestTVSendToLivingRoomEpisode(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name                                string
-		count, epIdx, wantNumber, wantIndex int
-	}{
-		{"movie", 1, 0, 1, 0},
-		{"series first", 3, 0, 1, 0},
-		{"series last", 3, 2, 3, 2},
-		{"unknown episode", 1, -1, 0, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tp := &tvPlayer{
-				site:   tvbox.Site{Key: "cms"},
-				vod:    tvbox.Vod{ID: "42"},
-				detail: tvbox.VodDetail{Routes: []tvbox.PlayRoute{{Episodes: make([]tvbox.Episode, tc.count)}}},
-				epIdx:  tc.epIdx,
-				resume: 42 * time.Second,
-			}
-			var a app
-			var h companion.Handoff
-			a.tvSendToLivingRoom(tp, func(sent companion.Handoff) int {
-				h = sent
-				return 1
-			})
-			if h.Item.Episode != tc.wantNumber || h.Episode != tc.wantIndex || h.Item.Progress != 42*time.Second || h.PositionSec != 42 {
-				t.Fatalf("handoff = %+v, want item episode %d and playback index %d at 42s", h, tc.wantNumber, tc.wantIndex)
-			}
-		})
 	}
 }
 
@@ -192,84 +155,6 @@ func TestCompanionServiceRebindsStablePortAcrossToggle(t *testing.T) {
 	}
 	if got := a.comp.srv.Port(); got != wantPort {
 		t.Fatalf("restarted port = %d, want persisted %d", got, wantPort)
-	}
-}
-
-func TestCompanionExportIncludesProtectedTikTokCookies(t *testing.T) {
-	useConfigHome(t)
-	root, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	restoreProt := tiktok.SetDefaultCookieProtectorForTest(appTestCookieProtector{key: 0x55})
-	defer restoreProt()
-
-	ttClient, err := tiktok.New()
-	if err != nil {
-		t.Fatalf("tiktok.New: %v", err)
-	}
-	wantCookies := []dy.Cookie{
-		{Name: "sessionid", Value: "desk_tt_sess_secret", Domain: ".tiktok.com", Path: "/", HTTPOnly: true, Secure: true},
-		{Name: "tt_chain_token", Value: "desk_tt_chain", Domain: ".tiktok.com", Path: "/", HTTPOnly: true, Secure: true},
-	}
-	if err := ttClient.SaveCookies(wantCookies); err != nil {
-		t.Fatalf("SaveCookies: %v", err)
-	}
-
-	// Verify desktop disk has ONLY encrypted cookies.dpapi, never plaintext cookies.json.
-	dpapiPath := filepath.Join(root, "TikTok", "cookies.dpapi")
-	sealed, err := os.ReadFile(dpapiPath)
-	if err != nil {
-		t.Fatalf("missing cookies.dpapi: %v", err)
-	}
-	if bytes.Contains(sealed, []byte("desk_tt_sess_secret")) {
-		t.Fatal("cookies.dpapi contains plaintext sessionid")
-	}
-	plainPath := filepath.Join(root, "TikTok", "cookies.json")
-	if _, err := os.Stat(plainPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected no plaintext TikTok/cookies.json on disk, stat err = %v", err)
-	}
-
-	// Pair a TV client with the desktop Companion server and request PartSessions.
-	a := &app{settingsFile: filepath.Join(root, "Douyin", "settings.json")}
-	a.setCompanion(true, false)
-	defer a.setCompanion(false, false)
-	if a.comp.srv == nil {
-		t.Fatalf("companion service failed to start: %q", a.comp.err)
-	}
-	code, _ := a.comp.srv.NewCode()
-	tv := companion.NewClient(filepath.Join(t.TempDir(), "pair.json"), "tv-tt", "客厅电视")
-	ctx := context.Background()
-	if _, err := tv.Pair(ctx, "127.0.0.1", a.comp.srv.Port(), code); err != nil {
-		t.Fatalf("tv.Pair: %v", err)
-	}
-	exp, err := tv.Export(ctx, companion.PartSessions)
-	if err != nil {
-		t.Fatalf("tv.Export: %v", err)
-	}
-
-	var ttData []byte
-	for _, f := range exp.Files {
-		if f.Path == companionTikTokCookiesPath {
-			ttData = f.Data
-			break
-		}
-	}
-	if len(ttData) == 0 {
-		t.Fatalf("paired TV export missing %s: %+v", companionTikTokCookiesPath, exp.Files)
-	}
-	var gotCookies []dy.Cookie
-	if err := json.Unmarshal(ttData, &gotCookies); err != nil {
-		t.Fatalf("unmarshal exported TikTok cookies: %v", err)
-	}
-	if !tiktok.LoggedIn(gotCookies) || len(gotCookies) != 2 || gotCookies[0].Value != "desk_tt_sess_secret" || gotCookies[1].Value != "desk_tt_chain" {
-		t.Fatalf("exported TikTok cookies = %+v", gotCookies)
-	}
-
-	// Exporting to TV must never write plaintext cookies.json to desktop disk.
-	if _, err := os.Stat(plainPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("companion export created plaintext TikTok/cookies.json on disk: stat err = %v", err)
 	}
 }
 

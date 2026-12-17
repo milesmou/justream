@@ -36,7 +36,7 @@ func (a *app) markWatched(v dy.Video) {
 			UID: v.AuthorUID, Cover: v.Cover, Duration: v.Duration,
 		})
 	}
-	if a.sendWatched == nil || !a.signedIn || a.isTikTok() { // sendWatched is Douyin's
+	if a.sendWatched == nil || !a.signedIn {
 		return
 	}
 	a.watched = append(a.watched, v)

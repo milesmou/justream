@@ -1898,16 +1898,14 @@ func (a *app) fqReaderModalBlocked() bool {
 
 // --- Main Reader View ---
 
-// fqReaderView renders the active chapter inside a full-canvas pane respecting
-// a.fqRoom(c): the main pane's beside a side video, or the side pane's (#341).
+// fqReaderView renders the active chapter inside the full-canvas reader.
 func (a *app) fqReaderView(c *ui.Context) {
 	f := a.fq
 	if f == nil {
 		return
 	}
 	rd := &f.reader
-	winW, winH := a.fqRoom(c)
-	beside := a.fqBeside()
+	winW, winH := a.roomSize(c)
 	rp := fqReaderPaletteFor(a.fqPaperThemeValue(), pal)
 
 	fontSize := float32(a.fqFontSizeValue())
@@ -1927,12 +1925,8 @@ func (a *app) fqReaderView(c *ui.Context) {
 	}
 	pageW := min(float32(a.fqPageWidthValue()), max(280, bodyW-48))
 	sidePad := max(20, (bodyW-pageW)/2)
-	// Beside, the side pane's own bars hold the window's corners.
-	leftInset := onOff(beside, float32(12), brandBarLeft())
-	rightInset := float32(16)
-	if !a.splitHorizontal() && !beside {
-		rightInset += windowTitleBarRight(c)
-	}
+	leftInset := brandBarLeft()
+	rightInset := float32(16) + windowTitleBarRight(c)
 
 	if rd.chapter != nil && (rd.preparedItemID != rd.chapter.ItemID || rd.preparedParaLen != len(rd.chapter.Paragraphs)) {
 		rd.prepareChapter(rd.chapter)
@@ -2042,11 +2036,9 @@ func (a *app) fqReaderView(c *ui.Context) {
 	}
 
 	// Keyboard shortcuts when global modals are closed and the reader owns the
-	// window (main pane, or zoomed split side pane). Skip in unzoomed split
-	// side pane so reader shortcuts never steal keys from the main pane.
-	// Use OnWindowShortcut because fqReaderView renders inside fqView's Box
-	// subtree while focus may sit elsewhere or nowhere.
-	if !a.fqReaderModalBlocked() && (!a.fqBeside() || a.split.zoomed) {
+	// window. Use OnWindowShortcut because fqReaderView renders inside fqView's
+	// Box subtree while focus may sit elsewhere or nowhere.
+	if !a.fqReaderModalBlocked() {
 		inputActive := f.inputFocused(c) || c.FocusTakesText()
 		for _, k := range a.bound(actFQFind).combos {
 			if !inputActive || k.mods&(ui.Ctrl|ui.Alt|ui.Super) != 0 {
@@ -2114,11 +2106,7 @@ func (a *app) fqReaderView(c *ui.Context) {
 			bindFQ(actFQBookmark, true, func() { a.fqReaderToggleQuickBookmark() })
 			bindFQ(actFQTTSToggle, true, func() { a.fqTTSToggle() })
 			if a.fqTTSActiveForReader(f, rd) {
-				nudge := a.nudgeVolume
-				if a.fqBeside() {
-					nudge = a.nudgeSideVolume
-				}
-				a.volumeKeys(c, false, nudge)
+				a.volumeKeys(c, false, a.nudgeVolume)
 			}
 		}
 	}
@@ -2908,7 +2896,7 @@ func (a *app) fqReaderTypoPopover(c *ui.Context, rd *fqReaderState, rp fqReaderP
 	curTheme := a.fqPaperThemeValue()
 	curMode := a.fqPageModeValue()
 
-	_, winH := a.fqRoom(c)
+	_, winH := a.roomSize(c)
 	ui.Scroll(c.Key("fq-rd-typo-pop")).Absolute().Top(topBarHeight+6).Right(rightInset).Width(316).
 		MaxHeight(max(120, winH-topBarHeight-16)).Padding(16).Gap(10).Radius(14).ZIndex(50).
 		Background(rp.popover).Border(1, rp.hairline).Shadow(0, 14, 34, -8, rp.shadow).Children(func() {

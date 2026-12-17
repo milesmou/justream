@@ -520,7 +520,7 @@ func TestImmersiveVideoSwitchKeepsHUDHidden(t *testing.T) {
 	assertVisible("non-immersive after switch", descs[2])
 }
 
-// #549: in Douyin and TikTok 网页全屏, the short-video stage shows a top-left
+// #549: in Douyin 网页全屏, the short-video stage shows a top-left
 // 退出网页全屏 back button that fades with the HUD, pins the HUD while hovered,
 // clears the OS window buttons, respects 清屏, and exits 网页全屏 on click.
 func TestStageTheaterTopLeftBackButton(t *testing.T) {
@@ -530,7 +530,6 @@ func TestStageTheaterTopLeftBackButton(t *testing.T) {
 		mode appMode
 	}{
 		{"douyin", modeDouyin},
-		{"tiktok", modeTikTok},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

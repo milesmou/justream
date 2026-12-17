@@ -1544,7 +1544,7 @@ func TestMyXimalayaCrossModeBackgroundPlayback(t *testing.T) {
 		if !a.xmActivelyPlaying() {
 			t.Fatal("failed to resume background Ximalaya in modeFanqie")
 		}
-		a.stealthPausePlayback(nil)
+		a.stealthPausePlayback()
 		if !a.xm.player.paused || aud.Playing() || a.stealth.resume == nil {
 			t.Fatalf("stealthPausePlayback did not pause background Ximalaya: paused=%v playing=%v resume=%v", a.xm.player.paused, aud.Playing(), a.stealth.resume != nil)
 		}

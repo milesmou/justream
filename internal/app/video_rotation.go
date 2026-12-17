@@ -75,9 +75,6 @@ func (a *app) rotationVideo() (rotationTarget, videoPlayer) {
 			return rotationTarget{p, 0}, nil
 		}
 		return rotationTarget{p, 0}, p.pl.vp
-	case a.ytPlaying() && a.yt.player != nil:
-		p := a.yt.player
-		return rotationTarget{p, 0}, p.pl.vp
 	case a.rrPlaying() && a.rr.player != nil:
 		p := a.rr.player
 		return rotationTarget{p, p.epIdx}, p.pl.vp

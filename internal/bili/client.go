@@ -925,35 +925,9 @@ func (c *Client) PlayURL(ctx context.Context, bvid string, cid int64, qn int) (P
 	return c.playURL(ctx, bvid, cid, qn, c.cfg.SDROnly)
 }
 
-// ErrNoHDR is HDRPlayURL's answer for a video, or an account, without 真彩 HDR.
-var ErrNoHDR = errors.New("bili: no HDR stream")
-
 // SDROnly reports whether PlayURL and PGCPlayURL leave HDR out, for a
 // built-in player that shows SDR only.
 func (c *Client) SDROnly() bool { return c.cfg.SDROnly }
-
-// HDRPlayURL resolves the 125 真彩 HDR tier that an SDROnly client's PlayURL
-// leaves out, for a player that shows HDR itself (外部播放): the PGC
-// episode's when epID is set, else bvid's. ErrNoHDR when the video has no
-// HDR track or the account may not have it.
-func (c *Client) HDRPlayURL(ctx context.Context, bvid string, epID, cid int64) (Playback, error) {
-	var (
-		pb  Playback
-		err error
-	)
-	if epID > 0 {
-		pb, err = c.pgcPlayURL(ctx, epID, cid, 125, false)
-	} else {
-		pb, err = c.playURL(ctx, bvid, cid, 125, false)
-	}
-	if err != nil {
-		return Playback{}, err
-	}
-	if pb.DASH == nil || !isHDRQuality(pb.Quality) {
-		return Playback{}, ErrNoHDR
-	}
-	return pb, nil
-}
 
 func (c *Client) playURL(ctx context.Context, bvid string, cid int64, qn int, sdrOnly bool) (Playback, error) {
 	bvid = strings.TrimSpace(bvid)

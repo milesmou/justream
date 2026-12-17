@@ -42,12 +42,11 @@ type env struct {
 	subtitles map[string]subtitleEntry
 }
 
-// offloader is the paired desktop's heavy work: its Douyin and TikTok pages
-// and its YouTube signer. Online is false while it does not answer.
+// offloader is the paired desktop's heavy work: its Douyin pages. Online is
+// false while it does not answer.
 type offloader interface {
 	Online() bool
 	WebEval(ctx context.Context, platform, op, pageURL, js string) (WebResult, error)
-	YTPrepare(ctx context.Context, req YTPrepare) (YTPrepared, error)
 }
 
 // WebResult is what a page answered: the JSON its script returned and the
@@ -58,22 +57,6 @@ type WebResult struct {
 }
 
 type webCookie = dy.Cookie
-
-// YTPrepare asks for YouTube's playback signing: with ServerABRURL and
-// PlayerJSURL the n parameter solved, with VideoID a poToken minted, with
-// OrigN alone n solved.
-type YTPrepare struct {
-	VideoID      string `json:"videoId"`
-	ServerABRURL string `json:"serverAbrUrl"`
-	PlayerJSURL  string `json:"playerJsUrl"`
-	OrigN        string `json:"origN"`
-}
-
-type YTPrepared struct {
-	SolvedURL string `json:"solvedUrl"`
-	SolvedN   string `json:"solvedN"`
-	PoToken   []byte `json:"poToken"`
-}
 
 // companion is the offloader when one is paired and answering, else nil.
 func (e *env) companion() offloader {
@@ -119,8 +102,8 @@ type PlayScope struct {
 	streams  map[string]string
 	released bool
 	live     bool
-	// muxed serves split DASH and SABR tracks as one fMP4 stream, which an
-	// offline download saves as a single file.
+	// muxed serves split DASH tracks as one fMP4 stream, which an offline
+	// download saves as a single file.
 	muxed bool
 }
 
@@ -148,11 +131,6 @@ func (s *PlayScope) Stream(ctx context.Context, source string, opts media.Stream
 			d := *opts.DASH
 			d.ForceMuxedFMP4 = true
 			opts.DASH = &d
-		}
-		if opts.SABR != nil {
-			sb := *opts.SABR
-			sb.ForceMuxedFMP4, sb.ForceMPEGTS = true, false
-			opts.SABR = &sb
 		}
 	}
 	u, release, err := media.ExposeCoreProxy(ctx, source, opts, vod)

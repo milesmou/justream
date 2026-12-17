@@ -1844,14 +1844,14 @@ private fun ShortInfo(
 
 private fun PlaySession.douyinMix() = routes.firstOrNull { source == Mode.DOUYIN && it.id.startsWith("mix:") }
 
-internal fun shortDrawerTabs(session: PlaySession, hasCues: Boolean, hasRelated: Boolean): List<ShortDrawerTab> = when {
+internal fun shortDrawerTabs(session: PlaySession, hasRelated: Boolean): List<ShortDrawerTab> = when {
     session.source == Mode.DOUYIN && session.episodes.size > 1 -> listOf(ShortDrawerTab.EPISODES, ShortDrawerTab.COMMENTS)
     session.source == Mode.HONGGUO -> buildList {
         if (session.episodes.size > 1) add(ShortDrawerTab.EPISODES)
         add(ShortDrawerTab.RELATED)
         add(ShortDrawerTab.COMMENTS)
     }
-    hasRelated && !(session.source == Mode.TIKTOK && hasCues) -> buildList {
+    hasRelated -> buildList {
         if (session.episodes.size > 1) add(ShortDrawerTab.EPISODES) else add(ShortDrawerTab.COMMENTS)
         add(ShortDrawerTab.RELATED)
     }
@@ -1870,7 +1870,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
     val shortDetail = vm.shortDetail
     val relatedCount = shortDetail?.valueOrNull?.related?.size ?: 0
     val tabs = remember(s.source, s.episodes.size, vm.playback.cues != null, relatedCount > 0) {
-        shortDrawerTabs(s, vm.playback.cues != null, s.source == Mode.HONGGUO || relatedCount > 0)
+        shortDrawerTabs(s, s.source == Mode.HONGGUO || relatedCount > 0)
     }
     val activeTab = if (tabs.isNotEmpty()) {
         vm.shortDrawerTab.takeIf { it in tabs } ?: tabs.first()
@@ -2042,15 +2042,6 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                                 if (isTv && ep == focused) Modifier.focusRequester(first) else Modifier,
                             ) { vm.playEpisode(ep.index); vm.intent(UiIntent.PickedFromList) }
                         }
-                    }
-                }
-            }
-            activeTab == null && s.source == Mode.TIKTOK && vm.playback.cues != null -> {
-                Text("双语文案", style = MaterialTheme.typography.titleMedium, color = TvColors.text, modifier = Modifier.padding(bottom = 10.dp))
-                val cues = vm.playback.cues?.all.orEmpty()
-                LazyColumn(listModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(cues) { i, cue ->
-                        PillButton(cue.lines.joinToString("\n"), { vm.playback.seekBy(((cue.startMs - vm.playback.positionMs()) / 1000).toInt()) }, if (isTv && i == 0) Modifier.focusRequester(first) else Modifier)
                     }
                 }
             }

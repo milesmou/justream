@@ -13,7 +13,6 @@ import (
 
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/video"
 )
 
 // splitSource is the timeline of a split stream's audio.ts: a VOD HLS
@@ -462,7 +461,6 @@ func openDASHSplit(original, base string, release func(), opts StreamOptions, p 
 	l.split = &splitAudio{split: p, dec: dec, p: newAudioPlayer(dec), native: original}
 	l.split.p.SetPreservesPitch(true)
 	l.split.attachEnd(l)
-	video.OnUnseen(vp, func() { l.onVideoUnseen(vp) })
 	vp.SetVolume(l.volumeLocked()) // l is not shared yet
 	return l
 }

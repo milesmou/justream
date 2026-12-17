@@ -27,9 +27,7 @@ class WebLoginTest {
         assertTrue(WebLoginSite.XIMALAYA.allowsNavigation("https://www.ximalaya.com/my/subscribed"))
         assertFalse(WebLoginSite.DOUYIN.allowsNavigation("https://www.tiktok.com/login"))
         assertFalse(WebLoginSite.DOUYIN.allowsNavigation("https://www.douyin.com.example.test/"))
-        assertFalse(WebLoginSite.TIKTOK.allowsNavigation("https://faketiktok.com/"))
-        assertFalse(WebLoginSite.TIKTOK.allowsNavigation("https://example.test@www.tiktok.com/"))
-        assertFalse(WebLoginSite.TIKTOK.allowsNavigation("http://www.tiktok.com/"))
+        assertFalse(WebLoginSite.entries.any { it.domain == "tiktok.com" })
         assertFalse(WebLoginSite.FANQIE.allowsNavigation("https://fanqienovel.com.example.test/"))
         assertFalse(WebLoginSite.FANQIE.allowsNavigation("https://fakefanqienovel.com/"))
         assertFalse(WebLoginSite.FANQIE.allowsNavigation("http://fanqienovel.com/main/writer/login"))
@@ -44,14 +42,10 @@ class WebLoginTest {
     fun importRequiresThePlatformsSignedInCookie() {
         val guestCookies = "ttwid=guest; sessionid=; 1&_token=; broken; =empty"
         assertNull(WebLoginSite.DOUYIN.cookiesForImport(guestCookies))
-        assertNull(WebLoginSite.TIKTOK.cookiesForImport(guestCookies))
         assertNull(WebLoginSite.FANQIE.cookiesForImport(guestCookies))
         assertNull(WebLoginSite.XIMALAYA.cookiesForImport(guestCookies))
         assertNull(WebLoginSite.DOUYIN.cookiesForImport("sid_tt=session"))
         assertNotNull(WebLoginSite.DOUYIN.cookiesForImport("sessionid=session"))
-        for (name in listOf("sessionid", "sessionid_ss", "sid_tt")) {
-            assertNotNull(WebLoginSite.TIKTOK.cookiesForImport("$name=session"))
-        }
         for (name in listOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "sid_ucp_v1", "ssid_ucp_v1", "tt_sessionid", "uid_tt", "uid_tt_ss")) {
             assertNotNull(WebLoginSite.FANQIE.cookiesForImport("$name=session"))
         }
@@ -67,7 +61,6 @@ class WebLoginTest {
             val client = CoreClient(CoreEndpoint(apiBaseUrl = server.url("/").toString(), token = "core-token"))
             for ((site, session) in listOf(
                 WebLoginSite.DOUYIN to "sessionid",
-                WebLoginSite.TIKTOK to "sessionid_ss",
                 WebLoginSite.FANQIE to "sid_tt",
                 WebLoginSite.XIMALAYA to "1&_token",
             )) {

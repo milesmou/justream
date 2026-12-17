@@ -111,7 +111,7 @@ const maxMultiLiveSessions = 4
 
 // Start starts a core over dataDir and cacheDir. It points the process's
 // config, cache and temp directories there, as the packages find their
-// files through os.UserConfigDir (Douyin's and TikTok's cookies). iOS is
+// files through os.UserConfigDir (Douyin's cookies). iOS is
 // the exception: see checkIOSDataDir.
 func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	if dataDir == "" || cacheDir == "" {
@@ -601,7 +601,7 @@ func (e *env) loadedPeerMode(m Mode) adapter {
 }
 
 // addSession keeps s and releases the sessions it pushes out. When s is a live
-// session, older live sessions are released immediately so background FLV/TS/SABR
+// session, older live sessions are released immediately so background FLV/TS
 // live pullers never stack up across channel switches (#468). A keepLive live
 // session joins a live grid instead: the older live sessions stay, up to
 // maxMultiLiveSessions with s, and do not count against keepSessions.
@@ -653,7 +653,7 @@ func (c *Core) addSession(s *PlayScope, keepLive bool) {
 // Application Support directory. iOS keeps the process's HOME, the app
 // container that Foundation, WKWebView and UserDefaults read, so
 // os.UserConfigDir() is $HOME/Library/Application Support whatever the core
-// sets. dy and tiktok keep their cookies under it, and Start puts the profile
+// sets. dy keeps its cookies under it, and Start puts the profile
 // (Douyin/) and plugins beside them; with dataDir the same directory,
 // hub.json, tv-settings.json and crash.log join them, and the core's files
 // live in Application Support and cacheDir alone.

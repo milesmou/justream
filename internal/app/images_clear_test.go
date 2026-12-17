@@ -11,7 +11,6 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/hg"
-	"douyin/internal/tiktok"
 )
 
 func testPNGBytes(t *testing.T, w, h int) []byte {
@@ -143,22 +142,18 @@ func TestClearInactiveModeImagesOnSwitchMode(t *testing.T) {
 
 	// Verify all other mode suspend helpers clear their image caches too.
 	a.hg = &hgApp{img: newImages(nil, a.post)}
-	a.yt = &ytApp{img: newImages(nil, a.post)}
 	a.rr = &rrApp{img: newImages(nil, a.post)}
 	a.tv = &tvApp{img: newImages(nil, a.post)}
 	seedLoadedImage(t, a.hg.img, "https://hg.test/c.png", 8, 8)
-	seedLoadedImage(t, a.yt.img, "https://yt.test/c.png", 8, 8)
 	seedLoadedImage(t, a.rr.img, "https://rr.test/c.png", 8, 8)
 	seedLoadedImage(t, a.tv.img, "https://tv.test/c.png", 8, 8)
 
 	a.hgSuspend()
-	a.ytSuspend()
 	a.rrSuspend()
 	a.tvSuspend()
 
 	for name, im := range map[string]*images{
 		"hg": a.hg.img,
-		"yt": a.yt.img,
 		"rr": a.rr.img,
 		"tv": a.tv.img,
 	} {
@@ -240,42 +235,6 @@ func TestOrbitPageReturnAfterModeSwitchDoesNotPrefetchCovers(t *testing.T) {
 	a.onOrbitSourceLoaded(p, 1)
 	if len(a.img.m) != 0 {
 		t.Fatalf("late orbit load re-populated inactive a.img: len=%d", len(a.img.m))
-	}
-}
-
-func TestDouyinOrbitPaginationAfterSwitchToTikTok(t *testing.T) {
-	t.Parallel()
-	returned := dy.Video{ID: "new", Cover: "https://dy.test/new.png"}
-	release := make(chan struct{})
-	p := stub("精选", 2*orbitRing-1)
-	p.done = false
-	p.next = func() ([]dy.Video, error) {
-		<-release
-		return []dy.Video{returned}, nil
-	}
-	a := withRoots(&app{
-		pages:      []*page{stub("推荐", 1)},
-		orbitPicks: p,
-		posted:     make(chan func(), 16),
-		tt:         &tiktok.Client{},
-		ttFeed:     stub("For You", 0),
-	})
-	a.orbit.source = orbitPicks
-	a.img = newImages(func(string) ([]byte, error) { return nil, errors.New("unexpected cover fetch") }, a.post)
-
-	a.cycleOrbit()
-	if !p.fetching {
-		t.Fatal("换一批 did not start pagination")
-	}
-	a.applyMode(modeTikTok)
-	close(release)
-	(<-a.posted)()
-
-	if a.mode != modeTikTok || len(p.list) != 2*orbitRing || p.list[2*orbitRing-1].v.ID != returned.ID {
-		t.Fatalf("mode=%v, Douyin orbit list=%d items, want TikTok with the returned Douyin page retained", a.mode, len(p.list))
-	}
-	if len(a.img.m) != 0 {
-		t.Fatalf("late Douyin pagination started %d cover loads in TikTok", len(a.img.m))
 	}
 }
 

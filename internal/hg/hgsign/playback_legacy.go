@@ -13,7 +13,7 @@ import (
 )
 
 // Clean-room Argus 551 (Simon-64/128 + AES-128-CBC) and Ladon (34-round ARX)
-// implementation ported from github.com/margbug01/openhongguo
+// implementation ported from github.com/beilunyang/openhongguo
 // internal/protocol/sign/playback.go (Apache-2.0).
 
 const playbackLicenseID = "1611921764"

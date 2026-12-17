@@ -11,13 +11,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Mode picker groups all 11 modes into Scheme B's 6 cards with remembered sub-modes and symmetrical rows. */
+/** Mode picker groups all 9 modes into Scheme B's 6 cards with remembered sub-modes and symmetrical rows. */
 class ModePickerTest {
     @Test
     fun schemeBSixGroupsCoverAllElevenModesWithoutDuplicatesOrOmissions() {
         val groups = ModeGroup.entries
         assertEquals(6, groups.size)
-        assertEquals(11, Mode.entries.size)
+        assertEquals(9, Mode.entries.size)
         assertEquals(
             listOf(
                 ModeGroup.SHORT_VIDEO,
@@ -41,10 +41,8 @@ class ModePickerTest {
         }
 
         assertEquals(listOf(Mode.RENREN, Mode.DONGPIAN, Mode.TVBOX), ModeGroup.VOD_DRAMA.modes)
-        assertEquals(Mode.TIKTOK, ModeGroup.SHORT_VIDEO.siblingOf(Mode.DOUYIN))
-        assertEquals(Mode.DOUYIN, ModeGroup.SHORT_VIDEO.siblingOf(Mode.TIKTOK))
-        assertEquals(Mode.YOUTUBE, ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.BILI))
-        assertEquals(Mode.BILI, ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.YOUTUBE))
+        assertNull(ModeGroup.SHORT_VIDEO.siblingOf(Mode.DOUYIN))
+        assertNull(ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.BILI))
         assertEquals(Mode.DONGPIAN, ModeGroup.VOD_DRAMA.siblingOf(Mode.RENREN))
         assertEquals(Mode.RENREN, ModeGroup.VOD_DRAMA.siblingOf(Mode.TVBOX))
         assertEquals(Mode.TVBOX, ModeGroup.VOD_DRAMA.siblingOf(Mode.DONGPIAN))
@@ -130,32 +128,27 @@ class ModePickerTest {
 
         // Active mode always wins for its own group even before remember() is called.
         assertEquals(Mode.TVBOX, fresh.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.TVBOX))
-        assertEquals(Mode.TIKTOK, fresh.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.TIKTOK))
 
         // Choosing sibling modes updates memory and persists across switching to another group.
         val updated = fresh
-            .remember(Mode.TIKTOK)
-            .remember(Mode.YOUTUBE)
             .remember(Mode.DONGPIAN)
             .remember(Mode.XIMALAYA)
             .remember(Mode.HONGGUO)
 
-        assertEquals(Mode.TIKTOK, updated.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.HONGGUO))
-        assertEquals(Mode.YOUTUBE, updated.primaryMode(ModeGroup.VIDEO_COMMUNITY, currentMode = Mode.HONGGUO))
         assertEquals(Mode.DONGPIAN, updated.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO))
         assertEquals(Mode.XIMALAYA, updated.primaryMode(ModeGroup.READ_LISTEN, currentMode = Mode.HONGGUO))
 
         // Flipping back to the first sibling overwrites the remembered sub-mode for that group only.
-        val flippedBack = updated.remember(Mode.DOUYIN)
-        assertEquals(Mode.DOUYIN, flippedBack.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.LIVE))
-        assertEquals(Mode.YOUTUBE, flippedBack.primaryMode(ModeGroup.VIDEO_COMMUNITY, currentMode = Mode.LIVE))
+        val flippedBack = updated.remember(Mode.RENREN)
+        assertEquals(Mode.RENREN, flippedBack.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.LIVE))
+        assertEquals(Mode.XIMALAYA, flippedBack.primaryMode(ModeGroup.READ_LISTEN, currentMode = Mode.LIVE))
 
         // Encode/decode round-trip preserves remembered modes and ignores invalid entries.
         val restored = ModeGroupMemory.decode(updated.encode())
         assertEquals(updated, restored)
 
         val sanitized = ModeGroupMemory.decode("SHORT_VIDEO=tiktok,BAD_GROUP=bili,VOD_DRAMA=douyin,READ_LISTEN=ximalaya,malformed")
-        assertEquals(Mode.TIKTOK, sanitized.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.HONGGUO))
+        assertEquals(Mode.DOUYIN, sanitized.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.HONGGUO))
         assertEquals(Mode.RENREN, sanitized.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO))
         assertEquals(Mode.XIMALAYA, sanitized.primaryMode(ModeGroup.READ_LISTEN, currentMode = Mode.HONGGUO))
     }
@@ -168,15 +161,13 @@ class ModePickerTest {
         val visibleGroups = ModeGroup.visibleGroups(hidden)
         assertEquals(
             listOf(
-                ModeGroup.SHORT_VIDEO,
                 ModeGroup.HONGGUO,
                 ModeGroup.VIDEO_COMMUNITY,
                 ModeGroup.VOD_DRAMA,
             ),
             visibleGroups,
         )
-        assertEquals(listOf(Mode.TIKTOK), ModeGroup.SHORT_VIDEO.visibleModes(hidden))
-        assertNull(ModeGroup.SHORT_VIDEO.siblingOf(Mode.TIKTOK, hidden))
+        assertTrue(ModeGroup.SHORT_VIDEO.visibleModes(hidden).isEmpty())
 
         // 3-mode VOD_DRAMA with TVBOX hidden cycles cleanly between RENREN and DONGPIAN.
         assertEquals(listOf(Mode.RENREN, Mode.DONGPIAN), ModeGroup.VOD_DRAMA.visibleModes(hidden))
@@ -184,14 +175,12 @@ class ModePickerTest {
         assertEquals(Mode.RENREN, ModeGroup.VOD_DRAMA.siblingOf(Mode.DONGPIAN, hidden))
         assertEquals(listOf(Mode.DONGPIAN), ModeGroup.VOD_DRAMA.siblingsOf(Mode.RENREN, hidden))
 
-        // Unaffected multi-mode groups keep sibling switching.
-        assertEquals(listOf(Mode.BILI, Mode.YOUTUBE), ModeGroup.VIDEO_COMMUNITY.visibleModes(hidden))
-        assertEquals(Mode.YOUTUBE, ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.BILI, hidden))
+        assertEquals(listOf(Mode.BILI), ModeGroup.VIDEO_COMMUNITY.visibleModes(hidden))
+        assertNull(ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.BILI, hidden))
 
         // Remembered hidden sub-mode falls back to the remaining visible sub-mode.
-        val mem = ModeGroupMemory().remember(Mode.DOUYIN).remember(Mode.YOUTUBE)
-        assertEquals(Mode.TIKTOK, mem.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.HONGGUO, hidden = hidden))
-        assertEquals(Mode.YOUTUBE, mem.primaryMode(ModeGroup.VIDEO_COMMUNITY, currentMode = Mode.HONGGUO, hidden = hidden))
+        val mem = ModeGroupMemory().remember(Mode.TVBOX)
+        assertEquals(Mode.RENREN, mem.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO, hidden = hidden))
     }
 
     @Test

@@ -1,6 +1,6 @@
 package app
 
-// enTextDouyin: Douyin and TikTok UI, comments, accounts, live rooms, and API messages.
+// enTextDouyin: Douyin UI, comments, accounts, live rooms, and API messages.
 var enTextDouyin = map[string]string{
 	// hub_ui.go
 	"缺少有效的直播间编号":    "Missing or invalid live room ID",
@@ -153,10 +153,9 @@ var enTextDouyin = map[string]string{
 	"图片尺寸超出限制（%d×%d）":   "Image is too large (%d×%d)",
 	"评论最多 %d 字":         "Comments can be up to %d characters",
 	"当前无法上传图片":          "Can't upload images right now",
-	"TikTok 需要完成验证，验证后请再点发送": "TikTok needs verification. When done, click Send again",
-	"验证已完成，请再点发送":            "Verification done. Click Send again",
-	"需要完成验证，验证后请再点发送":        "Verification needed. When done, click Send again",
-	"需要完成身份验证，验证后请再点发送":      "Verify your identity, then click Send again",
+	"验证已完成，请再点发送":       "Verification done. Click Send again",
+	"需要完成验证，验证后请再点发送":   "Verification needed. When done, click Send again",
+	"需要完成身份验证，验证后请再点发送": "Verify your identity, then click Send again",
 	"评论已发送": "Comment sent",
 	// comment_links.go
 	"打不开这个视频：%s": "Couldn't open this video: %s",
@@ -257,35 +256,23 @@ var enTextDouyin = map[string]string{
 	"发送直播评论":            "Send live comment",
 	"最多 %d 个字，已输入 %d 个": "Up to %d characters, %d typed",
 	// live_room_web.go
-	"直播消息暂不可用": "Live chat unavailable",
-	// tt_web.go
-	"TikTok 登录":                     "TikTok sign-in",
-	"TikTok 登录页打不开：%s":              "Couldn't open the TikTok sign-in page: %s",
-	"请在 TikTok 登录页完成登录":             "Finish signing in on the TikTok page",
-	"TikTok 已登录":                    "Signed in to TikTok",
-	"TikTok 客户端未就绪":                 "TikTok client isn't ready",
-	"写入 Cookie 失败：%s":               "Couldn't write cookies: %s",
-	"已导入 %d 条 TikTok Cookie，正在加载账号": "Imported %d TikTok cookies, loading account",
-	"TikTok 验证页打不开：%s":              "Couldn't open the TikTok verification page: %s",
-	"完成 TikTok 验证（通过后自动继续）":         "Complete TikTok verification (continues automatically once passed)",
-	"请在页面中完成 TikTok 验证（按 Esc 可关闭）":  "Complete TikTok verification on the page (press Esc to close)",
-	"TikTok 验证已通过":                  "TikTok verification passed",
+	"直播消息暂不可用":        "Live chat unavailable",
+	"写入 Cookie 失败：%s": "Couldn't write cookies: %s",
 	// dy_download.go
-	"已在下载列表中":                    "Already in Downloads",
-	"直播不能下载":                     "Live streams can't be downloaded",
-	"视频还没加载好":                    "The video hasn't loaded yet",
-	"TikTok 还没打开，切到 TikTok 后再重试": "TikTok isn't open yet. Switch to TikTok, then retry",
-	"抖音还没准备好":                    "Douyin isn't ready yet",
-	"这个图文已经没有图片了":                "This photo post has no pictures anymore",
-	"已存 %d/%d 张":                 "Saved %d of %d images",
-	"已取消下载":                      "Download canceled",
-	"已中断":                        "Interrupted",
-	"在访达中显示":                     "Show in Finder",
-	"在资源管理器中显示":                  "Show in Explorer",
-	"清除记录":                       "Clear history",
-	"下载当前视频/图文到「下载」":             "Download the current video or photo post to Downloads",
-	"连续 %d 个下载失败，批量下载已暂停":        "%d downloads in a row failed. Batch download paused",
-	"批量下载已暂停：%s":                 "Batch download paused: %s",
+	"已在下载列表中":             "Already in Downloads",
+	"直播不能下载":              "Live streams can't be downloaded",
+	"视频还没加载好":             "The video hasn't loaded yet",
+	"抖音还没准备好":             "Douyin isn't ready yet",
+	"这个图文已经没有图片了":         "This photo post has no pictures anymore",
+	"已存 %d/%d 张":          "Saved %d of %d images",
+	"已取消下载":               "Download canceled",
+	"已中断":                 "Interrupted",
+	"在访达中显示":              "Show in Finder",
+	"在资源管理器中显示":           "Show in Explorer",
+	"清除记录":                "Clear history",
+	"下载当前视频/图文到「下载」":      "Download the current video or photo post to Downloads",
+	"连续 %d 个下载失败，批量下载已暂停": "%d downloads in a row failed. Batch download paused",
+	"批量下载已暂停：%s":          "Batch download paused: %s",
 	"「%s」已全部加入：新下载 %d 个，跳过 %d 个已下载的":  "All of %s queued: %d new, %d already downloaded skipped",
 	"正在批量下载「%s」：已加入 %d 个，跳过 %d 个已下载的": "Downloading all of %s: %d queued, %d already downloaded skipped",
 	"等待中":    "Waiting",
@@ -390,24 +377,15 @@ var enTextDouyin = map[string]string{
 	// ../dy/write.go
 	"抖音没接受（HTTP %d）：%.200s": "Douyin didn't accept it (HTTP %d): %.200s",
 	"没分享出去：%.200s":          "Couldn't share: %.200s",
-	// ../tiktok/client.go
-	"TikTok 返回网页而非数据（%s%s），请确认海外代理可用或在设置中登录 TikTok": "TikTok returned a web page instead of data (%s%s). Make sure your overseas proxy works, or sign in to TikTok in Settings",
-	"TikTok 返回网页而非数据（%s），请确认海外代理可用或在设置中登录 TikTok":   "TikTok returned a web page instead of data (%s). Make sure your overseas proxy works, or sign in to TikTok in Settings",
-	"TikTok 接口返回空列表（%s，items=%d）：%s":                "TikTok API returned an empty list (%s, items=%d): %s",
-	// ../tiktok/cookies.go
-	"JSON Cookie 格式无效：%w": "Invalid JSON cookie format: %w",
-	// ../tiktok/live.go
-	"%s 正在直播": "%s is live",
-	"直播页没有打开（停在 %s），稍后再试": "The live page didn't open (stuck at %s). Try again later",
-	"回复看不懂：%w":            "Couldn't understand the reply: %w",
-	// ../tiktok/translate.go
-	"翻译服务返回 HTTP %d (%s)": "Translation service returned HTTP %d (%s)",
-	"翻译服务返回 HTTP %d":      "Translation service returned HTTP %d",
-	"TikTok 未返回该视频的文案译文":  "TikTok didn't return a translation of this video's caption",
-	// ../tiktok/vtt.go
-	"中文 (繁體)": "Chinese (Traditional)",
-	"中文 (简体)": "Chinese (Simplified)",
-	"日本語":     "Japanese",
+	"JSON Cookie 格式无效：%w":   "Invalid JSON cookie format: %w",
+	"%s 正在直播":               "%s is live",
+	"直播页没有打开（停在 %s），稍后再试":   "The live page didn't open (stuck at %s). Try again later",
+	"回复看不懂：%w":              "Couldn't understand the reply: %w",
+	"翻译服务返回 HTTP %d (%s)":   "Translation service returned HTTP %d (%s)",
+	"翻译服务返回 HTTP %d":        "Translation service returned HTTP %d",
+	"中文 (繁體)":               "Chinese (Traditional)",
+	"中文 (简体)":               "Chinese (Simplified)",
+	"日本語":                   "Japanese",
 	// ../app/comment_compose.go
 	"图片内容为空": "The image is empty",
 	"不支持的图片格式，请选择 JPG、PNG、WebP 或 GIF": "Unsupported image format. Choose a JPG, PNG, WebP or GIF",
@@ -415,10 +393,8 @@ var enTextDouyin = map[string]string{
 	"图片超过 10MB，压缩后仍超出抖音限制": "The image is over 10MB and still exceeds Douyin's limit after compression",
 	// ../app/live_room_web.go
 	"直播间暂时无法载入，请稍后再试": "The live room can't load right now. Try again later",
-	// ../app/tt_web.go
 	"窗口已关闭":  "The window is closed",
 	"窗口还没打开": "The window isn't open yet",
-	"TikTok 页面载入超时，请检查网络代理设置": "TikTok page timed out. Check your network proxy settings",
 	// ../dy/client.go
 	"抖音要求先完成验证":        "Douyin requires verification first",
 	"抖音没给回复，可能要重新扫码登录": "Douyin didn't respond. You may need to scan to sign in again",
@@ -449,26 +425,14 @@ var enTextDouyin = map[string]string{
 	"钻石余额不足":               "Not enough diamonds",
 	"礼物列表暂时无法读取":           "Couldn't load the gift list right now",
 	// ../dy/write.go
-	"要先扫码登录抖音":           "Scan to sign in to Douyin first",
-	"抖音说没登录，请重新扫码登录":     "Douyin says you're not signed in. Scan to sign in again",
-	"抖音要求先完成身份验证（短信或扫码）": "Douyin requires identity verification first (SMS or QR code)",
-	"抖音页面里没有签名素材，可能没登录":  "The Douyin page has no signing data. You may not be signed in",
-	"缺少作者 UID":           "Missing creator UID",
-	"抖音未返回有效的关注状态":       "Douyin didn't return a valid follow status",
-	"抖音未更新关注状态":          "Douyin didn't update the follow status",
-	"演练没拦住发送":            "The dry run didn't block sending",
-	// ../tiktok/client.go
-	"TikTok 需要先登录账号": "Sign in to TikTok first",
-	"当前代理节点位于香港（TikTok 已停止香港服务），请切换至日本、新加坡、台湾或美国等海外节点后重试": "Your proxy node is in Hong Kong (TikTok no longer serves Hong Kong). Switch to a node in Japan, Singapore, Taiwan, the US or elsewhere and try again",
-	"TikTok 网页版已经没有这个接口了（url doesn't match）":              "TikTok web no longer has this API (url doesn't match)",
-	"TikTok 没有接受这次操作，可能把这台设备当成了机器人（request ghosted）":      "TikTok didn't accept this action and may think this device is a bot (request ghosted)",
-	"TikTok 没有关注上（follow_status 0）":                       "TikTok didn't follow (follow_status 0)",
-	// ../tiktok/cookies.go
+	"要先扫码登录抖音":                      "Scan to sign in to Douyin first",
+	"抖音说没登录，请重新扫码登录":                "Douyin says you're not signed in. Scan to sign in again",
+	"抖音要求先完成身份验证（短信或扫码）":            "Douyin requires identity verification first (SMS or QR code)",
+	"抖音页面里没有签名素材，可能没登录":             "The Douyin page has no signing data. You may not be signed in",
+	"缺少作者 UID":                      "Missing creator UID",
+	"抖音未返回有效的关注状态":                  "Douyin didn't return a valid follow status",
+	"抖音未更新关注状态":                     "Douyin didn't update the follow status",
+	"演练没拦住发送":                       "The dry run didn't block sending",
 	"请先粘贴 Cookie 或 Copy as cURL 内容": "Paste a Cookie or Copy as cURL content first",
-	"未在 cURL 命令中找到 cookie（请右键已登录的 tiktok.com 请求选择「以 cURL (bash) 复制」）": "No cookie found in the cURL command (right-click a signed-in tiktok.com request and choose \"Copy as cURL (bash)\")",
-	"未解析到有效的 Cookie": "No valid Cookie found",
-	"未检测到 TikTok 登录凭据（缺少 sessionid / sessionid_ss / sid_tt，请确认已在浏览器登录并复制含 HttpOnly 的 Cookie 或使用「以 cURL 复制」）": "No TikTok sign-in credentials found (missing sessionid / sessionid_ss / sid_tt). Make sure you're signed in in your browser and copy the Cookie including HttpOnly ones, or use \"Copy as cURL\"",
-	// ../tiktok/live.go
-	"TikTok 网页还没准备好": "The TikTok page isn't ready yet",
-	"TikTok 直播列表没拿到": "Couldn't get the TikTok live list",
+	"未解析到有效的 Cookie":                "No valid Cookie found",
 }

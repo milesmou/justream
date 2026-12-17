@@ -23,7 +23,9 @@ import (
 )
 
 const (
-	DefaultPlaybackConfigURL       = "https://dl.imclawd.tech/mydouyin/hg-playback.json"
+	// DefaultPlaybackConfigURL is disabled so playback uses the built-in and
+	// locally cached configuration unless an operator explicitly configures a URL.
+	DefaultPlaybackConfigURL       = ""
 	DefaultPlaybackConfigPublicKey = "B7L0fiMl3NgA3GUVbRP8BQpLcQ2dQRgQYgwPjEd2164="
 
 	playbackConfigFile          = "hg-playback-config.json"

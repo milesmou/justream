@@ -79,12 +79,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 
 /** The 简介 tab's layout per site, as iOS `LongPlayerViewController.rebuildInfoTab` picks it. */
-internal enum class OverviewKind { BILI, YOUTUBE, CINEMA, LIVE, GENERIC }
+internal enum class OverviewKind { BILI, CINEMA, LIVE, GENERIC }
 
 internal fun overviewKindFor(s: PlaySession): OverviewKind = when {
     s.isLive -> OverviewKind.LIVE
     s.source == Mode.BILI -> OverviewKind.BILI
-    s.source == Mode.YOUTUBE -> OverviewKind.YOUTUBE
     s.source == Mode.RENREN || s.source == Mode.DONGPIAN || s.source == Mode.TVBOX -> OverviewKind.CINEMA
     else -> OverviewKind.GENERIC
 }
@@ -175,13 +174,12 @@ internal fun PhoneLongOverviewTab(
                 if (session.skipIntroSec > 0 || session.skipOutroSec > 0) item("skip") { SkipRow(vm, session) }
             }
             else -> {
-                item("creator") { CreatorRow(vm, session, info, youtube = kind == OverviewKind.YOUTUBE) }
+                item("creator") { CreatorRow(vm, session, info) }
                 item("title") { TitleBlock(vm, session, detail, info) }
                 item("actions") {
                     ActionBar(
                         when (kind) {
                             OverviewKind.BILI -> biliActions(vm, session, info, host)
-                            OverviewKind.YOUTUBE -> youtubeActions(vm, session, host)
                             else -> genericActions(vm, session, host)
                         },
                     )
@@ -214,7 +212,7 @@ internal fun PhoneLongOverviewTab(
 // ---------------------------------------------------------------- headers
 
 @Composable
-private fun CreatorRow(vm: AppViewModel, s: PlaySession, info: MediaCard?, youtube: Boolean) {
+private fun CreatorRow(vm: AppViewModel, s: PlaySession, info: MediaCard?) {
     val tokens = MyDouyinColors.current
     val name = s.author.ifBlank { info?.author.orEmpty() }
     if (name.isBlank()) return
@@ -241,10 +239,7 @@ private fun CreatorRow(vm: AppViewModel, s: PlaySession, info: MediaCard?, youtu
         }
         if (s.actions.canFollow) {
             val followed = s.actions.followed
-            val label = when {
-                youtube -> if (followed) "已订阅" else "订阅"
-                else -> if (followed) "已关注" else "+ 关注"
-            }
+            val label = if (followed) "已关注" else "+ 关注"
             if (followed) PhoneSecondaryButton(label, { vm.interact(InteractAction.FOLLOW) }, height = 32.dp)
             else PhonePrimaryButton(label, { vm.interact(InteractAction.FOLLOW) }, height = 32.dp)
         }
@@ -384,18 +379,6 @@ private fun biliActions(vm: AppViewModel, s: PlaySession, info: MediaCard?, host
         OverviewAction("三连", PhoneIcons.ShieldCheck, a.liked && a.coined && a.collected) { vm.interact(InteractAction.TRIPLE) },
         OverviewAction(actionCaption(a.shareCount.takeIf { it > 0 } ?: info.extraCount("shareCount"), "分享"), PhoneIcons.Share, onClick = host.share),
     )
-}
-
-private fun youtubeActions(vm: AppViewModel, s: PlaySession, host: OverviewHost): List<OverviewAction> = buildList {
-    val a = s.actions
-    add(OverviewAction(actionCaption(a.likeCount, "点赞"), if (a.liked) PhoneIcons.HeartFilled else PhoneIcons.Heart, a.liked) { vm.interact(InteractAction.LIKE) })
-    add(OverviewAction(if (a.collected) "已收藏" else "收藏", if (a.collected) PhoneIcons.StarFilled else PhoneIcons.Star, a.collected) { vm.interact(InteractAction.COLLECT) })
-    add(OverviewAction(s.qualities.firstOrNull { it.active }?.label ?: "画质", PhoneIcons.Sliders) { host.openPicker(LongPickerTab.QUALITY) })
-    val bilingual = vm.settings.subtitlesBilingual
-    add(OverviewAction(if (bilingual) "双语字幕" else "单语字幕", PhoneIcons.Subtitles, bilingual && s.subtitles.isNotEmpty()) {
-        if (s.subtitles.isEmpty()) host.openSubtitles() else vm.updateSettings { it.copy(subtitlesBilingual = !it.subtitlesBilingual) }
-    })
-    add(OverviewAction("分享", PhoneIcons.Share, onClick = host.share))
 }
 
 private fun cinemaActions(vm: AppViewModel, s: PlaySession, host: OverviewHost): List<OverviewAction> = buildList {

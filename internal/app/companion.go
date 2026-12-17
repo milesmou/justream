@@ -18,8 +18,6 @@ import (
 	"douyin/internal/companion"
 	"douyin/internal/dy"
 	"douyin/internal/fq"
-	"douyin/internal/hub"
-	"douyin/internal/tiktok"
 	"douyin/internal/tvbox"
 )
 
@@ -261,7 +259,6 @@ var companionFiles = map[string][]string{
 const (
 	companionTVBoxStatePath    = "Douyin/tvbox/tvbox-state.json"
 	companionFanqieSessionPath = "Douyin/fanqie/fanqie-session.json"
-	companionTikTokCookiesPath = "TikTok/cookies.json"
 )
 
 // companionFanqieSessionFn reads the desktop's persisted Fanqie web session
@@ -339,11 +336,6 @@ func companionExportWithPlugins(_ context.Context, parts []string, extraPluginID
 			if raw := douyinLoginsExport(root); raw != nil {
 				out.Files = append(out.Files, companion.File{Path: "Douyin/" + dy.LoginsFile, Data: raw})
 			}
-			if raw, err := tiktok.ExportPersistedCookiesJSON(); err == nil && len(raw) > 0 {
-				out.Files = append(out.Files, companion.File{Path: companionTikTokCookiesPath, Data: raw})
-			} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-				log.Printf("companion: export tiktok cookies: %v", err)
-			}
 		}
 	}
 	return out, nil
@@ -403,33 +395,6 @@ func (a *app) companionEngine(ctx context.Context) (string, error) {
 		return "", errors.New("电脑上的安卓源引擎没有运行")
 	}
 	return st.BaseURL, nil
-}
-
-// tvSendToLivingRoom sends what MyTV plays to the TV, at the point it is at, as
-// the player records it on the hub's timeline.
-func (a *app) tvSendToLivingRoom(tp *tvPlayer, send func(companion.Handoff) int) {
-	if send == nil {
-		a.toast = "先在设置里打开「客厅伴侣服务」"
-		return
-	}
-	pos := tp.currentPos()
-	it := hub.Item{
-		Source:    hub.TVBox,
-		ID:        tvHubEncodeID(tp.site.Key, tp.vod.ID),
-		Episode:   tp.epIdx + 1,
-		Title:     tp.title(),
-		Author:    tp.site.Name,
-		Cover:     tp.vod.CoverURL,
-		Duration:  tp.duration(),
-		Progress:  pos,
-		WatchedAt: time.Now(),
-	}
-	h := companion.Handoff{Item: it, PositionSec: int(pos.Seconds()), Episode: max(0, tp.epIdx)}
-	if send(h) == 0 {
-		a.toast = "没有在线的客厅电视"
-		return
-	}
-	a.toast = "已发送到客厅电视，从 " + fmtClock(pos) + " 继续"
 }
 
 func fmtClock(d time.Duration) string {

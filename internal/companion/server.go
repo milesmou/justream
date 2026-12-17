@@ -38,9 +38,7 @@ type Handlers struct {
 	Export func(ctx context.Context, parts []string) (Export, error)
 	// History is the desktop's watch log, which TV syncs merge into.
 	History *hub.Log
-	// YTPrepare runs the desktop's YouTube signer.
-	YTPrepare func(ctx context.Context, req YTPrepareRequest) (YTPrepareResult, error)
-	// WebEval runs on the desktop's Douyin or TikTok page.
+	// WebEval runs on the desktop's Douyin page.
 	WebEval func(ctx context.Context, req WebEvalRequest) (WebEvalResult, error)
 	// EngineURL starts the desktop's TVBox T3 engine if needed and gives its
 	// base URL.
@@ -292,9 +290,6 @@ func (s *Server) capabilities() []string {
 	if s.h.History != nil {
 		caps = append(caps, CapHistory)
 	}
-	if s.h.YTPrepare != nil {
-		caps = append(caps, CapYTSign)
-	}
 	if s.h.WebEval != nil {
 		caps = append(caps, CapWebEval)
 	}
@@ -312,7 +307,6 @@ func (s *Server) routes() http.Handler {
 	}))
 	mux.HandleFunc("GET /companion/v1/export", s.authed(s.export))
 	mux.HandleFunc("POST /companion/v1/history/sync", s.authed(s.historySync))
-	mux.HandleFunc("POST /companion/v1/offload/yt/prepare-sabr", s.authed(s.ytPrepare))
 	mux.HandleFunc("POST /companion/v1/offload/web/eval", s.authed(s.webEval))
 	mux.HandleFunc("GET /companion/v1/events", s.events)
 	mux.HandleFunc("/companion/v1/tvbox/engine/{key}/{rest...}", s.engine)
@@ -484,17 +478,6 @@ func (s *Server) historySync(_ *http.Request, _ Device, body []byte) (any, error
 	return HistorySync{Items: s.h.History.Recent(0)}, nil
 }
 
-func (s *Server) ytPrepare(r *http.Request, _ Device, body []byte) (any, error) {
-	if s.h.YTPrepare == nil {
-		return nil, errors.New("电脑端不提供 YouTube 签名")
-	}
-	var req YTPrepareRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		return nil, err
-	}
-	return s.h.YTPrepare(r.Context(), req)
-}
-
 func (s *Server) webEval(r *http.Request, _ Device, body []byte) (any, error) {
 	if s.h.WebEval == nil {
 		return nil, errors.New("电脑端不提供网页签名")
@@ -503,7 +486,7 @@ func (s *Server) webEval(r *http.Request, _ Device, body []byte) (any, error) {
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
 	}
-	if req.Platform != "douyin" && req.Platform != "tiktok" {
+	if req.Platform != "douyin" {
 		return nil, fmt.Errorf("未知平台 %q", req.Platform)
 	}
 	return s.h.WebEval(r.Context(), req)

@@ -132,7 +132,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /** Modes with an `author:<id>` creator feed and a follow (iOS `creatorFeedSources`); a creator elsewhere searches their name. */
-internal val CreatorFeedModes: Set<Mode> = setOf(Mode.DOUYIN, Mode.BILI, Mode.YOUTUBE, Mode.TIKTOK)
+internal val CreatorFeedModes: Set<Mode> = setOf(Mode.DOUYIN, Mode.BILI)
 
 /** A cast member tapped on a detail page, or any creator outside [CreatorFeedModes], lists works by a name search. */
 internal fun creatorUsesNameSearch(ui: CreatorUi): Boolean =
@@ -220,7 +220,7 @@ private class CreatorPage(
 }
 
 /**
- * Creator profile matching iOS `CreatorProfileViewController`: Douyin and TikTok get the official
+ * Creator profile matching iOS `CreatorProfileViewController`: Douyin gets the official
  * layout (edge-to-edge banner, overlapping sheet, red follow, full-bleed 3:4 grid), other modes a
  * banner, stats card and rounded work cards. Both keep their nav bar above the scrolling grid.
  */
@@ -309,7 +309,7 @@ internal fun PhoneCreatorScreen(
             .fillMaxSize()
             .background(MyDouyinColors.current.canvas)
             .focusProperties { onEnter = { if (blocked) cancelFocusChange() } }
-        if (ui.source == Mode.DOUYIN || ui.source == Mode.TIKTOK) {
+        if (ui.source == Mode.DOUYIN) {
             DouyinCreatorProfile(vm, p, actions, rootModifier)
         } else {
             StandardCreatorProfile(vm, p, actions, rootModifier)
@@ -433,7 +433,7 @@ private fun CreatorNavBar(progress: Float, title: String, overBanner: Boolean, o
     }
 }
 
-// ------------------------------------------------------------------ Douyin / TikTok official layout
+// ------------------------------------------------------------------ Douyin official layout
 
 @Composable
 private fun DouyinCreatorProfile(vm: AppViewModel, p: CreatorPage, actions: CreatorActions, modifier: Modifier) {
@@ -719,7 +719,7 @@ private fun DouyinWorkTile(card: MediaCard, onClick: () -> Unit, onLongClick: ()
     }
 }
 
-// ------------------------------------------------------------------ Bilibili / YouTube / other modes
+// ------------------------------------------------------------------ Bilibili / other modes
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -727,7 +727,7 @@ private fun StandardCreatorProfile(vm: AppViewModel, p: CreatorPage, actions: Cr
     val grid = rememberLazyGridState()
     val density = LocalDensity.current.density
     val progress by remember(grid) { derivedStateOf { navProgressOf(grid, density, 40f, 60f) } }
-    val landscape = if (!p.nameSearch && (p.ui.source == Mode.BILI || p.ui.source == Mode.YOUTUBE)) true
+    val landscape = if (!p.nameSearch && p.ui.source == Mode.BILI) true
     else p.works.firstOrNull()?.aspect == Aspect.LANDSCAPE
     BoxWithConstraints(modifier) {
         val wide = maxWidth >= 680.dp
@@ -824,7 +824,7 @@ private fun StandardCreatorHeader(vm: AppViewModel, p: CreatorPage, actions: Cre
             if (!p.nameSearch) {
                 PhoneCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(MyDouyinRadius.card)) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CreatorStatColumn(p.info.followers ?: "—", if (p.ui.source == Mode.YOUTUBE) "订阅者" else "粉丝", Modifier.weight(1f))
+                        CreatorStatColumn(p.info.followers ?: "—", "粉丝", Modifier.weight(1f))
                         Box(Modifier.width(1.dp).height(26.dp).background(tokens.hairline))
                         CreatorStatColumn(p.info.likes ?: "—", "获赞", Modifier.weight(1f))
                         Box(Modifier.width(1.dp).height(26.dp).background(tokens.hairline))
@@ -840,7 +840,7 @@ private fun StandardCreatorHeader(vm: AppViewModel, p: CreatorPage, actions: Cre
             if (p.info.canFollow || p.liveCard != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (p.info.canFollow) {
-                        val verb = if (p.ui.source == Mode.YOUTUBE) "订阅" else "关注"
+                        val verb = "关注"
                         Row(
                             modifier = Modifier
                                 .height(40.dp)

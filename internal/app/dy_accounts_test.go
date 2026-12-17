@@ -72,15 +72,3 @@ func TestAccountChangeOpensOnTheDefaultHome(t *testing.T) {
 		}
 	}
 }
-
-// Back from TikTok with no Douyin state kept, 抖音 opens on its 默认首页 too.
-func TestDouyinBackFromTikTokOpensOnTheDefaultHome(t *testing.T) {
-	for _, launch := range launchPages {
-		a := &app{launchPage: launch.value, feed: stub("推荐", 1), picks: stub("精选", 1), home: stub("引力场", 0)}
-		a.pages = []*page{stub("TikTok", 1)}
-		a.swapVideoState(false)
-		if len(a.pages) != 1 || a.pages[0] != a.launchRoot() {
-			t.Fatalf("默认首页 %s: back from TikTok opens on %q", launch.label, a.pages[0].title)
-		}
-	}
-}

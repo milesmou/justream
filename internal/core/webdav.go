@@ -148,7 +148,7 @@ func (c *Core) webdavRestore(r *http.Request) (any, error) {
 // accountFiles are this device's logins, by their paths on the desktop.
 func (c *Core) accountFiles() []davsync.File {
 	root := filepath.Dir(c.env.profileDir)
-	rels := []string{"Douyin/fanqie/fanqie-session.json", "TikTok/cookies.json"}
+	rels := []string{"Douyin/fanqie/fanqie-session.json"}
 	if entries, err := os.ReadDir(c.env.profileDir); err == nil {
 		for _, e := range entries {
 			rels = append(rels, "Douyin/"+e.Name())

@@ -184,7 +184,6 @@ func TestAdminAPIContractAndUXWiring(t *testing.T) {
 		"安装 / 更新插件",
 		"测试可用性",
 		"卸载",
-		"下载安装引擎",
 		"启动引擎",
 		"停止引擎",
 		"扫码登录",

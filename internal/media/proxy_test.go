@@ -721,8 +721,8 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// A stream with its own Client (TikTok's, through TikTok's proxy) is fetched
-// through it alone; one without goes as before, never through it.
+// A stream with its own Client is fetched through it alone; one without goes
+// as before, never through it.
 func TestStreamProxyRouteClient(t *testing.T) {
 	t.Parallel()
 	payload := strings.Repeat("x", vodHeadCacheSize+4096) // past the head cache: the tail goes upstream

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -352,7 +353,7 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	srvA := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "书房电脑"}, companion.Handlers{
 		Export: func(context.Context, []string) (companion.Export, error) {
 			return companion.Export{Files: []companion.File{
-				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"http://127.0.0.1:7891","tiktokRegion":"US"}`)},
+				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"http://127.0.0.1:7891","danmakuBlock":["A"]}`)},
 				{Path: "Douyin/bilibili-session.json", Data: []byte(`{"SESSDATA":"sess-A"}`)},
 				{Path: "Douyin/tvbox/tvbox-state.json", Data: []byte(`{"activeSubId":"sub-a","subscriptions":[{"id":"sub-a","name":"源A","url":"https://a.example/sub.json"}]}`)},
 			}}, nil
@@ -366,8 +367,8 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	srvB := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "MyDouyin NAS"}, companion.Handlers{
 		Export: func(context.Context, []string) (companion.Export, error) {
 			return companion.Export{Files: []companion.File{
-				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"http://127.0.0.1:7892","tiktokRegion":"JP"}`)},
-				{Path: "Douyin/youtube-session.json", Data: []byte(`{"yt":"sess-B"}`)},
+				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"http://127.0.0.1:7892","danmakuBlock":["B"]}`)},
+				{Path: "Douyin/renren-session.json", Data: []byte(`{"token":"sess-B"}`)},
 				{Path: "Douyin/tvbox/tvbox-state.json", Data: []byte(`{"activeSubId":"sub-b","subscriptions":[{"id":"sub-b","name":"源B","url":"https://b.example/sub.json"}]}`)},
 			}}, nil
 		},
@@ -380,7 +381,7 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	srvC := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "无代理设备"}, companion.Handlers{
 		Export: func(context.Context, []string) (companion.Export, error) {
 			return companion.Export{Files: []companion.File{
-				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"","tiktokRegion":"SG"}`)},
+				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"","danmakuBlock":["C"]}`)},
 				{Path: "Douyin/tvbox/tvbox-state.json", Data: []byte(`{"activeSubId":"sub-c","subscriptions":[{"id":"sub-c","name":"源C","url":"https://c.example/sub.json"}]}`)},
 			}}, nil
 		},
@@ -410,7 +411,7 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	}
 	_ = readEvent(t, events, EvToast)
 
-	// 2. Pair and sync Companion C then Companion B (YouTube session).
+	// 2. Pair and sync Companion C then Companion B (renren session).
 	codeC, _ := srvC.NewCode()
 	var pairC struct {
 		PeerID string `json:"peerId"`
@@ -429,14 +430,14 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	}
 	_ = readEvent(t, events, EvToast)
 
-	if s := c.env.settings.Get(); s.TikTokRegion != "JP" {
+	if s := c.env.settings.Get(); !slices.Equal(s.DanmakuBlock, []string{"B"}) {
 		t.Fatalf("settings after B = %+v", s)
 	}
 	if _, err := os.Stat(filepath.Join(c.env.profileDir, "bilibili-session.json")); !os.IsNotExist(err) {
 		t.Fatalf("stale bilibili-session.json from A was not cleaned when syncing B: %v", err)
 	}
-	if got, err := os.ReadFile(filepath.Join(c.env.profileDir, "youtube-session.json")); err != nil || string(got) != `{"yt":"sess-B"}` {
-		t.Fatalf("youtube-session.json after B = %s, %v", got, err)
+	if got, err := os.ReadFile(filepath.Join(c.env.profileDir, "renren-session.json")); err != nil || string(got) != `{"token":"sess-B"}` {
+		t.Fatalf("renren-session.json after B = %s, %v", got, err)
 	}
 
 	// Verify GET /api/v1/companion/status returns all 3 saved peers with snapshot counts.
@@ -466,14 +467,14 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	}
 
 	// Companion A's cached settings, session, and TVBox subscription must be restored while A is offline.
-	if s := c.env.settings.Get(); s.TikTokRegion != "US" {
+	if s := c.env.settings.Get(); !slices.Equal(s.DanmakuBlock, []string{"A"}) {
 		t.Fatalf("settings after offline switch to A = %+v", s)
 	}
 	if got, err := os.ReadFile(filepath.Join(c.env.profileDir, "bilibili-session.json")); err != nil || string(got) != `{"SESSDATA":"sess-A"}` {
 		t.Fatalf("bilibili-session.json after offline switch to A = %s, %v", got, err)
 	}
-	if _, err := os.Stat(filepath.Join(c.env.profileDir, "youtube-session.json")); !os.IsNotExist(err) {
-		t.Fatalf("stale youtube-session.json from B remained after switching to A: %v", err)
+	if _, err := os.Stat(filepath.Join(c.env.profileDir, "renren-session.json")); !os.IsNotExist(err) {
+		t.Fatalf("stale renren-session.json from B remained after switching to A: %v", err)
 	}
 	aMode, err := c.mode(ModeTVBox)
 	if err != nil {
@@ -496,7 +497,7 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	if st := call(t, c, "POST", "/api/v1/companion/activate", map[string]any{"peerId": pairC.PeerID}, &actC); st != http.StatusOK {
 		t.Fatalf("activate C: %d", st)
 	}
-	if !actC.AppliedSnapshot || c.env.settings.Get().TikTokRegion != "SG" {
+	if !actC.AppliedSnapshot || !slices.Equal(c.env.settings.Get().DanmakuBlock, []string{"C"}) {
 		t.Fatalf("offline switch to no-proxy C failed: res=%+v settings=%+v", actC, c.env.settings.Get())
 	}
 
@@ -545,7 +546,6 @@ func TestCompanionSyncPreservesTTSConfigOnDisk(t *testing.T) {
 				{
 					Path: "Douyin/settings.json",
 					Data: []byte(`{
-						"tiktokRegion": "JP",
 						"tts": {"provider":"openai","apiUrl":"https://tts.nas.local/v1","apiKey":"sk-nas-tts","model":"tts-1","voice":"nova"},
 						"fqTTS": {"provider":"openai","openAIBaseURL":"https://tts.nas.local/v1","openAIModel":"tts-1","openAIVoice":"nova"}
 					}`),
@@ -561,7 +561,7 @@ func TestCompanionSyncPreservesTTSConfigOnDisk(t *testing.T) {
 	srvNoTTS := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "PC-NoTTS"}, companion.Handlers{
 		Export: func(context.Context, []string) (companion.Export, error) {
 			return companion.Export{Files: []companion.File{
-				{Path: "Douyin/settings.json", Data: []byte(`{"tiktokRegion":"US"}`)},
+				{Path: "Douyin/settings.json", Data: []byte(`{}`)},
 			}}, nil
 		},
 	})

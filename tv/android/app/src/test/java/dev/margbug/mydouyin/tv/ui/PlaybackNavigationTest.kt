@@ -12,21 +12,21 @@ import org.junit.Test
 class PlaybackNavigationTest {
     @Test
     fun startupUsesTheConfiguredDefaultOrTheFirstVisiblePlatformInListOrder() {
-        val available = listOf(ModeInfo(Mode.BILI), ModeInfo(Mode.TVBOX), ModeInfo(Mode.YOUTUBE, ready = false))
+        val retired = Mode.of("youtube")
+        val available = listOf(ModeInfo(Mode.BILI), ModeInfo(Mode.TVBOX))
 
         assertEquals(Mode.TVBOX, startupMode(Mode.TVBOX, available))
-        assertEquals(Mode.BILI, startupMode(Mode.YOUTUBE, available))
-        assertEquals(Mode.BILI, startupMode(Mode.TIKTOK, available))
-        assertEquals(Mode.HONGGUO, startupMode(Mode.TIKTOK, emptyList()))
+        assertEquals(Mode.BILI, startupMode(retired, available))
+        assertEquals(Mode.HONGGUO, startupMode(retired, emptyList()))
     }
 
     @Test
     fun longVideoQueueStepsInFeedOrderAndSkipsLiveCardsOnTheNextPage() {
-        val first = MediaCard(Mode.YOUTUBE, "first")
-        val second = MediaCard(Mode.YOUTUBE, "second")
-        val live = MediaCard(Mode.YOUTUBE, "live", isLive = true)
-        val third = MediaCard(Mode.YOUTUBE, "third")
-        val queue = PlaybackQueue(listOf(first, second), 1, "youtube/home").append(listOf(live, third))
+        val first = MediaCard(Mode.BILI, "first")
+        val second = MediaCard(Mode.BILI, "second")
+        val live = MediaCard(Mode.BILI, "live", isLive = true)
+        val third = MediaCard(Mode.BILI, "third")
+        val queue = PlaybackQueue(listOf(first, second), 1, "bili/home").append(listOf(live, third))
 
         assertEquals(first, queue.step(-1)?.current)
         val next = queue.step(1)

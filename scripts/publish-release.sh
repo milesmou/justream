@@ -3,9 +3,9 @@ set -euo pipefail
 
 repo=${MYDOUYIN_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
 build_root="$repo/build.noindex"
-bucket=${R2_BUCKET:-almago-releases}
-prefix=${R2_PREFIX:-mydouyin}
-public_url=${R2_PUBLIC_URL:-https://dl.imclawd.tech/mydouyin}
+bucket=${R2_BUCKET:-}
+prefix=${R2_PREFIX:-}
+public_url=${R2_PUBLIC_URL:-}
 gh_repo=${GH_REPO:-milesmou/JuStream}
 
 release_dir=""
@@ -22,13 +22,17 @@ usage() {
   cat <<'EOF'
 Usage: scripts/publish-release.sh [options] [release-dir]
 
-Dual-publishes a MyDouyin release built by scripts/build-release.sh:
-  1. Uploads artifacts to Cloudflare R2 (almago-releases/mydouyin) via wrangler
-     (immutable installers/archives/deltas first, then no-cache manifests/scripts).
+Publishes a JuStream release built by scripts/build-release.sh:
+  1. Uploads artifacts to the Cloudflare R2 bucket configured by R2_BUCKET,
+     R2_PREFIX and R2_PUBLIC_URL via wrangler (immutable archives/deltas first,
+     then no-cache manifests/scripts). These variables have no upstream
+     defaults; pass --github-only when publishing only to GitHub.
   2. Creates or updates the corresponding GitHub Release v<version> so older
      clients and GitHub visitors stay seamlessly bridged.
   3. Deploys the site (docs/) to Cloudflare Pages with this version stamped
-     in (scripts/publish-site.sh), unless only R2 or only GitHub is published.
+     in (scripts/publish-site.sh), unless only R2 or only GitHub is published
+     or --no-site is passed. Pages also requires explicit PAGES_PROJECT and
+     PAGES_URL (see scripts/publish-site.sh).
 
 Options:
   --version <ver>   Override release version (default: inferred from manifest/mygo.json)
@@ -71,6 +75,15 @@ if [[ $r2_only -eq 1 && $github_only -eq 1 ]]; then
   die "--r2-only and --github-only cannot be used together"
 fi
 [[ $r2_jobs =~ ^[1-9][0-9]*$ ]] || die "--jobs must be a positive integer: $r2_jobs"
+
+if [[ $github_only -eq 0 ]]; then
+  [[ -n $bucket && -n $prefix && -n $public_url ]] ||
+    die "R2 publication requires explicit R2_BUCKET, R2_PREFIX and R2_PUBLIC_URL (or pass --github-only)"
+fi
+if [[ $site -eq 1 && $r2_only -eq 0 && $github_only -eq 0 && $dry_run -eq 0 ]]; then
+  [[ -n ${PAGES_PROJECT:-} && -n ${PAGES_URL:-} ]] ||
+    die "site deployment requires explicit PAGES_PROJECT and PAGES_URL (or pass --no-site)"
+fi
 
 if [[ -z $release_dir ]]; then
   release_dir=$(ls -dt "$build_root"/release-* 2>/dev/null | head -n 1 || true)
@@ -225,27 +238,28 @@ publish_github() {
     gh release upload "$tag" -R "$gh_repo" --clobber "${all_files[@]}"
   else
     local notes_file
-    notes_file=$(mktemp "${TMPDIR:-/tmp}/mydouyin-notes.XXXXXX")
+    notes_file=$(mktemp "${TMPDIR:-/tmp}/justream-notes.XXXXXX")
     python3 - "$repo/CHANGELOG.md" "$version" "$public_url" > "$notes_file" <<'PY'
 import re, sys, pathlib
 changelog = pathlib.Path(sys.argv[1]).read_text() if pathlib.Path(sys.argv[1]).exists() else ""
 ver, url = sys.argv[2], sys.argv[3]
 m = re.search(rf'^##\s+\[?v?{re.escape(ver)}\]?.*?\n(.*?)(?=^##\s+|\Z)', changelog, re.M | re.S)
-body = m.group(1).strip() if m else f"MyDouyin v{ver}"
+body = m.group(1).strip() if m else f"JuStream v{ver}"
 print(body)
 print("\n---\nmacOS 需要 13 Ventura 及以上（Apple Silicon 选 `arm64.dmg`，Intel 选 `amd64.dmg`；macOS 12 Monterey 及更早版本暂不支持）。")
 print("macOS 13 Ventura or later is required (Apple Silicon: `arm64.dmg`, Intel: `amd64.dmg`; macOS 12 Monterey and earlier are not supported yet).")
-print(f"\nCloudflare R2 加速源：`{url}/`")
+if url:
+    print(f"\nCloudflare R2 加速源：`{url}/`")
 PY
     printf 'Creating GitHub Release %s...\n' "$tag"
     local gh_rc=0
-    gh release create "$tag" -R "$gh_repo" --title "MyDouyin ${tag}" --notes-file "$notes_file" "${all_files[@]}" || gh_rc=$?
+    gh release create "$tag" -R "$gh_repo" --title "JuStream ${tag}" --notes-file "$notes_file" "${all_files[@]}" || gh_rc=$?
     rm -f "$notes_file"
     [[ $gh_rc -eq 0 ]] || return "$gh_rc"
   fi
 }
 
-printf 'Publishing MyDouyin %s from %s\n' "$tag" "$release_dir"
+printf 'Publishing JuStream %s from %s\n' "$tag" "$release_dir"
 printf '  Immutable files: %d\n' "${#immutable_files[@]}"
 printf '  Mutable files:   %d\n' "${#mutable_files[@]}"
 printf '  GitHub only:     %d\n' "${#github_files[@]}"

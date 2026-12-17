@@ -44,12 +44,6 @@ type dmCursor struct {
 type dmKey struct{ sender, text, share string }
 
 func (a *app) dmAccount() string {
-	if a.isTikTok() {
-		if a.dySnap != nil {
-			return a.dySnap.me.ID
-		}
-		return ""
-	}
 	return a.me.ID
 }
 

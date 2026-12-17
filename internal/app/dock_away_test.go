@@ -123,7 +123,7 @@ func TestDockAwayBrowse(t *testing.T) {
 	if next.dockAwayMode != dockAwayAlways || !next.current().DockAway {
 		t.Fatal("始终 not read back")
 	}
-	for _, mode := range []appMode{modeBili, modeFanqie, modeXimalaya, modeYouTube, modeHongguo, modeTVBox, modeRenren, modeTikTok, modePlugin} {
+	for _, mode := range []appMode{modeBili, modeFanqie, modeXimalaya, modeHongguo, modeTVBox, modeRenren, modePlugin} {
 		next.mode = mode
 		if next.pageLeft() != dockAwayLeft || (!embeddedDock && !next.pageDockAtEdge()) {
 			t.Errorf("%v browse page did not give its dock the left edge", mode)
@@ -139,14 +139,6 @@ func TestDockAwayBrowse(t *testing.T) {
 		t.Fatal("Fanqie reader has no page dock")
 	}
 	next.fq = nil
-	next.split.on, next.split.side = true, modeFanqie
-	if next.pageDockAtEdge() || next.dockAway() {
-		t.Fatal("Fanqie side pane has no page dock")
-	}
-	next.mode, next.split.zoomed = modeDouyin, true
-	if next.pageDockAtEdge() {
-		t.Fatal("zoomed side pane must not reveal the main dock")
-	}
 
 	p.playing = true
 	if !a.pageDockAtEdge() || a.pageLeft() != dockAwayLeft {

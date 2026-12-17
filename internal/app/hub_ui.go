@@ -53,11 +53,11 @@ func (a *app) recordItem(it hub.Item) {
 func (a *app) currentHubSource() hub.Source { return a.modeHubSource(a.mode) }
 
 func availableHubSources() []hub.Source {
-	return slices.DeleteFunc(hub.Sources(), removedHubSource)
+	return hub.Sources()
 }
 
 func removedHubSource(src hub.Source) bool {
-	return src == hub.YouTube || src == hub.TikTok
+	return strings.EqualFold(string(src), "youtube") || strings.EqualFold(string(src), "tiktok")
 }
 
 // modeHubSource is the hub source m stands for.
@@ -68,12 +68,8 @@ func modeHubSource(m appMode) hub.Source {
 	switch m {
 	case modeHongguo:
 		return hub.Hongguo
-	case modeTikTok:
-		return hub.TikTok
 	case modeBili:
 		return hub.Bili
-	case modeYouTube:
-		return hub.YouTube
 	case modeRenren:
 		return hub.Renren
 	case modeTVBox:
@@ -132,9 +128,6 @@ func (a *app) hubSourceLabel(src hub.Source) string {
 
 // shortVideoSource is whose feed the shared short-video surface is showing.
 func (a *app) shortVideoSource() hub.Source {
-	if a.isTikTok() {
-		return hub.TikTok
-	}
 	return hub.Douyin
 }
 
@@ -385,10 +378,6 @@ func (a *app) hubCheckpointActive() {
 				a.biliReportProgress(bp, bp.currentPos(), true)
 			}
 		}
-	case modeYouTube:
-		if a.yt != nil && a.yt.player != nil && !a.yt.player.paused {
-			a.ytCheckpoint()
-		}
 	case modeRenren:
 		if a.rr != nil && a.rr.player != nil && !a.rr.player.paused {
 			a.rrCheckpoint(true)
@@ -446,7 +435,6 @@ func (a *app) hubHongguoAccountChanged() {
 	u.loading = false
 	u.items = slices.DeleteFunc(u.items, func(it hub.Item) bool { return it.Source == hub.Hongguo })
 	u.itemsRev++
-	delete(a.split.picker.hist, hub.Hongguo)
 	if u.open && u.mode == hubPanelHistory {
 		a.refreshHubHistory()
 	}
@@ -596,10 +584,6 @@ func (a *app) hubImages(src hub.Source) *images {
 	case hub.Bili:
 		if a.bili != nil {
 			return a.bili.img
-		}
-	case hub.YouTube:
-		if a.yt != nil {
-			return a.yt.img
 		}
 	case hub.Renren:
 		if a.rr != nil {
@@ -761,9 +745,8 @@ func (a *app) hubOpenShort(it hub.Item, fetch func(string) (dy.Video, error)) {
 	a.openVideoByID(it.ID, fetch)
 }
 
-// hubResume opens a long-video entry in its own mode's player, at the position
-// it stopped, wherever that mode shows: the main pane, or the side of 分屏.
-// It switches no mode; other sources it leaves alone.
+// hubResume opens a long-video entry in its own mode's player at the position
+// it stopped. It switches no mode; other sources it leaves alone.
 func (a *app) hubResume(it hub.Item) {
 	switch it.Source {
 	case hub.Hongguo:
@@ -802,9 +785,6 @@ func (a *app) liveHubOpen(it hub.Item) {
 	}
 	l := a.ensureLive()
 	slotIdx := l.targetPlaySlot()
-	if a.split.on && a.split.side == modeLive {
-		slotIdx = l.focusedPlaySlot()
-	}
 	a.liveOpenRoomInSlot(slotIdx, plat, roomID, it.Title, it.Author, it.Cover, "")
 }
 
@@ -1305,7 +1285,7 @@ func hubPortrait(src hub.Source) bool {
 	if _, ok := knownPluginManifest(string(src)); ok {
 		return true
 	}
-	return src == hub.Douyin || src == hub.TikTok || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox || src == hub.Dongpian || src == hub.Fanqie || src == hub.Ximalaya
+	return src == hub.Douyin || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox || src == hub.Dongpian || src == hub.Fanqie || src == hub.Ximalaya
 }
 
 func (a *app) hubPortrait(src hub.Source) bool {
@@ -1322,12 +1302,8 @@ func hubSourceColor(src hub.Source) ui.Color {
 	switch src {
 	case hub.Hongguo:
 		return hongguoAccent
-	case hub.TikTok:
-		return ui.Hex("#00c4bd")
 	case hub.Bili:
 		return biliAccent
-	case hub.YouTube:
-		return youtubeAccent
 	case hub.Renren:
 		return renrenAccent
 	case hub.TVBox:

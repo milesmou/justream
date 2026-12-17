@@ -495,14 +495,7 @@ func (c *Client) SyncHistory(ctx context.Context, items []hub.Item) ([]hub.Item,
 	return out.Items, err
 }
 
-// YTPrepare has the desktop sign a YouTube stream.
-func (c *Client) YTPrepare(ctx context.Context, req YTPrepareRequest) (YTPrepareResult, error) {
-	var out YTPrepareResult
-	err := c.call(ctx, http.MethodPost, "/companion/v1/offload/yt/prepare-sabr", req, &out)
-	return out, err
-}
-
-// WebEval runs on the desktop's Douyin or TikTok page.
+// WebEval runs on the desktop's Douyin page.
 func (c *Client) WebEval(ctx context.Context, req WebEvalRequest) (WebEvalResult, error) {
 	var out WebEvalResult
 	err := c.call(ctx, http.MethodPost, "/companion/v1/offload/web/eval", req, &out)

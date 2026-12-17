@@ -179,9 +179,9 @@ import kotlin.math.roundToLong
 
 // ---------------------------------------------------------------- layout rules (iOS LongPlayerViewController)
 
-/** Sites whose long videos show the 评论 tab: the core serves Bilibili, YouTube and Renren comments. */
+/** Sites whose long videos show the 评论 tab: the core serves Bilibili and Renren comments. */
 internal fun phoneLongCommentsEnabled(s: PlaySession): Boolean =
-    !s.isLive && (s.source == Mode.BILI || s.source == Mode.YOUTUBE || s.source == Mode.RENREN)
+    !s.isLive && (s.source == Mode.BILI || s.source == Mode.RENREN)
 
 internal enum class LongPanelTab(val label: String) { OVERVIEW("简介"), COMMENTS("评论"), CHAT("弹幕") }
 
@@ -1474,7 +1474,6 @@ private fun shareSession(context: Context, s: PlaySession?, card: MediaCard?) {
     val title = s?.title?.ifBlank { null } ?: card?.title.orEmpty()
     val link = when (source) {
         Mode.BILI -> if (s?.isLive == true) "" else "https://www.bilibili.com/video/$id"
-        Mode.YOUTUBE -> "https://www.youtube.com/watch?v=$id"
         else -> ""
     }
     sharePlainText(context, listOf(title, link).filter { it.isNotBlank() }.joinToString("\n"))

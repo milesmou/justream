@@ -462,11 +462,10 @@ internal fun feedQueue(
     return AudioLaneQueue(AudioLaneKind.FEED, tracks, at, feedKey)
 }
 
-/** 听抖音 for Douyin, 听音频 for TikTok; nothing for live rooms or other sources (iOS `listenTitle(for:)`). */
+/** 听抖音 for Douyin; nothing for live rooms or other sources (iOS `listenTitle(for:)`). */
 internal fun listenTitleFor(card: MediaCard): String? = when {
     card.isLive -> null
     card.source == Mode.DOUYIN -> "听抖音"
-    card.source == Mode.TIKTOK -> "听音频"
     else -> null
 }
 

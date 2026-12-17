@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/aisub"
 	"douyin/internal/bili"
 	"douyin/internal/hub"
 	"douyin/internal/media"
@@ -182,42 +181,13 @@ func (a *app) biliSelectSubtitle(bp *biliPlayer, idx int) {
 	}()
 }
 
-func (bp *biliPlayer) aiSubKey() string {
-	if bp == nil || bp.video.BVID == "" {
-		return ""
-	}
-	return fmt.Sprintf("bili:%s:%d", bp.video.BVID, bp.currentCID())
-}
-
-func (bp *biliPlayer) aiSubSource() aisub.StreamSource {
-	if bp == nil || bp.video.BVID == "" {
-		return aisub.StreamSource{}
-	}
-	rawURL := bp.pb.URL
-	if rawURL == "" {
-		rawURL = bp.pb.DurlURL
-	}
-	return aisub.StreamSource{
-		Key:      bp.aiSubKey(),
-		URL:      rawURL,
-		Headers:  bp.pb.MediaHeaders,
-		Duration: bp.duration(),
-		Media:    bp.pl.live,
-	}
-}
-
 func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
-	allowAI := bp.owner == nil
-	aiOn := allowAI && a.aiSub.on
-	nativeActive := !aiOn && bp.activeSubIdx >= 0 && bp.activeSubIdx < len(bp.subtitles)
-	active := aiOn || nativeActive
+	nativeActive := bp.activeSubIdx >= 0 && bp.activeSubIdx < len(bp.subtitles)
 	label := "字幕"
-	if aiOn {
-		label = "AI 字幕"
-	} else if nativeActive {
+	if nativeActive {
 		label = "字幕 开"
 	}
-	btn := chip(c.Key("bili-subtitle"), label, active)
+	btn := chip(c.Key("bili-subtitle"), label, nativeActive)
 	btn.Label(tl("字幕"))
 	if btn.Clicked() {
 		bp.subtitleOpen = !bp.subtitleOpen
@@ -225,13 +195,9 @@ func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
 			bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.coinOpen = false, false, false, false, false
 		}
 	}
-	key := bp.aiSubKey()
 	barMenu(c, "bili-subtitle-menu", btn, &bp.subtitleOpen, 184, func() {
-		if choice(c, "关闭字幕", !aiOn && bp.activeSubIdx < 0).Clicked() {
+		if choice(c, "关闭字幕", bp.activeSubIdx < 0).Clicked() {
 			bp.subtitleOpen = false
-			if allowAI {
-				a.setAISubEnabled(false)
-			}
 			a.biliSelectSubtitle(bp, -1)
 		}
 		if len(bp.subtitles) == 0 && bp.needLoginSubtitle {
@@ -242,16 +208,10 @@ func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
 			}
 		}
 		for i, tr := range bp.subtitles {
-			if choice(c, biliFirstNonEmpty(tr.Label, tr.Lang), !aiOn && bp.activeSubIdx == i).Clicked() {
+			if choice(c, biliFirstNonEmpty(tr.Label, tr.Lang), bp.activeSubIdx == i).Clicked() {
 				bp.subtitleOpen = false
-				if allowAI {
-					a.preferNativeSubtitles(key)
-				}
 				a.biliSelectSubtitle(bp, i)
 			}
-		}
-		if allowAI {
-			a.aiSubMenuItems(c, "bili-sub", func() { bp.subtitleOpen = false }, func() { a.biliSelectSubtitle(bp, -1) })
 		}
 		a.subtitleSizeRow(c, "bili-sub-size")
 	})

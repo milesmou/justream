@@ -51,7 +51,6 @@ internal enum class WebLoginSite(
     val cookieUrl: String = "https://www.$domain/",
 ) {
     DOUYIN(Mode.DOUYIN, "douyin.com", "https://www.douyin.com/user/self", setOf("sessionid")),
-    TIKTOK(Mode.TIKTOK, "tiktok.com", "https://www.tiktok.com/login", setOf("sessionid", "sessionid_ss", "sid_tt")),
     FANQIE(
         Mode.FANQIE,
         "fanqienovel.com",
@@ -186,8 +185,8 @@ class NativeReverseBridge(
         return CoreJson.encodeToString(BridgeResponse.serializer(), response)
     }
 
-    // One hidden WebView, kept across calls: YouTube's BotGuard and base.js signing keep state in the
-    // page, so a call for the URL already loaded runs in it again instead of reloading it.
+    // One hidden WebView, kept across calls: a call for the URL already loaded runs in it again
+    // instead of reloading it.
     // Touched on the main thread only, except [pending], which the JS interface thread also reads.
     @Volatile private var webView: WebView? = null
     private var verifiedLogin: WebView? = null
@@ -203,9 +202,8 @@ class NativeReverseBridge(
 
     /**
      * Why this WebView cannot run the core's scripts, or null. They are async functions using `catch {}`
-     * (internal/core/web.go bridgeEval, mode_youtube_sign.go): an engine before Chrome 66, such as
-     * Android 5.1's stock Chrome 39, cannot parse them, and evaluateJavascript then never answers, so a
-     * YouTube play waited out the 45s signing timeout with nothing to tell (#221).
+     * (internal/core/web.go bridgeEval): an engine before Chrome 66, such as Android 5.1's stock
+     * Chrome 39, cannot parse them, and evaluateJavascript then never answers.
      */
     private val oldWebView: String? by lazy {
         val chrome = chromeMajor(systemUserAgent)
@@ -482,7 +480,7 @@ internal fun clearDouyinCookies(manager: CookieManager) {
 /** Returns true when the page must reload under a different login. Called under evalLock, before page(). */
 internal fun seedWebCookies(manager: CookieManager, url: String, seeds: List<SeedCookie>): Boolean {
     val site = WebLoginSite.entries.firstOrNull { it.allowsNavigation(url) } ?: return false
-    if (site != WebLoginSite.DOUYIN && site != WebLoginSite.TIKTOK) return false
+    if (site != WebLoginSite.DOUYIN) return false
     val now = System.currentTimeMillis() / 1000
     val valid = seeds.filter { cookie ->
         val domain = cookie.domain.trimStart('.').lowercase()

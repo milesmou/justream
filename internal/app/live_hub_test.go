@@ -403,7 +403,7 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 		t.Fatalf("legacy mode order = %v, want %v", ordered, want)
 	}
 	shown := a.modes.shown()
-	if !slices.Contains(shown, modeLive) || slices.Contains(shown, modeTikTok) || slices.Contains(shown, modeYouTube) {
+	if !slices.Contains(shown, modeLive) {
 		t.Fatalf("legacy mode menu = %v, want live visible and retired modes omitted", shown)
 	}
 
@@ -593,9 +593,8 @@ func TestMyLiveDanmakuSwitchesKeepChat(t *testing.T) {
 			a.liveChatFor(0)
 			env.settle()
 			cell := a.ml.cells[0]
-			sp, ok := a.liveSidePlayback()
-			if !ok || sp.dmFly == nil || !tt.HasText("开场") {
-				t.Fatal("missing initial feed or side playback")
+			if cell.pl.vp == nil || !tt.HasText("开场") {
+				t.Fatal("missing initial stream or danmaku feed")
 			}
 			switchDM := func() {
 				t.Helper()
@@ -618,13 +617,13 @@ func TestMyLiveDanmakuSwitchesKeepChat(t *testing.T) {
 					t.Fatalf("chat missing %q in %q", text, tt.Texts())
 				}
 			}
-			if flying, _ := sp.dmFly(640, 360, 0, dmPointer{}); len(flying) != 0 || len(cell.bullets) != 0 {
+			if flying, _ := a.liveCellFly(cell, 640, 360, 0, dmPointer{}); len(flying) != 0 || len(cell.bullets) != 0 {
 				t.Fatalf("overlay off, flying=%v queued=%v", flying, cell.bullets)
 			}
 			switchDM()
 			a.liveHandleCellDanmaku(0, livepkg.DanmakuMsg{Text: "新消息"})
 			env.advance(time.Second)
-			flying, _ := sp.dmFly(640, 360, 0, dmPointer{})
+			flying, _ := a.liveCellFly(cell, 640, 360, 0, dmPointer{})
 			if len(flying) != 1 || flying[0].bullet.Text != "新消息" || len(cell.messages) != 4 {
 				t.Fatalf("after reopening, flying=%v chat=%v", flying, cell.messages)
 			}
@@ -676,10 +675,9 @@ func TestMyLiveTopDanmakuSettings(t *testing.T) {
 		setUILang(lang)
 		env.settle()
 		shot(t, env.tt, "live-narrow-"+lang+".png")
-		pop, ok := env.tt.Find(tl("弹出副窗"))
 		sidebar, found := env.tt.Find(tl("收起订阅栏"))
-		if !ok || !found || pop.X+pop.W > sidebar.X {
-			t.Fatalf("%s toolbar overlap: popout=%v sidebar=%v", lang, pop, sidebar)
+		if !found || sidebar.X+sidebar.W > minWinW {
+			t.Fatalf("%s toolbar clipped: sidebar=%v", lang, sidebar)
 		}
 		if err := env.tt.Click(tl("全部弹幕")); err != nil {
 			t.Fatal(err)
@@ -1317,28 +1315,6 @@ func TestMyLiveCrossModeSplitCookieAuthAndCompanion(t *testing.T) {
 		t.Fatal("Huya cookie logout did not clear state and file")
 	}
 
-	// 3. Cross-mode split.go: pin playing MyLive to side pane while MyFanqie runs in main pane!
-	env.backend.plans["douyu:9999"] = livepkg.StreamPlan{
-		Platform: livepkg.PlatformDouyu,
-		RoomID:   "9999",
-		Title:    "CS2 Major 决赛",
-		Anchor:   "玩机器",
-		State:    livepkg.StateLive,
-		FlvURL:   "https://cdn.example.com/douyu/9999.flv",
-	}
-	env.a.liveOpenRoomInSlot(0, livepkg.PlatformDouyu, "9999", "CS2 Major 决赛", "玩机器", "", "")
-	env.settle()
-	env.a.splitOpen() // pins playing modeLive to side pane and returns main pane to previous mode
-	env.a.switchMode(modeFanqie)
-	env.settle()
-
-	if !env.a.split.on || env.a.split.side != modeLive || env.a.mode != modeFanqie {
-		t.Fatalf("cross-mode split mismatch: on=%v side=%v main=%v", env.a.split.on, env.a.split.side, env.a.mode)
-	}
-	sp, ok := env.a.sidePlayback()
-	if !ok || !sp.live || sp.vp == nil || !strings.Contains(sp.title, "玩机器") {
-		t.Fatalf("sidePlayback for modeLive = (ok=%v live=%v vp=%v title=%q)", ok, sp.live, sp.vp, sp.title)
-	}
 }
 
 func TestMyLiveWebDAVFollowsRoundTrip(t *testing.T) {

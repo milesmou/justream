@@ -201,13 +201,13 @@ func TestDMNotificationTimerAndLaunch(t *testing.T) {
 		if a.dms == nil || a.dms.open != 0 || calls.Load() != 1 || len(*notices) != 0 {
 			t.Fatal("cold click did not use baseline fetch")
 		}
-		a.mode, a.dySnap, a.me.ID, a.signedIn = modeTikTok, &platformSnapshot{signedIn: true, me: dy.User{ID: "A"}}, "TikTok", false
+		a.mode = modeBili // leaving Douyin for another mode keeps its inbox timer
 		a.dms = nil
 		time.Sleep(dmPollInterval)
 		synctest.Wait()
 		drain(t, a, func() bool { return len(*notices) == 1 })
 		if calls.Load() != 2 || (*notices)[0].ID != "dy-dm:A:chat" {
-			t.Fatal("timer stopped or used TikTok identity")
+			t.Fatal("timer stopped or used the wrong identity")
 		}
 		a.quitting = true
 		a.stopDMWatch()

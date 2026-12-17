@@ -538,8 +538,8 @@ func (m *tvboxManager) EngineAction(ctx context.Context, action string) (TVBoxEn
 		err := m.client.StopCompanion()
 		return m.engineView(m.client.CompanionStatus(), err), err
 	case "install":
-		st, err := m.client.InstallCompanion(ctx, "", nil)
-		return m.engineView(st, err), err
+		err := errBadInput("在线安装已停用，请预先安装引擎或使用桌面端导入本地安装包")
+		return m.engineView(m.client.CompanionStatus(), err), err
 	default:
 		return TVBoxEngineView{}, errBadInput("未知引擎操作：" + action)
 	}

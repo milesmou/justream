@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/aisub"
 	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/media"
@@ -181,7 +180,6 @@ type hgPlayer struct {
 	qualityOpen    bool
 	speedOpen      bool
 	volumeOpen     bool
-	subtitleOpen   bool
 	dmSettingsOpen bool
 
 	// 60% next-episode pre-resolve & pre-opened ready player cache (never populated from browse grids).
@@ -2498,7 +2496,7 @@ func (a *app) hgStage(c *ui.Context, h *hgApp, hp *hgPlayer) {
 		pinned := hp.paused || hp.dragging ||
 			(len(hp.episodes) == 0 && (hp.series.IsUpcoming() || hp.listLoaded)) ||
 			hp.errInfo.Kind != hg.ErrKindNone || hp.listErr.Kind != hg.ErrKindNone ||
-			hp.qualityOpen || hp.speedOpen || hp.volumeOpen || hp.subtitleOpen || hp.dmSettingsOpen || overBar || overOverlay
+			hp.qualityOpen || hp.speedOpen || hp.volumeOpen || hp.dmSettingsOpen || overBar || overOverlay
 		epKey := hp.epKey(hp.epIdx)
 		if (a.theater || a.fullScreen()) && a.indicator.fresh {
 			hp.hud.activeAt = c.Now()
@@ -2560,9 +2558,6 @@ func (a *app) hgStage(c *ui.Context, h *hgApp, hp *hgPlayer) {
 
 		a.hgStageStatusOverlay(c, hp)
 		a.stageIndicator(c)
-		subBottom := onOff(wantControls, float32(76), 28)
-		a.syncAndDrawAISubtitle(c, "hg", hp.aiSubSource(), at, hp.paused, false, subBottom, bounds.H)
-
 		// 网页全屏 draws no top bar: the stage's top edge moves the window.
 		if a.theater && !a.fullScreen() {
 			ui.Box(c.Key("hg-theater-drag")).Absolute().Top(0).Left(0).Right(0).Height(theaterDragH).DragWindow()
@@ -2803,79 +2798,11 @@ func (a *app) hgUnsupportedCodecBanner(c *ui.Context, info hg.ErrorInfo, onRetry
 		Background(pal.raised).Border(1, pal.accent.Alpha(0.32)).Children(func() {
 		ui.Text(c, tl(info.Message)).FontSize(13).TextColor(pal.text).MaxLines(4)
 		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c.Key("hg-vvc-ext"), tl("用外部播放器打开")).Disabled(a.ext.handing).Clicked() {
-				a.hgHandoff()
-			}
-			if ui.Button(c.Key("hg-vvc-copy"), tl("复制播放地址")).Disabled(a.ext.handing).Clicked() {
-				a.hgCopyStreamURL()
-			}
 			if ui.Button(c.Key("retry:player"), tl("重试")).Clicked() && onRetry != nil {
 				onRetry()
 			}
 		})
 	})
-}
-
-// hgCopyStreamURL exposes the current episode through the local loopback proxy
-// (handling CENC decryption and headers) and copies the playable URL to the
-// clipboard so the user can paste it into any external player (#486).
-func (a *app) hgCopyStreamURL() {
-	h := a.hg
-	if h == nil || h.svc == nil || h.player == nil || a.ext.handing {
-		return
-	}
-	hp := h.player
-	var key []byte
-	if hp.pb.Protected {
-		var err error
-		if key, err = hg.DecodeKeyHex(hp.pb.KeyHex); err != nil {
-			a.toast = "这一集的密钥读不出来：" + err.Error()
-			return
-		}
-	}
-	cands := hgCandidates(hp.pb, hp.quality, key)
-	if len(cands) == 0 {
-		a.toast = "这一集还没有播放地址，请重试"
-		return
-	}
-	cand := cands[0]
-	opts := media.StreamOptions{Client: h.svc.MediaClient(), DASH: cand.dash}
-	if cand.dash == nil {
-		opts.DecryptKey = key
-	}
-	expose := a.exposeStream
-	if expose == nil {
-		expose = media.ExposeProxy
-	}
-	protected := hp.pb.Protected
-	a.ext.handing = true
-	a.toast = "正在准备播放地址…"
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), extHandoffTimeout)
-		u, release, err := expose(ctx, cand.url, opts, true)
-		cancel()
-		a.post(func() {
-			a.ext.handing = false
-			if err != nil {
-				a.toast = "生成播放地址失败：" + err.Error()
-				return
-			}
-			if err := copyText(u); err != nil {
-				release()
-				a.toast = "复制播放地址失败：" + err.Error()
-				return
-			}
-			if a.ext.release != nil {
-				a.ext.release()
-			}
-			a.ext.release = release
-			if protected {
-				a.toast = "已复制本地解密播放地址，可粘贴到 mpv / PotPlayer / VLC 播放"
-			} else {
-				a.toast = "已复制播放地址，可粘贴到 mpv / PotPlayer / VLC 播放"
-			}
-		})
-	}()
 }
 
 func (a *app) hgControls(c *ui.Context, hp *hgPlayer, at, dur time.Duration, w, alpha float32, active bool) {
@@ -2927,7 +2854,7 @@ func (a *app) hgControls(c *ui.Context, hp *hgPlayer, at, dur time.Duration, w, 
 			}
 			if show[hgBarDanmakuSet] {
 				a.danmakuSettingsButton(c, "hg-dm-set", &hp.dmSettingsOpen, func() {
-					hp.qualityOpen, hp.speedOpen, hp.volumeOpen, hp.subtitleOpen = false, false, false, false
+					hp.qualityOpen, hp.speedOpen, hp.volumeOpen = false, false, false
 				})
 			}
 			if show[hgBarInput] {
@@ -2938,9 +2865,6 @@ func (a *app) hgControls(c *ui.Context, hp *hgPlayer, at, dur time.Duration, w, 
 
 			if show[hgBarClear] && toggleChip(c.Key("hg-clear"), "清屏", a.clear).Clicked() {
 				a.setClear(!a.clear)
-			}
-			if show[hgBarSubtitle] {
-				a.hgSubtitleMenu(c, hp)
 			}
 			if show[hgBarQuality] {
 				a.hgQualityMenu(c, hp)
@@ -2957,17 +2881,11 @@ func (a *app) hgControls(c *ui.Context, hp *hgPlayer, at, dur time.Duration, w, 
 				a.toggleStealth()
 			}
 
-			if show[hgBarExt] {
-				a.extPlayerButton(c, "hg-ext", a.hgHandoff)
-			}
 			if show[hgBarShare] && iconButton(c.Key("hg-share"), iconShare, 16, white, "分享").Clicked() {
 				a.hgOpenShare(hp.series, hp.episodeNumber(hp.epIdx))
 			}
 			if show[hgBarDownload] {
 				a.hgDownloadButton(c, hp)
-			}
-			if show[hgBarSplit] {
-				a.splitButton(c)
 			}
 			if iconButton(c.Key("hg-theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
 				a.toggleTheater()
@@ -3002,18 +2920,15 @@ type hgBarItem int
 const (
 	hgBarNav hgBarItem = iota // 上一集 and 下一集
 	hgBarEpisodes
-	hgBarSplit // 分屏 (#166), before 小窗: the only way to 固定到分屏 from the player page
-	hgBarPip   // 小窗 (#150), before 评论: watched over other work, the stage often narrow
-	hgBarExt   // 外部播放 (#185)
+	hgBarPip // 小窗 (#150), before 评论: watched over other work, the stage often narrow
 	hgBarComments
 	hgBarDanmaku
 	hgBarSpeed
 	hgBarQuality
-	hgBarSubtitle
 	hgBarDanmakuSet
 	hgBarClear
+	hgBarShare // also in the drawer when space is tight
 	hgBarInput
-	hgBarShare    // also in the drawer when space is tight
 	hgBarDownload // 下载这一集 (#315), also in 选集 and on V
 	hgBarStealth  // 隐身模式 (#370), gives way on narrow stages before 弹幕 input
 	hgBarRotate
@@ -3023,7 +2938,7 @@ const (
 // hgBarWidth is how much of the bar each takes with the gap before it, as
 // laid out (measured 2026-11-29; the definition's as barWidth's, 1080P; the
 // 弹幕 input as Douyin's barInput).
-var hgBarWidth = [hgBarItems]float32{70, 49, 36, 36, 36, 49, 36, 49, 76, 49, 34, 73, 270, 36, 36, 36, rotationButtonSize + 4}
+var hgBarWidth = [hgBarItems]float32{70, 49, 36, 49, 36, 49, 76, 34, 73, 36, 270, 36, 36, rotationButtonSize + 4}
 
 // hgBarBase is what the bar always shows: padding, play, the time, the
 // volume, the two fills, gaps, the least room between.
@@ -3144,49 +3059,6 @@ func (a *app) hgProgress(c *ui.Context, hp *hgPlayer, at, dur time.Duration) {
 	}
 }
 
-func (hp *hgPlayer) aiSubKey() string {
-	if hp == nil || hp.series.ID == "" {
-		return ""
-	}
-	return "hg:" + hp.epKey(hp.epIdx)
-}
-
-func (hp *hgPlayer) aiSubSource() aisub.StreamSource {
-	if hp == nil || hp.series.ID == "" {
-		return aisub.StreamSource{}
-	}
-	rawURL := hp.pb.AudioURL
-	if rawURL == "" && len(hp.pb.Streams) > 0 {
-		rawURL = hp.pb.Streams[0].URL
-	}
-	return aisub.StreamSource{
-		Key:      hp.aiSubKey(),
-		URL:      rawURL,
-		Duration: hp.duration(),
-		Media:    hp.pl.live,
-	}
-}
-
-func (a *app) hgSubtitleMenu(c *ui.Context, hp *hgPlayer) {
-	label := onOff(a.aiSub.on, "AI 字幕", "字幕")
-	b := chip(c.Key("hg-subtitle"), label, a.aiSub.on)
-	b.Label(tl("字幕：" + label))
-	if b.Clicked() {
-		hp.subtitleOpen = !hp.subtitleOpen
-		if hp.subtitleOpen {
-			hp.qualityOpen, hp.speedOpen, hp.volumeOpen, hp.dmSettingsOpen = false, false, false, false
-		}
-	}
-	barMenu(c, "hg-subtitle-menu", b, &hp.subtitleOpen, 184, func() {
-		if choice(c, "关闭字幕", !a.aiSub.on).Clicked() {
-			hp.subtitleOpen = false
-			a.setAISubEnabled(false)
-		}
-		a.aiSubMenuItems(c, "hg-sub", func() { hp.subtitleOpen = false }, nil)
-		a.subtitleSizeRow(c, "hg-sub-size")
-	})
-}
-
 // hgFly is the bullet comments flying over hp's picture, w×h, for a frame
 // late as danmakuLayer gives it.
 func (a *app) hgFly(hp *hgPlayer, w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
@@ -3236,7 +3108,7 @@ func (a *app) hgQualityMenu(c *ui.Context, hp *hgPlayer) {
 	if b.Clicked() {
 		hp.qualityOpen = !hp.qualityOpen
 		if hp.qualityOpen {
-			hp.speedOpen, hp.volumeOpen, hp.subtitleOpen, hp.dmSettingsOpen = false, false, false, false
+			hp.speedOpen, hp.volumeOpen, hp.dmSettingsOpen = false, false, false
 		}
 	}
 	barMenu(c, "hg-quality-menu", b, &hp.qualityOpen, 96, func() {
@@ -3259,7 +3131,7 @@ func (a *app) hgSpeedMenu(c *ui.Context, hp *hgPlayer) {
 	if b.Clicked() {
 		hp.speedOpen = !hp.speedOpen
 		if hp.speedOpen {
-			hp.qualityOpen, hp.volumeOpen, hp.subtitleOpen, hp.dmSettingsOpen = false, false, false, false
+			hp.qualityOpen, hp.volumeOpen, hp.dmSettingsOpen = false, false, false
 		}
 	}
 	barMenu(c, "hg-speed-menu", b, &hp.speedOpen, 84, func() {
@@ -3283,7 +3155,7 @@ func (a *app) hgVolumeButton(c *ui.Context, hp *hgPlayer) {
 	if b.Clicked() {
 		hp.volumeOpen = !hp.volumeOpen
 		if hp.volumeOpen {
-			hp.qualityOpen, hp.speedOpen, hp.subtitleOpen, hp.dmSettingsOpen = false, false, false, false
+			hp.qualityOpen, hp.speedOpen, hp.dmSettingsOpen = false, false, false
 		}
 	}
 	barMenu(c, "hg-volume-menu", b, &hp.volumeOpen, 48, func() {

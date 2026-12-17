@@ -255,9 +255,7 @@ func TestSettingsBackupThroughWebDAV(t *testing.T) {
 	ctx := context.Background()
 
 	from := settingsApp(t, `{"autoNext":true,"danmaku":false,"danmakuBlock":["剧透"],"volume":0.5,
-		"hgSignerToken":"from-token","proxyUrl":"http://127.0.0.1:7890","companion":true,
-		"extPlayer":"custom","extPlayerPath":"/Users/from/mpv","extPlayerArgs":"--fs",
-		"aiSub":{"baseUrl":"https://asr.example","apiKey":"sk-from","model":"whisper"}}`)
+		"hgSignerToken":"from-token","proxyUrl":"http://127.0.0.1:7890","companion":true}`)
 	from.backup.dav = webdavConfig{URL: srv.URL + "/dav/MyDouyin", User: "me", Password: "dav-pass"}
 	if err := from.saveWebDAV(); err != nil {
 		t.Fatal(err)
@@ -288,7 +286,7 @@ func TestSettingsBackupThroughWebDAV(t *testing.T) {
 		t.Fatalf("the folder was not made or the backup not put: %v", dav.methods)
 	}
 	saved, _ := os.ReadFile(from.settingsFile)
-	for _, secret := range []string{"from-token", "sk-from", "127.0.0.1:7890", "dav-pass", "/Users/from/mpv"} {
+	for _, secret := range []string{"from-token", "sk-from", "127.0.0.1:7890", "dav-pass"} {
 		if strings.Contains(uploaded, secret) {
 			t.Fatalf("the backup carries %q:\n%s", secret, uploaded)
 		}
@@ -298,7 +296,7 @@ func TestSettingsBackupThroughWebDAV(t *testing.T) {
 	}
 
 	to := settingsApp(t, `{"autoNext":false,"danmaku":true,"volume":1,"hgSignerToken":"to-token",
-		"proxyUrl":"socks5://10.0.0.1:1080","extPlayerPath":"D:\\mpv\\mpv.exe","aiSub":{"apiKey":"sk-to"}}`)
+		"proxyUrl":"socks5://10.0.0.1:1080"}`)
 	got, err := davClient{cfg: from.backup.dav, http: srv.Client()}.download(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -315,14 +313,6 @@ func TestSettingsBackupThroughWebDAV(t *testing.T) {
 		}
 		if s.HGSignerToken != "to-token" || s.Companion {
 			t.Fatalf("this computer's own settings changed: token=%q companion=%v", s.HGSignerToken, s.Companion)
-		}
-		// 外部播放器 (#201): which and its options come along; where it is on
-		// disk is this computer's.
-		if s.ExtPlayer != "custom" || s.ExtPlayerArgs != "--fs" || s.ExtPlayerPath != `D:\mpv\mpv.exe` {
-			t.Fatalf("外部播放器: %q %q at %q", s.ExtPlayer, s.ExtPlayerArgs, s.ExtPlayerPath)
-		}
-		if s.AISub == nil || s.AISub.BaseURL != "https://asr.example" || s.AISub.Model != "whisper" || s.AISub.APIKey != "sk-to" {
-			t.Fatalf("AI 字幕: %+v", s.AISub)
 		}
 	}
 

@@ -21,7 +21,6 @@ import (
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
 	"douyin/internal/xm"
-	"douyin/internal/yt"
 )
 
 type fakeHGService struct {
@@ -442,9 +441,7 @@ func TestBrandLogoPerMode(t *testing.T) {
 	}{
 		{modeDouyin, logo},
 		{modeHongguo, hongguoLogo},
-		{modeTikTok, tiktokLogo},
 		{modeBili, biliLogo},
-		{modeYouTube, youtubeLogo},
 		{modeRenren, renrenLogo},
 		{modeTVBox, tvboxLogo},
 		{modeFanqie, fanqieLogo},
@@ -474,9 +471,7 @@ func TestModeLogosTransparentCorners(t *testing.T) {
 	}{
 		{"logo.png", logoPNG},
 		{"hongguo_logo.png", hongguoLogoPNG},
-		{"tiktok_logo.png", tiktokLogoPNG},
 		{"bili_logo.png", biliLogoPNG},
-		{"youtube_logo.png", youtubeLogoPNG},
 		{"renren_logo.png", renrenLogoPNG},
 		{"tvbox_logo.png", tvboxLogoPNG},
 		{"fanqie_logo.png", fanqieLogoPNG},
@@ -517,13 +512,11 @@ func TestModeLogosTransparentCorners(t *testing.T) {
 // allModesApp is an app on 抖音 whose other modes open on stubs.
 func allModesApp(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir()) // tiktok.New reads TikTok/cookies.json under it
 	a := withRoots(&app{
 		pages:          []*page{stub("推荐", 1)},
 		posted:         make(chan func(), 256),
 		newHGService:   func(hg.Config) (hg.Service, error) { return &fakeHGService{}, nil },
 		newBiliService: func(bili.Config) bili.Service { return &stubBiliService{} },
-		newYTService:   func(yt.Config) yt.Service { return &stubYTService{} },
 		newRRService:   func(rr.Config) rr.Service { return &stubRRService{} },
 		newTVService:   func(tvbox.Config) tvbox.Service { return &fakeTVService{} },
 		newFQService:   newOfflineFQService,
@@ -536,7 +529,7 @@ func allModesApp(t *testing.T) (*app, *ui.Tester) {
 }
 
 // 循环切换模式 (#194) goes round the modes in the brand menu's order, from
-// any page, and past the one 分屏 plays beside the main pane.
+// any page.
 func TestCycleModeKey(t *testing.T) {
 	a, tt := allModesApp(t)
 	var got []appMode
@@ -552,10 +545,9 @@ func TestCycleModeKey(t *testing.T) {
 	a.cycleMode() // from Douyin to Fanqie
 	a.cycleMode() // from Fanqie to Live
 	a.cycleMode() // from Live to Ximalaya
-	a.split.on, a.split.side = true, modeHongguo
 	a.cycleMode()
-	if a.mode != modeBili {
-		t.Fatalf("with 红果 beside, from 喜马拉雅 to %v; want B站", a.mode)
+	if a.mode != modeHongguo {
+		t.Fatalf("from 喜马拉雅 to %v; want 红果", a.mode)
 	}
 }
 
@@ -655,32 +647,27 @@ func TestModeSettingsPage(t *testing.T) {
 	}
 }
 
-// The brand menu ends with 退出聚合视频 (#261), under 分屏 or 退出分屏: the
-// frameless window has no close button, and it quits as the tray's 退出 does.
+// The brand menu offers 退出聚合视频 (#261): the frameless window has no close
+// button, and it quits as the tray's 退出 does.
 func TestBrandMenuQuits(t *testing.T) {
 	t.Parallel()
-	for _, split := range []bool{false, true} {
-		a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
-		a.split.on = split
-		quits := 0
-		a.quit = func() { quits++ }
-		tt := newTester(a)
-		if err := tt.Click("切换模式"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		above, _ := tt.Find(onOff(split, "退出分屏", "分屏"))
-		quit, ok := tt.Find("退出聚合视频")
-		if !ok || quit.Y <= above.Y {
-			t.Fatalf("split %v: 退出聚合视频 at %+v, under %+v? texts %q", split, quit, above, tt.Texts())
-		}
-		if err := tt.Click("退出聚合视频"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if quits != 1 || a.brandMenuOpen {
-			t.Fatalf("split %v: quit %d times, menu open %v", split, quits, a.brandMenuOpen)
-		}
+	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	quits := 0
+	a.quit = func() { quits++ }
+	tt := newTester(a)
+	if err := tt.Click("切换模式"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("退出聚合视频"); !ok {
+		t.Fatalf("no quit action: texts %q", tt.Texts())
+	}
+	if err := tt.Click("退出聚合视频"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if quits != 1 || a.brandMenuOpen {
+		t.Fatalf("quit %d times, menu open %v", quits, a.brandMenuOpen)
 	}
 }
 
@@ -702,11 +689,9 @@ func TestSingleVisibleModeShowsBrandActionsDirectly(t *testing.T) {
 	if _, found := tt.Find("切换模式"); found || a.brandMenuOpen {
 		t.Fatalf("single mode still shows the switcher: open=%v texts=%q", a.brandMenuOpen, tt.Texts())
 	}
-	split, hasSplit := tt.Find("分屏")
-	window, hasWindow := tt.Find("副屏独立窗口")
 	quit, hasQuit := tt.Find("退出聚合视频")
-	if !hasSplit || !hasWindow || !hasQuit || split.Y != window.Y || window.Y != quit.Y || split.X >= window.X || window.X >= quit.X {
-		t.Fatalf("expected three inline actions in order, got split=%+v window=%+v quit=%+v", split, window, quit)
+	if !hasQuit {
+		t.Fatalf("quit action missing: %q", tt.Texts())
 	}
 	assertSingleModeSearchFits(t, tt, quit)
 	if err := tt.Click("退出聚合视频"); err != nil {
@@ -756,42 +741,6 @@ func assertSingleModeSearchFits(t *testing.T, tt *ui.Tester, lastAction ui.Rect)
 	}
 }
 
-func TestSingleVisibleModeKeepsSplitExitInFirstActionSlot(t *testing.T) {
-	a, tt := allModesApp(t)
-	for _, mode := range a.modes.shown() {
-		if mode != modeDouyin {
-			a.modes.hide(mode, true)
-		}
-	}
-	tt = newTesterSized(a, 960, 760)
-	tt.Frame()
-	tt.Frame()
-	split, ok := tt.Find("分屏")
-	if !ok {
-		t.Fatalf("split action missing: %q", tt.Texts())
-	}
-
-	a.split.on = true
-	tt.Frame()
-	exit, hasExit := tt.Find("退出分屏")
-	window, hasWindow := tt.Find("弹出独立窗口")
-	if !hasExit || !hasWindow || exit.X != split.X || exit.X >= window.X {
-		t.Fatalf("split exit should take the original split slot, got exit=%+v window=%+v texts=%q", exit, window, tt.Texts())
-	}
-
-	a.split.detached = true
-	a.upd.found = &release{Version: "9.9.9"}
-	tt.Frame()
-	tt.Frame()
-	closeWindow, hasClose := tt.Find("关闭副窗")
-	dock, hasDock := tt.Find("收回分屏")
-	badge, hasBadge := tt.Find("副屏窗口")
-	if !hasClose || !hasDock || !hasBadge || closeWindow.X != split.X || closeWindow.X >= dock.X || dock.X >= badge.X {
-		t.Fatalf("detached actions: close=%+v dock=%+v badge=%+v texts=%q", closeWindow, dock, badge, tt.Texts())
-	}
-	assertSingleModeSearchFits(t, tt, badge)
-}
-
 func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 	a, tt := allModesApp(t)
 
@@ -802,8 +751,8 @@ func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 	}
 	wantSuffix := map[appMode]string{
 		modeHongguo: "1",
-		modeBili:   "2",
-		modeRenren: "3", modeTVBox: "3",
+		modeBili:    "2",
+		modeRenren:  "3", modeTVBox: "3",
 		modeDouyin: "4",
 		modeFanqie: "5", modeXimalaya: "5",
 		modeLive: "6",
@@ -1002,26 +951,6 @@ func TestHideSiblingDegradesGroupToSingleMode(t *testing.T) {
 		t.Fatalf("degraded single-mode Fanqie still showed multi-mode tag 阅读听书: %q", tt.Texts())
 	}
 	a.brandMenuOpen = false
-}
-
-func TestSideModeSwitcherGroupsSideableModes(t *testing.T) {
-	a, tt := allModesApp(t)
-	a.splitOpen()
-	a.split.menu = sideMenuMode
-	tt.Frame()
-
-	biliBox, okBili := tt.Find("副栏看 B站")
-	rrBox, okRR := tt.Find("副栏看 人人")
-	tvBox, okTV := tt.Find("副栏看 TV")
-	if !okBili || !okRR || !okTV {
-		t.Fatalf("side mode menu missing grouped modes: bili=%v rr=%v tv=%v texts=%q", okBili, okRR, okTV, tt.Texts())
-	}
-	if biliBox.W <= 0 {
-		t.Fatalf("expected valid B站 row: %+v", biliBox)
-	}
-	if rrBox.Y != tvBox.Y || tvBox.X <= rrBox.X {
-		t.Fatalf("expected [人人 | TV] side-by-side on one row: rr=%+v tv=%+v", rrBox, tvBox)
-	}
 }
 
 func TestMultiPluginVODGroupCyclingBrandMenuAndHideByStringID(t *testing.T) {

@@ -108,7 +108,6 @@ func TestHeadlessCompanionWebUIAndAndroidTVCoreEndToEnd(t *testing.T) {
 	adminJSON(http.MethodPost, "/admin/api/login", map[string]any{"token": "nas-admin-token-416"}, nil)
 	adminJSON(http.MethodPut, "/admin/api/settings", map[string]any{
 		"serverName":   "飞牛 NAS 伴侣",
-		"tiktokRegion": "JP",
 		"danmakuBlock": []string{"剧透屏蔽词"},
 		"tts": map[string]any{
 			"provider": "openai",
@@ -210,13 +209,12 @@ func TestHeadlessCompanionWebUIAndAndroidTVCoreEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected sync result: %+v", syncRes)
 	}
 
-	// Verify TV imported settings (tiktokRegion & danmakuBlock).
+	// Verify TV imported settings (danmakuBlock).
 	var tvSettings struct {
-		TikTokRegion string   `json:"tiktokRegion"`
 		DanmakuBlock []string `json:"danmakuBlock"`
 	}
 	tvAPI(http.MethodGet, "/api/v1/settings", nil, &tvSettings)
-	if tvSettings.TikTokRegion != "JP" || !slices.Contains(tvSettings.DanmakuBlock, "剧透屏蔽词") {
+	if !slices.Contains(tvSettings.DanmakuBlock, "剧透屏蔽词") {
 		t.Fatalf("TV settings did not sync from headless companion: %+v", tvSettings)
 	}
 

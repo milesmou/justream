@@ -1462,12 +1462,9 @@ func (a *app) xmBgActive() bool {
 	return pl.audio != nil && !pl.ended && (pl.audio.Playing() || pl.audio.Ended())
 }
 
-// otherModeAudioPlaying reports whether another mode (or split side pane) is
-// actively outputting audio so background Ximalaya pauses instead of clashing.
+// otherModeAudioPlaying reports whether another mode is actively outputting
+// audio so background Ximalaya pauses instead of clashing.
 func (a *app) otherModeAudioPlaying() bool {
-	if sp, ok := a.sidePlayback(); ok && !sp.paused && sp.vp != nil && sp.vp.Playing() {
-		return true
-	}
 	switch {
 	case a.isShortVideo():
 		if !a.paused && len(a.pages) > 0 && a.cur().plays() {
@@ -1483,10 +1480,6 @@ func (a *app) otherModeAudioPlaying() bool {
 		}
 	case a.biliLivePlaying():
 		if lp := a.bili.live; lp != nil && !lp.paused {
-			return true
-		}
-	case a.ytPlaying():
-		if yp := a.yt.player; yp != nil && !yp.paused && !yp.finished {
 			return true
 		}
 	case a.rrPlaying():

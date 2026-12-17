@@ -224,12 +224,6 @@ func TestTlTemplates(t *testing.T) {
 	if got := tl(fmt.Sprintf("共 %d 集", 12)); got != "12 episodes" {
 		t.Errorf("共 12 集 = %q", got)
 	}
-	if got := tl("SVP 插帧（mpv）"); got != "SVP frame interpolation (mpv)" {
-		t.Errorf("SVP 插帧（mpv） = %q", got)
-	}
-	if got := tl("Anime4K（mpv）"); got != "Anime4K (mpv)" {
-		t.Errorf("Anime4K（mpv） = %q", got)
-	}
 	if count(12345) != "12.3K" || biliCount(250_000_000) != "250M" {
 		t.Errorf("counts: %s %s", count(12345), biliCount(250_000_000))
 	}

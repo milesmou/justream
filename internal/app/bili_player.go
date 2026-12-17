@@ -2397,11 +2397,7 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 		}
 		a.biliSponsorOverlay(c, bp, at, wantControls)
 		a.biliResumeHintOverlay(c, bp, wantControls)
-		subBottom := onOff(wantControls, float32(78), 28)
-		hasNative := bp.activeSubIdx >= 0 && (bp.subLoading || len(bp.subCues) > 0)
-		if bw != nil || !a.syncAndDrawAISubtitle(c, "bili", bp.aiSubSource(), at, bp.paused, hasNative, subBottom, bounds.H) {
-			a.biliSubtitleOverlay(c, bp, at, wantControls, bounds.H)
-		}
+		a.biliSubtitleOverlay(c, bp, at, wantControls, bounds.H)
 
 		// 网页全屏 draws no top bar: the stage's top edge moves the window,
 		// as the title strip over it does when it shows.
@@ -2626,7 +2622,7 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 		biliBarNav: onOff(hasMulti, float32(70), 0), biliBarDrawer: drawerW,
 		biliBarChapters: onOff(hasChapters, chapterBarNeed(w), 0),
 		biliBarDanmaku:  36, biliBarQuality: onOff(bp.audioOnly, float32(0), 82), biliBarAudio: onOff(hasAudio, float32(116), 0),
-		biliBarSplit: onOff(inMain, float32(36), 0), biliBarPip: onOff(inMain && !bp.audioOnly, float32(36), 0), biliBarDownload: 36, biliBarStealth: onOff(inMain, float32(36), 0), biliBarExt: 36, biliBarSpeed: 49, biliBarSubtitle: 49, biliBarDanmakuSet: 34,
+		biliBarPip: onOff(inMain && !bp.audioOnly, float32(36), 0), biliBarDownload: 36, biliBarStealth: onOff(inMain, float32(36), 0), biliBarSpeed: 49, biliBarSubtitle: 49, biliBarDanmakuSet: 34,
 		biliBarDanmakuInput: onOff(inlineDM, float32(biliDMInputMinW+4), 0),
 		biliBarClear:        73,
 		biliBarSponsor:      onOff(strings.TrimSpace(a.sponsor.server) != "", float32(49), 0),
@@ -2753,12 +2749,6 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 				a.toggleStealth()
 			}
 
-			if show[biliBarExt] {
-				a.extPlayerButton(c, "bili-ext", func() { a.biliHandoffFor(bp) })
-			}
-			if inMain && show[biliBarSplit] {
-				a.splitButton(c)
-			}
 			if iconButton(c.Key("bili-theater"), onOff(theater && !full, iconUnfill, iconFillWindow), 16, white, onOff(theater && !full, "退出网页全屏", "网页全屏")).Clicked() {
 				a.biliToggleTheater(bw)
 			}
@@ -2820,10 +2810,8 @@ const (
 	biliBarChapters        // 章节要点 (#513)
 	biliBarQuality
 	biliBarAudio
-	biliBarSplit    // 分屏 (#166)
 	biliBarPip      // 小窗 (#297)
 	biliBarDownload // 下载 (#349)
-	biliBarExt      // 外部播放 (#201)
 	biliBarDanmaku
 	biliBarAccel // 加速 (#453), for a DASH stream
 	biliBarSpeed
@@ -3362,10 +3350,8 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 	var drawerTop float32
 	if immersive && a.biliImmersiveStage(bp.owner) {
 		drawerTop = topBarHeight + 4
-		if !a.splitHorizontal() {
-			if tb := c.TitleBar(); tb.Right > 0 {
-				drawerTop = max(drawerTop, max(tb.Bottom, tb.Height, 36)+4)
-			}
+		if tb := c.TitleBar(); tb.Right > 0 {
+			drawerTop = max(drawerTop, max(tb.Bottom, tb.Height, 36)+4)
 		}
 		ui.Box(c.Key("bili-drawer-caption")).Absolute().Top(0).Right(0).Width(sideW + 28).Height(drawerTop).DragWindow()
 	}

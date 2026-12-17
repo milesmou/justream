@@ -98,7 +98,6 @@ class PhoneRemoteTest {
         assertTrue(Mode.FANQIE in modes)
         assertFalse(Mode.TVBOX in modes)
         assertFalse(modeSupportsQrLogin(Mode.FANQIE))
-        assertFalse(modeSupportsQrLogin(Mode.TIKTOK))
         assertFalse(modeSupportsQrLogin(Mode.LIVE))
         assertTrue(modeSupportsQrLogin(Mode.BILI))
         assertTrue(modeSupportsQrLogin(Mode.DOUYIN))

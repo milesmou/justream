@@ -12,18 +12,15 @@ import (
 	"time"
 
 	"douyin/internal/dy"
-	"douyin/internal/tiktok"
 )
 
 // Each platform's page, where a script gets the site's signing.
 var webHome = map[string]string{
 	"douyin": "https://www.douyin.com/?recommend=1",
-	"tiktok": "https://www.tiktok.com/explore",
 }
 
-// Web is a Douyin or TikTok page (dy.Web) for platform: the paired
-// desktop's when it answers, else the TV's own WebView over the native
-// bridge, else ErrNeedCompanion.
+// Web is a Douyin page (dy.Web): the paired desktop's when it answers, else
+// the TV's own WebView over the native bridge, else ErrNeedCompanion.
 func (e *env) Web(platform string) dy.Web { return &brokerWeb{e: e, platform: platform} }
 
 type brokerWeb struct {
@@ -42,6 +39,9 @@ func (w *brokerWeb) page() string {
 }
 
 func (w *brokerWeb) run(ctx context.Context, op, js string) (WebResult, error) {
+	if w.platform != "douyin" {
+		return WebResult{}, errors.New("此平台已不支持")
+	}
 	page := w.page()
 	var seeds []dy.Cookie
 	var session dy.Cookie
@@ -130,9 +130,6 @@ func (e *env) seedCookies(platform, page string) []dy.Cookie {
 	switch platform {
 	case "douyin":
 		raw, err = os.ReadFile(filepath.Join(e.profileDir, "cookies.json"))
-	case "tiktok":
-		raw, err = tiktok.ExportPersistedCookiesJSON()
-		loggedIn = tiktok.LoggedIn
 	default:
 		return nil
 	}
@@ -220,10 +217,7 @@ func parseBridgeCookies(raw json.RawMessage, pageURL string) []webCookie {
 }
 
 func cookieDomain(pageURL string) string {
-	switch {
-	case strings.Contains(pageURL, "tiktok.com"):
-		return ".tiktok.com"
-	case strings.Contains(pageURL, "douyin.com"):
+	if strings.Contains(pageURL, "douyin.com") {
 		return ".douyin.com"
 	}
 	return ""

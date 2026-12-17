@@ -354,12 +354,9 @@ const val READER_TOUCH_FONT_MAX = 36
 const val READER_TOUCH_FONT_DEFAULT = 18
 
 private const val PREF_HONGGUO_LIST = "hongguoList"
-private const val PREF_YOUTUBE_LIST = "youtubeList"
 private const val PREF_SHORT_COVERS_LARGE = "shortCoversLarge"
 private const val PREF_TABLET_SIDEBAR_COLLAPSED = "tabletSidebarCollapsed"
 
-/** The id of 媒体库's 稍后观看 shelf (yt.BrowseWatchLater). */
-internal const val YOUTUBE_WATCH_LATER = "VLWL"
 internal const val PREF_THEME_MODE = "themeMode"
 internal const val PREF_TOUCH_ORIENTATION = "touchOrientation"
 internal const val PREF_TV_PLAYER_CLOCK = "tvPlayerClock"
@@ -631,9 +628,9 @@ internal fun phoneCardRouteFor(card: MediaCard): PhoneCardRoute = when {
     card.isUserCard -> PhoneCardRoute.CREATOR
     card.isLive || card.source == Mode.LIVE -> PhoneCardRoute.LIVE_PLAYER
     card.isCollection -> PhoneCardRoute.DETAIL
-    card.source == Mode.DOUYIN || card.source == Mode.TIKTOK || card.source == Mode.HONGGUO -> PhoneCardRoute.SHORT_FEED
+    card.source == Mode.DOUYIN || card.source == Mode.HONGGUO -> PhoneCardRoute.SHORT_FEED
     card.source == Mode.FANQIE -> PhoneCardRoute.READER
-    card.source == Mode.XIMALAYA || card.source == Mode.BILI || card.source == Mode.YOUTUBE ||
+    card.source == Mode.XIMALAYA || card.source == Mode.BILI ||
         card.source == Mode.RENREN || card.source == Mode.TVBOX || card.source == Mode.DONGPIAN -> PhoneCardRoute.LONG_PLAYER
     // Plugin modes keep the shared rules.
     else -> when (openActionFor(card)) {
@@ -790,7 +787,7 @@ internal fun startupMode(
     modes: List<ModeInfo>,
     hiddenModes: Set<Mode> = emptySet(),
 ): Mode {
-    val supported = modes.map { it.id }.filter { it != Mode.YOUTUBE && it != Mode.TIKTOK }
+    val supported = modes.map { it.id }
     val available = supported.filter { it !in hiddenModes }.ifEmpty { supported }
     return defaultMode.takeIf { it in available }
         ?: available.firstOrNull()
@@ -1021,15 +1018,6 @@ class AppViewModel internal constructor(
     fun toggleTabletSidebar() {
         tabletSidebarCollapsed = !tabletSidebarCollapsed
         modePreferences.edit().putBoolean(PREF_TABLET_SIDEBAR_COLLAPSED, tabletSidebarCollapsed).apply()
-    }
-
-    /** YouTube's browse grid as one column of full-width rows (#758), switched in its header or in settings. */
-    var youtubeList by mutableStateOf(modePreferences.getBoolean(PREF_YOUTUBE_LIST, false))
-        private set
-
-    fun toggleYouTubeLayout() {
-        youtubeList = !youtubeList
-        modePreferences.edit().putBoolean(PREF_YOUTUBE_LIST, youtubeList).apply()
     }
 
     /** A phone's 9:16 browse grid in two big columns instead of three compact ones (#813), switched in its top bar. */
@@ -2642,10 +2630,7 @@ class AppViewModel internal constructor(
                 .onSuccess { a ->
                     detail = detail?.copy(load = Load.Ready(det.copy(collected = a.collected, followed = a.followed)))
                     if (card.source == Mode.FANQIE || card.source == Mode.XIMALAYA) invalidateMode(card.source)
-                    if (card.source == Mode.YOUTUBE && action == InteractAction.COLLECT) {
-                        feeds.remove(feedKey(Mode.YOUTUBE, "library"))
-                        showToast(actionToast(card.source, action, a))
-                    }
+                    showToast(actionToast(card.source, action, a))
                 }
                 .onFailure(::showError)
         }
@@ -3697,9 +3682,6 @@ class AppViewModel internal constructor(
                     if (s.source == Mode.DOUYIN && (action == InteractAction.FOLLOW || action == InteractAction.LIKE || action == InteractAction.COLLECT)) {
                         feeds.remove(feedKey(Mode.DOUYIN, "mine"))
                     }
-                    if (s.source == Mode.YOUTUBE && action == InteractAction.COLLECT) {
-                        feeds.remove(feedKey(Mode.YOUTUBE, "library"))
-                    }
                     showToast(actionToast(s.source, action, a))
                 }
                 .onFailure(::showError)
@@ -3717,8 +3699,6 @@ class AppViewModel internal constructor(
         InteractAction.LIKE -> if (a.liked) "已点赞" else "已取消点赞"
         InteractAction.COLLECT -> if (source == Mode.XIMALAYA) {
             if (a.collected) "已订阅" else "已取消订阅"
-        } else if (source == Mode.YOUTUBE) {
-            if (a.collected) "已加入稍后观看" else "已从稍后观看移除"
         } else {
             if (a.collected) "已收藏" else "已取消收藏"
         }
@@ -4105,30 +4085,6 @@ class AppViewModel internal constructor(
                         }
                     }
                     showToast(if (online) "已从「已上线」移除「${card.title}」" else "已取消预约「${card.title}」")
-                }
-                .onFailure(::showError)
-        }
-    }
-
-    /** Whether [list] is the 稍后观看 shelf of YouTube's 媒体库. */
-    internal fun isYouTubeWatchLater(list: List<MediaCard>): Boolean =
-        feeds[feedKey(Mode.YOUTUBE, "library")]?.load?.valueOrNull?.shelves
-            ?.any { it.id == YOUTUBE_WATCH_LATER && it.items === list } == true
-
-    fun removeFromWatchLater(card: MediaCard) {
-        val c = client ?: return
-        viewModelScope.launch {
-            runCatching { c.interact(InteractRequest(Mode.YOUTUBE, card.id, InteractAction.COLLECT, false, card.authorId)) }
-                .onSuccess {
-                    val key = feedKey(Mode.YOUTUBE, "library")
-                    feeds[key]?.let { st ->
-                        val page = st.load.valueOrNull ?: return@let
-                        val shelves = page.shelves.map { sh ->
-                            if (sh.id == YOUTUBE_WATCH_LATER) sh.copy(items = sh.items.filterNot { it.id == card.id }) else sh
-                        }
-                        feeds[key] = st.copy(load = Load.Ready(page.copy(shelves = shelves)))
-                    }
-                    showToast("已从稍后观看移除「${card.title}」")
                 }
                 .onFailure(::showError)
         }
@@ -5487,7 +5443,7 @@ internal fun modeSearchButtonLabel(info: ModeInfo): String = "搜索${info.label
 
 /** Modes with a direct QR / device-code login flow on TV; others use phone cookie import or companion sync. */
 internal fun modeSupportsQrLogin(mode: Mode, info: ModeInfo? = null): Boolean {
-    if (mode == Mode.TVBOX || mode == Mode.LIVE || mode == Mode.TIKTOK || mode == Mode.FANQIE || mode == Mode.DONGPIAN) {
+    if (mode == Mode.TVBOX || mode == Mode.LIVE || mode == Mode.FANQIE || mode == Mode.DONGPIAN) {
         return false
     }
     if (info?.isPlugin == true || mode !in Mode.entries) {

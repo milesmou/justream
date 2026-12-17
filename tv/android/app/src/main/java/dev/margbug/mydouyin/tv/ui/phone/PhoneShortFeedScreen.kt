@@ -663,7 +663,7 @@ private fun ShortBottomChrome(
     val drama = mode == ShortCellMode.DRAMA_BINGE || mode == ShortCellMode.DRAMA_RECOMMEND
     val author = session.author.ifBlank { card?.author.orEmpty() }
     val canOpenCreator = canOpenCreatorPage(session, card)
-    val verticalLive = mode == ShortCellMode.LIVE && (session.source == Mode.DOUYIN || session.source == Mode.TIKTOK)
+    val verticalLive = mode == ShortCellMode.LIVE && session.source == Mode.DOUYIN
     var chatOn by rememberSaveable(session.sessionId) { mutableStateOf(true) }
     val chat = remember(session.sessionId) { ShortLiveChat() }
     Column(

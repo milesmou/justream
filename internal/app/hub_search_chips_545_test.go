@@ -44,8 +44,8 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 		{"游戏直播", hub.Live},
 		{"喜马播客", hub.Ximalaya},
 		{"红果短剧", hub.Hongguo},
-		{"TikTok舞", hub.TikTok},
-		{"油管教程", hub.YouTube},
+		{"人人新剧", hub.Renren},
+		{"喜马有声书", hub.Ximalaya},
 		{"B站鬼畜", hub.Bili},
 		{"抖音萌宠", hub.Douyin},
 		{"极客评测", hub.Bili},
@@ -94,8 +94,8 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 		t.Fatalf("10 chips did not wrap onto multiple rows: r0=%+v r9=%+v", r0, r9)
 	}
 
-	// Verify color-coding on rendered pixels: Bilibili (pink) vs Douyin (crimson)
-	// vs TikTok (cyan) source dots render distinctly in both dark and light themes.
+	// Verify color-coding on rendered pixels: Bilibili, Douyin and Renren dots
+	// render distinctly in both dark and light themes.
 	hasSourcePixel := func(term string, want color.RGBA) bool {
 		r, ok := tt.Find(term)
 		if !ok {
@@ -127,9 +127,9 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 		if !hasSourcePixel("B站鬼畜", color.RGBA{R: biliAccent.R, G: biliAccent.G, B: biliAccent.B, A: 255}) {
 			t.Fatalf("%s: Bilibili chip missing Bilibili pink source dot pixel", theme)
 		}
-		tk := hubSourceColor(hub.TikTok)
-		if !hasSourcePixel("TikTok舞", color.RGBA{R: tk.R, G: tk.G, B: tk.B, A: 255}) {
-			t.Fatalf("%s: TikTok chip missing TikTok cyan source dot pixel", theme)
+		rrCol := hubSourceColor(hub.Renren)
+		if !hasSourcePixel("人人新剧", color.RGBA{R: rrCol.R, G: rrCol.G, B: rrCol.B, A: 255}) {
+			t.Fatalf("%s: Renren chip missing Renren source dot pixel", theme)
 		}
 	}
 
@@ -184,12 +184,12 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 	}
 
 	// Clicking a chip picks it and runs the search.
-	if err := tt.Click("油管教程"); err != nil {
-		t.Fatalf("click chip 油管教程: %v", err)
+	if err := tt.Click("喜马有声书"); err != nil {
+		t.Fatalf("click chip 喜马有声书: %v", err)
 	}
 	tt.Frame()
-	if a.query != "油管教程" {
-		t.Fatalf("clicking chip set query = %q, want 油管教程", a.query)
+	if a.query != "喜马有声书" {
+		t.Fatalf("clicking chip set query = %q, want 喜马有声书", a.query)
 	}
 
 	// Clear all removes everything and resets expansion cleanly.

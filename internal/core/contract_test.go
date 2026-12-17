@@ -47,12 +47,11 @@ func contractFixtures() map[string]any {
 	settings.PreferredQuality = "1080P"
 	settings.BiliAudioQuality = "flac"
 	settings.AllowAdSources = true
-	settings.YouTubeQuality = 1440
 	settings.DefaultSpeed = 2.5
 	settings.HiddenDouyinChannels = []string{"picks"}
 	settings.HiddenDouyinPickTabs = []int{0}
 	settings.HideDouyinHot = true
-	settings.HiddenModes = []Mode{ModeTikTok}
+	settings.HiddenModes = []Mode{ModeRenren}
 	settings.NewModesDisabled = true
 	settings.KnownModes = append([]Mode(nil), AllModes...)
 	settings.TapToPause = TapToPauseSingle
@@ -360,7 +359,7 @@ func contractFixtures() map[string]any {
 			ID:     "req-1",
 			Method: "webview.eval",
 			Params: map[string]any{
-				"url":       "https://www.youtube.com/robots.txt",
+				"url":       "https://www.douyin.com/robots.txt",
 				"js":        "1+1",
 				"timeoutMs": 15000,
 				"blank":     true,
@@ -465,9 +464,8 @@ func contractFixtures() map[string]any {
 		},
 		"authStatus": map[string]any{
 			"modes": map[Mode]AuthState{
-				ModeBili:    {SignedIn: true, Account: "user1", CanQR: true, CanImport: false},
-				ModeLive:    {SignedIn: false, Account: "", CanQR: false, CanImport: true},
-				ModeYouTube: {SignedIn: true, Account: "Alice", CanQR: true, MultiAccount: true},
+				ModeBili: {SignedIn: true, Account: "user1", CanQR: true, CanImport: false},
+				ModeLive: {SignedIn: false, Account: "", CanQR: false, CanImport: true},
 			},
 		},
 		"authAccounts": accountsResponse{Accounts: []SavedAccount{

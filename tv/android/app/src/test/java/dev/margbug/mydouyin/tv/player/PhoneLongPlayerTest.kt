@@ -191,19 +191,18 @@ class PhoneLongPlayerTest {
         }
     }
 
-    @Test fun commentsTabIsOpenForBilibiliYoutubeAndRenrenOnly() {
+    @Test fun commentsTabIsOpenForBilibiliAndRenrenOnly() {
         fun tabs(source: Mode, live: Boolean = false) = phoneLongTabs(PlaySession("s", source, "x", streamUrl = "", isLive = live))
         assertEquals(listOf(LongPanelTab.OVERVIEW, LongPanelTab.COMMENTS), tabs(Mode.BILI))
-        assertEquals(listOf(LongPanelTab.OVERVIEW, LongPanelTab.COMMENTS), tabs(Mode.YOUTUBE))
         assertEquals(listOf(LongPanelTab.OVERVIEW, LongPanelTab.COMMENTS), tabs(Mode.RENREN))
         assertEquals(listOf(LongPanelTab.OVERVIEW), tabs(Mode.TVBOX))
         assertEquals(listOf(LongPanelTab.OVERVIEW, LongPanelTab.CHAT), tabs(Mode.LIVE, live = true))
 
-        open(session(Mode.YOUTUBE, "v-youtube"))
+        open(session(Mode.RENREN, "v-renren"))
         render()
         compose.onNodeWithContentDescription("退出全屏").performClick()
-        for (source in listOf(Mode.YOUTUBE, Mode.RENREN)) {
-            if (source != Mode.YOUTUBE) compose.runOnIdle { open(session(source, "v-${source.id}")) }
+        for (source in listOf(Mode.BILI, Mode.RENREN)) {
+            compose.runOnIdle { open(session(source, "v-${source.id}")) }
             compose.onNodeWithText("评论").performClick()
             waitFor { compose.onAllNodes(hasText("评论-${source.id}")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("简介").performClick()
@@ -217,9 +216,6 @@ class PhoneLongPlayerTest {
         waitFor { compose.onAllNodes(hasText("321")).fetchSemanticsNodes().isNotEmpty() }
         listOf("+ 关注", "8万粉丝", "三连", "点赞").forEach { compose.onNodeWithText(it, substring = true).assertExists() }
         compose.onNodeWithTag(OVERVIEW_TAG).performScrollToNode(hasText("相关视频甲"))
-
-        compose.runOnIdle { open(session(Mode.YOUTUBE, "yt1", actions = PlayActions(canFollow = true))) }
-        listOf("订阅", "双语字幕", "画质").forEach { compose.onNodeWithText(it).assertExists() }
 
         compose.runOnIdle {
             open(session(Mode.RENREN, "rr1", Episode(0), Episode(1), Episode(2), actions = PlayActions(canCollect = true)), VideoSize(1920, 1080))

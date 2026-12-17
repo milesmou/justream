@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/aisub"
 	"douyin/internal/hub"
 	"douyin/internal/media"
 	"douyin/internal/plugin"
@@ -132,7 +131,6 @@ type pluginPlayer struct {
 	lineReveal     bool
 	speedOpen      bool
 	volumeOpen     bool
-	subtitleOpen   bool
 	dmSettingsOpen bool
 
 	drawerOpen   bool
@@ -896,11 +894,10 @@ func (a *app) pluginPlayerEscape(p *pluginApp) bool {
 		return false
 	}
 	pl := p.player
-	if pl.skip.open || pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.subtitleOpen || pl.dmSettingsOpen {
+	if pl.skip.open || pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.dmSettingsOpen {
 		pl.lineOpen = false
 		pl.speedOpen = false
 		pl.volumeOpen = false
-		pl.subtitleOpen = false
 		pl.dmSettingsOpen = false
 		pl.skip.open = false
 		return true
@@ -2206,67 +2203,6 @@ func (a *app) pluginFinish(p *pluginApp, pl *pluginPlayer) {
 	}
 }
 
-func (a *app) pluginHandoffFor(p *pluginApp) {
-	if p == nil || p.player == nil {
-		return
-	}
-	pl := p.player
-	streamURL := strings.TrimSpace(pl.stream.StreamURL)
-	if streamURL == "" {
-		a.toast = "当前还没有可移交的播放地址"
-		return
-	}
-	title := pluginFirstNonEmpty(pl.detail.Card.Title, pl.card.Title, pl.card.ID)
-	if epTitle := pl.currentEpisodeTitle(); epTitle != "" {
-		title += " " + epTitle
-	}
-	var mc *http.Client
-	if p.inst != nil {
-		mc = p.inst.MediaClient()
-	}
-	a.extHandoff(extStream{
-		url:   streamURL,
-		opts:  media.StreamOptions{Headers: pl.stream.Headers, Client: mc, FilterAds: !pl.isLive()},
-		title: title,
-		at:    pl.at(),
-	}, func() {
-		if !pl.paused {
-			a.pluginTogglePlayFor(p)
-		}
-	})
-}
-
-func (a *app) pluginSideLines(p *pluginApp, pl *pluginPlayer) func() []sideOption {
-	if p == nil || pl == nil || len(pl.lines) == 0 {
-		return nil
-	}
-	return func() []sideOption {
-		out := make([]sideOption, 0, len(pl.lines))
-		for _, line := range pl.lines {
-			l := line
-			out = append(out, sideOption{
-				label: pl.lineLabel(l),
-				on:    pluginIsLineSelected(pl, l),
-				pick:  func() { a.pluginSelectLine(p, pl, l) },
-			})
-		}
-		return out
-	}
-}
-
-func (a *app) pluginSideEpisodes(p *pluginApp, pl *pluginPlayer) func() []sideOption {
-	if p == nil || pl == nil || len(pl.episodes) <= 1 {
-		return nil
-	}
-	return func() []sideOption {
-		labels := make([]string, len(pl.episodes))
-		for i, ep := range pl.episodes {
-			labels[i] = pluginEpisodeLabel(ep, i)
-		}
-		return sideOptions(labels, pl.epIdx, func(idx int) { a.pluginPlayEpisodeFor(p, idx) })
-	}
-}
-
 func (a *app) pluginPlayerView(c *ui.Context, p *pluginApp, pg *pluginPage) {
 	if p == nil {
 		return
@@ -2704,7 +2640,7 @@ func (a *app) pluginStage(c *ui.Context, p *pluginApp, pl *pluginPlayer, attachF
 		overBar := over && bounds.H > 0 && py >= bounds.H-96
 		overOverlay := over && !a.clear && pl.hud.overlayHovered
 		pinned := pl.paused || pl.dragging || pl.errMsg != "" || isAudioStage ||
-			pl.skip.open || pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.subtitleOpen || pl.dmSettingsOpen || overBar || overOverlay
+			pl.skip.open || pl.lineOpen || pl.speedOpen || pl.volumeOpen || pl.dmSettingsOpen || overBar || overOverlay
 		if (a.theater || a.fullScreen()) && a.indicator.fresh {
 			pl.hud.activeAt = c.Now()
 		}
@@ -2764,9 +2700,6 @@ func (a *app) pluginStage(c *ui.Context, p *pluginApp, pl *pluginPlayer, attachF
 		a.pluginStageStatusOverlay(c, p, pl)
 		a.boostBadge(c)
 		a.stageIndicator(c)
-		subBottom := onOff(wantControls, float32(78), 28)
-		a.syncAndDrawAISubtitle(c, prefix, pl.aiSubSource(), at, pl.paused, false, subBottom, bounds.H)
-
 		if a.theater && !a.fullScreen() {
 			ui.Box(c.Key(prefix + "-theater-drag")).Absolute().Top(0).Left(0).Right(0).Height(theaterDragH).DragWindow()
 		}
@@ -2867,26 +2800,6 @@ func (a *app) pluginAudioStageCard(c *ui.Context, p *pluginApp, pl *pluginPlayer
 			}
 		})
 	})
-}
-
-func (pl *pluginPlayer) aiSubKey() string {
-	if pl == nil || pl.card.ID == "" {
-		return ""
-	}
-	return "plugin:" + pl.pluginID + ":" + pl.card.ID + ":" + pl.currentEpisodeToken()
-}
-
-func (pl *pluginPlayer) aiSubSource() aisub.StreamSource {
-	if pl == nil || strings.TrimSpace(pl.stream.StreamURL) == "" {
-		return aisub.StreamSource{}
-	}
-	return aisub.StreamSource{
-		Key:      pl.aiSubKey(),
-		URL:      pl.stream.StreamURL,
-		Headers:  pl.stream.Headers,
-		Duration: pl.duration(),
-		Media:    pl.pl.live,
-	}
 }
 
 func (a *app) pluginStageTopOverlay(c *ui.Context, p *pluginApp, pl *pluginPlayer, alpha float32, active bool) bool {
@@ -3032,13 +2945,10 @@ func (a *app) pluginStageStatusOverlay(c *ui.Context, p *pluginApp, pl *pluginPl
 const (
 	pluginPlayerBarDrawer = iota
 	pluginPlayerBarNav
-	pluginPlayerBarSplit
-	pluginPlayerBarExt
 	pluginPlayerBarDanmaku
 	pluginPlayerBarLine
 	pluginPlayerBarSkip
 	pluginPlayerBarSpeed
-	pluginPlayerBarSubtitle
 	pluginPlayerBarDanmakuSet
 	pluginPlayerBarClear
 	pluginPlayerBarRotate
@@ -3072,10 +2982,7 @@ func (a *app) pluginControls(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 		pluginPlayerBarNav:        onOff(hasNav, float32(70), 0),
 		pluginPlayerBarDanmaku:    onOff(dongpian, 0, danmakuWidth),
 		pluginPlayerBarLine:       onOff(dongpian, 0, lineWidth),
-		pluginPlayerBarSplit:      36,
-		pluginPlayerBarExt:        36,
 		pluginPlayerBarSpeed:      onOff(isLive, float32(0), 49),
-		pluginPlayerBarSubtitle:   49,
 		pluginPlayerBarDanmakuSet: onOff(hasDM, float32(34), 0),
 		pluginPlayerBarClear:      73,
 		pluginPlayerBarRotate:     onOff(a.canShowRotateButton(), float32(rotationButtonSize+4), 0),
@@ -3138,7 +3045,7 @@ func (a *app) pluginControls(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 			}
 			if hasDM && show[pluginPlayerBarDanmakuSet] {
 				a.danmakuSettingsButton(c, prefix+"-dm-set", &pl.dmSettingsOpen, func() {
-					pl.lineOpen, pl.speedOpen, pl.volumeOpen, pl.subtitleOpen = false, false, false, false
+					pl.lineOpen, pl.speedOpen, pl.volumeOpen = false, false, false
 					pl.skip.open = false
 				})
 			}
@@ -3147,9 +3054,6 @@ func (a *app) pluginControls(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 
 			if show[pluginPlayerBarClear] && toggleChip(c.Key(prefix+"-clear"), "清屏", a.clear).Clicked() {
 				a.setClear(!a.clear)
-			}
-			if show[pluginPlayerBarSubtitle] {
-				a.pluginSubtitleMenu(c, p, pl)
 			}
 			if hasLines && (dongpian || show[pluginPlayerBarLine]) {
 				a.pluginLineMenu(c, p, pl)
@@ -3163,12 +3067,6 @@ func (a *app) pluginControls(c *ui.Context, p *pluginApp, pl *pluginPlayer, at, 
 			a.pluginVolumeButton(c, p, pl)
 			a.fitButton(c, prefix+"-fit", fit)
 
-			if show[pluginPlayerBarExt] {
-				a.extPlayerButton(c, prefix+"-ext", func() { a.pluginHandoffFor(p) })
-			}
-			if show[pluginPlayerBarSplit] {
-				a.splitButton(c)
-			}
 			if iconButton(c.Key(prefix+"-theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
 				a.toggleTheater()
 			}
@@ -3275,7 +3173,7 @@ func (a *app) pluginLineMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) {
 		pl.lineOpen = !pl.lineOpen
 		if pl.lineOpen {
 			pl.lineReveal = true
-			pl.speedOpen, pl.volumeOpen, pl.subtitleOpen, pl.dmSettingsOpen = false, false, false, false
+			pl.speedOpen, pl.volumeOpen, pl.dmSettingsOpen = false, false, false
 			pl.skip.open = false
 		}
 	}
@@ -3316,28 +3214,6 @@ func (a *app) pluginLineMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) {
 	})
 }
 
-func (a *app) pluginSubtitleMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) {
-	prefix := "pl-" + p.id
-	label := onOff(a.aiSub.on, "AI 字幕", "字幕")
-	btn := chip(c.Key(prefix+"-subtitle"), label, a.aiSub.on)
-	btn.Label(tl("字幕：" + label))
-	if btn.Clicked() {
-		pl.subtitleOpen = !pl.subtitleOpen
-		if pl.subtitleOpen {
-			pl.lineOpen, pl.speedOpen, pl.volumeOpen, pl.dmSettingsOpen = false, false, false, false
-			pl.skip.open = false
-		}
-	}
-	barMenu(c, prefix+"-subtitle-menu", btn, &pl.subtitleOpen, 184, func() {
-		if choice(c, "关闭字幕", !a.aiSub.on).Clicked() {
-			pl.subtitleOpen = false
-			a.setAISubEnabled(false)
-		}
-		a.aiSubMenuItems(c, prefix+"-sub", func() { pl.subtitleOpen = false }, nil)
-		a.subtitleSizeRow(c, prefix+"-sub-size")
-	})
-}
-
 func (a *app) pluginSpeedMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) {
 	prefix := "pl-" + p.id
 	sp := a.speedOf(p.mode())
@@ -3350,7 +3226,7 @@ func (a *app) pluginSpeedMenu(c *ui.Context, p *pluginApp, pl *pluginPlayer) {
 	if btn.Clicked() {
 		pl.speedOpen = !pl.speedOpen
 		if pl.speedOpen {
-			pl.lineOpen, pl.volumeOpen, pl.subtitleOpen, pl.dmSettingsOpen = false, false, false, false
+			pl.lineOpen, pl.volumeOpen, pl.dmSettingsOpen = false, false, false
 			pl.skip.open = false
 		}
 	}
@@ -3375,7 +3251,7 @@ func (a *app) pluginVolumeButton(c *ui.Context, p *pluginApp, pl *pluginPlayer) 
 	if btn.Clicked() {
 		pl.volumeOpen = !pl.volumeOpen
 		if pl.volumeOpen {
-			pl.lineOpen, pl.speedOpen, pl.subtitleOpen, pl.dmSettingsOpen = false, false, false, false
+			pl.lineOpen, pl.speedOpen, pl.dmSettingsOpen = false, false, false
 			pl.skip.open = false
 		}
 	}

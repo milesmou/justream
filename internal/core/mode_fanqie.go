@@ -16,7 +16,6 @@ import (
 	"douyin/internal/fq"
 	"douyin/internal/hub"
 	"douyin/internal/media"
-	"douyin/internal/tiktok"
 )
 
 func init() { constructors[ModeFanqie] = newFanqieMode }
@@ -201,7 +200,7 @@ func parseFanqieImportCookies(raw []byte) (map[string]string, error) {
 	if parsed, err := fq.ParseCookieString(trimmed); err == nil && len(parsed) > 0 {
 		return parsed, nil
 	}
-	if cs, err := tiktok.ParseImportedCookies(trimmed); err == nil && len(cs) > 0 {
+	if cs, err := parseImportedCookies(trimmed, "fanqienovel.com"); err == nil && len(cs) > 0 {
 		out := make(map[string]string, len(cs))
 		for _, c := range cs {
 			k, v := strings.TrimSpace(c.Name), strings.TrimSpace(c.Value)

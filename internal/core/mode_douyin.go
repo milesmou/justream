@@ -20,7 +20,6 @@ import (
 	"douyin/internal/dy"
 	"douyin/internal/hub"
 	"douyin/internal/media"
-	"douyin/internal/tiktok"
 )
 
 func init() { constructors[ModeDouyin] = newDYMode }
@@ -1867,8 +1866,8 @@ func isAllowedDouyinRedirect(raw string) bool {
 		host == "bytedance.com" || strings.HasSuffix(host, ".bytedance.com")
 }
 
-// The shared text parser assigns its own default domain to every pasted
-// pair. Older Douyin profiles also contain this exact header export shape.
+// Older Douyin profiles contain cookie arrays saved by the old shared text
+// parser, which stamped its own default domain onto every pasted pair.
 func fixDouyinHeaderDomain(cs []dy.Cookie) {
 	for _, ck := range cs {
 		if ck.Domain != ".tiktok.com" || !ck.Secure || ck.Expires <= 0 {
@@ -1886,7 +1885,7 @@ func (m *dyMode) ImportAuth(_ context.Context, raw []byte) (AuthState, error) {
 	var cs []dy.Cookie
 	if json.Unmarshal(raw, &cs) != nil || len(cs) == 0 {
 		var err error
-		if cs, err = tiktok.ParseImportedCookies(string(raw)); err != nil {
+		if cs, err = parseImportedCookies(string(raw), "douyin.com"); err != nil {
 			return AuthState{}, errBadRequest("Cookie 格式不对：" + err.Error())
 		}
 		fixDouyinHeaderDomain(cs)
@@ -1976,7 +1975,7 @@ func (m *dyMode) Close() {
 	m.notes.pending.Wait()
 }
 
-// --- what Douyin and TikTok share: dy.Video lists and their play ---
+// --- Douyin video lists and their play ---
 
 // cursorPages keeps the pagers of the lists the TV pages through: a page's
 // nextCursor names the pager that gives the next, as dy's lists page by
@@ -2256,7 +2255,7 @@ func formatCNCount(n int) string {
 }
 
 // cardID is v's id on the TV: a live room's by the address it reopens at
-// (Douyin's web_rid, TikTok's room id), so the hub's history can replay it.
+// (Douyin's web_rid), so the hub's history can replay it.
 func cardID(v dy.Video) string {
 	if v.Live != nil {
 		return "live:" + firstNonEmptyString(v.Live.WebRID, v.Live.RoomID)
@@ -2480,7 +2479,7 @@ func joinNonEmpty(sep string, parts ...string) string {
 	return strings.Join(out, sep)
 }
 
-// qualityRank orders the definitions internal/dy and internal/tiktok name a
+// qualityRank orders the definitions internal/dy names a
 // video's qualities in; the names are also Settings.PreferredQuality's values.
 var qualityRank = map[string]int{"4K": 5, "2K": 4, "1080P": 3, "720P": 2, "540P": 1}
 

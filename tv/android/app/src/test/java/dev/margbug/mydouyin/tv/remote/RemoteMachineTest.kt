@@ -324,7 +324,7 @@ class RemoteMachineTest {
         assertEquals(OpenAction.LIVE_PLAYER, openActionFor(card(Mode.BILI, live = true)))
         assertEquals(OpenAction.LIVE_PLAYER, openActionFor(card(Mode.LIVE)))
         assertEquals(OpenAction.SHORT_FEED, openActionFor(card(Mode.HONGGUO)))
-        assertEquals(OpenAction.SHORT_FEED, openActionFor(card(Mode.YOUTUBE, vertical = true)))
+        assertEquals(OpenAction.SHORT_FEED, openActionFor(card(Mode.RENREN, vertical = true)))
         assertEquals(OpenAction.LONG_PLAYER, openActionFor(card(Mode.BILI)))
         assertEquals(OpenAction.DETAIL, openActionFor(card(Mode.BILI, episodes = 12)))
         assertEquals(OpenAction.DETAIL, openActionFor(card(Mode.TVBOX)))

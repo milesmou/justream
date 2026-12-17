@@ -792,9 +792,6 @@ func TestSave(t *testing.T) {
 	if got := fileName("抖音", dy.Video{ID: "7", Author: "a/b:c*"}); got != "抖音-a_b_c_-7.mp4" {
 		t.Fatalf("name %q", got)
 	}
-	if got := fileName("TikTok", dy.Video{ID: "7", Author: "a"}); got != "TikTok-a-7.mp4" {
-		t.Fatalf("name %q", got)
-	}
 }
 
 // 下载, in the rail's 更多, is off until the video is ready, does not pause,
@@ -2113,16 +2110,6 @@ func TestLiveRoomUI(t *testing.T) {
 		t.Fatalf("copied %q", copied)
 	}
 
-	// TikTok live rooms keep direct copy-link on the rail share button.
-	a.mode = modeTikTok
-	a.shareOpen, a.moreOpen = false, false
-	tt.Frame()
-	if err := tt.Click("分享：复制链接"); err != nil {
-		t.Fatalf("tiktok live share button: %v", err)
-	}
-	if len(copied) != 2 || copied[1] != "https://www.tiktok.com/@777/live" {
-		t.Fatalf("tiktok live copied = %q", copied)
-	}
 }
 
 // The heart likes at once on screen, without pausing; pressed again, by

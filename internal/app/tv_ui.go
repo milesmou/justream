@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"path"
-	"runtime"
 	"strings"
 	"time"
 
@@ -762,9 +761,6 @@ func (a *app) tvDiagBanner(c *ui.Context, t *tvApp) {
 		ui.Icon(c, iconInfo).Size(15, 15).TextColor(pal.accent)
 		ui.Text(c, tl(msg)).FontSize(12.5).TextColor(pal.text).MaxLines(3).Grow(1).Shrink(1).MinWidth(0)
 		if cs := t.companion(); d.SkippedType3 > 0 && cs != nil && a.rrPill(c, "tv-diag-t3", "安装安卓源引擎", false) {
-			if !compReady(cs.CompanionStatus()) {
-				a.tvInstallCompanion("")
-			}
 			a.openTVEngineSettings()
 		}
 		if iconButton(c.Key("tv-diag-close"), iconClose, 12, pal.muted, "不再提示").Clicked() {
@@ -1751,11 +1747,7 @@ func (a *app) tvEngineSetting(c *ui.Context, t *tvApp) {
 		t.compDirDraft, t.compJavaDraft, t.compURLDraft = t.state.CompanionDir, t.state.CompanionJavaPath, t.state.CompanionURL
 	}
 	st := t.compStatus
-	if compReady(st) && st.EngineDir != "" && st.PackageVersion != "" {
-		a.tvCheckCompanionUpdate(t)
-	}
 	dot, line, tags := tvCompanionLine(t)
-	revealDownload := false
 	ui.Column(c.Key("tv-set-engine")).Gap(10).Padding(12, 16, 14, 16).AlignItems(ui.Stretch).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -1782,20 +1774,13 @@ func (a *app) tvEngineSetting(c *ui.Context, t *tvApp) {
 					a.tvStartCompanion()
 				}
 			default:
-				if tvPrimaryButton(c, "tv-set-engine-oneclick", tvFirst(t.compInstallProg, "一键安装"), 30) {
-					a.tvInstallCompanion("")
+				if tvPrimaryButton(c, "tv-set-engine-import-primary", tvFirst(t.compInstallProg, "从文件安装"), 30) {
+					a.tvPickCompanionPackage()
 				}
 			}
 		})
 		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			if a.rrPill(c, "tv-set-engine-download", "下载链接", t.compDownloadOpen) {
-				t.compDownloadOpen = !t.compDownloadOpen
-				revealDownload = t.compDownloadOpen
-				if t.compDownloadOpen && t.compDownloadURL == "" {
-					a.tvLoadCompanionDownload(t)
-				}
-			}
-			if a.rrPill(c, "tv-set-engine-import", "从文件安装", false) {
+			if compReady(st) && a.rrPill(c, "tv-set-engine-import", "从文件安装", false) {
 				a.tvPickCompanionPackage()
 			}
 			if a.rrPill(c, "tv-set-engine-cfg", "手动配置", t.compConfigOpen) {
@@ -1803,19 +1788,13 @@ func (a *app) tvEngineSetting(c *ui.Context, t *tvApp) {
 			}
 			if compReady(st) && st.EngineDir != "" {
 				if a.rrPill(c, "tv-set-engine-update", tvFirst(t.compInstallProg, "更新引擎"), false) {
-					a.tvInstallCompanion("")
+					a.tvPickCompanionPackage()
 				}
 			}
 			if t.compBusy && st.Running {
 				ui.Text(c, tl("处理中…")).FontSize(11.5).TextColor(pal.faint)
 			}
 		})
-		if t.compDownloadOpen {
-			panel := a.tvEngineDownload(c, t)
-			if revealDownload {
-				panel.ScrollIntoView()
-			}
-		}
 		if t.compConfigOpen {
 			labeled := func(label string, field func()) {
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -1824,7 +1803,7 @@ func (a *app) tvEngineSetting(c *ui.Context, t *tvApp) {
 				})
 			}
 			labeled("引擎包", func() {
-				tvField(c, "tv-set-engine-pkg", &t.compPkgDraft, &t.compPkgBox, "本地 .zip 路径或下载地址，留空安装官方包").Grow(1)
+				tvField(c, "tv-set-engine-pkg", &t.compPkgDraft, &t.compPkgBox, "本地 .zip 路径或自备下载地址").Grow(1)
 				if tvPrimaryButton(c, "tv-set-engine-install", tvFirst(t.compInstallProg, "安装"), 34) {
 					a.tvInstallCompanion(t.compPkgDraft)
 				}
@@ -1847,11 +1826,6 @@ func (a *app) tvEngineSetting(c *ui.Context, t *tvApp) {
 				}
 			})
 		}
-		if compReady(st) && st.EngineDir != "" && st.PackageVersion != "" &&
-			t.compLatestVer != "" && tvbox.CompareEngineVersion(t.compLatestVer, st.PackageVersion) > 0 {
-			ui.Text(c, tl(fmt.Sprintf("发现新版安卓源引擎（v%s），请点击「更新引擎」升级", t.compLatestVer))).
-				FontSize(12).FontWeight(600).TextColor(tvWarnColor).MaxLines(2)
-		}
 		msg, ok := t.compMsg, t.compOK
 		if msg == "" && st.Err != "" {
 			msg, ok = st.Err, false
@@ -1859,41 +1833,6 @@ func (a *app) tvEngineSetting(c *ui.Context, t *tvApp) {
 		if msg != "" {
 			ui.Text(c, tl(msg)).FontSize(12).FontWeight(600).TextColor(onOff(ok, tvOKColor, tvErrColor)).MaxLines(2)
 		}
-	})
-}
-
-func (a *app) tvEngineDownload(c *ui.Context, t *tvApp) ui.Element {
-	const mirrorURL = "https://github.com/margbug01/xiugou-tv/releases"
-	u := t.compDownloadURL
-	return ui.Column(c.Key("tv-engine-download")).Gap(6).Padding(10, 12).Radius(8).Background(pal.well).Children(func() {
-		ui.Text(c, tl("本机安装包 · "+runtime.GOOS+"-"+runtime.GOARCH)).FontSize(12.5).FontWeight(600).TextColor(pal.text)
-		switch {
-		case t.compDownloadLoading:
-			ui.Text(c, tl("正在读取下载链接…")).FontSize(12).TextColor(pal.faint)
-		case t.compDownloadErr != "":
-			ui.Text(c, tl(t.compDownloadErr)).FontSize(12).TextColor(tvErrColor).MaxLines(2)
-		case u != "":
-			ui.Text(c, tl(u)).FontSize(12).TextColor(pal.muted).MaxLines(2)
-		}
-		ui.Row(c).Wrap().Gap(8).Children(func() {
-			if u != "" {
-				if a.rrPill(c, "tv-engine-copy", "复制链接", false) {
-					if err := copyText(u); err != nil {
-						a.toast = "复制失败：" + err.Error()
-					} else {
-						a.toast = "已复制引擎下载链接"
-					}
-				}
-				if a.rrPill(c, "tv-engine-open", "浏览器下载", false) {
-					c.OpenURL(u)
-				}
-			} else if t.compDownloadErr != "" && a.rrPill(c, "tv-engine-link-retry", "重试", false) {
-				a.tvLoadCompanionDownload(t)
-			}
-			if a.rrPill(c, "tv-engine-mirror", "GitHub 备用下载", false) {
-				c.OpenURL(mirrorURL)
-			}
-		})
 	})
 }
 

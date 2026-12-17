@@ -1,5 +1,37 @@
 # PROGRESS
 
+## P0 上游基础设施切断（2026-12-17）
+
+- `go.mod` 改用官方仓库 `github.com/beilunyang/openhongguo`（`v0.4.1`）与 `github.com/egoist/mygo`（`v0.11.1`），不再依赖 `margbug01` fork；`internal/hg/hgsign` 的移植来源注释同步指向官方仓库。
+- 运行时不再回退上游基础设施：红果 `DefaultPlaybackConfigURL` 置空并使用内置播放配置；TVBox 引擎清单仅在显式设置 `JUSTREAM_TVBOX_ENGINE_MANIFEST_URL` 时启用；设置页、伴侣管理页与 WebUI 移除在线安装/下载引擎入口，只保留从本机 `.zip` 或自备 HTTP(S) 地址安装；插件市场无默认远程索引；应用更新保持本项目 GitHub Releases。
+- 发布脚本 `scripts/publish-{release,site,hg-config,tvbox-engine}.sh` 的 R2 与 Pages 配置必须显式提供，移除上游默认 bucket、项目名与域名；TVBox 引擎发布脚本默认上游改为 `qfw66/xiugou-tv`，默认 GitHub 仓库指向本项目。
+- 文档站点 `docs/index.html` 重写为 JuStream 页面，删除旧截图、YouTube/TikTok 图标、`sitemap.xml` 与硬编码 Pages 域名，`docs/robots.txt` 不再声明旧站点。
+- 核对：`rg -n -i 'margbug01|imclawd|mydouyin\.pages|pages\.dev|r2\.dev|workers\.dev' internal cmd scripts deploy .github` 无命中；发布脚本 `bash -n` 与 `scripts/test-build-release.sh` 通过（本机需为 Git Bash 提供可用的 `python3`）；`go build ./...` 与全量 Go 短测试通过；Android 671 项单测（1 项跳过）与 `assembleDebug` 通过。
+
+## P1 YouTube、TikTok 与 SABR 全链路移除（2026-12-17）
+
+- 删除 `internal/yt`、`internal/tiktok` 与 `internal/media/sabr*.go`；移除 `StreamOptions.SABR`、代理 SABR 路由、SABR 下载与断点、Windows AV1 SABR 探测、Linux GST / macOS 直播 / Windows MF 的 SABR 分支，以及 YouTube storyboard、响度与字幕相关接线和测试。
+- 清理各端入口、设置、图标与文案：Go 清理 i18n、频道、登录、搜索、配置备份与默认订阅；Android 删除 YouTube/TikTok 模式页面引用、`YouTube758Test.kt` 与 `mode_youtube.png` / `mode_tiktok.png`。保留退役兼容：旧链接在打开时拒绝，旧配置键（如 `tiktokRegion`）在保存时清理，同步跳过 `Douyin/youtube`、`Douyin/tiktok` 目录，抖音历史 `.tiktok.com` Cookie 仍可导入。
+- 保留全部现有频道、伴侣配对/配置/历史同步、本地与网络媒体播放、通用分轨与下载等非 SABR 能力；通用 DASH 下载的断点解析保留并改名为 `muxedDownloadCheckpoint`。
+- 核对：`internal/yt`、`internal/tiktok` 无源码，`rg -n -i 'sabr' internal cmd --glob '*.go'` 无命中；YouTube/TikTok 仅剩退役校验与历史兼容注释；`go build ./...`、Go 短测试（`internal/app` 全量复跑通过）、Android 单测与调试包构建通过。
+
+## 桌面端投屏移除（2026-12-17）
+
+- 桌面端移除 MyTV 的 DLNA 投屏：播放栏「投屏」按钮、投屏菜单、局域网设备扫描、投屏会话与切集续投、`internal/tvbox/cast.go` 的 SSDP/UPnP 后端及 `CastDevice` 类型一并删除。原用于向局域网电视提供流的 `ExposeLANProxy`、独立 LAN 监听与地址改写已删除，本机回环代理继续服务内置播放。
+- 同时移除投屏菜单内的「发送到客厅电视」桌面入口与 `tvSendToLivingRoom` 辅助函数，客厅伴侣的配对、配置与观看记录同步保持不变。
+- 核对播放栏与菜单不再出现投屏入口，并运行 Go 编译与短测试。
+
+## 桌面端 AI 字幕与在线字幕搜索移除（2026-12-17）
+
+- 桌面端移除 AI 实时字幕：各播放器的字幕菜单、开关、绘制、设置页与自动启用逻辑均已删除，独立的 `internal/aisub`、字幕音频提取/解码链路、模型下载与远程识别/翻译配置一并移除。旧 `settings.json` 中的 `aiSub` / `aiSubAuto` 不再读取，并在下次保存时清理；设置备份不再导出或恢复这些字段。
+- MyTV 移除在线字幕搜索入口、查询模型与公开字幕网站后端，不再从第三方字幕站追加字幕。B站与 YouTube 的 CC/原生字幕、MyTV 片源自带及 MKV 内嵌字幕、本地视频同目录字幕、字幕大小、自动翻译及下载时保存字幕均保留。
+- 核对各播放器字幕菜单与设置页不再出现 AI 字幕或在线搜索入口，并运行 Go 编译与短测试。
+
+## 桌面端外部播放与分屏移除（2026-12-17）
+
+- 桌面端不再接入 PotPlayer、mpv、VLC、IINA 等外部播放器：外部播放按钮、设置、启动参数、默认外部打开、失败回退、状态及备份字段和相关文案均已移除。`ErrNeedsExternalPlayer` 仅作为媒体层判断内置播放器不支持的内部错误哨兵。
+- 桌面端不再提供分屏、侧栏播放或独立副窗口，分屏按钮、快捷键、拖拽换栏、侧栏模式切换和 `--new-window` / `--secondary` 启动参数均已移除。B 站自身独立多窗口与 MyLive 多画面网格保留，不属于桌面分屏。
+
 ## MyTV 电视本机解析 T3 源（2026-12-14，#690）
 
 - 「设置 → 平台与账号」和 MyTV「片源」共用一个实验开关，默认关闭。已配对且桌面引擎可用时优先用桌面。开启后，在未配对、离线或引擎不可用时，Go 经已有的鉴权 WebSocket 调用 Android 的 `DexClassLoader`。没有新增监听端口或运行时依赖。
@@ -28,7 +60,6 @@
 - **#609 实测限制** MSI 访客进入 1418308 只拿到 720p。原默认 HLS-TS 首帧 7.34 秒，改后两次默认 FLV AVC 分别 4.19 和 4.75 秒。后两轮同一节点的两条 HLS-fMP4 备线报 0xc00d36cb，另一个节点曾成功。各轮网络和节点不完全一致，未验证登录后原画码率、网页对比和端到端直播延迟。
 - **#601** 本机网盘中转对零偏移请求返回整片时，先核对末字节能否单独读出、文件总长是否一致，再从已经读到的文件头响应开头探测。后续响应位置或长度不符就停止拼接。原画打开失败或播放中报错会尝试同网盘同集转码，保留进度，换集或手动重试时再重置已试路线。剧集按清理后的文件名唯一匹配，单部电影允许线路间片名不同。
 - **#601 实测限制** 用 16 秒尾置 moov 的 MP4、本地模拟网盘和 macOS AVFoundation 实播。仅忽略起点或后续每次截断至 61,713 字节时原画可播，全部忽略范围时切到模拟转码线路。三次跳到 12 秒均继续播至约 13.2 秒。未使用原帖夸克账号和 8 GB 原片，本机复现的打开错误为 -12939，原帖为 -12847，无法确定原片根因完全一致。
-- 全仓首次短测试遇到红果分屏测试目录清理失败。该测试环境改用离线 B 站服务并在清理前写完设置，分屏用例在竞态检测下连续 10 次通过，全仓短测试重跑通过。
 
 ## Windows 分轨播放与弱网回退（2026-12-12，#522、#475、#582、#590）
 
@@ -51,22 +82,20 @@
   - **MyTV 纯音频歌曲免误报 `no picture for 20 s`（#437，`3b57e40`）**：修复 `internal/app/stream.go` 中 `watchState` 仅在 `ready == true`（收到视频首帧）时判活导致纯音频流在播放 20 秒后触发 `errNoPicture` 报错遮罩的问题，对非直播流识别「无画面但播放时钟持续推进」为健康播放（卡顿满 20 秒仍正常报错，直播间冻结画面 5 秒检测保持不变）；同步在 macOS `internal/media/live_darwin.go` 的 `WaitReady` 与 `streamPlayer.update` 中补齐纯音频 VOD 就绪判定（识别有 `soun` 轨且无 `vide` 轨），通过真实 `AVPlayer` 单测验证。
   - **红果最小化/后台切集与抖音托盘连播根因修复（#439、#440，mygo `74b83221` + `4b4824c`）**：
     - `mygo`（`v0.11.2-0.20261209115632-74b83221ddf7`）修复 `ui/engine_video.go` 与 `ui/video.go`：允许对非静音播放器显式调用 `Play()`（或 `Play()` 后取消静音）时解除初始 `held` 挂起，使窗口在最小化、缩到托盘或被遮挡停帧期间新切出的下一集/下一条视频立即起播（仍保持预加载未播放与静音后台流挂起）；同时在 `Ended`/`Err`/`Buffering`/`Playing`/`Play` 中同步刷新底层引擎状态，避免停帧期读到陈旧状态。
-    - `MyDouyin` 将 `followWhileMinimized` 统一扩展为 `windowAway` / `awayPlaybackActive` / `syncFollowAway`，同时跟踪主窗口与独立副窗口的最小化、托盘与失焦/遮挡态（并覆盖红果、抖音、B 站、人人、YouTube、MyTV、插件与喜马拉雅），在回到前台或暂停时干净停止轮询协程；修复 Windows `internal/media/split_windows.go` `enterParkedLocked` 在片中短暂卡顿进入休眠时误把循环流倒回 `0` 导致托盘提前跳下一条视频的问题。
+    - `MyDouyin` 将 `followWhileMinimized` 统一扩展为 `windowAway` / `awayPlaybackActive` / `syncFollowAway`，跟踪主窗口的最小化、托盘与失焦/遮挡态（并覆盖红果、抖音、B 站、人人、YouTube、MyTV、插件与喜马拉雅），在回到前台或暂停时干净停止轮询协程；修复 Windows `internal/media/split_windows.go` `enterParkedLocked` 在片中短暂卡顿进入休眠时误把循环流倒回 `0` 导致托盘提前跳下一条视频的问题。
 - **已知局限**：
   - **#439 / #440 Windows 真机实测边界**：`mygo` 后台起播/状态同步单测、Windows 双架构 `go vet`、`GOOS=windows GOARCH=amd64 go test -c ./internal/media` 与多集/多视频无帧模拟单测均已通过，待发版后在 Windows 11 真机最小化、托盘与多窗口遮挡场景目视复核。
 
-## 第十一波第二批功能增强：MyBili App 推荐流/负反馈屏蔽/纯 Go DASH 下载、番茄段评章评书评与双屏独立副窗口（2026-12-09，#429 #428 #349 #430 #431）
+## 第十一波第二批功能增强：MyBili App 推荐流/负反馈屏蔽/纯 Go DASH 下载与番茄段评章评书评（2026-12-09，#429 #428 #349 #430）
 
 - **做了什么**：
   - **MyBili 首页「个性化（App）/ 网页推荐」双推荐源切换（#429，`06b4036`）**：`internal/bili/app_feed.go` 接入移动端 `GET https://app.bilibili.com/x/v2/feed/index`（`appkey=1d8b6e7d45233436` MD5 排序参数签名 + 64 位 XOR `AVToBV` 转换 `aid`），提取播放量、弹幕数、时长、推荐角标与 `three_point_v2` 负反馈标签；MyBili 推荐页顶栏新增「个性化（App）/ 网页推荐」切换胶囊并持久化至 `<biliProfileDir>/recommend-source.json`（已登录默认启用 App 个性化流，上游异常时单次回退网页推荐并提示）。
   - **MyBili 推荐卡片「不感兴趣 / 屏蔽 UP 主」与屏蔽管理（#428，`06b4036`）**：推荐与热门网格卡片右上角新增 `⋯` 负反馈菜单，支持「不感兴趣」按标签/频道过滤、「屏蔽 UP 主：xxx」（已登录同步调用 B 站 `/x/relation/modify` `act=5` 拉黑，取消屏蔽同步 `act=6`）以及一键撤销 Toast；顶栏新增「屏蔽管理」弹窗管理已屏蔽 UP 主与标签/关键词，持久化至 `<biliProfileDir>/dislike-filter.json`。
   - **MyBili 单 P / 分 P / 合集 / 番剧纯 Go DASH 无损下载（#349 第 5 项，`06b4036`）**：`internal/media/dash_download.go` 新增零 FFmpeg 依赖的 `media.DownloadDASH`，复用 `newDASHPlan`（`ForceMuxedFMP4: true`）与 `sabrDownloadCheckpoint` 将 B 站音视频分离 `.m4s` 流式重封装为标准 `.mp4`（`.mp4.part` 原子落盘、取消清理与多账号大会员高码率流借用）；播放器控制栏新增下载按钮（单 P 直下、多 P 弹出勾选面板），右侧选集抽屉支持多 P、UGC 合集与 PGC 番剧正片（跳过 `Badge == "预告"`）的「选集下载 / 下载全部」，进度统一接入顶栏 `a.dl` 下载面板（`哔哩哔哩` 平台标签）。
   - **番茄小说段评、章评与详情页书评同步（#430，`8fe4b6e`）**：`internal/fq/app_reader.go` 解析加密章节 XHTML `<p idx="…">` 与 `<h1 idx="10000">` 保留官方段落索引 `ParagraphIndices`；`internal/fq/comments.go` 基于 `fq.SignGET` 签名打通番茄 App 段评气泡计数（`/novel/commentapi/idea/list/<itemID>/v1/`）、段评/章评列表（`comment_source=2, group_type=15`）、书评列表（`comment_source=1, server_channel=34, group_type=1, comment_type=2`）及二级楼中楼回复翻页（热门 `sort=1` / 最新 `sort=3`）；阅读器正文段尾内嵌计数气泡（排版面板可一键显隐）、顶栏与章末卡片提供评论抽屉（宽屏 `>= 1080 DIP` 并排停靠、窄屏浮层覆盖，`段评 / 本章章评 / 书评` 三栏切换），书籍详情页新增「书评」弹窗（含评分徽章、阅读时长、附图预览与长评展开），第三方书源保持隐藏。
-  - **同进程双屏独立副窗口与 CLI 唤起（#431，`0b57c0e`）**：为规避双进程共享配置目录导致抖音双 WebView 签名密钥互踢掉线，在单进程内新增 `a.splitWin *mygo.Window`（`internal/app/split_window.go`）：分屏栏新增「弹出独立窗口」（快捷键 `Ctrl/Cmd+Shift+T`），将副屏视频舞台或 `MyLive` 多路网格无损迁出至可自由拖去第二块显示器、独立缩放与 `F11` 全屏的原生窗口，主窗口立即恢复 `100%` 宽度；关闭副窗口或点「收回分屏」平滑迁回主窗口右侧分屏而不中断播放；新增 `--new-window` / `--secondary [mode]` CLI 参数并支持 `OnSecondInstance` 单实例转发唤起副窗口。
 - **已知局限**：
   - **#429 / #428 / #430 写操作与线上账号边界**：番茄 App 段评/章评/书评本次为只读同步浏览（未开放发评/点赞写接口）；B 站 App 推荐流拉取与番茄三类评论线上接口已通过匿名实测与 `httptest` 单测验证，B 站已登录态 `/x/relation/modify` 线上账号拉黑联动与 App 推荐流个性化权重待真实登录账号日常复核。
   - **#349 下载范围边界**：支持普通单 P、多 P、UGC 合集与无 DRM 的 PGC 番剧 DASH/MP4 流下载，受版权 DRM 保护或仅限特定地区代理解锁的付费番剧以实际可拉取的播放流为准。
-  - **#431 双显示器真机目视边界**：`splitWin` 弹出/收回、模式互换与 `--secondary` 单实例转发已通过跨平台 `go vet`（macOS + Windows amd64/arm64）与 7 项状态不变量单测，尚未在物理双显示器桌面上做跨屏 DPI 拖拽与双全屏目视走查。
 
 ## 第十一波第一批 Issue 修复：全屏四角露白、清屏底边进度条、摸鱼订阅源 UA、弱网 CENC 预检续期与番茄双端排版（2026-12-09，#436 #426 #425 #433 #432）
 
@@ -153,7 +182,7 @@
 - **已知局限**：
   - **#398 Windows 真机听感与其余播放器边界**：`split_ending_windows_test.go` 已通过 Windows 双架构交叉编译，但 `msi` 离线尚未在 Windows 真机跑 WASAPI + Media Foundation 真片 `1.5x` 听感复核；本次仅调整 `hg_player.go`，`bili_player.go`/`rr_player.go`/`tv_player.go` 暂维持原有结束判定。
   - **#400 / #399 上游字段与真机焦点边界**：发现页热度依赖二次批量查询，弱网或限流时右下角自然留空；若同本小说的不同改编短剧启用了完全不同的剧名且上游未挂载 `RelatedNovel`，不会自动归入「同原著不同版」；TV 侧边抽屉标签切换焦点尚未在物理电视上目视走查。
-  - **#395 / #397 默认避让键位与快照边界**：因 `W`（全局保留上下切换）、`D`（通用快进）、`T`（分屏）、`M`（切模式）已被全局/通用层占用，B 站投币/弹幕/宽屏/静音默认采用 `C` / `B` / `Shift+T` / `Shift+M`（可在设置中按需交换，`W` 除外）；播放器已挂载的「稍后再看」列表为进入时快照，移除条目后重进列表即可同步。
+  - **#395 / #397 默认避让键位与快照边界**：因 `W`（全局保留上下切换）、`D`（通用快进）、`M`（切模式）已被全局/通用层占用，B 站投币/弹幕/宽屏/静音默认采用 `C` / `B` / `Shift+T` / `Shift+M`（可在设置中按需交换，`W` 除外）；播放器已挂载的「稍后再看」列表为进入时快照，移除条目后重进列表即可同步。
 
 ## Android TV 番茄小说账号登录、客厅伴侣同步与云端书架闭环的已知局限（2026-12-08，#394）
 
@@ -204,7 +233,7 @@
 
 ## MyLive 交互整理与虎牙原生扫码的已知局限（2026-12-08）
 
-- **做了什么**：顶栏只留布局与全局静音，右侧按 `topRightX` 让出主题/置顶/账号/设置，窄窗口布局按钮只留图标；「弹幕」「互动」「分屏」移出顶栏（分屏本在品牌菜单）。每格底栏改成与 B 站直播同款渐变条、鼠标静止 2.5 秒自动隐藏：左侧播放、弹、弹幕设置，右侧线路、适应/铺满、小窗、网页全屏、互动（最右下角，三态：开到本格 / 切到本格 / 收起）。格子画面双击放大（单屏时网页全屏）、滚轮调本格音量、右键菜单；多宫格焦点格描边，「与 #1 主画面互换」不重新缓冲；所有布局都能开本格音量滑块；`1x2/2x1` 不再丢线路按钮。MyLive 接入小窗（滚轮/↑↓ 在有直播的格子间切换）。快捷键 H/Y/J/Space 走通用 `playerKeys`，X 互动、Enter 互动并聚焦输入框、B 本格弹幕、P 小窗、Shift+=/- 调本格音量。账号入口按焦点格平台直达并在登录成功后自动关窗，锁定画质可点去扫码，B 站只读互动栏有「去登录」。左栏点主播优先填空闲格；订阅/分组删除改为二次确认；「返回订阅」与 Esc 清空搜索词。虎牙扫码改为 Go 直接调 `udblgn.huya.com` 的 `getQrId → getQrImg → tryQrLogin`，不再从隐藏 WebView 截二维码。
+- **做了什么**：顶栏只留布局与全局静音，右侧按 `topRightX` 让出主题/置顶/账号/设置，窄窗口布局按钮只留图标；「弹幕」「互动」移出顶栏。每格底栏改成与 B 站直播同款渐变条、鼠标静止 2.5 秒自动隐藏：左侧播放、弹、弹幕设置，右侧线路、适应/铺满、小窗、网页全屏、互动（最右下角，三态：开到本格 / 切到本格 / 收起）。格子画面双击放大（单屏时网页全屏）、滚轮调本格音量、右键菜单；多宫格焦点格描边，「与 #1 主画面互换」不重新缓冲；所有布局都能开本格音量滑块；`1x2/2x1` 不再丢线路按钮。MyLive 接入小窗（滚轮/↑↓ 在有直播的格子间切换）。快捷键 H/Y/J/Space 走通用 `playerKeys`，X 互动、Enter 互动并聚焦输入框、B 本格弹幕、P 小窗、Shift+=/- 调本格音量。账号入口按焦点格平台直达并在登录成功后自动关窗，锁定画质可点去扫码，B 站只读互动栏有「去登录」。左栏点主播优先填空闲格；订阅/分组删除改为二次确认；「返回订阅」与 Esc 清空搜索词。虎牙扫码改为 Go 直接调 `udblgn.huya.com` 的 `getQrId → getQrImg → tryQrLogin`，不再从隐藏 WebView 截二维码。
 - **验证到哪一步**：全仓 `go test -short . ./internal/...` 与 `go vet` 通过（`TestBiliPhase3DynamicMineSpacePGCAndLive` 全量跑时偶发超时一次，单跑 5/5 通过，与本次改动无关）；虎牙接口用真请求拿到 qrId、300×300 PNG 和 `stage 0`，httptest 覆盖「等待 → 确认带 Cookie」「拒绝即过期」。`macbox` 真窗口走查：1x1/2x2 底栏、窄格收起、互动右下角打开、右键菜单、小窗打开/回到主窗口、窄窗口顶栏不重叠、虎牙弹窗直接出码。
 - **已知局限**：
   - 虎牙扫码确认后的 `stage` 值（按前端 SDK 约定取 2）与 Cookie 下发方式（`Set-Cookie` 或 `domainUrlList`）**没有真扫过**；每次状态变化会写一行 `huya qr: stage N, M cookies` 日志，扫一次即可核对。确认后没拿到 `yyuid/udb_*` 时提示改用网页密码登录或粘贴 Cookie。
@@ -238,35 +267,12 @@
 - **合成要做的**：开播时用已弃用但仍可用的同步 `tracksWithMediaType:` 读轨道。响度均衡沿用 HLS 时的做法（不挂 tap）。
 - **合成的代价（2026-12-07，#303）**：上面「本机 7–80 ms」只对短片成立。AVFoundation 拿分片 MP4 当文件时会把整条轨从头读到尾才交出轨道（文件末尾补 `mfra` 也一样，只有非分片 MP4 只读文件头）。#303 那条 31 分钟 480P 视频：合成 9 s、起播前下 114 MB；HLS 0.3–0.5 s、0.6 MB；登录后的 1080P/4K 只会更久，原先 12 s 一档的超时还会逐档降清晰度。所以 0.2.90、0.2.91 的 MyBili 长视频在 macOS 起播很慢。现在默认仍走 HLS，只在 B 站倍速高于 2× 时用合成：打开时已高于 2× 就直接合成（每档等 90 s），播放中调到高于 2× 就在原位重开一次，画面上显示「正在准备 2 倍以上倍速…」，要等整条轨下完。常用 2.5× / 3× 的人每个视频仍会等这么久，要根治得让代理自己读出各分片的 moof 拼成普通 MP4 的 moov（未做）。
 
-## 4K 超分与插帧的已知局限（2026-12-05，#185）
-
-- **做的是交给外部播放器**：红果播放栏的「外部播放」把这一集经本机代理解密后交给 mpv / PotPlayer / IINA / VLC，从内置播放器停下的地方接着播（`internal/app/ext_player.go`）。设置 → 红果短剧里选播放器、填启动参数，mpv 有三个预设：RTX 超分（`--vf=d3d11vpp=scale=2:scaling-mode=nvidia`，只有 Windows）、Anime4K 着色器、SVP 插帧（`--input-ipc-server`）。Windows 上 SVP 自带的 mpv（`SVP 4\mpv64\mpv.exe`）会单独列出来。
-- **内置播放器做不了的原因**：Windows 上 mygo 的 `ui/video/mf_windows.go` 用 IMFMediaEngine 帧服务模式，每帧用 `TransferVideoFrame` 按片源原尺寸（`GetNativeVideoSize`）转成 BGRA 共享纹理，再由 mygo 的渲染器缩放。整条管线没有 ID3D11VideoProcessor，RTX VSR 要在 `VideoProcessorBlt` 之前对处理器调 `VideoProcessorSetStreamExtension`（NVIDIA 的私有 GUID），只能在 mygo 里新建一个视频处理器替掉这一步，改的是 mygo 模块，不在本仓库。macOS 上 AVPlayerLayer 自己画帧，要做 MetalFX 超分得改用 AVPlayerItemVideoOutput 取帧再送 Metal，也是重写渲染。插帧要拿连续的解码帧做光流并改输出帧率，两边的系统播放器都不交出帧，纯 Go 里也没有能实时跑的光流实现。
-- **验证到哪一步**：参数位置和预设有单测；加密流用 ffmpeg 造了 CENC 加密 MP4，经 `media.ExposeProxy` 解密后用 `BuildExternalPlayerArgs` 起 ffprobe 逐帧解，60/60 帧、无报错（直接读加密文件有 9 行解码错误）。没用真红果流走过，没在 RTX 显卡、装了 SVP 或 Anime4K 的机器上看过画面；MSI（RTX 4070）可以去测 RTX 超分预设。
-- **范围**：只接了红果。MyTV 本来就有外部播放；B站和 YouTube 是音视频分轨（YouTube 还是 SABR），人人、抖音没接。启动参数对 macOS 的 .app（IINA、VLC.app）不生效，它们走 `open -a`。
-- **播放栏变挤**：红果播放栏多了「外部播放」和「分屏」两个图标，按宽度预算排在小窗前后；1100 宽的窗口开着选集时，清晰度那一格会先让出来。
-
-## 分屏的已知局限（2026-12-05，#166）
-
-- **两栏是两个模式**：每个模式只有一份状态（`a.hg`、`a.bili`…），副栏就是把一个模式留着不挂起，只画它的播放器和一条控制栏（`internal/app/split.go`）。所以同一个模式开不了两路（两个红果、两个抖音号都不行），也只有两格，没做 3/4 格和「场景」保存。
-- **抖音、TikTok 只能放主栏**：短视频共用 `a.pages`、`a.paused` 和直播间 WebView，有 24 处 `isShortVideo()` 按 `a.mode` 判断。副栏只放红果、B站（点播和直播）、YouTube、人人、影视。主栏是抖音时点「交换主副栏」，抖音会停掉，副栏变空，在主栏选好后点「固定到分屏」放回去，抖音再从原处打开。
-- **副栏只有播放器**：播放暂停、上一集下一集、静音、时间。没有弹幕、进度条拖动、清晰度和倍速；要这些就交换到主栏。快捷键仍只管主栏。副栏不封顶 1080P，两路 4K 硬解没在弱显卡上试过。
-- **音量一份，静音两份**：音量大小两栏共用；主栏的静音就是原来的静音按钮（`a.muted`），副栏的在副栏标题栏，交换时静音跟着内容走。
-- **主栏变窄时**：各模式按 `a.roomSize` 排版（窗口宽乘主栏比例），侧边抽屉在换栏后按新宽度重新决定开不开。主栏窄于约 600 时，抖音顶栏的搜索框会压住左边的品牌字。只用 headless Tester 和假播放器验证了布局、静音、换集、交换和关闭后释放；没在真窗口里同时放过两路 AVPlayer / Media Foundation，Windows 只做了交叉编译和 vet。
-
 ## 抖音多账号的已知局限（2026-12-05，#167）
 
 - **每个账号一个 WebView Session**：账号列表存在 `Douyin/accounts.json`，各账号的 cookie 和 localStorage（含 ticket guard 签名密钥）放在各自的 mygo Session 里（`internal/app/dy_accounts.go`）。升级前的那个登录还在默认 Session，资料载入后自动记成第一个账号，不用搬数据。`Douyin/cookies.json` 和 `guard.json` 只镜像当前账号，伴侣同步和 TV 端读到的也是当前账号。
 - **macOS 13 及更早**：mygo 的命名 Session 在这些系统上只存在内存里，App 退出后新加的账号会丢登录，切过去会弹扫码。默认 Session 里的老账号不受影响。只在 macOS 27 上跑过单测和渲染，没在 macOS 13 上实测。
 - **没在真账号上切换过**：切换、添加、移除的界面和状态清理用单测和 headless 渲染验证，没用两个真抖音账号扫码切换过，也没验证切换后点赞、评论这类经页面写入的请求不会让会话失效。Windows 只做了交叉编译和 vet。
 - **切换时丢掉没上报的观看记录**：和退出登录一样，切换时上一个账号还没上报给抖音的观看记录直接丢弃，不会算到下一个账号头上。
-
-## AI 实时字幕的已知局限（2026-12-04，#132）
-
-- 直播通过首批分段与当时的播放器时钟对齐，之后按分段序号接续。字幕延迟包含分段、转写和翻译时间。用本地 FLV 和 MPEG-TS 直播流验证了出音频，尚未在真实直播间测量字幕与画面的偏差。
-- PCM 能量门限会跳过静音和低能量底噪，服务返回高 `no_speech_prob` 的段也会被丢弃。有声背景音乐和人声仍可能同时触发转写。只返回纯文本的接口按整块音频显示字幕。
-- macOS 通过 HTTP 读取普通 MP4 音频时要求源站支持字节范围。Linux 需要系统 GStreamer 和对应的音频解码插件。
-- Windows Media Foundation 已通过零 CGO 交叉编译。MSI 的 SSH 连接超时，尚未实机验证。Linux GStreamer 的原生解码与定位在 arm64 Linux 来宾系统验证，amd64 完成了零 CGO 交叉编译。
 
 ## YouTube 固定画质、默认剧场、前贴片倒计时与后台更新的已知局限（2026-12-04，#128 #129 #130 #131）
 
@@ -442,7 +448,7 @@
 - **不带 keyframes 索引的 FLV 点播会在后台整个读一遍**：边读边记录关键帧位置、切出分段，播放列表是 EVENT 型，读完才变成 VOD 并显示总时长；读完之前只能在已读的部分里拖动。流量大约是文件大小的一倍（加上播放时按 Range 取的部分）。
 - **服务器不支持 Range 的 FLV 点播按直播方式播**：只保留最近 8 段，不能拖回去。
 - **macOS 上 HEVC + MP3 的 FLV 没有声音**：HEVC 要转成 fMP4 给 AVPlayer，复用的 `remuxTSToFMP4` 只带 AAC。
-- **直播源遇到不支持的编码（VP6、Speex 等）只显示「播放失败」**：MyTV 只对点播接住 `ErrNeedsExternalPlayer` 自动交给外部播放器。
+- **直播源遇到不支持的编码（VP6、Speex 等）只显示「播放失败」**：MyTV 不再把点播的 `ErrNeedsExternalPlayer` 交给外部播放器，内置播放器无法处理的片源同样只在应用内提示。
 - **「一键安装」装的一定是 HEVC 扩展**：MF 只说「找不到解码器」，不说缺哪种。MyTV 片源若是 AV1/VP9，装完会显示「扩展已经装好，但还是解不了」。
 
 ## TikTok「关注」页与个人资料的已知局限（2026-12-01，#19）

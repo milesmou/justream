@@ -154,41 +154,6 @@ func TestFanqieModeRegistrationAndShortcut(t *testing.T) {
 	}
 }
 
-func TestFanqieSideDropMessages(t *testing.T) {
-	t.Parallel()
-	// MyFanqie dragged beside 抖音 or TikTok reads in the side pane (#341).
-	for _, cur := range []appMode{modeDouyin, modeTikTok} {
-		a := &app{mode: cur}
-		if act, msg := a.sideDropOf(modeFanqie); act != dropBeside {
-			t.Fatalf("from %v drop fanqie: act=%v %q, want dropBeside", cur, act, msg)
-		}
-	}
-	// 抖音 dragged onto MyFanqie takes the main pane, MyFanqie going beside.
-	a := &app{mode: modeFanqie}
-	if act, msg := a.sideDropOf(modeDouyin); act != dropSwap || strings.Contains(msg, "共用短视频引擎") {
-		t.Fatalf("from fanqie drop douyin: act=%v msg=%q", act, msg)
-	}
-	// Dragging Douyin/TikTok pair still returns the short-video engine message.
-	a.mode = modeDouyin
-	if act, msg := a.sideDropOf(modeTikTok); act != dropRefuse || msg != "此平台已不支持" {
-		t.Fatalf("from douyin drop tiktok: act=%v msg=%q", act, msg)
-	}
-	// MyFanqie goes beside a long-video mode, which stays in the main pane.
-	a.mode = modeHongguo
-	if act, _ := a.sideDropOf(modeFanqie); act != dropBeside {
-		t.Fatalf("from hongguo drop fanqie: act=%v, want dropBeside", act)
-	}
-	// Sideable mode drops cleanly beside modeFanqie.
-	a.mode = modeFanqie
-	if act, _ := a.sideDropOf(modeBili); act != dropBeside {
-		t.Fatalf("from fanqie drop bili: act=%v, want dropBeside", act)
-	}
-	// MyFanqie in the main pane moves beside with its book, playing or not.
-	if act, msg := a.sideDropOf(modeFanqie); act != dropPin || msg != "把主栏的 番茄 放到副栏" {
-		t.Fatalf("from fanqie drop fanqie: act=%v %q, want dropPin", act, msg)
-	}
-}
-
 func TestFanqieSettingsRoundTripAndZeroCache(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")

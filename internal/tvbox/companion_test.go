@@ -666,7 +666,7 @@ func (m mirrorRewriteRT) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestStatusErrorReportsMirroredHost(t *testing.T) {
 	t.Parallel()
 	api := &http.Client{Transport: mirrorRewriteRT{rewriteHost: "github.com", status: http.StatusNotFound}}
-	_, _, err := roundTrip(context.Background(), api, http.MethodGet, "https://dl.imclawd.tech/mydouyin/tvbox-engine.json", nil, "", nil, DefaultUserAgent, 1<<20)
+	_, _, err := roundTrip(context.Background(), api, http.MethodGet, "https://downloads.example/tvbox-engine.json", nil, "", nil, DefaultUserAgent, 1<<20)
 	var se *statusError
 	if !errors.As(err, &se) {
 		t.Fatalf("expected *statusError, got %v", err)
@@ -1059,7 +1059,7 @@ func TestCompanionPackageVersionAndOutdatedHint(t *testing.T) {
 	engine := filepath.Join(profile, "engine")
 	writeFile(t, filepath.Join(engine, companionJar), "jar")
 	writeFile(t, filepath.Join(engine, "SOURCE.txt"),
-		"MyTV Android source engine, built from margbug01/xiugou-tv v1.3.1 (GPL-3.0).\n")
+		"MyTV Android source engine, built from example/xiugou-tv v1.3.1 (GPL-3.0).\n")
 	java := writeExec(t, filepath.Join(t.TempDir(), "java"), "#!/bin/sh\n")
 
 	c := newCompanionClient(t, Config{ProfileDir: profile})

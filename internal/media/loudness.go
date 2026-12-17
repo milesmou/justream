@@ -13,7 +13,7 @@ import (
 //     soft-knee limiter, with no heap allocation and no locks.
 //   - ScalarLeveler drives a player whose only control is a [0, 1] volume. It
 //     keeps normal and quiet streams at full user volume (no static headroom
-//     cut, matching YouTube's -14 LUFS ceiling model) and cuts streams louder
+//     cut, matching the -14 LUFS ceiling model) and cuts streams louder
 //     than LoudnessTargetLUFS down to target (#464).
 const (
 	LoudnessTargetLUFS       = -14.0

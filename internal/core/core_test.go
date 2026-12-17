@@ -155,12 +155,12 @@ func TestSavedLoginShowsBeforeModeIsOpened(t *testing.T) {
 func TestSettingsPatch(t *testing.T) {
 	c := startCore(t, Config{})
 	var s Settings
-	call(t, c, "PUT", "/api/v1/settings", map[string]any{"danmakuArea": 0.5, "tiktokRegion": "JP"}, &s)
-	if s.DanmakuArea != 0.5 || s.TikTokRegion != "JP" || !s.AutoNext {
+	call(t, c, "PUT", "/api/v1/settings", map[string]any{"danmakuArea": 0.5}, &s)
+	if s.DanmakuArea != 0.5 || !s.AutoNext {
 		t.Fatalf("patched = %+v", s)
 	}
 	call(t, c, "GET", "/api/v1/settings", nil, &s)
-	if s.DanmakuArea != 0.5 || s.TikTokRegion != "JP" {
+	if s.DanmakuArea != 0.5 {
 		t.Fatalf("persisted = %+v", s)
 	}
 }
@@ -345,14 +345,10 @@ func TestPhoneRemotePushesEventsToTheTV(t *testing.T) {
 
 func TestParseOpen(t *testing.T) {
 	for in, want := range map[string]openTarget{
-		"https://youtu.be/dQw4w9WgXcQ?si=x":                   {Source: ModeYouTube, ID: "dQw4w9WgXcQ"},
-		"https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10":    {Source: ModeYouTube, ID: "dQw4w9WgXcQ"},
-		"https://youtube.com/shorts/dQw4w9WgXcQ":              {Source: ModeYouTube, ID: "dQw4w9WgXcQ"},
-		"av170001":                                            {Source: ModeBili, ID: "av170001"},
-		"7.48 复制打开抖音 https://v.douyin.com/iRNBho6u/ 看看":       {Source: ModeDouyin, URL: "https://v.douyin.com/iRNBho6u/"},
-		"https://www.douyin.com/video/7300000000000000001":    {Source: ModeDouyin, ID: "7300000000000000001", URL: "https://www.douyin.com/video/7300000000000000001"},
-		"https://www.tiktok.com/@a/video/7300000000000000002": {Source: ModeTikTok, ID: "7300000000000000002", URL: "https://www.tiktok.com/@a/video/7300000000000000002"},
-		"http://192.168.1.5/movie.m3u8":                       {Source: ModeTVBox, URL: "http://192.168.1.5/movie.m3u8"},
+		"av170001": {Source: ModeBili, ID: "av170001"},
+		"7.48 复制打开抖音 https://v.douyin.com/iRNBho6u/ 看看":    {Source: ModeDouyin, URL: "https://v.douyin.com/iRNBho6u/"},
+		"https://www.douyin.com/video/7300000000000000001": {Source: ModeDouyin, ID: "7300000000000000001", URL: "https://www.douyin.com/video/7300000000000000001"},
+		"http://192.168.1.5/movie.m3u8":                    {Source: ModeTVBox, URL: "http://192.168.1.5/movie.m3u8"},
 	} {
 		if got, ok := parseOpen(in); !ok || got != want {
 			t.Errorf("parseOpen(%q) = %+v %v, want %+v", in, got, ok, want)
@@ -360,6 +356,16 @@ func TestParseOpen(t *testing.T) {
 	}
 	if _, ok := parseOpen("流浪地球"); ok {
 		t.Error("a plain search word parsed as a link")
+	}
+	for _, retired := range []string{
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+		"https://youtu.be/dQw4w9WgXcQ",
+		"https://www.tiktok.com/@user/video/1234567890",
+		"https://vm.tiktok.com/ZM123456/",
+	} {
+		if got, ok := parseOpen(retired); ok {
+			t.Errorf("parseOpen(%q) = %+v, want retired platform rejected", retired, got)
+		}
 	}
 }
 
@@ -465,7 +471,7 @@ func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
 
 func TestWebWithoutCompanionOrBridgeAsksForTheCompanion(t *testing.T) {
 	c := startCore(t, Config{})
-	_, err := c.env.Web("tiktok").Eval(context.Background(), "return 1")
+	_, err := c.env.Web("douyin").Eval(context.Background(), "return 1")
 	if e := asError(err); e.Action != ActionCompanion {
 		t.Fatalf("err = %+v", e)
 	}
@@ -556,7 +562,7 @@ func TestCompanionPairSyncAndHandoff(t *testing.T) {
 		Export: func(context.Context, []string) (companion.Export, error) {
 			return companion.Export{Files: []companion.File{
 				{Path: "Douyin/bilibili-session.json", Data: []byte(`{"SESSDATA":"x"}`)},
-				{Path: "Douyin/settings.json", Data: []byte(`{"tiktokRegion":"JP"}`)},
+				{Path: "Douyin/settings.json", Data: []byte(`{"danmakuBlock":["剧透"]}`)},
 				{Path: "../escape.json", Data: []byte(`{}`)},
 			}}, nil
 		},
@@ -582,7 +588,7 @@ func TestCompanionPairSyncAndHandoff(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(filepath.Dir(c.env.profileDir)), "escape.json")); err == nil {
 		t.Fatal("a path outside the config dir was written")
 	}
-	if s := c.env.settings.Get(); s.TikTokRegion != "JP" {
+	if s := c.env.settings.Get(); !slices.Contains(s.DanmakuBlock, "剧透") {
 		t.Fatalf("settings = %+v", s)
 	}
 	found := false

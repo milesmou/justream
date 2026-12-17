@@ -283,28 +283,6 @@ func TestDouyinDockShortWindowScrollProtection(t *testing.T) {
 	}
 }
 
-func TestDouyinDockTikTokUnchanged(t *testing.T) {
-	t.Parallel()
-	a := fullDouyinDockApp(t, true)
-	a.mode = modeTikTok
-	a.ttFeed = stub("For You", 1)
-	a.ttFollow = stub("关注", 1)
-	a.ttLive = stub("直播", 1)
-	a.pages = []*page{a.ttFeed}
-	a.dyDock.hide(dyDockHist, true, a.dyDockAvailablePages())
-
-	tt := newTesterSized(a, 1100, 760)
-	tt.Frame()
-	for _, want := range []string{"历史", "下载列表", "For You", "关注", "直播"} {
-		if !tt.HasText(want) {
-			t.Fatalf("TikTok dock missing %q: %q", want, tt.Texts())
-		}
-	}
-	if tt.HasText("我的喜欢") || tt.HasText("我的收藏") {
-		t.Fatalf("TikTok dock should not render Douyin-only items: %q", tt.Texts())
-	}
-}
-
 func TestDouyinDockEnglishLabels(t *testing.T) {
 	prevLang := uiLang()
 	setUILang(langEnglish)

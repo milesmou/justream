@@ -8,7 +8,6 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
-	"douyin/internal/yt"
 )
 
 func TestHubBiliProgressThrottleAndFinish(t *testing.T) {
@@ -71,125 +70,6 @@ func TestHubBiliProgressThrottleAndFinish(t *testing.T) {
 	}
 	if txt := hubProgressText(it); txt != "已看完" {
 		t.Fatalf("hubProgressText = %q, want 已看完", txt)
-	}
-}
-
-func TestHubYouTubeCheckpointLiveSeekAndFinish(t *testing.T) {
-	a := newHubApp(t)
-	t.Cleanup(func() { _ = a.hub.Flush() })
-	a.ensureYT()
-
-	// 1. Livestream: must record Live:true with zero Progress/Duration and throttle ticks.
-	liveVP := &fakeHGVideoPlayer{playing: true, pos: 45 * time.Second, dur: 0}
-	liveYP := &ytPlayer{
-		video: yt.Video{
-			ID:     "yt-live-1",
-			Title:  "YouTube 直播测试",
-			Author: "LiveChannel",
-			IsLive: true,
-		},
-		pl: players{vp: liveVP},
-	}
-	a.yt.player = liveYP
-
-	rev0 := a.hubRev
-	for i := range 30 {
-		at := 45*time.Second + time.Duration(i)*16*time.Millisecond
-		liveVP.pos = at
-		a.ytUpdatePlayback(liveYP, at, 0)
-	}
-	if got := a.hubRev - rev0; got != 1 {
-		t.Fatalf("live stream 30 ticks caused %d hub writes, want 1", got)
-	}
-	items := a.hub.Recent(0)
-	if len(items) != 1 {
-		t.Fatalf("hub items = %+v, want 1", items)
-	}
-	if !items[0].Live || items[0].Progress != 0 || items[0].Duration != 0 {
-		t.Fatalf("live item leaked VOD progress: %+v", items[0])
-	}
-	if txt := hubProgressText(items[0]); txt != "直播" {
-		t.Fatalf("live hubProgressText = %q, want 直播", txt)
-	}
-
-	// 2. VOD: periodic throttle, seek checkpoint, and finish completion.
-	dur := 3 * time.Minute
-	vodVP := &fakeHGVideoPlayer{playing: true, pos: 10 * time.Second, dur: dur}
-	vodYP := &ytPlayer{
-		video: yt.Video{
-			ID:          "yt-vod-1",
-			Title:       "YouTube 点播测试",
-			Author:      "Creator",
-			DurationSec: int(dur / time.Second),
-		},
-		pl: players{vp: vodVP},
-	}
-	a.yt.player = vodYP
-
-	rev1 := a.hubRev
-	for i := range 30 {
-		at := 10*time.Second + time.Duration(i)*16*time.Millisecond
-		vodVP.pos = at
-		a.ytUpdatePlayback(vodYP, at, dur)
-	}
-	if got := a.hubRev - rev1; got != 1 {
-		t.Fatalf("vod 30 ticks caused %d hub writes, want 1", got)
-	}
-
-	// Periodic checkpoint after ytCheckpointInterval.
-	vodYP.lastHubWall = time.Now().Add(-ytCheckpointInterval - time.Second)
-	vodVP.pos = 30 * time.Second
-	a.ytUpdatePlayback(vodYP, 30*time.Second, dur)
-	if got := a.hubRev - rev1; got != 2 {
-		t.Fatalf("after interval elapsed, hub writes = %d, want 2", got)
-	}
-
-	// Seeking immediately checkpoints the new position.
-	a.ytSeekRelative(40 * time.Second)
-	if got := a.hubRev - rev1; got != 3 {
-		t.Fatalf("seek should checkpoint immediately; writes = %d, want 3", got)
-	}
-	var vodItem hub.Item
-	for _, it := range a.hub.Recent(0) {
-		if it.ID == "yt-vod-1" {
-			vodItem = it
-		}
-	}
-	if vodItem.Progress != 70*time.Second || vodItem.Duration != dur {
-		t.Fatalf("after seek, item progress=%v dur=%v, want 70s / %v", vodItem.Progress, vodItem.Duration, dur)
-	}
-
-	// Seeking backwards from 70s to 30s must overwrite Hub progress to 30s (not keep 70s).
-	a.ytSeekRelative(-40 * time.Second)
-	if got := a.hubRev - rev1; got != 4 {
-		t.Fatalf("seek back should checkpoint immediately; writes = %d, want 4", got)
-	}
-	for _, it := range a.hub.Recent(0) {
-		if it.ID == "yt-vod-1" {
-			vodItem = it
-		}
-	}
-	if vodItem.Progress != 30*time.Second || vodItem.Duration != dur {
-		t.Fatalf("after seek back, item progress=%v dur=%v, want 30s / %v", vodItem.Progress, vodItem.Duration, dur)
-	}
-
-	// Clear seeking flag and play to completion.
-	vodYP.seeking = false
-	vodVP.pos = dur - 200*time.Millisecond
-	a.ytUpdatePlayback(vodYP, dur-200*time.Millisecond, dur)
-	if !vodYP.finished {
-		t.Fatal("expected vodYP.finished = true at end of playback")
-	}
-	for _, it := range a.hub.Recent(0) {
-		if it.ID == "yt-vod-1" {
-			vodItem = it
-		}
-	}
-	if vodItem.Progress != dur || vodItem.Duration != dur {
-		t.Fatalf("finished vod item progress=%v dur=%v, want both %v", vodItem.Progress, vodItem.Duration, dur)
-	}
-	if txt := hubProgressText(vodItem); txt != "已看完" {
-		t.Fatalf("finished vod hubProgressText = %q, want 已看完", txt)
 	}
 }
 

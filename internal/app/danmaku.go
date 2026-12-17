@@ -1691,7 +1691,7 @@ type dmSpriteCache struct {
 	frameNow     time.Time
 	framePass    uint32
 	// frameLayers are the layers painted in frameNow's pass: a second layer
-	// of the same frame, as 分屏's other pane, is not a repaint.
+	// of the same frame is not a repaint.
 	frameLayers []string
 	layerNow    time.Time // non-zero only while danmakuLayer invokes its fly callback
 	layerMoving bool
@@ -1991,9 +1991,7 @@ func (a *app) setDanmakuHidden(m appMode, off bool) {
 
 func (a *app) toggleDanmaku(m appMode) { a.setDanmakuHidden(m, !a.dmHidden(m)) }
 
-// shortMode is the mode whose videos the short-video surface holds:
-// TikTok's while it shows, else Douyin's (swapVideoState).
-func (a *app) shortMode() appMode { return onOff(a.mode == modeTikTok, modeTikTok, modeDouyin) }
+func (a *app) shortMode() appMode { return modeDouyin }
 
 // danmakuLayer paints over the video the bullet comments fly gives for the
 // layer's size and, while they move, where the pointer is over it, the one it

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/tvbox"
-	"douyin/internal/yt"
 )
 
 func settleDockFrames(tt *ui.Tester) {
@@ -156,7 +154,7 @@ func TestDockBackToTopDouyinGridAndRecommend(t *testing.T) {
 	}
 }
 
-func TestDockBackToTopBiliAndYouTubeGrids(t *testing.T) {
+func TestDockBackToTopBiliAndTVGrids(t *testing.T) {
 	t.Parallel()
 
 	t.Run("MyBili", func(t *testing.T) {
@@ -213,62 +211,6 @@ func TestDockBackToTopBiliAndYouTubeGrids(t *testing.T) {
 		}
 		if info, ok := tt.Access("回到顶部"); ok {
 			t.Fatalf("expected Bili 回到顶部 hidden at top, got %+v", info.Bounds)
-		}
-	})
-
-	t.Run("MyYouTube", func(t *testing.T) {
-		t.Parallel()
-		t.Skip("JuStream 未启用 YouTube")
-		videos := make([]yt.Video, 36)
-		for i := range videos {
-			videos[i] = yt.Video{
-				ID:     fmt.Sprintf("yt-top-%04d", i+1),
-				Title:  fmt.Sprintf("YouTube Video %d", i+1),
-				Author: fmt.Sprintf("Channel %d", i+1),
-			}
-		}
-		svc := &stubYTService{
-			homeFn: func(context.Context, string) (yt.FeedPage, error) {
-				return yt.FeedPage{Items: videos}, nil
-			},
-		}
-		a := withRoots(&app{
-			pages:        []*page{stub("推荐", 1)},
-			posted:       make(chan func(), 128),
-			settingsFile: filepath.Join(t.TempDir(), "settings.json"),
-			newYTService: func(yt.Config) yt.Service { return svc },
-		})
-		tt := newTester(a)
-		t.Cleanup(func() { a.ytClose() })
-		a.switchMode(modeYouTube)
-		waitYTPost(t, a, tt, func() bool { return a.yt != nil && len(a.yt.home.items) == len(videos) })
-		settleDockFrames(tt)
-
-		if info, ok := tt.Access("回到顶部"); ok {
-			t.Fatalf("expected no back-to-top at top of YouTube home, got %+v", info.Bounds)
-		}
-
-		a.yt.home.list.ScrollTo(5, ui.Start)
-		settleDockFrames(tt)
-
-		btn, ok := tt.Access("回到顶部")
-		if !ok {
-			t.Fatal("expected 回到顶部 on scrolled YouTube home grid")
-		}
-		dock := dockPillRect(t, tt, []string{"历史", "下载", "首页", "探索", "订阅", "直播", "我的"})
-		assertBackToTopBelowDock(t, btn.Bounds, dock, 760)
-
-		if err := tt.Click("回到顶部"); err != nil {
-			t.Fatalf("click 回到顶部 on YouTube: %v", err)
-		}
-		settleDockFrames(tt)
-
-		first, _ := a.yt.home.list.Visible()
-		if first != 0 {
-			t.Fatalf("expected YouTube home grid at row 0 after click, got first=%d", first)
-		}
-		if info, ok := tt.Access("回到顶部"); ok {
-			t.Fatalf("expected YouTube 回到顶部 hidden at top, got %+v", info.Bounds)
 		}
 	})
 

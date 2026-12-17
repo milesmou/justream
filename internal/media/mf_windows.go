@@ -221,7 +221,6 @@ type windowsPlayer interface {
 	Seek(time.Duration)
 	Position() time.Duration
 	Duration() time.Duration
-	PictureCount() uint64
 	Ready() bool
 	Buffering() bool
 	Ended() bool
@@ -241,28 +240,27 @@ type windowsPlayer interface {
 // call, and a frame drawn there calls back into the same Live on the same
 // thread (#177), which would wait on mu forever.
 type Live struct {
-	mu          sync.Mutex
-	vp          windowsPlayer
-	cancelRoute func()
-	fallback    *readerFallback
-	group       *playbackGroup
-	vod         bool
-	paused      bool
-	closed      bool
-	speed       float64
-	vpReady     bool // true once Sync has seen vp.Ready() on the current player
-	ratePending bool // re-apply l.speed once Media Foundation finishes loading (#507)
-	muted       bool
-	pendingSeek time.Duration
-	hasPending  bool
-	seeking     bool
-	seekTarget  time.Duration
-	seekSince   time.Time
-	// heldCheck looks, 1.5 s after a seek, for one Media Foundation never
-	// confirmed: the position held at its target while new pictures came
-	// (#310). seekPictures is the player's picture count at the seek.
-	heldCheck     bool
-	seekPictures  uint64
+	mu            sync.Mutex
+	vp            windowsPlayer
+	cancelRoute   func()
+	fallback      *readerFallback
+	group         *playbackGroup
+	vod           bool
+	paused        bool
+	closed        bool
+	speed         float64
+	vpReady       bool // true once Sync has seen vp.Ready() on the current player
+	ratePending   bool // re-apply l.speed once Media Foundation finishes loading (#507)
+	pictures      uint64
+	picturePos    time.Duration
+	pictureSeen   bool
+	pictureLive   bool
+	muted         bool
+	pendingSeek   time.Duration
+	hasPending    bool
+	seeking       bool
+	seekTarget    time.Duration
+	seekSince     time.Time
 	subtitleInput subtitleLocation
 	route         *proxyRoute // loopback proxy route for upstream byte-progress tracking (#408)
 	diagRoute     *proxyRoute // cleared after logging an asynchronous Media Engine failure
@@ -385,7 +383,7 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 		return nil, context.Canceled
 	}
 	defer finish()
-	if source == "" && opts.DASH == nil && opts.SABR == nil {
+	if source == "" && opts.DASH == nil {
 		return nil, errors.New("media: empty stream address")
 	}
 	if len(opts.DecryptKey) != 0 && len(opts.DecryptKey) != 16 {
@@ -396,7 +394,7 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 		isLocal bool
 		err     error
 	)
-	if opts.DASH == nil && opts.SABR == nil {
+	if opts.DASH == nil {
 		norm, isLocal, err = normalizeLocalSource(source)
 		if err != nil {
 			return nil, err
@@ -485,34 +483,28 @@ func (l *Live) Sync() {
 	}
 	hasSplit := l.split != nil
 	metadata := l.hasPending && l.seekOnMetadata()
-	needPos := l.seeking || hasSplit || l.heldCheck
+	needPos := l.seeking || hasSplit
 	wasParked := hasSplit && l.split.parked
 	vp := l.unlockPinned()
 	defer l.unpin()
 	err := vp.Err()
-	unseen := false
 	if native, ok := vp.(*ui.VideoPlayer); ok {
 		if l.retryReader(native, err) || l.restoreNative(native, err) {
 			return // the next frame syncs the player it opened
 		}
-		unseen = video.Unseen(native)
 	}
 	vpReady := vp.Ready()
-	// Unseen requires MF's loaded-data event even without a window.
-	ready := vpReady || unseen || metadata && vp.Duration() > 0
+	ready := vpReady || metadata && vp.Duration() > 0
 	var (
 		pos         time.Duration
 		dur         time.Duration
-		pictures    uint64
 		vpEnded     bool
 		vpBuffering bool
 	)
-	if needPos {
-		pos, pictures = vp.Position(), vp.PictureCount()
-	}
+	pos = vp.Position()
 	if hasSplit {
 		vpEnded, vpBuffering = vp.Ended(), vp.Buffering()
-		if !wasParked || !unseen {
+		if !wasParked {
 			dur = vp.Duration()
 		}
 	}
@@ -527,6 +519,7 @@ func (l *Live) Sync() {
 		l.diagRoute.logMFPlaybackFailure(err.Error())
 		l.diagRoute = nil
 	}
+	l.notePictureLocked(pos, vpReady)
 	if vpReady {
 		l.vpReady = true
 	}
@@ -544,7 +537,6 @@ func (l *Live) Sync() {
 		seekTo = l.pendingSeek
 		l.hasPending = false
 		l.seeking, l.seekTarget, l.seekSince = true, seekTo, now
-		l.heldCheck, l.seekPictures = true, pictures
 	} else if needPos && l.seeking && !l.hasPending {
 		diff := pos - l.seekTarget
 		if diff < 0 {
@@ -559,34 +551,15 @@ func (l *Live) Sync() {
 			l.seeking = false
 		}
 	}
-	if l.heldCheck && !l.hasPending && now.Sub(l.seekSince) > 1500*time.Millisecond {
-		l.heldCheck = false
-		// Media Foundation reports a seek's target as the position until it
-		// confirms the seek, so the check above takes one it never confirms
-		// for one that landed, while the picture plays on elsewhere.
-		if n := pictures - l.seekPictures; pos == l.seekTarget && n >= 10 {
-			log.Printf("player: a seek to %v had not landed after 1.5 s: Media Foundation never confirmed it, %d new pictures showed meanwhile, %s", l.seekTarget.Round(time.Millisecond), n, l.playsAs())
-		}
-	}
 	var splitDone *splitAudio
 	var pausePicture, resumePicture bool
 	if l.split != nil {
 		switch l.split.state() {
 		case splitOn:
-			switch {
-			case unseen && !l.paused && !l.seeking && !l.hasPending && l.split.p != nil:
-				l.split.enterParkedLocked(l, now)
-			case !unseen && l.split.parked:
-				target := l.split.exitParkedLocked(l, now, dur)
-				if seekTo < 0 && !l.hasPending && !l.seeking {
-					seekTo = target
-				}
-			default:
-				waiting := l.split.waitingAudio
-				l.split.syncVideoLocked(l, pos, dur, vpEnded, vpBuffering, now)
-				pausePicture = !waiting && l.split.waitingAudio
-				resumePicture = waiting && !l.split.waitingAudio && !l.paused && !vpEnded
-			}
+			waiting := l.split.waitingAudio
+			l.split.syncVideoLocked(l, pos, dur, vpEnded, vpBuffering, now)
+			pausePicture = !waiting && l.split.waitingAudio
+			resumePicture = waiting && !l.split.waitingAudio && !l.paused && !vpEnded
 		case splitOff:
 			// Media Foundation plays the sound, as the proxy now serves it.
 			splitDone, l.split = l.split, nil
@@ -612,6 +585,27 @@ func (l *Live) Sync() {
 	if splitDone != nil {
 		splitDone.close()
 	}
+}
+
+func (l *Live) notePictureLocked(pos time.Duration, ready bool) {
+	if !ready {
+		l.pictureLive = false
+		return
+	}
+	if !l.pictureSeen || !l.pictureLive || pos != l.picturePos {
+		l.pictures++
+		l.pictureSeen = true
+		l.picturePos = pos
+	}
+	l.pictureLive = true
+}
+
+// PictureCount approximates Media Foundation frame presentation through the
+// public player API; Source Reader keeps its exact displayed-frame count.
+func (l *Live) PictureCount() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.pictures
 }
 
 func (l *Live) Position() time.Duration {
@@ -820,7 +814,7 @@ func (l *Live) Seek(at time.Duration) {
 	}
 	vp := l.unlockPinned()
 	defer l.unpin()
-	ready, dur, pictures := vp.Ready(), vp.Duration(), vp.PictureCount()
+	ready, dur := vp.Ready(), vp.Duration()
 	at = max(0, at)
 	if dur > 0 {
 		at = min(at, max(0, dur-time.Millisecond))
@@ -867,7 +861,6 @@ func (l *Live) Seek(at time.Duration) {
 	}
 	l.hasPending = !ready
 	l.seeking, l.seekTarget, l.seekSince = true, at, now
-	l.heldCheck, l.seekPictures = ready, pictures
 	l.mu.Unlock()
 	if ready {
 		vp.Seek(at)
@@ -1012,7 +1005,7 @@ func (l *Live) UntilEnd() time.Duration {
 	return max(0, dur-pos)
 }
 
-func mfDirectProxyCalls() uint64 { return video.DirectProxyCalls() }
+func mfDirectProxyCalls() uint64 { return 0 }
 
 func (l *Live) UsePixels() error { return nil }
 

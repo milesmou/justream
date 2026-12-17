@@ -1,8 +1,7 @@
 #!/bin/bash
-# Package the optional MyTV Android source engine (GPL-3.0 xiugou-tv) for
-# MyTV's one-click install and upload it to Cloudflare R2, and to the GitHub
-# release v<ver> of the upstream fork, which MyDouyin falls back to when R2
-# cannot be reached (internal/netproxy/mirror.go):
+# Package the optional MyTV Android source engine (GPL-3.0 qfw66/xiugou-tv)
+# for manual distribution and upload it to the explicitly configured Cloudflare
+# R2 bucket and this project's GitHub Release v<ver>:
 #   tvbox-engine-<ver>-darwin-arm64.zip   built from source with a jlink JRE
 #   tvbox-engine-<ver>-darwin-amd64.zip   the same, with an x86_64 JRE for Intel Macs
 #   tvbox-engine-<ver>-windows-amd64.zip  companion/dist + runtime/jre from the
@@ -15,16 +14,17 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-upstream=${TVBOX_ENGINE_UPSTREAM:-margbug01/xiugou-tv}
+upstream=${TVBOX_ENGINE_UPSTREAM:-qfw66/xiugou-tv}
 win_runtime_repo=${TVBOX_ENGINE_WIN_RUNTIME_REPO:-qfw66/xiugou-tv}
 win_runtime_tag=${TVBOX_ENGINE_WIN_RUNTIME_TAG:-v1.3.0}
+release_repo=${TVBOX_ENGINE_RELEASE_REPO:-${GH_REPO:-milesmou/JuStream}}
 version=1.3.3
 upload=1
 out=
 upload_only=
-bucket=${R2_BUCKET:-almago-releases}
-prefix=${R2_PREFIX:-mydouyin}
-public_url=${R2_PUBLIC_URL:-https://dl.imclawd.tech/mydouyin}
+bucket=${R2_BUCKET:-}
+prefix=${R2_PREFIX:-}
+public_url=${R2_PUBLIC_URL:-}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,6 +40,11 @@ while [[ $# -gt 0 ]]; do
 done
 tag=v$version
 
+if [[ $upload -eq 1 || -n $upload_only ]]; then
+  [[ -n $bucket && -n $prefix && -n $public_url ]] ||
+    { echo "R2 upload requires explicit R2_BUCKET, R2_PREFIX and R2_PUBLIC_URL (or pass --no-upload)" >&2; exit 1; }
+fi
+
 put() { # file cache-control content-type
   echo "R2 uploading $(basename "$1")"
   wrangler r2 object put "$bucket/$prefix/$(basename "$1")" --remote --file "$1" --cache-control "$2" --content-type "$3" >/dev/null
@@ -51,11 +56,11 @@ upload_dir() { # packages first, so the manifest never points at a missing file
   echo "Done: $public_url/tvbox-engine.json"
   local ver
   ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$1/tvbox-engine.json")
-  echo "GitHub release v$ver on $upstream"
-  if gh release view "v$ver" -R "$upstream" >/dev/null 2>&1; then
-    gh release upload "v$ver" -R "$upstream" --clobber "$1"/tvbox-engine*
+  echo "GitHub release v$ver on $release_repo"
+  if gh release view "v$ver" -R "$release_repo" >/dev/null 2>&1; then
+    gh release upload "v$ver" -R "$release_repo" --clobber "$1"/tvbox-engine*
   else
-    gh release create "v$ver" -R "$upstream" --latest --title "MyTV engine $ver" \
+    gh release create "v$ver" -R "$release_repo" --latest --title "MyTV engine $ver" \
       --notes "MyTV Android source engine $ver (GPL-3.0), mirror of $public_url/tvbox-engine.json" "$1"/tvbox-engine*
   fi
 }
@@ -64,7 +69,7 @@ if [[ -n $upload_only ]]; then
   exit 0
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/mydouyin-tvbox-publish.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/justream-tvbox-publish.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 out=${out:-$work/out}
 mkdir -p "$out"

@@ -419,10 +419,10 @@ func normalizeDockAwayMode(mode string, legacyBool bool) string {
 }
 
 func (a *app) dockAway() bool {
-	if a.mode == modeLive || a.split.on && !a.split.detached && a.split.zoomed {
+	if a.mode == modeLive {
 		return false
 	}
-	if a.mode == modeFanqie && (a.fqBeside() || a.fq != nil && a.fq.top() != nil && a.fq.top().kind == fqPageReader) {
+	if a.mode == modeFanqie && a.fq != nil && a.fq.top() != nil && a.fq.top().kind == fqPageReader {
 		return false
 	}
 	return a.dockAwayMode == dockAwayAlways || a.dockAwayMode == dockAwayPlaying && a.showsPlayer()
@@ -432,7 +432,7 @@ func (a *app) dockAway() bool {
 // for hover slide-out: 播放时隐藏侧栏 (#331) or short-video theater playback (#548).
 func (a *app) pageDockAtEdge() bool {
 	if a.theater && a.showsPlayer() {
-		return a.isShortVideo() && !(a.split.on && !a.split.detached && a.split.zoomed)
+		return a.isShortVideo()
 	}
 	if a.mode == modeBili && a.biliPlaying() && a.biliImmersiveWatch() && !a.commentsBelow {
 		return false
@@ -652,7 +652,7 @@ func (a *app) accountCardBody(c *ui.Context) {
 	}
 	var ids []string
 	if h := a.me.Handle; h != "" {
-		ids = append(ids, onOff(a.isTikTok(), "@"+h, "抖音号 "+h))
+		ids = append(ids, "抖音号 "+h)
 	}
 	if a.me.Place != "" {
 		ids = append(ids, "IP属地 "+a.me.Place)
@@ -710,26 +710,21 @@ type relationList struct {
 // following it, as the web's does from the counts, on the platform it was
 // opened for.
 type relationDialog struct {
-	open   bool
-	tiktok bool
-	tab    relationTab
-	lists  [len(relationNames)]*relationList
+	open  bool
+	tab   relationTab
+	lists [len(relationNames)]*relationList
 }
 
 // openRelations opens the 关注 / 粉丝 dialog at tab, over the account card,
 // which it closes.
 func (a *app) openRelations(tab relationTab) {
 	var following, followers dy.Pager[dy.User]
-	switch {
-	case a.isTikTok() && a.tt != nil:
-		following, followers = a.tt.Following(), a.tt.Followers()
-	case !a.isTikTok() && a.c != nil && a.me.ID != "":
-		following, followers = a.c.Following(a.me.ID), a.c.Followers(a.me.ID)
-	default:
+	if a.c == nil || a.me.ID == "" {
 		return
 	}
+	following, followers = a.c.Following(a.me.ID), a.c.Followers(a.me.ID)
 	a.closeAccountCard()
-	a.relations = relationDialog{open: true, tiktok: a.isTikTok(), tab: tab,
+	a.relations = relationDialog{open: true, tab: tab,
 		lists: [...]*relationList{relFollowing: {next: following}, relFollowers: {next: followers}}}
 }
 
@@ -761,10 +756,6 @@ func (a *app) moreRelations(l *relationList) {
 func (a *app) relationsDialog(c *ui.Context) {
 	d := &a.relations
 	if !d.open {
-		return
-	}
-	if a.isTikTok() != d.tiktok { // its lists are the other platform's
-		d.open = false
 		return
 	}
 	ui.DialogBase(c.Key("relations"), &d.open, func(back, panel ui.Element) {
@@ -912,9 +903,6 @@ func (a *app) accountRow(c *ui.Context, tab, label string, icon *ui.SVG, value s
 	if a.mine[tab] == nil {
 		return
 	}
-	if a.isTikTok() { // its account says nothing of its saves or works
-		value = ""
-	}
 	b := ui.ButtonBase(c.Key("acc:" + tab)).Row().Height(32).PaddingX(8).Gap(9).Radius(8).
 		AlignItems(ui.Center).FocusRing(false).Label(tl(label)).Cursor(ui.CursorPointer)
 	if b.Hovered() {
@@ -963,13 +951,7 @@ func (a *app) windowTopControls(c *ui.Context, compact bool) {
 }
 
 func (a *app) topRight(c *ui.Context) {
-	horizSplit := a.splitHorizontal()
-	right := float32(18)
-	if !horizSplit {
-		right += windowTitleBarRight(c)
-	} else {
-		right = 14
-	}
+	right := float32(18) + windowTitleBarRight(c)
 	row := ui.Row(c.Key("top-right")).Absolute().Top(11).Right(right).Gap(6).AlignItems(ui.Center).ZIndex(30)
 	w, _ := a.roomSize(c)
 	if b := row.Bounds(); b.W > 0 {
@@ -992,28 +974,26 @@ func (a *app) topRight(c *ui.Context) {
 		nameW = 56
 	}
 	row.Children(func() {
-		if !horizSplit {
-			a.updatePill(c)
-			ui.Box(c.Key("top-dl-wrap")).Children(func() {
-				active := a.hasActiveDownloads()
-				if iconButton(c.Key("top-downloads"), iconDownload, 16, onOff(active, pal.accent, pal.muted), "下载列表").Clicked() {
-					a.openDownloadsList()
-				}
-				if active {
-					ui.Box(c).Absolute().Top(5).Right(5).Size(7, 7).Radius(4).
-						Background(pal.accent).
-						HitTest(func(float32, float32, ui.Rect) bool { return false })
-				}
-			})
-			dark := a.orbitIsDark()
-			themeIcon := onOff(dark, iconSun, iconMoon)
-			themeLabel := onOff(dark, "切换浅色主题", "切换深色主题")
-			if iconButton(c.Key("theme"), themeIcon, 16, pal.muted, themeLabel).Clicked() {
-				a.toggleOrbitTheme()
+		a.updatePill(c)
+		ui.Box(c.Key("top-dl-wrap")).Children(func() {
+			active := a.hasActiveDownloads()
+			if iconButton(c.Key("top-downloads"), iconDownload, 16, onOff(active, pal.accent, pal.muted), "下载列表").Clicked() {
+				a.openDownloadsList()
 			}
-			if a.pinButton(c).Clicked() {
-				a.toggleAlwaysOnTop()
+			if active {
+				ui.Box(c).Absolute().Top(5).Right(5).Size(7, 7).Radius(4).
+					Background(pal.accent).
+					HitTest(func(float32, float32, ui.Rect) bool { return false })
 			}
+		})
+		dark := a.orbitIsDark()
+		themeIcon := onOff(dark, iconSun, iconMoon)
+		themeLabel := onOff(dark, "切换浅色主题", "切换深色主题")
+		if iconButton(c.Key("theme"), themeIcon, 16, pal.muted, themeLabel).Clicked() {
+			a.toggleOrbitTheme()
+		}
+		if a.pinButton(c).Clicked() {
+			a.toggleAlwaysOnTop()
 		}
 		if a.mode == modeHongguo && a.hg != nil && a.hg.showsGrid() {
 			// Smaller cards, about twice the dramas to a screen (#199).
@@ -1022,28 +1002,26 @@ func (a *app) topRight(c *ui.Context) {
 			}
 		}
 		if a.isShortVideo() {
-			if !a.isTikTok() {
-				ui.Box(c.Key("dm-wrap")).Children(func() {
-					if iconButton(c.Key("dm"), iconChat, 16, onOff(a.dms != nil, pal.strong, pal.muted), onOff(a.dms != nil, "收起私信", "私信")).Clicked() {
-						if a.dms != nil {
-							a.dms = nil
-						} else {
-							a.openDMs()
-						}
+			ui.Box(c.Key("dm-wrap")).Children(func() {
+				if iconButton(c.Key("dm"), iconChat, 16, onOff(a.dms != nil, pal.strong, pal.muted), onOff(a.dms != nil, "收起私信", "私信")).Clicked() {
+					if a.dms != nil {
+						a.dms = nil
+					} else {
+						a.openDMs()
 					}
-					countBadge(c, a.dmUnread())
-				})
-				ui.Box(c.Key("bell-wrap")).Children(func() {
-					if iconButton(c.Key("bell"), iconBell, 16, onOff(a.notes != nil, pal.strong, pal.muted), onOff(a.notes != nil, "收起通知", "通知")).Clicked() {
-						if a.notes != nil {
-							a.notes = nil
-						} else {
-							a.openNotes()
-						}
+				}
+				countBadge(c, a.dmUnread())
+			})
+			ui.Box(c.Key("bell-wrap")).Children(func() {
+				if iconButton(c.Key("bell"), iconBell, 16, onOff(a.notes != nil, pal.strong, pal.muted), onOff(a.notes != nil, "收起通知", "通知")).Clicked() {
+					if a.notes != nil {
+						a.notes = nil
+					} else {
+						a.openNotes()
 					}
-					countBadge(c, a.unread)
-				})
-			}
+				}
+				countBadge(c, a.unread)
+			})
 			switch {
 			case a.signedIn || a.me.Name != "":
 				mine := a.mine[a.mineTab]
@@ -1064,7 +1042,7 @@ func (a *app) topRight(c *ui.Context) {
 				if a.mine != nil {
 					a.accountCard(c, b)
 				}
-			case a.c != nil || a.isTikTok():
+			case a.c != nil:
 				b := ui.ButtonBase(c.Key("login")).Height(32).PaddingX(12).Gap(6).Radius(16).
 					AlignItems(ui.Center).FocusRing(false).Label(tl("登录"))
 				b.Background(onOff(b.Hovered(), pal.pillHoverBg, pal.pillBg)).Border(1, pal.pillBorder).Children(func() {
@@ -1102,33 +1080,6 @@ func (a *app) topRight(c *ui.Context) {
 				})
 				if btn.Clicked() {
 					a.biliOpenLogin()
-				}
-			}
-		} else if a.mode == modeYouTube && a.yt != nil {
-			y := a.yt
-			if y.signedIn {
-				btn := ui.ButtonBase(c.Key("yt-account")).Height(32).Padding(0, onOff(nameW > 0, float32(11), 5), 0, 5).Gap(7).Radius(16).
-					AlignItems(ui.Center).FocusRing(false).Label(tl(ytFirstNonEmpty(y.account.Name, "YouTube 账号")))
-				on := y.accountOpen
-				btn.Background(onOff(on || btn.Hovered(), pal.pillHoverBg, pal.pillBg)).
-					Border(1, onOff(on, pal.accent.Alpha(0.5), pal.pillBorder)).Children(func() {
-					a.ytAvatar(c, y, y.account.Avatar, y.account.Name, 22)
-					if nameW > 0 {
-						ui.Text(c, tl(ytFirstNonEmpty(y.account.Name, "已登录"))).FontSize(12.5).FontWeight(onOff(on, 600, 500)).TextColor(pal.text).SingleLine().MaxWidth(nameW)
-					}
-				})
-				if btn.Clicked() {
-					y.accountOpen = !y.accountOpen
-				}
-			} else if y.svc != nil {
-				btn := ui.ButtonBase(c.Key("yt-login")).Height(32).PaddingX(12).Gap(6).Radius(16).
-					AlignItems(ui.Center).FocusRing(false).Label(tl("登录"))
-				btn.Background(onOff(btn.Hovered(), pal.pillHoverBg, pal.pillBg)).Border(1, pal.pillBorder).Children(func() {
-					ui.Icon(c, iconUser).Size(14, 14).TextColor(pal.text)
-					ui.Text(c, tl("登录")).FontSize(12.5).FontWeight(500).TextColor(pal.text)
-				})
-				if btn.Clicked() {
-					a.ytOpenLogin()
 				}
 			}
 		} else if a.mode == modeRenren && a.rr != nil {
@@ -1180,17 +1131,15 @@ func (a *app) topRight(c *ui.Context) {
 		} else if a.mode.isPlugin() && a.activePlugin() != nil {
 			a.pluginTopRight(c, nameW)
 		}
-		if !horizSplit {
-			ui.Box(c.Key("settings-wrap")).Children(func() {
-				if iconButton(c.Key("settings"), iconSettings, 16, onOff(a.settingsOpen, pal.strong, pal.muted), "设置").Clicked() {
-					a.settingsOpen = true
-				}
-				if (a.upd.found != nil && a.upd.dismissed && !a.upd.busy) || a.pluginUpdateCount() > 0 {
-					ui.Box(c).Absolute().Top(5).Right(5).Size(7, 7).Radius(4).Background(pal.accent).
-						HitTest(func(float32, float32, ui.Rect) bool { return false })
-				}
-			})
-		}
+		ui.Box(c.Key("settings-wrap")).Children(func() {
+			if iconButton(c.Key("settings"), iconSettings, 16, onOff(a.settingsOpen, pal.strong, pal.muted), "设置").Clicked() {
+				a.settingsOpen = true
+			}
+			if (a.upd.found != nil && a.upd.dismissed && !a.upd.busy) || a.pluginUpdateCount() > 0 {
+				ui.Box(c).Absolute().Top(5).Right(5).Size(7, 7).Radius(4).Background(pal.accent).
+					HitTest(func(float32, float32, ui.Rect) bool { return false })
+			}
+		})
 	})
 }
 
@@ -1449,44 +1398,7 @@ func dockRow(c *ui.Context, key string, icon *ui.SVG, label string, on bool, act
 // shown is marked; pressed again it is refreshed, 引力场 bringing the next
 // ring of covers.
 func (a *app) dock(c *ui.Context, h float32) {
-	if !a.isTikTok() {
-		a.renderDouyinDock(c, h)
-		return
-	}
-	type dockItem struct {
-		key   string
-		icon  *ui.SVG
-		label string
-		page  *page
-	}
-	var items []dockItem
-	if a.ttFeed != nil {
-		items = append(items, dockItem{key: "tt-feed", icon: iconSpark, label: "For You", page: a.ttFeed})
-	}
-	if a.ttFollow != nil {
-		items = append(items, dockItem{key: "tt-follow", icon: iconFollow, label: "关注", page: a.ttFollow})
-	}
-	if a.ttLive != nil {
-		items = append(items, dockItem{key: "tt-live", icon: iconLive, label: "直播", page: a.ttLive})
-	}
-
-	rows, divs := 2+len(items), 1 // 历史, 下载列表 and their divider
-	root := a.pages[0]
-	dock, look := a.dockFrame(c, "dock", h, rows, divs)
-	dock.Children(func() {
-		if dockRow(c, "dock:hist", iconHistory, "历史", a.hubUI.open, pal.strong, look, "") {
-			a.openHubHistory()
-		}
-		if dockRow(c, "dock:downloads", iconDownload, "下载", a.dl.open, pal.strong, look, "") {
-			a.dl.open = true
-		}
-		ui.Box(c.Key("div-hist")).Height(1).Margin(2, 10).Background(pal.hairline)
-		for _, it := range items {
-			if dockRow(c, "dock:"+it.key, it.icon, it.label, it.page == root, pal.strong, look, "") && it.page != nil {
-				a.root(it.page)
-			}
-		}
-	})
+	a.renderDouyinDock(c, h)
 }
 
 func (a *app) orbitCenterHub(c *ui.Context, w, h float32) {

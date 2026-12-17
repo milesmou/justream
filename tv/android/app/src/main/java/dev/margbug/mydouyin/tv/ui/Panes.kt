@@ -617,18 +617,6 @@ internal fun nextBiliAudioTier(tier: String) = cycle(biliAudioTiers.keys.toList(
 private val PREFERRED_QUALITIES = listOf("", "4K", "2K", "1080P", "720P", "540P")
 private val HONGGUO_RESOLUTIONS = listOf(0, 1080, 720, 540, 480, 360)
 
-/** Settings.YouTubeQuality's heights (internal/core youtubeQualities, the desktop's 固定画质), 0 for 自动. */
-internal val YOUTUBE_QUALITIES = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240, 144)
-
-internal fun youtubeQualityLabel(height: Int): String = when (height) {
-    0 -> "自动"
-    2160 -> "4K（2160p）"
-    1440 -> "2K（1440p）"
-    else -> "${height}p"
-}
-
-internal fun nextYouTubeQuality(height: Int): Int = cycle(YOUTUBE_QUALITIES, height)
-
 internal enum class SettingsCategory(val title: String) {
     GENERAL("通用与播放"),
     DANMAKU_SUBTITLE("弹幕与字幕"),
@@ -640,7 +628,6 @@ internal data class PlatformSettingsVisibility(
     val showShortVideoQuality: Boolean,
     val showShortVideoSkipLive: Boolean,
     val showDouyinOptions: Boolean,
-    val showTikTokRegion: Boolean,
     val accountModes: List<Mode>,
 )
 
@@ -649,21 +636,18 @@ internal fun platformSettingsVisibility(
     modeInfos: List<ModeInfo> = emptyList(),
 ): PlatformSettingsVisibility {
     val douyinVisible = Mode.DOUYIN !in hiddenModes
-    val tiktokVisible = Mode.TIKTOK !in hiddenModes
-    val shortVideoVisible = douyinVisible || tiktokVisible
+    val shortVideoVisible = douyinVisible
     return PlatformSettingsVisibility(
         showShortVideoQuality = shortVideoVisible,
         showShortVideoSkipLive = shortVideoVisible,
         showDouyinOptions = douyinVisible,
-        showTikTokRegion = tiktokVisible,
         accountModes = accountSettingsModes(hiddenModes, modeInfos),
     )
 }
 
 internal fun shortVideoSettingsHeader(hiddenModes: Set<Mode>): String = when {
-    Mode.DOUYIN !in hiddenModes && Mode.TIKTOK !in hiddenModes -> "抖音 / TikTok"
     Mode.DOUYIN !in hiddenModes -> "抖音"
-    else -> "TikTok"
+    else -> ""
 }
 
 internal fun nextDefaultMode(
@@ -893,7 +877,7 @@ private fun LazyListScope.platformManagementItems(
         }
     }
     ModeGroup.entries.forEach { group ->
-        val groupModes = group.modes(vm.modes).filter { it != Mode.YOUTUBE && it != Mode.TIKTOK }
+        val groupModes = group.modes(vm.modes)
         if (groupModes.isEmpty()) return@forEach
         item(key = "grp-${group.name}") { SettingsHeader(group.title) }
         items(groupModes, key = { "vis-${it.id}" }) { m ->
@@ -920,7 +904,7 @@ private fun LazyListScope.platformAccountSettingsItems(
     togglePicks: () -> Unit,
 ) {
     val vis = platformSettingsVisibility(hidden, vm.modes)
-    if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinOptions || vis.showTikTokRegion) {
+    if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinOptions) {
         item { SettingsHeader(shortVideoSettingsHeader(hidden)) }
         if (vis.showShortVideoQuality) {
             item {
@@ -963,13 +947,6 @@ private fun LazyListScope.platformAccountSettingsItems(
                             vm.toggleDouyinPickTab(tab.pickId)
                         }
                     }
-                }
-            }
-        }
-        if (vis.showTikTokRegion) {
-            item {
-                SettingRow("TikTok 地区", s.tiktokRegion) {
-                    set { it.copy(tiktokRegion = cycle(listOf("US", "JP", "GB", "SG", "TW", "KR", "DE"), it.tiktokRegion)) }
                 }
             }
         }

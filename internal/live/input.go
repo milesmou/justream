@@ -179,8 +179,6 @@ func SuggestWebSiteName(rawURL string) string {
 		return "微博"
 	case strings.Contains(host, "zhihu.com"):
 		return "知乎"
-	case strings.Contains(host, "youtube.com") || host == "youtu.be":
-		return "YouTube"
 	case strings.Contains(host, "twitch.tv"):
 		return "Twitch"
 	case strings.Contains(host, "tieba.baidu.com"):

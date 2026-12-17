@@ -24,7 +24,6 @@ import (
 var imageReferer = map[Mode]string{
 	ModeBili:     "https://www.bilibili.com/",
 	ModeDouyin:   "https://www.douyin.com/",
-	ModeTikTok:   "https://www.tiktok.com/",
 	ModeFanqie:   "https://fanqienovel.com/",
 	ModeXimalaya: "https://www.ximalaya.com/",
 }

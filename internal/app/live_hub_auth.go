@@ -21,7 +21,6 @@ import (
 	"douyin/internal/dy"
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/huya"
-	"douyin/internal/tiktok"
 )
 
 const (
@@ -613,15 +612,11 @@ func (a *app) liveImportCookieText(p livepkg.Platform, raw string) {
 	_, domain := liveAuthURLAndSite(p)
 	var list []dy.Cookie
 	if json.Unmarshal([]byte(trimmed), &list) != nil || len(list) == 0 {
-		if parsed, err := tiktok.ParseImportedCookies(trimmed); err == nil && len(parsed) > 0 {
-			list = parsed
-		} else {
-			for _, part := range strings.Split(trimmed, ";") {
-				k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-				k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-				if ok && k != "" && v != "" {
-					list = append(list, dy.Cookie{Name: k, Value: v, Domain: "." + domain, Path: "/"})
-				}
+		for _, part := range strings.Split(trimmed, ";") {
+			k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+			if ok && k != "" && v != "" {
+				list = append(list, dy.Cookie{Name: k, Value: v, Domain: "." + domain, Path: "/"})
 			}
 		}
 	}

@@ -128,10 +128,6 @@ func (a *app) playToggle() func() {
 		if lp := a.bili.live; lp != nil && !lp.paused {
 			toggle = a.biliToggleLivePlay
 		}
-	case a.ytPlaying():
-		if yp := a.yt.player; yp != nil && !yp.paused && !yp.finished {
-			toggle = a.ytTogglePlay
-		}
 	case a.rrPlaying():
 		if rp := a.rr.player; rp != nil && !rp.paused && !rp.finished {
 			toggle = a.rrTogglePlay
@@ -326,9 +322,6 @@ func (a *app) pauseOnScreenLock() {
 	if !a.isShortVideo() || a.shortPlays() {
 		a.pausePlayback()
 	}
-	if sp, ok := a.sidePlayback(); ok && !sp.paused && sp.vp != nil && sp.vp.Playing() {
-		sp.toggle()
-	}
 	a.syncFollowAway()
 	a.syncAwake()
 	a.redraw()
@@ -415,9 +408,6 @@ func (a *app) mainPlayControl() (toggle func(), playing bool) {
 	case a.biliLivePlaying():
 		lp := a.bili.live
 		return a.biliToggleLivePlay, lp != nil && !lp.paused
-	case a.ytPlaying():
-		yp := a.yt.player
-		return a.ytTogglePlay, yp != nil && !yp.paused && !yp.finished
 	case a.rrPlaying():
 		rp := a.rr.player
 		return a.rrTogglePlay, rp != nil && !rp.paused && !rp.finished
@@ -447,44 +437,18 @@ func (a *app) mainPlayControl() (toggle func(), playing bool) {
 	return nil, false
 }
 
-// globalPlayPause pauses or resumes active playback across the main window,
-// 小窗, and split playback without hiding or focusing any window (#531).
+// globalPlayPause pauses or resumes active playback without hiding or
+// focusing any window (#531).
 func (a *app) globalPlayPause() {
 	if a.bossHidden {
 		return
 	}
 	a.blurResume = nil
-	mainToggle, mainPlaying := a.mainPlayControl()
-	var sideToggle func()
-	sidePlaying := false
-	if sp, ok := a.sidePlayback(); ok && sp.toggle != nil {
-		sideToggle, sidePlaying = sp.toggle, !sp.paused
-	}
-	switch {
-	case mainPlaying && sidePlaying:
-		a.globalPausedBoth, a.globalPausedSide = true, false
-		mainToggle()
-		sideToggle()
-	case mainPlaying:
-		a.globalPausedBoth, a.globalPausedSide = false, false
-		mainToggle()
-	case sidePlaying:
-		a.globalPausedBoth, a.globalPausedSide = false, true
-		sideToggle()
-	case a.globalPausedBoth && mainToggle != nil && sideToggle != nil:
-		a.globalPausedBoth = false
-		mainToggle()
-		sideToggle()
-	case a.globalPausedSide && sideToggle != nil:
-		a.globalPausedSide = false
-		sideToggle()
-	case mainToggle != nil:
-		mainToggle()
-	case sideToggle != nil:
-		sideToggle()
-	default:
+	toggle, _ := a.mainPlayControl()
+	if toggle == nil {
 		return
 	}
+	toggle()
 	a.syncFollowAway()
 	a.syncAwake()
 	a.redraw()
@@ -551,7 +515,6 @@ type trayHandle interface {
 	SetMenu(m *mygo.Menu)
 	SetIcon([]byte, bool) error
 	SetToolTip(string)
-	SetVisible(bool)
 	PopUpMenu()
 	Destroy()
 }
@@ -562,6 +525,12 @@ type indicatorTray struct {
 	trayHandle
 	hidden  bool
 	refresh func()
+}
+
+func (t *indicatorTray) SetVisible(visible bool) {
+	if tray, ok := t.trayHandle.(interface{ SetVisible(bool) }); ok {
+		tray.SetVisible(visible)
+	}
 }
 
 func defaultNewTray() (trayHandle, error) {

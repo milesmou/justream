@@ -15,16 +15,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
 )
 
 const (
-	// DefaultMarketURL is the official MyDouyin Plugin Market index on R2 CDN.
-	DefaultMarketURL = "https://dl.imclawd.tech/mydouyin/plugins/index.json"
-	// GitHubMarketURL is the official GitHub plugin repository index fallback.
-	GitHubMarketURL = "https://raw.githubusercontent.com/margbug01/mydouyin-plugins/main/index.json"
-
 	maxMarketIndexBytes = 2 << 20 // 2 MiB
 	marketFetchTimeout  = 15 * time.Second
 )
@@ -57,8 +51,8 @@ type MarketIndex struct {
 	Plugins   []MarketItem `json:"plugins"`
 }
 
-// SeedMarketItems returns the built-in official catalog cards so the Plugin
-// Market renders immediately even when offline or before R2 index deployment.
+// SeedMarketItems returns the built-in catalog cards so the Plugin Market
+// renders immediately without contacting a remote default catalog.
 func SeedMarketItems() []MarketItem {
 	var dpPNG []byte
 	var dpCaps []string
@@ -103,15 +97,14 @@ func SeedMarketItems() []MarketItem {
 			Label:         "懂片帝",
 			LabelEn:       "Dongpian",
 			Version:       dpVer,
-			Author:        "MyDouyin Official",
+			Author:        "JuStream",
 			Description:   "聚合电影、剧集、动漫、综艺、竖屏短剧与追剧周表，支持自然语言 AI 剧情找片与多线路弹幕播放",
 			DescriptionEn: "Movies, series, anime, variety, vertical short dramas, release schedule, streaming AI plot finder, and multi-line danmaku",
 			Group:         GroupVODDrama,
 			AccentColor:   "#6366F1",
 			Capabilities:  dpCaps,
-			Tags:          []string{"官方精选", "AI 找片", "竖屏短剧", "追剧周表", "弹幕"},
-			TagsEn:        []string{"Official", "AI Finder", "Short Dramas", "Schedule", "Danmaku"},
-			DownloadURL:   "https://dl.imclawd.tech/mydouyin/plugins/dongpian.mdp",
+			Tags:          []string{"内置精选", "AI 找片", "竖屏短剧", "追剧周表", "弹幕"},
+			TagsEn:        []string{"Built-in", "AI Finder", "Short Dramas", "Schedule", "Danmaku"},
 			Official:      true,
 			IconPNG:       dpPNG,
 		},
@@ -121,15 +114,14 @@ func SeedMarketItems() []MarketItem {
 			Label:         "网络电台",
 			LabelEn:       "Radio",
 			Version:       radioVer,
-			Author:        "MyDouyin Official",
+			Author:        "JuStream",
 			Description:   "聚合全球网络电台与直播广播（Radio Browser），支持华语电台、音乐流派、新闻资讯与全球广播按地区筛选收听",
 			DescriptionEn: "Global live internet radio directory powered by Radio Browser with Chinese, music, news, and country channels",
 			Group:         GroupReadListen,
 			AccentColor:   "#0EA5E9",
 			Capabilities:  radioCaps,
-			Tags:          []string{"官方精选", "网络电台", "全球广播", "音乐电台", "直播音频"},
-			TagsEn:        []string{"Official", "Internet Radio", "Global FM", "Music", "Live Audio"},
-			DownloadURL:   "https://raw.githubusercontent.com/margbug01/mydouyin-plugins/main/dist/radio-" + radioVer + ".mdp",
+			Tags:          []string{"内置精选", "网络电台", "全球广播", "音乐电台", "直播音频"},
+			TagsEn:        []string{"Built-in", "Internet Radio", "Global FM", "Music", "Live Audio"},
 			Official:      true,
 			IconPNG:       radioPNG,
 		},
@@ -139,15 +131,14 @@ func SeedMarketItems() []MarketItem {
 			Label:         "央视直播",
 			LabelEn:       "CCTV Live",
 			Version:       cctvVer,
-			Author:        "MyDouyin Official",
+			Author:        "JuStream",
 			Description:   "21 路央视官方电视直播（CCTV-1 至 CCTV-17、中文国际欧美版与 CCTV-4K），含 EPG 节目单、正在播出提示、多云 CDN 多线路多码率切换与纯伴音线路",
 			DescriptionEn: "21 official CCTV live TV channels with EPG program guide, multi-CDN redundant lines, bitrate variants, and audio-only companion streams",
 			Group:         GroupLiveHub,
 			AccentColor:   "#C8281E",
 			Capabilities:  cctvCaps,
-			Tags:          []string{"官方精选", "电视直播", "央视", "EPG 节目单", "高清直播"},
-			TagsEn:        []string{"Official", "Live TV", "CCTV", "EPG Guide", "HD Streams"},
-			DownloadURL:   "https://raw.githubusercontent.com/margbug01/mydouyin-plugins/main/dist/cctv-" + cctvVer + ".mdp",
+			Tags:          []string{"内置精选", "电视直播", "央视", "EPG 节目单", "高清直播"},
+			TagsEn:        []string{"Built-in", "Live TV", "CCTV", "EPG Guide", "HD Streams"},
 			Official:      true,
 			IconPNG:       cctvPNG,
 		},
@@ -171,10 +162,8 @@ func marketHTTPClient(client *http.Client) *http.Client {
 	return NewMarketHTTPClient("")
 }
 
-// FetchMarket loads the official seed catalog and merges remote MarketIndex
-// entries from DefaultMarketURL and any user-configured extraSources.
-// Failure on DefaultMarketURL alone falls back cleanly to SeedMarketItems;
-// explicit extraSources return an error only when every requested extra source fails.
+// FetchMarket loads the embedded catalog and merges any explicitly configured
+// extraSources. It never contacts a default remote catalog.
 func FetchMarket(ctx context.Context, client *http.Client, extraSources []string) ([]MarketItem, error) {
 	hc := marketHTTPClient(client)
 	items := SeedMarketItems()
@@ -211,18 +200,10 @@ func FetchMarket(ctx context.Context, client *http.Client, extraSources []string
 		}
 	}
 
-	if !testing.Testing() {
-		if idx, err := FetchMarketIndex(ctx, hc, DefaultMarketURL); err == nil {
-			merge(idx.Plugins)
-		} else if idx, gerr := FetchMarketIndex(ctx, hc, GitHubMarketURL); gerr == nil {
-			merge(idx.Plugins)
-		}
-	}
-
 	var firstExtraErr error
 	for _, src := range extraSources {
 		src = strings.TrimSpace(src)
-		if src == "" || src == DefaultMarketURL || src == GitHubMarketURL {
+		if src == "" {
 			continue
 		}
 		idx, err := FetchMarketIndex(ctx, hc, src)
@@ -254,8 +235,7 @@ func FetchMarketIndex(ctx context.Context, client *http.Client, indexURL string)
 }
 
 // PullMarketItem pulls a MarketItem's Bundle over HTTP (verifying SHA256 when
-// specified), falling back to the embedded official bundle if an official item's
-// remote CDN package is temporarily offline or not yet uploaded.
+// specified), falling back to the embedded bundle for a built-in item.
 func PullMarketItem(ctx context.Context, client *http.Client, item MarketItem) (Bundle, error) {
 	hc := marketHTTPClient(client)
 	dl := strings.TrimSpace(item.DownloadURL)

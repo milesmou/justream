@@ -229,7 +229,6 @@ func seedRichBackupState(t *testing.T, srv *Server, suffix string) {
 	resp, raw := doAdminReq(t, nil, http.MethodPut, srv.AdminURL()+"/admin/api/settings", authHdr, map[string]any{
 		"serverName":   "Host-" + suffix,
 		"proxyUrl":     "http://127.0.0.1:789" + suffix[:1],
-		"tiktokRegion": "JP",
 		"danmakuBlock": []string{"block-" + suffix},
 		"tts": map[string]any{
 			"provider": "openai",

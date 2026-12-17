@@ -65,26 +65,21 @@ func TestDefaultSpeedMigrationAndValidation(t *testing.T) {
 	}
 }
 
-func TestYouTubeQualityPersistsAndRejectsUnknownHeights(t *testing.T) {
+func TestRetiredPlatformSettingsAreIgnoredOnOpen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tv-settings.json")
-	store := openSettings(path)
-	if got := store.Get().YouTubeQuality; got != 0 {
-		t.Fatalf("new install YouTube quality = %d, want 自动", got)
-	}
-	if _, _, err := store.Patch([]byte(`{"youtubeQuality":1440}`)); err != nil {
+	raw := `{"theme":"dark","defaultMode":"bili","youtubeQuality":1440,"tiktokRegion":"JP","hiddenModes":["youtube","tiktok"]}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := openSettings(path).Get().YouTubeQuality; got != 1440 {
-		t.Fatalf("saved YouTube quality = %d", got)
+	got := openSettings(path).Get()
+	if got.DefaultMode != ModeBili {
+		t.Fatalf("DefaultMode = %q, want bili", got.DefaultMode)
 	}
-	if _, _, err := store.Patch([]byte(`{"youtubeQuality":1000}`)); err == nil || asError(err).Code != "bad_request" {
-		t.Errorf("unknown height error = %v", err)
+	if len(got.HiddenModes) != 0 {
+		t.Fatalf("retired HiddenModes = %v, want empty", got.HiddenModes)
 	}
-	if err := os.WriteFile(path, []byte(`{"youtubeQuality":999}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := openSettings(path).Get().YouTubeQuality; got != 0 {
-		t.Errorf("damaged YouTube quality loaded as %d, want 自动", got)
+	if slices.Contains(got.KnownModes, Mode("youtube")) || slices.Contains(got.KnownModes, Mode("tiktok")) {
+		t.Fatalf("retired modes in KnownModes: %v", got.KnownModes)
 	}
 }
 
@@ -103,11 +98,11 @@ func TestOpenSettingsLegacyAndFreshPopulateKnownModesWithoutHiding(t *testing.T)
 
 	// Pre-#414 settings.json without hiddenModes / knownModes / newModesDisabled.
 	legacyPath := filepath.Join(t.TempDir(), "tv-settings.json")
-	if err := os.WriteFile(legacyPath, []byte(`{"theme":"dark","defaultMode":"bili","tiktokRegion":"JP"}`), 0o600); err != nil {
+	if err := os.WriteFile(legacyPath, []byte(`{"theme":"dark","defaultMode":"bili"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	legacy := openSettings(legacyPath).Get()
-	if legacy.DefaultMode != ModeBili || legacy.TikTokRegion != "JP" {
+	if legacy.DefaultMode != ModeBili {
 		t.Fatalf("legacy fields lost: %+v", legacy)
 	}
 	if len(legacy.HiddenModes) != 0 {

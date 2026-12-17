@@ -22,7 +22,7 @@ import (
 )
 
 // Offline downloads: a job plays its item the way the TV would, with split
-// DASH and SABR tracks muxed into one fMP4 stream (PlayScope.muxed), and
+// DASH tracks muxed into one fMP4 stream (PlayScope.muxed), and
 // saves what the loopback proxy serves. A progressive stream or a one-init
 // fMP4 playlist becomes <jobId>.mp4 (.m4a/.mp3 for sound); any other HLS
 // is mirrored to <jobId>/hls/ with relative playlists.

@@ -369,11 +369,11 @@ func inferSiteType(api string) SiteType {
 func diagHint(d LoadDiagnostics) string {
 	switch {
 	case d.HasAlistPG && d.EnabledType3 == 0:
-		return "检测到 PG / alist-tvbox 订阅：里面的安卓站点要先在「设置 → MyTV」一键安装安卓源引擎；alist-tvbox 也可以改用后台「系统配置 → T4 接口」里的独立 T4 地址（形如 http://服务器:4567/t4/{t4token}），不用装引擎。"
+		return "检测到 PG / alist-tvbox 订阅：里面的安卓站点要先在「设置 → MyTV」安装安卓源引擎包；alist-tvbox 也可以改用后台「系统配置 → T4 接口」里的独立 T4 地址（形如 http://服务器:4567/t4/{t4token}），不用装引擎。"
 	case d.SkippedType3 > 0 && d.SupportedSites == 0:
-		return fmt.Sprintf("这个订阅的 %d 个站点都是 type 3（安卓 JAR / 脚本爬虫），在「设置 → MyTV」一键安装安卓源引擎后就能用，或换用 T4 / CMS 订阅。", d.SkippedType3)
+		return fmt.Sprintf("这个订阅的 %d 个站点都是 type 3（安卓 JAR / 脚本爬虫），在「设置 → MyTV」安装安卓源引擎包后就能用，或换用 T4 / CMS 订阅。", d.SkippedType3)
 	case d.SkippedType3 > 0:
-		return fmt.Sprintf("已跳过 %d 个 type 3（安卓 JAR / 脚本爬虫）站点，在「设置 → MyTV」一键安装安卓源引擎后就能用。", d.SkippedType3)
+		return fmt.Sprintf("已跳过 %d 个 type 3（安卓 JAR / 脚本爬虫）站点，在「设置 → MyTV」安装安卓源引擎包后就能用。", d.SkippedType3)
 	}
 	return ""
 }

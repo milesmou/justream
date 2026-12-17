@@ -82,7 +82,6 @@ func TestVideoControlBounds(t *testing.T) {
 			s.v.Desc = "城市夜景 #旅行"
 			s.v.Chapters = []dy.Chapter{{Title: "第一章"}, {At: time.Minute, Title: "第二章"}}
 			a := withRoots(&app{pages: []*page{p}, volume: 1})
-			a.ext.scanned = true
 			if tc.comments {
 				a.sheet = &sheet{done: true}
 			}
@@ -100,7 +99,7 @@ func TestVideoControlBounds(t *testing.T) {
 			buttons := map[string]ui.Rect{}
 			var overflow []string
 			theater := onOff(a.theater, "退出网页全屏", "网页全屏")
-			for _, label := range []string{"暂停", "00:00 / 04:20", "弹幕", "弹幕设置", "弹幕内容", "发送弹幕", "章节要点", "下一章", "连播", "倒序", "清屏", "清晰度：智能", "画面：适应", "字幕：字幕", "倍速：倍速", "稍后再看", "小窗", "隐身模式", "外部播放", "静音", theater, "旋转画面", "全屏"} {
+			for _, label := range []string{"暂停", "00:00 / 04:20", "弹幕", "弹幕设置", "弹幕内容", "发送弹幕", "章节要点", "下一章", "连播", "倒序", "清屏", "清晰度：智能", "画面：适应", "字幕：字幕", "倍速：倍速", "稍后再看", "小窗", "隐身模式", "静音", theater, "旋转画面", "全屏"} {
 				r, ok := tt.Find(label)
 				if label == "退出网页全屏" {
 					ok = false
@@ -175,7 +174,6 @@ func TestVideoClockHoldsItsWidth(t *testing.T) {
 		s := p.list[0]
 		s.v.Duration = tc.dur
 		a := withRoots(&app{pages: []*page{p}, volume: 1})
-		a.ext.scanned = true
 		tt := newTesterSized(a, 960, 620)
 		layout := func(at time.Duration, clock string) map[string]ui.Rect {
 			a.dragging, a.dragAt = true, float32(float64(at)/float64(tc.dur))

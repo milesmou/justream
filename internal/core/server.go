@@ -492,7 +492,7 @@ func (c *Core) searchMode(ctx context.Context, m Mode, q, cursor string) SearchS
 		}
 		sec.Items, sec.NextCursor = ans.s.Items, ans.s.NextCursor
 		sec.LocalType3, sec.SkippedType3 = ans.s.LocalType3, ans.s.SkippedType3
-	case <-ctx.Done(): // Douyin's and TikTok's searches take no context
+	case <-ctx.Done(): // Douyin's search takes no context
 		sec.Error = hub.ErrTimeout
 	}
 	if sec.Items == nil {

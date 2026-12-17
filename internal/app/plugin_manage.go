@@ -842,8 +842,5 @@ func (a *app) uninstallPlugin(id string) {
 	if a.mode == pluginMode(id) {
 		a.switchMode(modeDouyin)
 	}
-	if a.split.side == pluginMode(id) {
-		a.splitClose()
-	}
 	a.toast = fmt.Sprintf("已卸载插件：%s", pluginDisplayLabel(prevManifest))
 }

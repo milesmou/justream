@@ -19,7 +19,7 @@ cat >"$repo/mygo.json" <<'EOF'
   "version": "0.2.99",
   "out": "build.noindex",
   "updates": {
-    "github": "margbug01/MyDouyin"
+    "github": "milesmou/JuStream"
   }
 }
 EOF
@@ -126,7 +126,25 @@ EOF
 chmod +x "$fake_bin/wrangler" "$fake_bin/gh"
 
 : >"$pub_log"
+# Publishing without explicit R2 settings must fail instead of falling back to
+# a historical upstream bucket/site.
+if PATH="$fake_bin:$PATH" MYDOUYIN_REPO="$repo" MOCK_PUB_LOG="$pub_log" \
+    "$publish_script" --no-site --github-only "$pub_rel" >/dev/null 2>&1; then
+  :
+else
+  echo "expected --github-only without R2 settings to still work" >&2
+  exit 1
+fi
+: >"$pub_log"
+if PATH="$fake_bin:$PATH" MYDOUYIN_REPO="$repo" MOCK_PUB_LOG="$pub_log" \
+    "$publish_script" --no-site "$pub_rel" >/dev/null 2>&1; then
+  echo "expected R2 publish without explicit settings to fail" >&2
+  exit 1
+fi
+
+: >"$pub_log"
 if PATH="$fake_bin:$PATH" MYDOUYIN_REPO="$repo" MOCK_PUB_LOG="$pub_log" MOCK_WRANGLER_FAIL=1 \
+    R2_BUCKET=test-bucket R2_PREFIX=justream R2_PUBLIC_URL=https://downloads.example.test/justream \
     "$publish_script" --no-site --jobs 4 "$pub_rel" >/dev/null 2>&1; then
   echo "expected failed R2 upload to exit non-zero" >&2
   exit 1
@@ -138,6 +156,7 @@ fi
 
 : >"$pub_log"
 PATH="$fake_bin:$PATH" MYDOUYIN_REPO="$repo" MOCK_PUB_LOG="$pub_log" \
+  R2_BUCKET=test-bucket R2_PREFIX=justream R2_PUBLIC_URL=https://downloads.example.test/justream \
   "$publish_script" --no-site --jobs 4 "$pub_rel" >/dev/null
 python3 - "$pub_log" <<'PY'
 import sys

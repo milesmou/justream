@@ -234,7 +234,7 @@ func TestWave11MyFanqieNarrowWindowAndMaxPageWidth(t *testing.T) {
 
 	a, tt := newFQTestApp(t, srv)
 
-	// Verify modeMinSize across modes and split state.
+	// Verify modeMinSize across modes.
 	if w, h := a.modeMinSize(); w != minWinW || h != minWinH {
 		t.Fatalf("douyin modeMinSize = (%d,%d), want (%d,%d)", w, h, minWinW, minWinH)
 	}
@@ -242,12 +242,6 @@ func TestWave11MyFanqieNarrowWindowAndMaxPageWidth(t *testing.T) {
 	if w, h := a.modeMinSize(); w != fqMinWinW || h != minWinH {
 		t.Fatalf("fanqie modeMinSize = (%d,%d), want (%d,%d)", w, h, fqMinWinW, minWinH)
 	}
-	a.split.on = true
-	if w, h := a.modeMinSize(); w != minWinW || h != minWinH {
-		t.Fatalf("split fanqie modeMinSize = (%d,%d), want (%d,%d)", w, h, minWinW, minWinH)
-	}
-	a.split.on = false
-
 	// Shrink window to 500x620 in MyFanqie bookshelf: must NOT be treated as too small.
 	tt.SetSize(fqMinWinW, minWinH)
 	tt.Frame()

@@ -43,7 +43,7 @@ func (a *app) dyCoverMenu(el ui.Element, v dy.Video, cover string) {
 }
 
 func (a *app) downloadDyCover(v dy.Video, cover string) {
-	platform := onOff(a.isTikTok(), platformTikTok, platformDouyin)
+	platform := platformDouyin
 	client, err := a.dyClient(platform)
 	if err != nil {
 		a.toast = err.Error()

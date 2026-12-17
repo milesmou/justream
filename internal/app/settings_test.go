@@ -330,10 +330,6 @@ func TestKeyBindingSettings(t *testing.T) {
 	if got := a.bound(actFullscreen).combos; got[0] != (keyCombo{0, ui.KeyH}) || a.keyOverrides["fullscreen"] != "" {
 		t.Fatalf("an invalid binding: fullscreen %v, overrides %v", got, a.keyOverrides)
 	}
-	if len(a.bound(actSplit).combos) != 0 { // T was the user's before 分屏 had it (#288)
-		t.Fatalf("分屏 took the user's T: overrides %v", a.keyOverrides)
-	}
-
 	a.openSettings(settingsKeys)
 	tt := newTester(a)
 	tt.Frame()
@@ -679,8 +675,8 @@ func TestSettingsSmartContextEntryAndQuickJump(t *testing.T) {
 		firstCard string
 		sibCard   string
 	}{
-		{"douyin", modeDouyin, modeGroupShort, "抖音（MyDouyin）", "TikTok（MyTikTok）"},
-		{"bili", modeBili, modeGroupVideo, "哔哩哔哩（MyBili）", "YouTube（MyYouTube）"},
+		{"douyin", modeDouyin, modeGroupShort, "抖音（MyDouyin）", ""},
+		{"bili", modeBili, modeGroupVideo, "哔哩哔哩（MyBili）", ""},
 		{"tvbox", modeTVBox, modeGroupVOD, "MyTV 影视（TVBox 订阅与网盘）", "人人视频（MyRenren）"},
 		{"fanqie", modeFanqie, modeGroupRead, "番茄小说（MyFanqie）", "喜马拉雅（MyXimalaya）"},
 		{"hongguo", modeHongguo, modeGroupHongguo, "红果短剧 · 播放与浏览", ""},
@@ -816,51 +812,27 @@ func TestSettingsSingleRowModeGroupCapsules(t *testing.T) {
 	}
 }
 
-// Hongguo network/signing is cleanly decoupled from MyTV TMDB/engine, and
-// Douyin + TikTok accounts coexist under 短视频 without state corruption.
-func TestSettingsDecoupledHongguoMyTVAndCoexistingShortAccounts(t *testing.T) {
+// Hongguo network/signing is cleanly decoupled from MyTV TMDB/engine.
+func TestSettingsDecoupledHongguoMyTVAndShortAccount(t *testing.T) {
 	t.Parallel()
 	a := withRoots(&app{
 		pages:    []*page{stub("推荐", 1)},
 		c:        &dy.Client{},
 		signedIn: true,
 		me:       dy.User{Name: "抖音主号"},
-		ttSnap:   &platformSnapshot{signedIn: true, me: dy.User{Name: "TikTok号"}},
 	})
 	tt := newTester(a)
 	tt.SetSize(1024, 720)
 	a.openModeSettings(modeDouyin)
 	tt.Frame()
 
-	// Both Douyin and TikTok account rows coexist simultaneously.
-	for _, want := range []string{"抖音账号", "抖音主号", "TikTok 账号", "TikTok号"} {
+	for _, want := range []string{"抖音账号", "抖音主号"} {
 		if !tt.HasText(want) {
 			t.Fatalf("短视频 missing %q: %q", want, tt.Texts())
 		}
 	}
-
-	// Collapsing sibling TikTok card hides its rows and keeps Douyin intact; clicking again expands it.
-	tvClickScrolled(t, a, tt, "TikTok（MyTikTok）")
-	tt.Frame()
-	if !a.settingsCollapsedMode[modeTikTok] || tt.HasText("TikTok 区域") || !tt.HasText("抖音启动页") {
-		t.Fatalf("collapsing TikTok sibling failed: collapsed=%v texts=%q", a.settingsCollapsedMode[modeTikTok], tt.Texts())
-	}
-	tvClickScrolled(t, a, tt, "TikTok（MyTikTok）")
-	tt.Frame()
-	if a.settingsCollapsedMode[modeTikTok] || !tt.HasText("TikTok 区域") {
-		t.Fatalf("expanding TikTok sibling failed: collapsed=%v texts=%q", a.settingsCollapsedMode[modeTikTok], tt.Texts())
-	}
-
-	// While in TikTok mode, Douyin's inactive state is read from dySnap without corrupting TikTok's active state.
-	a.mode = modeTikTok
-	a.dySnap = &platformSnapshot{signedIn: true, me: dy.User{Name: "后台抖音"}}
-	a.signedIn, a.me = true, dy.User{Name: "当前TikTok"}
-	a.openModeSettings(modeTikTok)
-	tt.Frame()
-	for _, want := range []string{"TikTok 账号", "当前TikTok", "抖音账号", "后台抖音"} {
-		if !tt.HasText(want) {
-			t.Fatalf("TikTok mode missing coexisting account %q: %q", want, tt.Texts())
-		}
+	if tt.HasText("TikTok") || tt.HasText("YouTube") {
+		t.Fatalf("removed platform still in settings: %q", tt.Texts())
 	}
 
 	// Hongguo has its own network/signer card with zero MyTV coupling.
@@ -958,7 +930,7 @@ func TestSettingsKeysScopeFilterPills(t *testing.T) {
 	a.openSettings(settingsKeys)
 	tt.Frame()
 
-	for _, pill := range []string{"全部", "全局与切模式", "通用播放", "抖音 · TikTok", "红果短剧", "哔哩哔哩", "番茄阅读"} {
+	for _, pill := range []string{"全部", "全局与切模式", "通用播放", "抖音", "红果短剧", "哔哩哔哩", "番茄阅读"} {
 		if !tt.HasText(pill) {
 			t.Fatalf("shortcuts page missing scope pill %q: %q", pill, tt.Texts())
 		}
@@ -999,6 +971,8 @@ func TestSettingsPreserveUnknownFieldsOnSave(t *testing.T) {
   "autoUpdate": true,
   "theme": "dark",
   "closeToTray": true,
+  "aiSub": {"apiKey": "retired-secret", "baseUrl": "https://example.test"},
+  "aiSubAuto": true,
   "futureFeatureFlag": true,
   "futureNumeric": 42,
   "futureNested": {
@@ -1038,6 +1012,12 @@ func TestSettingsPreserveUnknownFieldsOnSave(t *testing.T) {
 	}
 	if _, exists := got["closeToTray"]; exists {
 		t.Fatalf("cleared omitempty field closeToTray was resurrected: %v", got["closeToTray"])
+	}
+	if _, exists := got["aiSub"]; exists {
+		t.Fatalf("retired AI subtitle settings were preserved: %v", got["aiSub"])
+	}
+	if _, exists := got["aiSubAuto"]; exists {
+		t.Fatalf("retired AI subtitle toggle was preserved: %v", got["aiSubAuto"])
 	}
 	if got["futureFeatureFlag"] != true {
 		t.Fatalf("futureFeatureFlag = %v, want true", got["futureFeatureFlag"])

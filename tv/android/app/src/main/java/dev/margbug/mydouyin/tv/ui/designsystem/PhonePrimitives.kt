@@ -254,7 +254,7 @@ fun PhoneChip(
     }
 }
 
-/** Primary filled pill button using contrast-safe onAccentInk (fixes TikTok cyan & dark Bili pink). */
+/** Primary filled pill button using contrast-safe onAccentInk. */
 @Composable
 fun PhonePrimaryButton(
     label: String,

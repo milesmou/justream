@@ -26,7 +26,6 @@ type streamEngine interface {
 	videoPlayer
 	Position() time.Duration
 	Duration() time.Duration
-	PictureCount() uint64
 	Ready() bool
 	Ended() bool
 	Buffering() bool
@@ -290,7 +289,7 @@ func (p *streamPlayer) watch(c *ui.Context) {
 	if media.VideoDiag() {
 		p.diag(now, ready, buffering, mustAdvance, pos)
 	}
-	p.watchState(now, ready, buffering, mustAdvance, pos, e.PictureCount())
+	p.watchState(now, ready, buffering, mustAdvance, pos, streamPictureCount(e, p.live))
 	if !p.paused {
 		if ready && !playing && !e.Ended() && e.Err() == nil {
 			c.After(time.Second / 30) // No MF wakeups while the picture waits for sound.
@@ -476,6 +475,16 @@ func streamEngineFor(live *media.Live) streamEngine {
 		return vp
 	}
 	return nil
+}
+
+func streamPictureCount(engine streamEngine, live *media.Live) uint64 {
+	if counted, ok := engine.(interface{ PictureCount() uint64 }); ok {
+		return counted.PictureCount()
+	}
+	if live != nil {
+		return live.PictureCount()
+	}
+	return 0
 }
 
 func (p *streamPlayer) syncEngine() {

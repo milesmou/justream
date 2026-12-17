@@ -18,7 +18,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/aisub"
 	"douyin/internal/companion"
 	"douyin/internal/davsync"
 	"douyin/internal/fq"
@@ -79,23 +78,9 @@ func (s *settings) keepLocal(from settings) {
 	s.FQSidecarURL = from.FQSidecarURL
 	s.FQSidecarAllowRemote = from.FQSidecarAllowRemote
 	s.FQSidecarChapterPath = from.FQSidecarChapterPath
-	s.ExtPlayerPath = from.ExtPlayerPath
 	s.DownloadDir = from.DownloadDir
 	s.Companion = from.Companion
 	s.CompanionMode = from.CompanionMode
-	var cfg, local aisub.Config
-	if s.AISub != nil {
-		cfg = *s.AISub
-	}
-	if from.AISub != nil {
-		local = *from.AISub
-	}
-	cfg.APIKey, cfg.LLMAPIKey = local.APIKey, local.LLMAPIKey
-	cfg.DownloadDir = local.DownloadDir
-	s.AISub = nil
-	if !cfg.IsZero() {
-		s.AISub = &cfg
-	}
 	var ttsCfg fqTTSSettingsJSON
 	if s.FQTTS != nil {
 		ttsCfg = *s.FQTTS
@@ -861,7 +846,6 @@ func (a *app) tvboxStateBackupPayload() ([]byte, error) {
 		return nil, nil
 	}
 	// Strip machine-local paths and credentials before cloud backup.
-	st.CustomPlayerPath = ""
 	st.CompanionDir = ""
 	st.CompanionJavaPath = ""
 	st.CompanionURL = ""
@@ -958,18 +942,12 @@ func mergeTVBoxStateBackup(local, incoming tvbox.State) tvbox.State {
 	if strings.TrimSpace(incoming.ActiveSiteKey) != "" {
 		out.ActiveSiteKey = strings.TrimSpace(incoming.ActiveSiteKey)
 	}
-	if strings.TrimSpace(incoming.ExternalPlayerID) != "" {
-		out.ExternalPlayerID = strings.TrimSpace(incoming.ExternalPlayerID)
-	}
 	if tvbox.ValidDanmakuSource(incoming.DanmakuSource) {
 		out.DanmakuSource = incoming.DanmakuSource
 	}
 	if incoming.FilterAds != nil {
 		v := *incoming.FilterAds
 		out.FilterAds = &v
-	}
-	if incoming.DefaultExternalPlayer {
-		out.DefaultExternalPlayer = true
 	}
 	libSeen := make(map[string]bool, len(out.Libraries))
 	libKey := func(l tvbox.RemoteLibrary) string {

@@ -89,8 +89,8 @@ internal fun phoneCardStyleFor(mode: Mode, hongguoList: Boolean, sample: MediaCa
     sample?.isLive == true || mode == Mode.LIVE -> PhoneCardStyle.LIVE_ROOM
     mode == Mode.HONGGUO -> if (hongguoList) PhoneCardStyle.HONGGUO_ROW else PhoneCardStyle.DRAMA_POSTER
     mode == Mode.RENREN || mode == Mode.TVBOX || mode == Mode.DONGPIAN -> PhoneCardStyle.DRAMA_POSTER
-    mode == Mode.BILI || mode == Mode.YOUTUBE -> PhoneCardStyle.LANDSCAPE
-    mode == Mode.DOUYIN || mode == Mode.TIKTOK -> PhoneCardStyle.SHORT_VIDEO
+    mode == Mode.BILI -> PhoneCardStyle.LANDSCAPE
+    mode == Mode.DOUYIN -> PhoneCardStyle.SHORT_VIDEO
     mode == Mode.FANQIE -> PhoneCardStyle.BOOK_ROW
     mode == Mode.XIMALAYA -> PhoneCardStyle.AUDIO_ROW
     sample?.aspect == Aspect.VERTICAL -> PhoneCardStyle.SHORT_VIDEO
@@ -215,7 +215,7 @@ private fun TitleText(text: String, lines: Int, modifier: Modifier = Modifier) {
     PhoneText(text, modifier, style = PhoneTypography.cardTitleCompact, maxLines = lines)
 }
 
-/** Douyin / TikTok non-swipe: 3:4 cover with duration, two-line title, avatar, author and likes. */
+/** Douyin non-swipe: 3:4 cover with duration, two-line title, avatar, author and likes. */
 @Composable
 internal fun ShortVideoCard(card: MediaCard, cover: String, avatar: String, modifier: Modifier = Modifier) {
     val tokens = MyDouyinColors.current
@@ -306,7 +306,7 @@ internal fun HongguoCompactRow(card: MediaCard, cover: String, modifier: Modifie
     }
 }
 
-/** Bilibili / YouTube: dense 16:10 tile with play and danmaku counts, a fixed two-line title, badge, avatar and author. */
+/** Bilibili: dense 16:10 tile with play and danmaku counts, a fixed two-line title, badge, avatar and author. */
 @Composable
 internal fun LandscapeVideoCard(vm: AppViewModel, card: MediaCard, cover: String, avatar: String, modifier: Modifier = Modifier) {
     val tokens = MyDouyinColors.current
@@ -356,11 +356,7 @@ internal fun LandscapeVideoCard(vm: AppViewModel, card: MediaCard, cover: String
                     } else if (card.author.isNotEmpty()) {
                         AvatarBadgeView(card.author, url = avatar, size = 16.dp)
                     }
-                    val meta = if (card.source == Mode.YOUTUBE) {
-                        listOf(card.author, card.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
-                    } else {
-                        card.author.ifEmpty { card.subtitle }
-                    }
+                    val meta = card.author.ifEmpty { card.subtitle }
                     MetaText(meta, Modifier.weight(1f), color = tokens.textTertiary)
                 }
             }

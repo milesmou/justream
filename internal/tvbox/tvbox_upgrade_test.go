@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"path"
 	"reflect"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -420,10 +419,6 @@ func TestOpenListLibrary(t *testing.T) {
 	if !reflect.DeepEqual(play.Subs, wantSubs) {
 		t.Fatalf("subs = %+v", play.Subs)
 	}
-	if want := SuggestExternalPlayerHint("x.mkv", "", runtime.GOOS); play.NeedExternalHint != want {
-		t.Fatalf("hint = %q, want %q", play.NeedExternalHint, want)
-	}
-
 	static := RemoteLibrary{Kind: RemoteOpenList, BaseURL: srv.URL, Token: "tok2", RootPath: "/Movies"}
 	if _, err := c.BrowseRemote(ctx, static, ""); err != nil || logins.Load() != 2 {
 		t.Fatalf("static token: %v logins=%d", err, logins.Load())
@@ -498,10 +493,9 @@ func TestWebDAVLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &RemotePlayResult{
-		URL:              srv.URL + "/dav/%E5%89%A7%E9%9B%86/S01E01.mkv",
-		Headers:          map[string]string{"Authorization": wantAuth},
-		Subs:             []SubtitleTrack{{URL: srv.URL + "/dav/%E5%89%A7%E9%9B%86/S01E01.zh.srt", Name: "S01E01.zh.srt", Lang: "zh", Format: "srt"}},
-		NeedExternalHint: SuggestExternalPlayerHint("x.mkv", "", runtime.GOOS),
+		URL:     srv.URL + "/dav/%E5%89%A7%E9%9B%86/S01E01.mkv",
+		Headers: map[string]string{"Authorization": wantAuth},
+		Subs:    []SubtitleTrack{{URL: srv.URL + "/dav/%E5%89%A7%E9%9B%86/S01E01.zh.srt", Name: "S01E01.zh.srt", Lang: "zh", Format: "srt"}},
 	}
 	if !reflect.DeepEqual(play, want) {
 		t.Fatalf("play = %+v\nwant %+v", play, want)
@@ -691,14 +685,6 @@ func TestStoreLibrariesAndPrefs(t *testing.T) {
 	s := NewStore(dir)
 	if !s.LoadState().AdsFiltered() {
 		t.Fatal("ad filtering should default on")
-	}
-	if st := s.LoadState(); st.DefaultExternalPlayer {
-		t.Fatal("external player should default off")
-	} else {
-		st.DefaultExternalPlayer = true
-		if err := s.SaveState(st); err != nil || !NewStore(dir).LoadState().DefaultExternalPlayer {
-			t.Fatalf("default external player not persisted: %v", err)
-		}
 	}
 	lib, st, err := s.AddLibrary(RemoteLibrary{Kind: RemoteWebDAV, BaseURL: " nas.local:5005/dav/ ", Username: "u", Password: "p", RootPath: `影视\`})
 	if err != nil {

@@ -124,7 +124,7 @@ func authorHero(e *env, m Mode, id, name, avatar, subtitle string, extra map[str
 
 // creatorExtra is a creator card's stats. liked and works are what Android's
 // CreatorScreen reads, likes and worksCount the iOS app's names for them.
-// followers is a count, or YouTube's own text ("1.2M subscribers").
+// followers is a count or the site's own text.
 func creatorExtra(followed, canFollow bool, signature string, followers any, likes, works int64) map[string]any {
 	return map[string]any{
 		"kind": "user", "followed": followed, "canFollow": canFollow, "signature": signature,
@@ -193,9 +193,7 @@ var modeMeta = map[Mode]ModeInfo{
 	ModeBili:     {ID: ModeBili, Name: "MyBili", Label: "B站", Group: plugin.GroupVideoCommunity, AccentColor: "#FB7299"},
 	ModeHongguo:  {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", Group: plugin.GroupHongguo, AccentColor: "#FF4D4F", IsVertical: true},
 	ModeRenren:   {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", Group: plugin.GroupVODDrama, AccentColor: "#00B2FF"},
-	ModeYouTube:  {ID: ModeYouTube, Name: "MyYouTube", Label: "YouTube", Group: plugin.GroupVideoCommunity, AccentColor: "#FF0033"},
 	ModeDouyin:   {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", Group: plugin.GroupShortVideo, AccentColor: "#FE2C55", IsVertical: true},
-	ModeTikTok:   {ID: ModeTikTok, Name: "MyTikTok", Label: "TikTok", Group: plugin.GroupShortVideo, AccentColor: "#25F4EE", IsVertical: true},
 	ModeLive:     {ID: ModeLive, Name: "MyLive", Label: "聚合直播", Group: plugin.GroupLiveHub, AccentColor: "#10B981"},
 	ModeFanqie:   {ID: ModeFanqie, Name: "MyFanqie", Label: "番茄小说", Group: plugin.GroupReadListen, AccentColor: "#FA541C"},
 	ModeXimalaya: {ID: ModeXimalaya, Name: "MyXimalaya", Label: "喜马拉雅", Group: plugin.GroupReadListen, AccentColor: "#F86442"},
@@ -234,9 +232,7 @@ var sessionFiles = map[Mode]string{
 	ModeBili:     "Douyin/bilibili-session.json",
 	ModeHongguo:  "Douyin/hongguo-session.json",
 	ModeRenren:   "Douyin/renren-session.json",
-	ModeYouTube:  "Douyin/youtube-session.json",
 	ModeDouyin:   "Douyin/cookies.json",
-	ModeTikTok:   "TikTok/cookies.json",
 	ModeFanqie:   "Douyin/fanqie/fanqie-session.json",
 	ModeXimalaya: "Douyin/ximalaya-session.json",
 }

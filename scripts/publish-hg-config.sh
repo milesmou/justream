@@ -2,10 +2,10 @@
 set -euo pipefail
 
 repo=${MYDOUYIN_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
-bucket=${R2_BUCKET:-almago-releases}
-prefix=${R2_PREFIX:-mydouyin}
-public_url=${R2_PUBLIC_URL:-https://dl.imclawd.tech/mydouyin}
-key_file=${MYGO_UPDATER_KEY_FILE:-$HOME/Library/Application Support/mygo/update-keys/MyDouyin/mygo-update.key}
+bucket=${R2_BUCKET:-}
+prefix=${R2_PREFIX:-}
+public_url=${R2_PUBLIC_URL:-}
+key_file=${MYGO_UPDATER_KEY_FILE:-$HOME/Library/Application Support/mygo/update-keys/JuStream/mygo-update.key}
 
 use_default=0
 dry_run=0
@@ -18,10 +18,10 @@ usage() {
   cat <<'EOF'
 Usage: scripts/publish-hg-config.sh [options] (--default | <config.json>)
 
-Signs a Hongguo PlaybackConfig JSON with the MyDouyin Ed25519 updater key,
-verifies it locally against the embedded public key, uploads it to Cloudflare
-R2 (almago-releases/mydouyin/hg-playback.json), and immediately verifies the
-live R2 object.
+Signs a Hongguo PlaybackConfig JSON with the JuStream Ed25519 updater key,
+verifies it locally against the embedded public key, uploads it to the
+Cloudflare R2 bucket/prefix configured by R2_BUCKET, R2_PREFIX and
+R2_PUBLIC_URL, and immediately verifies the live R2 object.
 
 Options:
   --default      Sign and publish the built-in hg.DefaultPlaybackConfig()
@@ -59,7 +59,7 @@ if [[ $use_default -eq 0 && -z $config_file ]]; then
   die "pass --default or a PlaybackConfig JSON file"
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/mydouyin-hg-config.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/justream-hg-config.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 input_json="$work/input.json"
@@ -94,6 +94,8 @@ if [[ $dry_run -eq 1 ]]; then
   exit 0
 fi
 
+[[ -n $bucket && -n $prefix && -n $public_url ]] ||
+  die "R2 publication requires explicit R2_BUCKET, R2_PREFIX and R2_PUBLIC_URL"
 command -v wrangler >/dev/null 2>&1 || die "wrangler not found (install via brew install cloudflare-wrangler)"
 
 printf 'R2 uploading hg-playback.json -> %s\n' "$target"

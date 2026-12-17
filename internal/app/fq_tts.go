@@ -1553,13 +1553,8 @@ func (a *app) fqTTSFloatingBar(c *ui.Context, f *fqApp, rd *fqReaderState, rp fq
 	}
 }
 
-// fqTTSSetVolume sets the sound of the pane 番茄 shows in: the side pane's
-// while 分屏 puts it there, else the window's.
+// fqTTSSetVolume sets MyFanqie's sound level.
 func (a *app) fqTTSSetVolume(v float64, muted bool) {
-	if a.split.on && a.split.side == modeFanqie {
-		a.setSideVolume(v, muted)
-		return
-	}
 	a.setVolume(v, muted)
 }
 
@@ -1584,9 +1579,6 @@ func (a *app) fqTTSVolumePopover(c *ui.Context, rp fqReaderPalette, leftX, barW,
 		if mb.Clicked() {
 			if silent {
 				v := a.volume
-				if a.split.on && a.split.side == modeFanqie {
-					v = a.sideVolume()
-				}
 				if v <= 0.01 {
 					v = 0.7
 				}

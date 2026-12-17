@@ -170,7 +170,7 @@ internal fun deleteEmoteBackward(value: TextFieldValue): TextFieldValue {
 }
 
 /** Sites the core can post comments to; the compose bar shows for them before the first page says. */
-internal val PostableCommentModes = setOf(Mode.DOUYIN, Mode.BILI, Mode.TIKTOK)
+internal val PostableCommentModes = setOf(Mode.DOUYIN, Mode.BILI)
 
 /** The emote panel per site, fetched once per process; a site without one caches empty. */
 internal object EmotePanelCache {

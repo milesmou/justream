@@ -29,7 +29,7 @@ type keyScope uint8
 
 const (
 	scopePlayer     keyScope = iota // every player
-	scopeDouyin                     // 抖音 and TikTok's short videos
+	scopeDouyin                     // 抖音's short videos
 	scopeDouyinOnly                 // 抖音 only
 	scopeHG                         // 红果短剧's episodes
 	scopeBili                       // MyBili's videos and live rooms
@@ -87,7 +87,6 @@ const (
 	actDownload
 	actLocalCategory
 	actLocalTrash
-	actSplit
 	actHGDownload
 	actBiliDrawer
 	actBiliFullscreen
@@ -171,10 +170,6 @@ var keyActions = [actCount]keyAction{
 		a.sendVideoFeedback(s, feedbackRecommend)
 	}},
 	actComments: {"comments", scopeDouyin, "打开/关闭评论", key1(ui.KeyX), func(a *app, s *slot) {
-		if a.isTikTok() && s.v.Live == nil && a.sheet != nil {
-			a.sheet = nil
-			return
-		}
 		a.toggleVideoSheet(s, sheetTabComments)
 	}},
 	actCollect: {"collect", scopeDouyin, "收藏", key1(ui.KeyC), func(a *app, s *slot) {
@@ -183,7 +178,7 @@ var keyActions = [actCount]keyAction{
 		}
 	}},
 	actAuthor: {"author", scopeDouyin, "打开或关闭 TA 的作品", key1(ui.KeyF), func(a *app, s *slot) {
-		if a.isTikTok() || s.v.Live != nil {
+		if s.v.Live != nil {
 			a.openAuthorHandle(a.cur(), s.v.Author, s.v.AuthorID, s.v.AuthorHandle)
 			return
 		}
@@ -259,7 +254,6 @@ var keyActions = [actCount]keyAction{
 
 	actFocusSearch: {"focusSearch", scopeSearch, "聚焦搜索栏", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
 	actCycleMode:   {"cycleMode", scopeWindow, "循环切换模式", key1(ui.KeyM), nil},
-	actSplit:       {"split", scopeWindow, "分屏：打开；主栏在播长视频时固定到分屏，否则退出分屏", key1(ui.KeyT), nil},
 
 	// None by default: a key taken system wide is taken from every app.
 	actBoss:       {"boss", scopeGlobal, "老板键", nil, nil},
@@ -326,7 +320,7 @@ var keyGroups = []struct {
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
-	}, []keyActionID{actCycleMode, actFocusSearch, actSplit, actBoss, actStealth, actGlobalPlay}},
+	}, []keyActionID{actCycleMode, actFocusSearch, actBoss, actStealth, actGlobalPlay}},
 	{"抖音", nil, []keyActionID{actLike, actComments, actCollect, actAuthor, actFollow, actLater, actDownload, actAutoNext, actDanmaku, actNotInterested, actRecommend}},
 	{"本地视频", nil, []keyActionID{actLocalCategory, actLocalTrash}},
 	{"红果短剧", nil, []keyActionID{actHGComments, actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason, actHGDownload}},
@@ -350,7 +344,7 @@ var keyGroups = []struct {
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
-	}, []keyActionID{actCycleMode, actSplit, actBoss, actStealth}},
+	}, []keyActionID{actCycleMode, actBoss, actStealth}},
 }
 
 // globalKeyOK reports whether k can be taken system wide: with Ctrl, Alt
@@ -523,7 +517,7 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 	for _, id := range []keyActionID{
 		actSeekStart, actNotInterested, actRecommend, actRotateVideo, actResetRotation,
 		actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason,
-		actFocusSearch, actCycleMode, actDownload, actLocalCategory, actLocalTrash, actSplit, actHGDownload,
+		actFocusSearch, actCycleMode, actDownload, actLocalCategory, actLocalTrash, actHGDownload,
 		actBiliFullscreen, actBiliTheater, actBiliLike, actBiliTriple,
 		actBiliCoin, actBiliFav, actBiliDanmaku, actBiliMute,
 		actBiliLater, actBiliFollow, actBiliPrev, actBiliNext, actBiliBack,
@@ -691,11 +685,7 @@ func (a *app) resetKeys() {
 }
 
 func (a *app) searchKeys(c *ui.Context, textFocused bool) {
-	zoomed := a.split.on && !a.split.detached && a.split.zoomed
 	mode := a.mode
-	if zoomed {
-		mode = a.split.side
-	}
 	if mode == modeNone {
 		return
 	}
@@ -712,12 +702,6 @@ func (a *app) searchKeys(c *ui.Context, textFocused bool) {
 			if c.ShortcutRepeated() {
 				return
 			}
-			if zoomed && mode != modeFanqie {
-				p := &a.split.picker
-				p.open, p.tvTab = true, splitTVVod
-				p.searchBox.SelectAll(c)
-				return
-			}
 			a.focusSearch(c, mode)
 		})
 	}
@@ -726,14 +710,12 @@ func (a *app) searchKeys(c *ui.Context, textFocused bool) {
 func (a *app) focusSearch(c *ui.Context, mode appMode) {
 	var box *ui.Handle
 	switch mode {
-	case modeDouyin, modeTikTok:
+	case modeDouyin:
 		box = &a.searchBox
 	case modeHongguo:
 		box = &a.hg.searchBox
 	case modeBili:
 		box = &a.bili.searchBox
-	case modeYouTube:
-		box = &a.yt.searchBox
 	case modeRenren:
 		box = &a.rr.searchBox
 	case modeTVBox:
@@ -847,7 +829,7 @@ func (a *app) rateOf(m appMode) float64 {
 
 // shownVideo is the short video the player shows, nil over covers.
 func (a *app) shownVideo() *slot {
-	if a.mode != modeDouyin && a.mode != modeTikTok || len(a.pages) == 0 {
+	if a.mode != modeDouyin || len(a.pages) == 0 {
 		return nil
 	}
 	p := a.cur()
@@ -861,7 +843,7 @@ func (a *app) shownVideo() *slot {
 // or clear its finished flag. Finished videos still accept ← and Home.
 func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 	switch a.mode {
-	case modeDouyin, modeTikTok:
+	case modeDouyin:
 		if s := a.shownVideo(); s != nil && s.v.Live == nil && !s.v.IsAlbum() {
 			return func(d time.Duration) { a.seek(s, s.at()+d) }, a.paused && (s.dec != nil || s.live != nil), false
 		}
@@ -874,11 +856,6 @@ func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 		if a.biliPlaying() && a.bili.player != nil {
 			bp := a.bili.player
 			return a.biliSeekRelative, bp.paused && bp.pl.vp != nil, bp.finished
-		}
-	case modeYouTube:
-		if a.ytPlaying() && a.yt.player != nil {
-			yp := a.yt.player
-			return a.ytSeekRelative, yp.paused && yp.pl.vp != nil && !yp.isLive(), yp.finished
 		}
 	case modeRenren:
 		if a.rrPlaying() && a.rr.player != nil {
@@ -910,7 +887,7 @@ func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 // start before the stream loads, but a jump needs a player ready to seek.
 func (a *app) seekStart(c *ui.Context, pip bool) {
 	switch a.mode {
-	case modeDouyin, modeTikTok:
+	case modeDouyin:
 		s := a.shownVideo()
 		if s == nil || (s.dec == nil && s.live == nil) {
 			return
@@ -926,13 +903,6 @@ func (a *app) seekStart(c *ui.Context, pip bool) {
 			return
 		}
 		a.biliSeek(a.bili.player, 0)
-	case modeYouTube:
-		yp := a.yt.player
-		if yp.pl.vp == nil || yp.isLive() || yp.duration() <= 0 {
-			return
-		}
-		yp.jump(0)
-		a.ytCheckpoint()
 	case modeRenren:
 		if a.rr.player.pl.vp == nil {
 			return
@@ -983,7 +953,7 @@ var xmVideoOnlyActs = map[keyActionID]bool{
 // (pip) it registers pipActs alone.
 func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	seek, canResume, finished := a.seekBy()
-	keysBlocked := blocked || (a.fqBeside() && !a.split.detached && a.split.zoomed)
+	keysBlocked := blocked
 	if h := &a.fwd.arrows; h.owner != nil && (h.pip == pip || !a.pipOn) {
 		if keysBlocked || seek == nil || h.pip && !a.pipOn {
 			*h = arrowSeek{}
@@ -1050,7 +1020,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	switch {
 	case a.hgPlaying() && a.hg.player != nil:
 		scope = scopeHG
-	case a.ytPlaying() && a.yt.player != nil:
 	case a.rrPlaying() && a.rr.player != nil:
 	case (a.tvPlaying() || a.tvLivePlaying()) && a.tv.player != nil:
 	case a.pluginPlaying() && a.activePlugin() != nil && a.activePlugin().player != nil:
@@ -1138,9 +1107,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 // playPause is what the 播放/暂停 keys do in the player showing, nil without
 // one that takes them now.
 func (a *app) playPause(blocked, shortVideoBlocked bool) func() {
-	if a.fqBeside() && !a.split.detached && a.split.zoomed {
-		return nil
-	}
 	switch {
 	case a.isShortVideo():
 		if !shortVideoBlocked {
@@ -1153,8 +1119,6 @@ func (a *app) playPause(blocked, shortVideoBlocked bool) func() {
 		return a.biliTogglePlay
 	case a.biliLivePlaying():
 		return a.biliToggleLivePlay
-	case a.ytPlaying():
-		return a.ytTogglePlay
 	case a.rrPlaying():
 		return a.rrTogglePlay
 	case a.tvPlaying() || a.tvLivePlaying():
@@ -1351,14 +1315,10 @@ func (a *app) indicatorElsewhere(c *ui.Context) {
 }
 
 // toggleTheater fills the window with the video (网页全屏), or not; out of
-// full screen either way. MyYouTube opens its next video as this left it
-// (#130); Escape only leaves it.
+// full screen either way; Escape only leaves it.
 func (a *app) toggleTheater() {
 	if a.fullScreen() {
 		a.win.SetFullScreen(false)
 	}
 	a.theater = !a.theater || a.fullScreen()
-	if a.ytPlaying() {
-		a.ytTheater = a.theater
-	}
 }

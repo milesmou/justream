@@ -21,18 +21,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// A save to Downloads of a 抖音 or TikTok post is a job of 下载列表 (#272):
+// A save to Downloads of a 抖音 post is a job of 下载列表 (#272):
 // a video's file, or a 图文 post's folder of pictures. The list is kept in
 // douyin-downloads.json beside the settings; a job that was running as the
 // app quit comes back 已中断, to retry.
 
 const (
 	platformDouyin = "抖音"
-	platformTikTok = "TikTok"
 )
 
 type dyDownloadJob struct {
-	Platform       string // platformDouyin, platformTikTok or platformHongguo: whose client fetches it
+	Platform       string // platformDouyin or platformHongguo: whose client fetches it
 	ID             string // the post's, or the 红果 episode's
 	Series         string // a 红果 episode's series (hg_download.go)
 	Author         string // the author, or the 红果 series' title
@@ -81,7 +80,7 @@ type dyDownloads struct {
 }
 
 // hasActiveDownloads reports whether any download job is currently running or
-// queued across Douyin/TikTok/Hongguo/Bili or YouTube (#479).
+// queued across Douyin/Hongguo/Bili (#479).
 func (a *app) hasActiveDownloads() bool {
 	if a.dl.batch != nil {
 		return true
@@ -91,22 +90,11 @@ func (a *app) hasActiveDownloads() bool {
 			return true
 		}
 	}
-	if a.yt != nil {
-		for _, j := range a.yt.downloads {
-			if j.cancel != nil {
-				return true
-			}
-		}
-	}
 	return false
 }
 
 // openDownloadsList opens the download manager dialog for the current mode (#479).
 func (a *app) openDownloadsList() {
-	if a.mode == modeYouTube && a.yt != nil {
-		a.yt.downloadsOpen = true
-		return
-	}
 	a.dl.open = true
 }
 
@@ -125,7 +113,7 @@ func (a *app) playDownloadedFile(j *dyDownloadJob) {
 		a.biliPlayDownloadedJob(j)
 		return
 	}
-	a.playLocalDownloadedVideo(j.Dst, ytFirstNonEmpty(j.Title, filepath.Base(j.Dst)), j.Author)
+	a.playLocalDownloadedVideo(j.Dst, cmp.Or(strings.TrimSpace(j.Title), filepath.Base(j.Dst)), j.Author)
 }
 
 // playLocalDownloadedVideo plays a downloaded video file in Douyin's built-in
@@ -136,9 +124,6 @@ func (a *app) playLocalDownloadedVideo(dst, title, author string) {
 		return
 	}
 	a.dl.open = false
-	if a.yt != nil {
-		a.yt.downloadsOpen = false
-	}
 	if !a.isShortVideo() {
 		a.switchMode(modeDouyin)
 	}
@@ -151,7 +136,7 @@ func (a *app) playLocalDownloadedVideo(dst, title, author string) {
 	}
 	v := dy.Video{
 		ID:      localIDPrefix + dst,
-		Desc:    ytFirstNonEmpty(title, strings.TrimSuffix(filepath.Base(dst), filepath.Ext(dst))),
+		Desc:    cmp.Or(strings.TrimSpace(title), strings.TrimSuffix(filepath.Base(dst), filepath.Ext(dst))),
 		Author:  author,
 		PlayURL: a.lv.files.playURL(dst),
 		Size:    size,
@@ -238,7 +223,7 @@ func (a *app) loadDyDownloads() {
 		return
 	}
 	for _, j := range jobs {
-		if j != nil && j.ID != "" && filepath.IsAbs(j.Dst) && (j.Platform == platformDouyin || j.Platform == platformTikTok || j.Platform == platformHongguo || j.Platform == platformBili) {
+		if j != nil && j.ID != "" && filepath.IsAbs(j.Dst) && (j.Platform == platformDouyin || j.Platform == platformHongguo || j.Platform == platformBili) {
 			d.jobs = append(d.jobs, j)
 		}
 	}
@@ -304,7 +289,7 @@ func (a *app) save(s *slot) {
 	if s.v.Live != nil {
 		return
 	}
-	platform := onOff(a.isTikTok(), platformTikTok, platformDouyin)
+	platform := platformDouyin
 	if j := a.dl.find(platform, s.v.ID); j != nil && (j.cancel != nil || j.queued) {
 		a.toast = "已在下载队列中"
 		return
@@ -343,13 +328,6 @@ type dyClient struct {
 }
 
 func (a *app) dyClient(platform string) (dyClient, error) {
-	if platform == platformTikTok {
-		c := a.tt
-		if c == nil {
-			return dyClient{}, errors.New("TikTok 还没打开，切到 TikTok 后再重试")
-		}
-		return dyClient{video: c.Video, download: c.DownloadContext, image: c.Image}, nil
-	}
 	if a.c == nil {
 		return dyClient{}, errors.New("抖音还没准备好")
 	}
@@ -497,7 +475,7 @@ func (a *app) startDownloadBatch(from string, next dy.Pager[dy.Video]) {
 	if d.batch != nil {
 		return
 	}
-	d.batch = &dyBatch{platform: onOff(a.isTikTok(), platformTikTok, platformDouyin), from: from, next: next}
+	d.batch = &dyBatch{platform: platformDouyin, from: from, next: next}
 	d.note, d.fails = "", 0
 	a.pumpBatch()
 }
@@ -652,7 +630,7 @@ func (a *app) downloadsDialog(c *ui.Context) {
 				key := j.Platform + ":" + j.ID
 				ui.Row(c.Key(key)).Gap(10).Padding(10, 0).AlignItems(ui.Center).Children(func() {
 					ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(4).Children(func() {
-						ui.Text(c, tl(ytFirstNonEmpty(j.Title, j.Author, j.ID))).TextColor(pal.strong).SingleLine()
+						ui.Text(c, tl(cmp.Or(j.Title, j.Author, j.ID))).TextColor(pal.strong).SingleLine()
 						ui.Text(c, tl(filepath.Base(j.Dst))).TextColor(pal.muted).FontSize(12).SingleLine()
 						ui.Text(c, tl(j.state())).TextColor(pal.muted).FontSize(12).MaxLines(2)
 					})
@@ -689,7 +667,7 @@ func (a *app) downloadsDialog(c *ui.Context) {
 
 // saveDySidecars writes optional cover (<basename>.jpg), subtitles
 // (<basename>.<lang>.srt), and Douyin danmaku (<basename>.ass / .xml) beside a
-// downloaded Douyin/TikTok video. Best-effort: errors are logged only.
+// downloaded Douyin video. Best-effort: errors are logged only.
 func saveDySidecars(ctx context.Context, client dyClient, v dy.Video, dst string, opts downloadSidecarOpts) {
 	if opts.SaveCover {
 		coverURL := cmp.Or(v.Poster, v.Cover)

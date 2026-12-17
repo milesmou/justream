@@ -53,7 +53,6 @@ var exportFilesByPart = map[string][]string{
 	companion.PartSessions: {
 		"Douyin/bilibili-session.json",
 		"Douyin/bilibili-device.json",
-		"Douyin/youtube-session.json",
 		"Douyin/renren-session.json",
 		"Douyin/hongguo-session.json",
 		"Douyin/hongguo-device.json",
@@ -62,14 +61,13 @@ var exportFilesByPart = map[string][]string{
 		"Douyin/douyu-cookies.json",
 		"Douyin/cookies.json",
 		"Douyin/fanqie/fanqie-session.json",
-		"TikTok/cookies.json",
 	},
 }
 
 // Config configures a headless Companion Server instance.
 type Config struct {
 	// DataDir is the root state directory holding companion.json, admin-token,
-	// hub.json, Douyin/*, and TikTok/*. Required.
+	// hub.json, and Douyin/*. Required.
 	DataDir string
 
 	// ServerName is the default display name advertised to Android TVs when

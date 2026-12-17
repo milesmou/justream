@@ -257,7 +257,6 @@ class ContractJsonTest {
         assertTrue(biliAuth.signedIn)
         assertEquals("user1", biliAuth.account)
         assertFalse(biliAuth.multiAccount)
-        assertTrue(auth.modes["youtube"]!!.multiAccount)
         assertTrue(biliAuth.canQr && !biliAuth.canImport)
         assertTrue(auth.modes["live"]!!.canImport)
         val accounts: List<SavedAccount> = fixture("authAccounts", AccountsResponse.serializer()).accounts
@@ -371,7 +370,7 @@ class ContractJsonTest {
     @Test
     fun everyEventTypeParses() {
         val frames = mapOf(
-            """{"type":"remote.open","payload":{"source":"youtube","id":"abc"}}""" to CoreEvent.RemoteOpen(Mode.YOUTUBE, "abc"),
+            """{"type":"remote.open","payload":{"source":"renren","id":"abc"}}""" to CoreEvent.RemoteOpen(Mode.RENREN, "abc"),
             """{"type":"remote.open","payload":{"source":"live","id":"huya:660000"}}""" to CoreEvent.RemoteOpen(Mode.LIVE, "huya:660000"),
             """{"type":"remote.open","payload":{"source":"ximalaya","id":"12580785:98765432"}}""" to CoreEvent.RemoteOpen(Mode.XIMALAYA, "12580785:98765432"),
             """{"type":"remote.open","payload":{"source":"dongpian","id":"av_Rc6xUdcbw0rx"}}""" to CoreEvent.RemoteOpen(Mode.DONGPIAN, "av_Rc6xUdcbw0rx"),
@@ -441,9 +440,8 @@ class ContractJsonTest {
         assertTrue(s.hideDouyinHot)
         assertEquals("1080P", s.preferredQuality)
         assertEquals("flac", s.biliAudioQuality)
-        assertEquals(1440, s.youtubeQuality)
         assertEquals(2.5f, s.defaultSpeed)
-        assertEquals(listOf(Mode.TIKTOK), s.hiddenModes)
+        assertEquals(listOf(Mode.RENREN), s.hiddenModes)
         assertTrue(s.newModesDisabled)
         assertEquals(Mode.available, s.knownModes)
         assertEquals(TapToPause.SINGLE, s.tapToPause)
@@ -635,8 +633,8 @@ class ContractJsonTest {
         assertTrue(novaInfo.isPlugin)
         assertEquals("/api/v1/modes/novavod/icon", novaInfo.iconUrl)
         assertEquals(listOf("home", "detail", "search", "cookie_auth"), novaInfo.capabilities)
-        // Mode.entries stays fixed at the 11 canonical built-ins.
-        assertEquals(11, Mode.entries.size)
+        // Mode.entries stays fixed at the 9 canonical built-ins.
+        assertEquals(9, Mode.entries.size)
 
         assertEquals(
             CoreEvent.RemoteOpen(nova, "nv_1001"),
@@ -647,7 +645,7 @@ class ContractJsonTest {
             CoreEvent.parse("""{"type":"auth.updated","payload":{"mode":"novavod","signedIn":true,"account":"新影视会员"}}"""),
         )
 
-        val settings = TvSettings(defaultMode = nova, hiddenModes = listOf(Mode.TIKTOK), knownModes = Mode.entries + nova)
+        val settings = TvSettings(defaultMode = nova, hiddenModes = listOf(Mode.RENREN), knownModes = Mode.entries + nova)
         val roundTripped = CoreJson.decodeFromString(
             TvSettings.serializer(),
             CoreJson.encodeToString(TvSettings.serializer(), settings),

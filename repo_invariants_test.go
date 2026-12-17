@@ -290,9 +290,6 @@ func TestUnitTestsNeverOpenWildcardNetworkListeners(t *testing.T) {
 		file string
 		want []string
 	}{
-		{"internal/media/proxy.go", []string{
-			"listen: lanProxyListenAddr(testing.Testing()),",
-		}},
 		{"internal/core/core.go", []string{
 			`listener.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))`,
 		}},
@@ -308,7 +305,6 @@ func TestUnitTestsNeverOpenWildcardNetworkListeners(t *testing.T) {
 		{"internal/app/companion.go", []string{
 			"func (a *app) checkCompanionFirewall(allow bool) {\n\tif testing.Testing() {",
 		}},
-		{"internal/tvbox/cast.go", []string{"if ssdpAddr != nil && ssdpAddr.IP.IsLoopback()", "listenAddr.IP = net.IPv4(127, 0, 0, 1)"}},
 	}
 	for _, guard := range guards {
 		raw, err := os.ReadFile(guard.file)

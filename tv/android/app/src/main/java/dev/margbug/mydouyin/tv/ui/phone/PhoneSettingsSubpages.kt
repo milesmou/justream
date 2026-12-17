@@ -146,10 +146,8 @@ internal fun effectiveDefaultMode(s: TvSettings, hidden: Set<Mode>, modes: List<
 /** iOS `ModeID.tagline`; plugins and unknown modes show their core name. */
 internal fun modeTagline(mode: Mode, info: ModeInfo): String = when (mode) {
     Mode.DOUYIN -> "短视频、精选长视频与直播"
-    Mode.TIKTOK -> "已停用"
     Mode.HONGGUO -> "免登录看真人短剧与漫剧"
     Mode.BILI -> "App / 网页双推荐 · 分段弹幕"
-    Mode.YOUTUBE -> "已停用"
     Mode.RENREN -> "美剧、韩剧、日剧、电影与动漫"
     Mode.TVBOX -> "订阅片源、影视与综艺"
     Mode.DONGPIAN -> "插件运行时 · 秒开切线与全量弹幕"

@@ -8,7 +8,6 @@ import (
 	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/rr"
-	"douyin/internal/yt"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -39,11 +38,6 @@ func TestPanelBelowTheVideoInEveryMode(t *testing.T) {
 			b := &biliApp{live: &biliLivePlayer{room: bili.LiveRoom{RoomID: 7, UName: "主播乙"}, drawerOpen: true, drawerInit: true}}
 			a.bili = b
 			return setup{func(c *ui.Context) { a.biliLivePlayerView(c, b, &biliPage{}) }, onOff(theater, "主播乙", "收起互动栏"), func() { b.live.drawerOpen = false }}
-		}},
-		{"YouTube", func(a *app, _ bool) setup {
-			y := &ytApp{player: &ytPlayer{video: yt.Video{ID: "v1", Author: "频道丙"}, drawerOpen: true, drawerInit: true}}
-			a.yt = y
-			return setup{func(c *ui.Context) { a.ytPlayerView(c, y, &ytPage{}) }, "收起侧栏", func() { y.player.drawerOpen = false }}
 		}},
 		{"红果", func(a *app, _ bool) setup {
 			h := &hgApp{player: &hgPlayer{series: hg.Series{ID: "s1", Title: "短剧丁"}, episodes: []hg.Episode{{ID: "e1", Index: 1}}, drawerOpen: true, drawerInit: true}}

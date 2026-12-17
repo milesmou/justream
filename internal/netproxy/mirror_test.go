@@ -2,7 +2,6 @@ package netproxy
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -10,16 +9,6 @@ import (
 	"testing"
 	"time"
 )
-
-type fakeRT struct{ got []string }
-
-func (f *fakeRT) RoundTrip(req *http.Request) (*http.Response, error) {
-	f.got = append(f.got, req.URL.String())
-	if req.URL.Host == releaseHost {
-		return nil, errors.New("connection reset by peer")
-	}
-	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok")), Request: req}, nil
-}
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -68,6 +57,22 @@ func TestJuStreamReleasePassesThroughPrivateRequests(t *testing.T) {
 	}
 }
 
+func TestReleaseMirrorLeavesOtherURLsAlone(t *testing.T) {
+	var got []string
+	client := http.Client{Transport: WithReleaseMirror(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		got = append(got, req.URL.String())
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok")), Request: req}, nil
+	}))}
+	resp, err := client.Get("https://example.com/file.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if want := []string{"https://example.com/file.zip"}; !slices.Equal(got, want) {
+		t.Fatalf("requests = %v, want %v", got, want)
+	}
+}
+
 func TestJuStreamReleaseHeaderTimeoutDoesNotLimitDownloadBody(t *testing.T) {
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://github.com/milesmou/JuStream/releases/latest/download/SHA256SUMS", nil)
 	if err != nil {
@@ -100,166 +105,4 @@ func TestJuStreamReleaseHeaderTimeoutDoesNotLimitDownloadBody(t *testing.T) {
 	if bodyCtx.Err() == nil {
 		t.Fatal("closing the response did not cancel its context")
 	}
-}
-
-type funcRT func(*http.Request) (*http.Response, error)
-
-func (f funcRT) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-func TestReleaseMirrorRetriesOnGitHub(t *testing.T) {
-	for _, tc := range []struct{ url, want string }{
-		{"https://dl.imclawd.tech/mydouyin/update-windows-amd64.json", "https://github.com/milesmou/JuStream/releases/latest/download/update-windows-amd64.json"},
-		{"https://dl.imclawd.tech/mydouyin/mydouyin-0.2.76-to-0.2.77-windows-amd64.delta", "https://github.com/milesmou/JuStream/releases/latest/download/mydouyin-0.2.76-to-0.2.77-windows-amd64.delta"},
-		{"https://dl.imclawd.tech/mydouyin/tvbox-engine.json", "https://github.com/margbug01/xiugou-tv/releases/latest/download/tvbox-engine.json"},
-		{"https://dl.imclawd.tech/mydouyin/SHA256SUMS", "https://github.com/milesmou/JuStream/releases/latest/download/SHA256SUMS"},
-		{"https://dl.imclawd.tech/mydouyin/mydouyin-tv-api22-0.2.91-armeabi-v7a.apk", "https://github.com/milesmou/JuStream/releases/latest/download/mydouyin-tv-api22-0.2.91-armeabi-v7a.apk"},
-		{"https://dl.imclawd.tech/mydouyin/hg-playback.json", ""},
-	} {
-		f := &fakeRT{}
-		req, _ := http.NewRequest(http.MethodGet, tc.url, nil)
-		resp, err := WithReleaseMirror(f).RoundTrip(req)
-		if tc.want == "" {
-			if err == nil || len(f.got) != 1 {
-				t.Errorf("%s: want the original error and no retry, got err=%v requests=%v", tc.url, err, f.got)
-			}
-			continue
-		}
-		if err != nil || resp.StatusCode != 200 || len(f.got) != 2 || f.got[1] != tc.want {
-			t.Errorf("%s: err=%v requests=%v, want retry on %s", tc.url, err, f.got, tc.want)
-		}
-	}
-}
-
-func TestReleaseMirrorFallsBackWhenPrimaryStallsOrReturnsHTTPError(t *testing.T) {
-	const target = "https://dl.imclawd.tech/mydouyin/SHA256SUMS"
-	const mirror = "https://github.com/milesmou/JuStream/releases/latest/download/SHA256SUMS"
-
-	t.Run("blackholed primary does not starve GitHub mirror under caller deadline", func(t *testing.T) {
-		var got []string
-		rt := WithReleaseMirror(funcRT(func(req *http.Request) (*http.Response, error) {
-			got = append(got, req.URL.String())
-			if req.URL.Host == releaseHost {
-				<-req.Context().Done()
-				return nil, req.Context().Err()
-			}
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("sums")), Request: req}, nil
-		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		resp, err := rt.RoundTrip(req)
-		if err != nil || resp.StatusCode != 200 || len(got) != 2 || got[1] != mirror {
-			t.Fatalf("stalled primary: resp=%v err=%v requests=%v, want 200 via %s", resp, err, got, mirror)
-		}
-		resp.Body.Close()
-	})
-
-	t.Run("HTTP 522 from primary falls back to GitHub mirror", func(t *testing.T) {
-		var got []string
-		rt := WithReleaseMirror(funcRT(func(req *http.Request) (*http.Response, error) {
-			got = append(got, req.URL.String())
-			if req.URL.Host == releaseHost {
-				return &http.Response{StatusCode: 522, Body: io.NopCloser(strings.NewReader("edge timeout")), Request: req}, nil
-			}
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("sums")), Request: req}, nil
-		}))
-		req, _ := http.NewRequest(http.MethodGet, target, nil)
-		resp, err := rt.RoundTrip(req)
-		if err != nil || resp.StatusCode != 200 || len(got) != 2 || got[1] != mirror {
-			t.Fatalf("HTTP 522 primary: resp=%v err=%v requests=%v, want 200 via %s", resp, err, got, mirror)
-		}
-		resp.Body.Close()
-	})
-
-	t.Run("primary header timeout does not cancel streaming response body after 200 OK", func(t *testing.T) {
-		const apk = "https://dl.imclawd.tech/mydouyin/mydouyin-tv-0.3.1-armeabi-v7a.apk"
-		rt := WithReleaseMirror(funcRT(func(req *http.Request) (*http.Response, error) {
-			pr, pw := io.Pipe()
-			go func() {
-				time.Sleep(150 * time.Millisecond)
-				if err := req.Context().Err(); err != nil {
-					_ = pw.CloseWithError(err)
-					return
-				}
-				_, _ = pw.Write([]byte("apk-bytes"))
-				_ = pw.Close()
-			}()
-			return &http.Response{StatusCode: 200, Body: pr, Request: req}, nil
-		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, apk, nil)
-		resp, err := rt.RoundTrip(req)
-		if err != nil {
-			t.Fatalf("RoundTrip error: %v", err)
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		if err != nil || string(body) != "apk-bytes" {
-			t.Fatalf("body read after header timeout: body=%q err=%v, want %q", body, err, "apk-bytes")
-		}
-	})
-
-	t.Run("subsequent release fetches skip dead primary during cooldown", func(t *testing.T) {
-		var got []string
-		rt := WithReleaseMirror(funcRT(func(req *http.Request) (*http.Response, error) {
-			got = append(got, req.URL.String())
-			if req.URL.Host == releaseHost {
-				return nil, errors.New("connection timed out")
-			}
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok")), Request: req}, nil
-		}))
-		for _, u := range []string{
-			"https://dl.imclawd.tech/mydouyin/SHA256SUMS",
-			"https://dl.imclawd.tech/mydouyin/update-linux-amd64.json",
-		} {
-			req, _ := http.NewRequest(http.MethodGet, u, nil)
-			resp, err := rt.RoundTrip(req)
-			if err != nil || resp.StatusCode != 200 {
-				t.Fatalf("%s: resp=%v err=%v", u, resp, err)
-			}
-			resp.Body.Close()
-		}
-		if len(got) != 3 {
-			t.Fatalf("expected cooldown to skip dead primary on follow-up fetch, got %d requests: %v", len(got), got)
-		}
-	})
-
-	t.Run("mutable release manifests bypass intermediary caches on primary and mirror", func(t *testing.T) {
-		var sawHeaders []struct{ url, cc, pragma string }
-		rt := WithReleaseMirror(funcRT(func(req *http.Request) (*http.Response, error) {
-			sawHeaders = append(sawHeaders, struct{ url, cc, pragma string }{
-				url:    req.URL.String(),
-				cc:     req.Header.Get("Cache-Control"),
-				pragma: req.Header.Get("Pragma"),
-			})
-			if req.URL.Host == releaseHost && strings.HasSuffix(req.URL.Path, "SHA256SUMS") {
-				return nil, errors.New("primary failed")
-			}
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok")), Request: req}, nil
-		}))
-		for _, u := range []string{
-			"https://dl.imclawd.tech/mydouyin/update-windows-amd64.json",
-			"https://dl.imclawd.tech/mydouyin/SHA256SUMS",
-			"https://dl.imclawd.tech/mydouyin/mydouyin-0.3.12-windows-amd64.tar.gz",
-		} {
-			req, _ := http.NewRequest(http.MethodGet, u, nil)
-			resp, err := rt.RoundTrip(req)
-			if err != nil || resp.StatusCode != 200 {
-				t.Fatalf("%s: resp=%v err=%v", u, resp, err)
-			}
-			resp.Body.Close()
-		}
-		if len(sawHeaders) != 4 {
-			t.Fatalf("expected 4 requests (manifest + primary/mirror sums + archive), got %+v", sawHeaders)
-		}
-		for i := range 3 {
-			if sawHeaders[i].cc != "no-cache" || sawHeaders[i].pragma != "no-cache" {
-				t.Fatalf("manifest request %d missing no-cache headers: %+v", i, sawHeaders[i])
-			}
-		}
-		if sawHeaders[3].cc != "" || sawHeaders[3].pragma != "" {
-			t.Fatalf("immutable archive request should not force no-cache: %+v", sawHeaders[3])
-		}
-	})
 }

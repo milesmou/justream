@@ -11,7 +11,6 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/media"
-	"douyin/internal/yt"
 )
 
 func resetLoudnessNorm(t *testing.T) {
@@ -119,46 +118,5 @@ func TestLoudnessBiliVideoOptions(t *testing.T) {
 	waitUntil(t, a, tt, "bili stream opened", func() bool { return opened.len() == 1 })
 	if got := opened.at(0).opts.Loudness; got != meta {
 		t.Fatalf("bili stream Loudness = %+v, want %+v", got, meta)
-	}
-}
-
-// A YouTube video opens with the loudness of its playerConfig.
-func TestLoudnessYTVideoOptions(t *testing.T) {
-	resetLoudnessNorm(t)
-	meta := media.NewLoudnessMeta(-9.4, 0)
-	var got media.StreamOptions
-	svc := &stubYTService{
-		watchFn: func(_ context.Context, videoID string) (*yt.WatchSession, error) {
-			return &yt.WatchSession{
-				VideoID:         videoID,
-				ServerABRURL:    "https://rr1.googlevideo.com/videoplayback",
-				UstreamerConfig: []byte("cfg"),
-				Formats:         []yt.Format{{Itag: 137, MimeType: "video/mp4", Codecs: "avc1.640028", Height: 1080, Width: 1920, FPS: 30, IsVideo: true}},
-				Detail:          yt.VideoDetail{Video: yt.Video{ID: videoID, Title: "Loud", DurationSec: 120}},
-				Loudness:        meta,
-			}, nil
-		},
-	}
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
-		posted:       make(chan func(), 128),
-		settingsFile: filepath.Join(t.TempDir(), "settings.json"),
-		volume:       1,
-		newYTService: func(yt.Config) yt.Service { return svc },
-		prepareYTSABR: func(_ context.Context, _ yt.Service, ws *yt.WatchSession) (string, []byte, error) {
-			return ws.ServerABRURL, nil, nil
-		},
-		openYTStream: func(_ context.Context, _ string, opts media.StreamOptions, _ bool) (players, error) {
-			got = opts
-			return players{vp: &fakeHGVideoPlayer{dur: 120 * time.Second, volume: 1, speed: 1}}, nil
-		},
-	})
-	tt := newTester(a)
-	t.Cleanup(func() { a.ytClose() })
-	a.applyMode(modeYouTube)
-	a.ytOpenVideo(yt.Video{ID: "M7lc1UVf-VE"})
-	waitYTPost(t, a, tt, func() bool { return a.yt.player != nil && a.yt.player.pl.vp != nil })
-	if got.Loudness != meta {
-		t.Fatalf("YouTube stream Loudness = %+v, want %+v", got.Loudness, meta)
 	}
 }

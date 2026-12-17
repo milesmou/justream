@@ -72,36 +72,15 @@ func fqWideCols(listW, inset float32) int {
 	return 1
 }
 
-// fqBeside reports whether MyFanqie shows in the side pane (#341).
-func (a *app) fqBeside() bool {
-	return a.split.on && a.split.side == modeFanqie
-}
-
-// fqRoom is the room MyFanqie lays out in: the side pane's while it is
-// beside, else the main pane's.
-func (a *app) fqRoom(c *ui.Context) (float32, float32) {
-	if a.fqBeside() {
-		return a.sideRoom(c)
-	}
-	return a.roomSize(c)
-}
-
-// fqListW is the width MyFanqie's pages lay out in: its room's, less the
-// dock's beside them in the main pane. The side pane has no dock.
+// fqListW is the width MyFanqie's pages lay out in: the window's, less the
+// dock beside them.
 func (a *app) fqListW(c *ui.Context) float32 {
-	w, _ := a.fqRoom(c)
-	if a.fqBeside() {
-		return w
-	}
+	w, _ := a.roomSize(c)
 	return w - a.pageLeft()
 }
 
-// fqQuery is MyFanqie's search text: the side pane's own while it is beside,
-// as a.query stays the main pane's mode's.
+// fqQuery is MyFanqie's search text.
 func (a *app) fqQuery() *string {
-	if a.fqBeside() {
-		return &a.split.picker.query
-	}
 	return &a.query
 }
 
@@ -120,9 +99,7 @@ var fqRoots = []struct {
 
 // fqView renders MyFanqie (番茄小说) with a floating glass left dock, unified top
 // bar, bookshelf, bookmall, ranks, reading history, search, book detail with
-// collapsible virtualized volume TOC, and full-canvas reader dispatch. In the
-// side pane (#341) a row of chips and its own search box take the place of
-// the dock and the window's top bar.
+// collapsible virtualized volume TOC, and full-canvas reader dispatch.
 func (a *app) fqView(c *ui.Context) {
 	f := a.ensureFQ()
 	if f.svc == nil && f.err == "" {
@@ -132,24 +109,17 @@ func (a *app) fqView(c *ui.Context) {
 	}
 	a.fqEnsureActiveLoaded()
 
-	beside := a.fqBeside()
-	_, winH := a.fqRoom(c)
+	_, winH := a.roomSize(c)
 	ui.Box(c.Key("fq-root")).Fill().Background(pal.bg).Children(func() {
 		if top := f.top(); top != nil && top.kind == fqPageReader {
 			a.fqReaderView(c)
 			return
 		}
-		if !beside {
-			a.fqDock(c, f, winH)
-			a.topRight(c)
-		}
+		a.fqDock(c, f, winH)
+		a.topRight(c)
 		ui.Column(c.Key("fq-shell")).Fill().Children(func() {
-			if beside {
-				a.fqSideNav(c, f)
-			} else {
-				a.fqTopBar(c, f)
-			}
-			ui.Column(c.Key("fq-main-body")).Grow(1).MinHeight(0).PaddingStart(onOff(beside, 0, a.pageLeft())).Children(func() {
+			a.fqTopBar(c, f)
+			ui.Column(c.Key("fq-main-body")).Grow(1).MinHeight(0).PaddingStart(a.pageLeft()).Children(func() {
 				if f.err != "" && f.svc == nil {
 					ui.Column(c.Key("fq-init-err")).Fill().Center().Padding(24).Children(func() {
 						a.fqErrorBanner(c, "init", f.err, func() {
@@ -228,28 +198,6 @@ func (a *app) fqTopBar(c *ui.Context, f *fqApp) {
 
 		left, fieldW := a.searchField(c)
 		a.fqSearchField(c, f, ui.Row(c.Key("fq-search-field")).Absolute().Top(10).Left(left).Width(fieldW), fieldW >= searchIconW)
-	})
-}
-
-// fqSideNav heads MyFanqie in the side pane (#341), in place of the window's
-// top bar and the dock: 返回 while a page is open, the search box, and the
-// four home pages as chips.
-func (a *app) fqSideNav(c *ui.Context, f *fqApp) {
-	ui.Row(c.Key("fq-side-search")).Padding(8, 10, 4, 10).Gap(4).AlignItems(ui.Center).Children(func() {
-		if f.top() != nil && iconButton(c.Key("fq-back"), iconBack, 18, pal.muted, "返回").Clicked() {
-			a.fqPop()
-		}
-		a.fqSearchField(c, f, ui.Row(c.Key("fq-search-field")).Grow(1).MinWidth(0), false)
-	})
-	if f.top() != nil {
-		return
-	}
-	ui.Row(c.Key("fq-side-tabs")).Padding(4, 10, 6, 10).Gap(6).AlignItems(ui.Center).Children(func() {
-		for _, it := range fqRoots {
-			if fqFilterChip(c, "fq-side-tab:"+it.key, it.label, f.root == it.root, false).Clicked() {
-				a.fqSelectRoot(it.root)
-			}
-		}
 	})
 }
 

@@ -108,7 +108,7 @@ class PhoneSettingsPickersTest {
         pickOption("默认播放倍速", listOf("0.5x", "0.75x", "1.25x", "1.5x", "2.0x"), "1.5x") { vm.settings.defaultSpeed == 1.5f }
 
         tapRow("平台账号")
-        compose.onNodeWithText("海外代理（YouTube / TikTok）").assertDoesNotExist()
+        compose.onNodeWithText("海外代理", substring = true).assertDoesNotExist()
 
         pickOption("短视频偏好分辨率", listOf("4K", "2K", "1080P", "720P", "540P"), "1080P") { vm.settings.preferredQuality == "1080P" }
         pickOption("红果偏好分辨率", listOf("1080p", "720p", "540p", "480p", "360p"), "720p") { vm.settings.hongguoResolution == 720 }

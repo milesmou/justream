@@ -93,10 +93,6 @@ func SupportsAV1Hardware() bool {
 	return hwAV1
 }
 
-// SABRSupportsAV1 reports whether a YouTube SABR stream in AV1 plays with
-// hardware decoding on Linux.
-func SABRSupportsAV1() bool { return SupportsAV1Hardware() }
-
 const (
 	fragStartBack = 3000 // ms
 	fragStartHold = 0    // ms
@@ -232,7 +228,7 @@ func (w *WarmVideo) OpenContext(ctx context.Context, _ bool) (*Live, error) {
 }
 
 // Live wraps a mygo/ui/video player (GStreamer) and owns any loopback proxy
-// route created for custom HTTP headers / HLS / DASH / SABR / CENC.
+// route created for custom HTTP headers / HLS / DASH / CENC.
 type Live struct {
 	subtitleInput subtitleLocation
 	mu            sync.Mutex
@@ -296,7 +292,7 @@ func OpenNativeWithOptions(ctx context.Context, source string, opts StreamOption
 }
 
 func openStreamOptions(ctx context.Context, source string, opts StreamOptions, vod bool) (*Live, error) {
-	if source == "" && opts.DASH == nil && opts.SABR == nil {
+	if source == "" && opts.DASH == nil {
 		return nil, errors.New("media: empty stream address")
 	}
 	if len(opts.DecryptKey) != 0 && len(opts.DecryptKey) != 16 {
@@ -307,7 +303,7 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 		isLocal bool
 		err     error
 	)
-	if opts.DASH == nil && opts.SABR == nil {
+	if opts.DASH == nil {
 		norm, isLocal, err = normalizeLocalSource(source)
 		if err != nil {
 			return nil, err

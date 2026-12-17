@@ -632,55 +632,6 @@ func TestStorePersistence(t *testing.T) {
 	}
 }
 
-func TestExternalPlayers(t *testing.T) {
-	t.Parallel()
-	hdr := map[string]string{"User-Agent": "UA", "Referer": "https://r/", "Cookie": "c=1"}
-	cases := []struct {
-		p    ExternalPlayer
-		bin  string
-		args []string
-	}{
-		{ExternalPlayer{ID: "iina", Path: "/Applications/IINA.app"}, "open", []string{"-a", "/Applications/IINA.app", "https://v/1.mkv"}},
-		{ExternalPlayer{ID: "mpv", Path: "/opt/homebrew/bin/mpv"}, "/opt/homebrew/bin/mpv",
-			[]string{"--force-media-title=片名", "--user-agent=UA", "--referrer=https://r/", "--http-header-fields-append=Cookie: c=1", "--", "https://v/1.mkv"}},
-		{ExternalPlayer{ID: "vlc", Path: `C:\VLC\vlc.exe`}, `C:\VLC\vlc.exe`,
-			[]string{"--meta-title=片名", "--http-user-agent=UA", "--http-referrer=https://r/", "--", "https://v/1.mkv"}},
-		{ExternalPlayer{ID: "potplayer", Path: `C:\PotPlayer\PotPlayerMini64.exe`}, `C:\PotPlayer\PotPlayerMini64.exe`,
-			[]string{"https://v/1.mkv", "/user_agent=UA", "/referer=https://r/"}},
-		{ExternalPlayer{ID: "custom", Path: "/usr/local/bin/myplayer"}, "/usr/local/bin/myplayer", []string{"https://v/1.mkv"}},
-	}
-	for _, tc := range cases {
-		bin, args, err := BuildExternalPlayerArgs(tc.p, "https://v/1.mkv", "片名", hdr)
-		if err != nil || bin != tc.bin || !reflect.DeepEqual(args, tc.args) {
-			t.Errorf("%s: %s %q %v", tc.p.ID, bin, args, err)
-		}
-	}
-	if _, _, err := BuildExternalPlayerArgs(ExternalPlayer{}, "https://v", "", nil); !errors.Is(err, ErrNoExternalPlayer) {
-		t.Errorf("empty player err = %v", err)
-	}
-
-	hints := []struct {
-		url, format, goos string
-		want              bool
-	}{
-		{"https://v/a.mkv?x=1", "", "darwin", false},
-		{"https://v/a", "video/x-matroska", "darwin", false},
-		{"https://v/a.flv", "", "darwin", false},
-		{"https://v/a.rmvb", "", "darwin", true},
-		{"https://v/a.avi", "", "darwin", true},
-		{"https://v/a.m3u8", "", "darwin", false},
-		{"https://v/a.mkv", "", "windows", false},
-		{"https://v/a.flv", "", "windows", false},
-		{"https://v/a.rmvb", "", "windows", true},
-		{"https://v/a.mp4", "", "windows", false},
-	}
-	for _, h := range hints {
-		if got := SuggestExternalPlayerHint(h.url, h.format, h.goos); (got != "") != h.want {
-			t.Errorf("hint(%s,%s,%s) = %q", h.url, h.format, h.goos, got)
-		}
-	}
-}
-
 func TestStripJSONComments(t *testing.T) {
 	t.Parallel()
 	in := `{"a":"http://x/*y*/", // c

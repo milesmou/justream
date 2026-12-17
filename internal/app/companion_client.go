@@ -24,11 +24,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/companion"
-	"douyin/internal/dy"
 	"douyin/internal/fq"
 	"douyin/internal/fq/tts"
 	"douyin/internal/hub"
-	"douyin/internal/tiktok"
 	"douyin/internal/tvbox"
 )
 
@@ -111,7 +109,6 @@ type pcCompanionRemoteTTS struct {
 
 type pcCompanionSettings struct {
 	HasSettings  bool                  `json:"hasSettings,omitempty"`
-	TikTokRegion string                `json:"tiktokRegion,omitempty"`
 	DanmakuBlock []string              `json:"danmakuBlock,omitempty"`
 	TTS          *pcCompanionRemoteTTS `json:"tts,omitempty"`
 	FQTTS        *fqTTSSettingsJSON    `json:"fqTTS,omitempty"`
@@ -978,7 +975,10 @@ func pcCompanionImportPath(p string) (string, bool) {
 	if clean != p || path.IsAbs(clean) || strings.HasPrefix(clean, "../") || clean == ".." {
 		return "", false
 	}
-	if !strings.HasPrefix(clean, "Douyin/") && !strings.HasPrefix(clean, "TikTok/") {
+	if !strings.HasPrefix(clean, "Douyin/") {
+		return "", false
+	}
+	if strings.HasPrefix(clean, "Douyin/youtube") || strings.HasPrefix(clean, "Douyin/tiktok") {
 		return "", false
 	}
 	switch clean {
@@ -1010,7 +1010,6 @@ func isPCAdditiveOrSettingsPath(rel string) bool {
 
 func parsePCRemoteSettings(raw []byte) (pcCompanionSettings, error) {
 	var d struct {
-		TikTokRegion string                `json:"tiktokRegion"`
 		DanmakuBlock []string              `json:"danmakuBlock"`
 		TTS          *pcCompanionRemoteTTS `json:"tts"`
 		FQTTS        *fqTTSSettingsJSON    `json:"fqTTS"`
@@ -1031,7 +1030,6 @@ func parsePCRemoteSettings(raw []byte) (pcCompanionSettings, error) {
 	}
 	return pcCompanionSettings{
 		HasSettings:  true,
-		TikTokRegion: strings.TrimSpace(d.TikTokRegion),
 		DanmakuBlock: d.DanmakuBlock,
 		TTS:          ttsCfg,
 		FQTTS:        fqTTSCfg,
@@ -1091,7 +1089,6 @@ func (a *app) applyPCCompanionFiles(peerID string, files []companion.File, ds pc
 
 type pcTouchedModes struct {
 	bili    bool
-	yt      bool
 	rr      bool
 	hg      bool
 	xm      bool
@@ -1104,8 +1101,6 @@ func classifyPCTouchedPath(rel string, tm *pcTouchedModes) {
 	switch {
 	case strings.HasPrefix(rel, "Douyin/bilibili"), rel == "Douyin/bilibili-session.json", rel == "Douyin/bilibili-device.json":
 		tm.bili = true
-	case strings.HasPrefix(rel, "Douyin/youtube"), rel == "Douyin/youtube-session.json":
-		tm.yt = true
 	case strings.HasPrefix(rel, "Douyin/renren"), rel == "Douyin/renren-session.json":
 		tm.rr = true
 	case strings.HasPrefix(rel, "Douyin/hongguo"), rel == "Douyin/hongguo-session.json", rel == "Douyin/hongguo-device.json":
@@ -1151,9 +1146,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 	if touched.bili && a.bili != nil {
 		a.biliClose()
 	}
-	if touched.yt && a.yt != nil {
-		a.ytClose()
-	}
 	if touched.rr && a.rr != nil {
 		a.rrClose()
 	}
@@ -1186,8 +1178,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 			continue
 		}
 		switch clean {
-		case companionTikTokCookiesPath:
-			a.clearPCTikTokCookies()
 		case companionFanqieSessionPath:
 			a.clearPCFanqieSession()
 		case "Douyin/cookies.json":
@@ -1249,12 +1239,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 			}
 			managed = append(managed, rel)
 			n++
-		case companionTikTokCookiesPath:
-			if err := a.importPCTikTokCookies(f.Data); err != nil {
-				return n, managed, setTTS, err
-			}
-			managed = append(managed, rel)
-			n++
 		case "Douyin/cookies.json":
 			dest := filepath.Join(profileDir, "cookies.json")
 			if err := writeCompanionFileAtomic(dest, f.Data); err != nil {
@@ -1310,9 +1294,6 @@ func (a *app) applyPCRemoteSettings(ds pcCompanionSettings, clearManagedTTS bool
 	setTTS := false
 
 	if ds.HasSettings {
-		if ds.TikTokRegion != "" {
-			a.applyTikTokRegion(ds.TikTokRegion)
-		}
 		if len(ds.DanmakuBlock) > 0 {
 			a.setDanmakuBlock(ds.DanmakuBlock)
 		}
@@ -1452,41 +1433,6 @@ func (a *app) clearPCFanqieSession() {
 	}
 }
 
-func (a *app) importPCTikTokCookies(raw []byte) error {
-	var cs []dy.Cookie
-	if err := json.Unmarshal(raw, &cs); err != nil {
-		return err
-	}
-	tt := a.tt
-	if tt == nil {
-		var err error
-		tt, err = tiktok.New()
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	if err := tt.SaveCookies(cs); err != nil {
-		return err
-	}
-	if a.isTikTok() && a.tt != nil {
-		a.signedIn = a.tt.HasSession()
-	}
-	return nil
-}
-
-func (a *app) clearPCTikTokCookies() {
-	tt := a.tt
-	if tt == nil {
-		tt, _ = tiktok.New()
-	}
-	if tt != nil {
-		_ = tt.Logout()
-	}
-	if a.isTikTok() && a.tt != nil {
-		a.signedIn = a.tt.HasSession()
-	}
-}
-
 // writePCSyncedTVBoxState writes a companion's TVBox state over dest, keeping
 // this PC's engine paths and the network-drive libraries only it has (#872).
 func writePCSyncedTVBoxState(dest string, raw []byte) error {
@@ -1499,7 +1445,6 @@ func writePCSyncedTVBoxState(dest string, raw []byte) error {
 		if json.Unmarshal(existingRaw, &existing) == nil {
 			incoming.CompanionDir = existing.CompanionDir
 			incoming.CompanionJavaPath = existing.CompanionJavaPath
-			incoming.CustomPlayerPath = existing.CustomPlayerPath
 			incoming.Libraries = tvbox.MergeLibraries(existing.Libraries, incoming.Libraries)
 		}
 	}

@@ -1180,18 +1180,7 @@ func TestPluginDongpianHubSearchResumeSplitCompanionCLIAndEnglishUI(t *testing.T
 		t.Fatalf("Hub resume mismatch: pos=%v provider=%q", env.lastVideo().Position(), p.player.stream.ProviderID)
 	}
 
-	// 4. Split view side-pane playback for dongpian.
-	env.a.splitOpen()
-	if env.a.split.side != dpMode {
-		t.Fatalf("splitOpen from playing MyDongpian: side=%v, want %v", env.a.split.side, dpMode)
-	}
-	sp, playing := env.a.sidePlayback()
-	if !playing || sp.qualities == nil || len(sp.qualities()) < 2 {
-		t.Fatalf("sidePlayback for dongpian: playing=%v hasQualities=%v", playing, sp.qualities != nil)
-	}
-	env.a.splitClose()
-
-	// 5. English UI audit across all 5 tabs + auth dialog + player view.
+	// 4. English UI audit across all 5 tabs + auth dialog + player view.
 	setUILang(langEnglish)
 	env.a.switchMode(dpMode)
 	fixtures := []string{
@@ -1727,13 +1716,12 @@ func TestDongpianLineOptionsMergeByAddressAndNumberSameNames(t *testing.T) {
 	pl.setLines(p, lines)
 	pl.syncActiveLine("")
 
-	options := (&app{}).pluginSideLines(p, pl)()
-	if len(options) != 3 {
-		t.Fatalf("options = %d, want 3 distinct addresses", len(options))
+	if len(pl.lines) != 3 {
+		t.Fatalf("lines = %d, want 3 distinct addresses", len(pl.lines))
 	}
 	for i, want := range []string{"新浪资源1", "新浪资源2", "红牛资源"} {
-		if options[i].label != want || options[i].on != (i == 1) {
-			t.Errorf("option %d = %q, selected %t; want %q, selected %t", i, options[i].label, options[i].on, want, i == 1)
+		if got := pl.lineLabel(pl.lines[i]); got != want || pluginIsLineActive(pl, pl.lines[i]) != (i == 1) {
+			t.Errorf("line %d = %q, selected %t; want %q, selected %t", i, got, pluginIsLineActive(pl, pl.lines[i]), want, i == 1)
 		}
 	}
 	if got := pl.activeLineLabel(); got != "新浪资源2" {

@@ -24,7 +24,6 @@ import (
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/livehub"
 	"douyin/internal/netproxy"
-	"douyin/internal/tiktok"
 )
 
 const (
@@ -415,9 +414,6 @@ func parseCookieHeaderFromBytes(raw []byte) (header string, loggedIn bool) {
 		if s := strings.TrimSpace(env.Cookie); s != "" {
 			return s, true
 		}
-	}
-	if parsed, err := tiktok.ParseImportedCookies(trimmed); err == nil && len(parsed) > 0 {
-		return formatCookiePairs(parsed)
 	}
 	if strings.Contains(trimmed, "=") && !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
 		return trimmed, true
@@ -1811,19 +1807,6 @@ func (a *app) liveSidebar(c *ui.Context, l *liveApp) {
 					a.liveRefreshStatuses()
 				}
 
-				popBtn := ui.ButtonBase(c.Key("live-popout-win")).Row().Height(24).PaddingX(7).Gap(4).Radius(6).
-					AlignItems(ui.Center).FocusRing(false).Background(pal.pillBg).Border(1, pal.pillBorder).
-					Label(tl("弹出副窗")).Tooltip(tl("弹出到副屏独立窗口（主窗口可全屏刷抖音 / B站）"))
-				if popBtn.Hovered() {
-					popBtn.Background(pal.pillHoverBg)
-				}
-				popBtn.Children(func() {
-					ui.Icon(c, iconExternalWindow).Size(11.5, 11.5).TextColor(pal.accent)
-					ui.Text(c, tl("弹出副窗")).FontSize(11).FontWeight(600).TextColor(pal.text).SingleLine()
-				})
-				if popBtn.Clicked() {
-					a.openSplitWindow(modeLive)
-				}
 			})
 		})
 

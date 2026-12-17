@@ -47,15 +47,15 @@ class HongguoRelatedWorksTest {
     fun hongguoSideDrawerOffersEpisodesRelatedAndCommentsTabs() {
         assertEquals(
             listOf(ShortDrawerTab.EPISODES, ShortDrawerTab.RELATED, ShortDrawerTab.COMMENTS),
-            shortDrawerTabs(hgSession(episodeCount = 10), hasCues = false, hasRelated = true),
+            shortDrawerTabs(hgSession(episodeCount = 10), hasRelated = true),
         )
         assertEquals(
             listOf(ShortDrawerTab.RELATED, ShortDrawerTab.COMMENTS),
-            shortDrawerTabs(hgSession(episodeCount = 1), hasCues = false, hasRelated = true),
+            shortDrawerTabs(hgSession(episodeCount = 1), hasRelated = true),
         )
         assertEquals(
             emptyList<ShortDrawerTab>(),
-            shortDrawerTabs(douyinSession(), hasCues = false, hasRelated = false),
+            shortDrawerTabs(douyinSession(), hasRelated = false),
         )
     }
 }

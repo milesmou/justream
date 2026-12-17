@@ -37,14 +37,14 @@ import org.robolectric.shadows.ShadowLooper
 class ShortCoverGrid813Test {
     @Test fun phonesShowThreeColumnsOfVerticalCoversUnlessLargeIsPicked() {
         for (width in listOf(360.dp, 390.dp, 412.dp)) {
-            assertEquals(3, feedGridColumns(Mode.DOUYIN, width, 0.dp, Aspect.VERTICAL, false, false, false, 16.dp))
-            assertEquals(2, feedGridColumns(Mode.DOUYIN, width, 0.dp, Aspect.VERTICAL, false, false, false, 16.dp, shortCoversLarge = true))
-            assertEquals(2, feedGridColumns(Mode.BILI, width, 0.dp, Aspect.LANDSCAPE, false, false, false, 16.dp))
+            assertEquals(3, feedGridColumns(Mode.DOUYIN, width, 0.dp, Aspect.VERTICAL, false, false, 16.dp))
+            assertEquals(2, feedGridColumns(Mode.DOUYIN, width, 0.dp, Aspect.VERTICAL, false, false, 16.dp, shortCoversLarge = true))
+            assertEquals(2, feedGridColumns(Mode.BILI, width, 0.dp, Aspect.LANDSCAPE, false, false, 16.dp))
         }
-        assertEquals(2, feedGridColumns(Mode.DOUYIN, 299.dp, 0.dp, Aspect.VERTICAL, false, false, false, 16.dp))
-        assertEquals(6, feedGridColumns(Mode.DOUYIN, 960.dp, 0.dp, Aspect.VERTICAL, true, false, false, 16.dp))
-        val tablet = feedGridColumns(Mode.DOUYIN, 800.dp, 0.dp, Aspect.VERTICAL, false, false, false, 16.dp)
-        assertEquals(tablet, feedGridColumns(Mode.DOUYIN, 800.dp, 0.dp, Aspect.VERTICAL, false, false, false, 16.dp, shortCoversLarge = true))
+        assertEquals(2, feedGridColumns(Mode.DOUYIN, 299.dp, 0.dp, Aspect.VERTICAL, false, false, 16.dp))
+        assertEquals(6, feedGridColumns(Mode.DOUYIN, 960.dp, 0.dp, Aspect.VERTICAL, true, false, 16.dp))
+        val tablet = feedGridColumns(Mode.DOUYIN, 800.dp, 0.dp, Aspect.VERTICAL, false, false, 16.dp)
+        assertEquals(tablet, feedGridColumns(Mode.DOUYIN, 800.dp, 0.dp, Aspect.VERTICAL, false, false, 16.dp, shortCoversLarge = true))
     }
 }
 

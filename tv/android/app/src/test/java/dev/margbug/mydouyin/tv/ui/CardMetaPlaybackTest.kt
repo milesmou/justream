@@ -1,0 +1,50 @@
+package dev.margbug.mydouyin.tv.ui
+
+import dev.margbug.mydouyin.tv.core.Aspect
+import dev.margbug.mydouyin.tv.core.MediaCard
+import dev.margbug.mydouyin.tv.core.Mode
+import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.core.QualityOption
+import dev.margbug.mydouyin.tv.player.DrawerTab
+import dev.margbug.mydouyin.tv.player.PlaybackController
+import dev.margbug.mydouyin.tv.player.drawerTabs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private val longCards = List(6) { i ->
+    MediaCard(
+        Mode.RENREN, "vid$i", "第 $i 个关于硬件流水线的很长的视频标题，在两列里会被截断",
+        subtitle = "94万次观看 · 2天前", author = "TechLab", aspect = Aspect.LANDSCAPE,
+    )
+}
+
+class CardMetaPlaybackTest {
+    @Test fun cardMetaShowsTheChannelBesideViewsAndTimeOnce() {
+        assertEquals("TechLab · 94万次观看 · 2天前", cardMeta(longCards[0]))
+        val biliNamedInSubtitle = MediaCard(Mode.BILI, "bv", "标题", subtitle = "UP主 · 3万播放", author = "UP主")
+        assertEquals("UP主 · 3万播放", cardMeta(biliNamedInSubtitle))
+        val user = MediaCard(Mode.DOUYIN, "user:1", "某用户", subtitle = "12万粉丝", author = "某用户")
+        assertEquals("12万粉丝", cardMeta(user))
+        assertEquals("TechLab", cardMeta(longCards[0].copy(subtitle = "")))
+        assertEquals("2024 · 美国", cardMeta(MediaCard(Mode.TVBOX, "m", "电影", subtitle = "2024 · 美国")))
+    }
+
+    @Test fun speedsGoUpTo3xAndSurviveNormalizing() {
+        assertEquals(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f), PlaybackController.SPEEDS)
+        assertEquals(2.5f, PlaybackController.normalizeDefaultSpeed(2.5f))
+        assertEquals(3f, PlaybackController.normalizeDefaultSpeed(3f))
+        assertEquals(1f, PlaybackController.normalizeDefaultSpeed(4f))
+    }
+
+    @Test fun audioTrackTabOnlyForDubbedVideos() {
+        val dubbed = PlaySession(
+            sessionId = "s", source = Mode.RENREN, id = "v", streamUrl = "http://127.0.0.1/v.m3u8",
+            audioTracks = listOf(QualityOption("ja.3", "日本語（原声）", true), QualityOption("en.4", "English")),
+        )
+        assertTrue(DrawerTab.AUDIO_TRACK in drawerTabs(dubbed))
+        assertFalse(DrawerTab.AUDIO_TRACK in drawerTabs(dubbed.copy(audioTracks = dubbed.audioTracks.take(1))))
+        assertEquals("音轨", DrawerTab.AUDIO_TRACK.labelFor(Mode.RENREN))
+    }
+}

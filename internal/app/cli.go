@@ -29,7 +29,6 @@ const (
 	cliKindHelp
 	cliKindVersion
 	cliKindMode
-	cliKindSecondary
 	cliKindHubSearch
 	cliKindControl
 	cliKindPluginList
@@ -126,9 +125,7 @@ func CLIUsage() string {
     -s, --search                     仅打开红果搜索结果页，不自动开播
     -e, --ep <N>                     指定播放第 N 集（1 起算）
   mydouyin dy [关键词...]            切到抖音并搜索（支持别名 douyin、/dy）
-  mydouyin tt [关键词...]            切到 TikTok 并搜索（支持别名 tiktok、/tt）
   mydouyin bili [关键词|BV号|链接]    切到 B 站搜索或直开视频/链接（支持别名 bilibili、/bili）
-  mydouyin yt [关键词|链接|视频ID]    切到 YouTube 搜索或直开视频（支持别名 youtube、/yt）
   mydouyin rr [关键词...]            切到人人视频并搜索（支持别名 renren、/rr）
   mydouyin tv [关键词...]            切到 MyTV 并搜索（支持别名 mytv、tvbox、/tv）
   mydouyin fq [关键词...]            切到番茄小说并搜索（支持别名 fanqie、/fq）
@@ -136,7 +133,6 @@ func CLIUsage() string {
   mydouyin xm [关键词...]            切到喜马拉雅并搜索（支持别名 ximalaya、xmly、/xm）
   mydouyin dp [关键词...]            切到懂片帝并搜索（支持别名 dongpian、mydongpian、/dp）
   mydouyin --mode <模式|插件ID> [词]  按模式或插件 ID / 别名打开并搜索
-  mydouyin --new-window [模式] [词]   在独立副屏窗口打开指定模式（别名 --secondary，支持双屏同看）
   mydouyin search <关键词...>        打开引力场跨平台全局搜索（别名 hub）
 
 插件市场与管理:
@@ -162,7 +158,6 @@ func CLIUsage() string {
   mydouyin hg --ep 5 龙王赘婿
   mydouyin hg -s 龙王赘婿
   mydouyin bili BV1xx411c7mD
-  mydouyin --new-window live
   mydouyin search 凡人修仙传
   mydouyin pause
 
@@ -441,8 +436,6 @@ func ParseCLIWithRegistry(args []string, reg *plugin.Registry) (CLICommand, erro
 		return CLICommand{Kind: cliKindVersion}, nil
 	case "plugin", "plugins":
 		return parseCLIPluginArgs(rest)
-	case "--new-window", "--secondary":
-		return parseCLISecondaryArgs(rest, reg)
 	case "-m", "--mode":
 		if len(rest) == 0 || strings.TrimSpace(rest[0]) == "" {
 			return CLICommand{}, errors.New("--mode 需要指定模式或插件名称")
@@ -478,16 +471,6 @@ func ParseCLIWithRegistry(args []string, reg *plugin.Registry) (CLICommand, erro
 		}
 		return parseCLIModeArgs(mode, rest)
 	}
-	for _, prefix := range []string{"--new-window=", "--secondary="} {
-		if rawMode, ok := strings.CutPrefix(lower, prefix); ok {
-			rawOriginal := strings.TrimSpace(sub[len(prefix):])
-			if rawMode = strings.TrimSpace(rawMode); rawMode == "" {
-				return CLICommand{}, fmt.Errorf("%s 需要指定模式或插件名称", strings.TrimSuffix(prefix, "="))
-			}
-			return parseCLISecondaryArgs(append([]string{rawOriginal}, rest...), reg)
-		}
-	}
-
 	if ctrl, ok := parseCLIControl(lower); ok {
 		return parseCLIControlArgs(ctrl, rest)
 	}
@@ -607,12 +590,8 @@ func parseCLIModeWithRegistry(token string, reg *plugin.Registry) (appMode, bool
 		return modeHongguo, true
 	case "dy", "douyin", "mydouyin", "抖音":
 		return modeDouyin, true
-	case "tt", "tiktok":
-		return modeTikTok, true
 	case "bili", "bilibili", "b站":
 		return modeBili, true
-	case "yt", "youtube":
-		return modeYouTube, true
 	case "rr", "renren", "rrtv", "rrsp", "人人":
 		return modeRenren, true
 	case "tv", "mytv", "tvbox":
@@ -706,10 +685,6 @@ func parseCLIModeArgs(mode appMode, rest []string) (CLICommand, error) {
 			if tok == "-h" || tok == "--help" {
 				return CLICommand{Kind: cliKindHelp}, nil
 			}
-			if tok == "--new-window" || tok == "--secondary" {
-				cmd.Kind = cliKindSecondary
-				continue
-			}
 			if mode == modeHongguo {
 				if tok == "-s" || tok == "--search" {
 					cmd.SearchOnly = true
@@ -753,52 +728,6 @@ func parseCLIModeArgs(mode appMode, rest []string) (CLICommand, error) {
 	cmd.Query = strings.TrimSpace(strings.Join(words, " "))
 	if cmd.Episode > 0 && cmd.Query == "" {
 		return CLICommand{}, errors.New("--ep 需要配合剧名关键词使用")
-	}
-	return cmd, nil
-}
-
-func parseCLISecondaryArgs(rest []string, reg *plugin.Registry) (CLICommand, error) {
-	if len(rest) == 0 {
-		return CLICommand{Kind: cliKindSecondary, Mode: modeNone}, nil
-	}
-	first := strings.TrimSpace(rest[0])
-	lower := strings.ToLower(first)
-	switch lower {
-	case "-h", "--help", "help":
-		return CLICommand{Kind: cliKindHelp}, nil
-	case "-m", "--mode":
-		if len(rest) < 2 || strings.TrimSpace(rest[1]) == "" {
-			return CLICommand{}, errors.New("--mode 需要指定模式或插件名称")
-		}
-		if rest[1] == "-h" || rest[1] == "--help" {
-			return CLICommand{Kind: cliKindHelp}, nil
-		}
-		mode, ok := parseCLIModeWithRegistry(strings.ToLower(strings.TrimSpace(rest[1])), reg)
-		if !ok {
-			return CLICommand{}, fmt.Errorf("未知模式或插件: %s", rest[1])
-		}
-		cmd, err := parseCLIModeArgs(mode, rest[2:])
-		if err != nil {
-			return CLICommand{}, err
-		}
-		if cmd.Kind == cliKindMode {
-			cmd.Kind = cliKindSecondary
-		}
-		return cmd, nil
-	}
-	if strings.HasPrefix(first, "-") {
-		return CLICommand{}, fmt.Errorf("未知选项: %s", first)
-	}
-	mode, ok := parseCLIModeWithRegistry(lower, reg)
-	if !ok {
-		return CLICommand{}, fmt.Errorf("未知模式或插件: %s", first)
-	}
-	cmd, err := parseCLIModeArgs(mode, rest[1:])
-	if err != nil {
-		return CLICommand{}, err
-	}
-	if cmd.Kind == cliKindMode {
-		cmd.Kind = cliKindSecondary
 	}
 	return cmd, nil
 }
@@ -869,12 +798,6 @@ func (a *app) executeCLI(cmd CLICommand, fromSecondInstance bool) {
 		}
 		a.cliRunMode(cmd)
 		a.redraw()
-	case cliKindSecondary:
-		if fromSecondInstance && (a.inTray || a.bossHidden) {
-			a.cliBringToFront()
-		}
-		a.cliRunSecondary(cmd)
-		a.redraw()
 	case cliKindHubSearch:
 		if fromSecondInstance {
 			a.cliBringToFront()
@@ -912,22 +835,6 @@ func (a *app) cliBringToFront() {
 	a.win.Invalidate()
 }
 
-func (a *app) cliRunSecondary(cmd CLICommand) {
-	a.hubUI.open = false
-	a.openSplitWindow(cmd.Mode)
-	if cmd.Query == "" || !a.split.on || a.split.side == modeNone {
-		return
-	}
-	if a.split.side == modeFanqie {
-		a.fqSearch(cmd.Query)
-		return
-	}
-	a.split.picker.open = true
-	a.split.picker.mode = a.split.side
-	a.split.picker.query = cmd.Query
-	a.splitPickerSearch()
-}
-
 func (a *app) cliRunMode(cmd CLICommand) {
 	a.hubUI.open = false
 	if a.mode != cmd.Mode {
@@ -940,17 +847,9 @@ func (a *app) cliRunMode(cmd CLICommand) {
 		if cmd.Query != "" {
 			a.search(cmd.Query)
 		}
-	case modeTikTok:
-		if a.mode == modeTikTok && cmd.Query != "" {
-			a.search(cmd.Query)
-		}
 	case modeBili:
 		if cmd.Query != "" {
 			a.biliSearch(cmd.Query)
-		}
-	case modeYouTube:
-		if a.mode == modeYouTube && cmd.Query != "" {
-			a.ytSearch(cmd.Query)
 		}
 	case modeRenren:
 		if cmd.Query != "" {

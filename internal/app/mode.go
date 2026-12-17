@@ -20,22 +20,17 @@ import (
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
 	"douyin/internal/xm"
-	"douyin/internal/yt"
 )
 
 // appMode selects which top-level product surface is active in the window.
 type appMode uint16
 
-// modeTikTok shows TikTok on MyDouyin's short-video surface: the same pages
-// and player, with TikTok's state swapped in (swapVideoState).
 // modePlugin is the base index for dynamic plugins registered in plugin.Registry
 // ("dongpian" is interned at modePlugin, with external plugins assigned modePlugin+1…).
 const (
 	modeDouyin appMode = iota
 	modeHongguo
-	modeTikTok
 	modeBili
-	modeYouTube
 	modeRenren
 	modeTVBox
 	modeFanqie
@@ -65,12 +60,8 @@ func (m appMode) String() string {
 	switch m {
 	case modeHongguo:
 		return "hongguo"
-	case modeTikTok:
-		return "tiktok"
 	case modeBili:
 		return "bilibili"
-	case modeYouTube:
-		return "youtube"
 	case modeRenren:
 		return "renren"
 	case modeTVBox:
@@ -158,10 +149,9 @@ func (a *app) parseMode(s string) appMode {
 	return parseModeWith(s, a.ensurePluginRegistry())
 }
 
-// isShortVideo reports whether the shared Douyin/TikTok short-video surface
-// owns the active window state.
+// isShortVideo reports whether the short-video surface owns the active window state.
 func (a *app) isShortVideo() bool {
-	return a.mode == modeDouyin || a.mode == modeTikTok
+	return a.mode == modeDouyin
 }
 
 func (a *app) windowTitle() string { return a.modeAboutOf(a.mode).short }
@@ -202,12 +192,8 @@ func modeLogo(m appMode) *ui.Bitmap {
 	switch m {
 	case modeHongguo:
 		return hongguoLogo
-	case modeTikTok:
-		return tiktokLogo
 	case modeBili:
 		return biliLogo
-	case modeYouTube:
-		return youtubeLogo
 	case modeRenren:
 		return renrenLogo
 	case modeTVBox:
@@ -294,7 +280,7 @@ func (a *app) ensureHG() *hgApp {
 	}
 	h.res = res
 	a.hg = h
-	// Split view can load Discover before the main window checks cloud data.
+	// A mode can load Discover before the main window checks cloud data.
 	if api := a.hgAccount(); api == nil || !api.LoggedIn() {
 		for _, ch := range hgDiscoverChannels {
 			a.loadHGDiscoverCache(h, ch)
@@ -478,81 +464,6 @@ func (a *app) biliClose() {
 	a.bili = nil
 }
 
-func (a *app) ytDir() string {
-	if a.settingsFile == "" {
-		return ""
-	}
-	return filepath.Dir(a.settingsFile)
-}
-
-func (a *app) ytConfig() yt.Config {
-	return yt.Config{
-		ProfileDir: a.ytDir(),
-		AllowAV1:   ytSupportsAV1Hardware(),
-		PreferH264: !ytSupportsAV1Hardware(),
-		WebCookies: ytWebSignIn,
-	}
-}
-
-// ensureYT lazily creates the MyYouTube state and pure-Go YouTube client on
-// first entry into MyYouTube mode.
-func (a *app) ensureYT() *ytApp {
-	if a.yt != nil {
-		return a.yt
-	}
-	cfg := a.ytConfig()
-	y := newYTApp(cfg)
-	newSvc := a.newYTService
-	if newSvc == nil {
-		newSvc = func(c yt.Config) yt.Service {
-			return yt.New(c)
-		}
-	}
-	y.svc = newSvc(cfg)
-	a.ytWeb.a = a
-	a.ytWeb.seedSigning(y.svc)
-	y.initImages(a)
-	y.loadDownloads()
-	a.yt = y
-	return y
-}
-
-// ytSuspend releases active YouTube media playback when leaving MyYouTube mode,
-// keeping the player page on the stack so returning resumes cleanly.
-func (a *app) ytSuspend() {
-	if a.yt != nil {
-		a.yt.prefetch.close()
-		a.ytCloseLogin()
-		a.ytCloseVerify()
-		a.yt.accountOpen = false
-		a.yt.downloadsOpen, a.yt.downloadOptionsOpen = false, false
-		a.yt.downloadOptions = nil
-		a.ytCheckpoint()
-		if a.yt.player != nil {
-			yp := a.yt.player
-			if yp.pl.vp != nil && !yp.finished {
-				yp.resume = yp.at()
-			}
-			yp.releasePlayer()
-		}
-		a.yt.img.clear()
-	}
-	a.dropPicture(modeYouTube)
-}
-
-// ytClose cleans up YouTube resources on window close.
-func (a *app) ytClose() {
-	a.ytSuspend()
-	if a.yt != nil {
-		for _, job := range a.yt.downloads {
-			if job.cancel != nil {
-				job.cancel()
-			}
-		}
-	}
-	a.yt = nil
-}
-
 func (a *app) rrDir() string {
 	if a.settingsFile == "" {
 		return ""
@@ -678,7 +589,6 @@ func (a *app) tvClose() {
 		if a.tv.compUICancel != nil {
 			a.tv.compUICancel() // the dialog poller, which would outlive this MyTV
 		}
-		a.tv.releaseExtProxy()
 		if a.tv.store != nil {
 			_ = a.tv.store.Flush()
 		}
@@ -786,7 +696,7 @@ func (a *app) ensureXM() *xmApp {
 // modeAutoPlaysOnEnter reports whether entering m immediately starts playing
 // feed video/audio without the user picking a card first.
 func modeAutoPlaysOnEnter(m appMode) bool {
-	return m == modeDouyin || m == modeTikTok
+	return m == modeDouyin
 }
 
 func (a *app) xmSuspend() {
@@ -846,13 +756,8 @@ func (a *app) applyMode(next appMode) {
 	if next == a.mode && (!next.isPlugin() || a.resolvePluginID(next) == a.activePluginID) {
 		return
 	}
-	if next == modeTikTok && a.ensureTikTokClient() == nil {
-		return
-	}
-	a.closeAISubSession()
 	a.sheet, a.notes, a.dms = nil, nil, nil
 	a.cancelSuggestions()
-	a.ttWeb.layout = false
 	a.shareOpen, a.moreOpen, a.qualityOpen, a.speedOpen, a.volumeOpen, a.dmSettingsOpen = false, false, false, false, false, false
 	a.orbit.hotOpen = false
 	a.group.open = false
@@ -865,31 +770,10 @@ func (a *app) applyMode(next appMode) {
 	}
 
 	out := a.mode
-	if a.split.on && next == a.split.side { // 分屏: the side's mode comes here, this one goes beside it
-		a.split.setSide(onOff(sideable(out), out, modeNone))
-		a.muted, a.split.sideMuted = a.split.sideMuted, a.muted // each pane's sound goes with what it plays
-		a.volume, a.split.sideVolume, a.split.sideVolumeSet = a.sideVolume(), a.volume, true
-	}
-	if !a.split.on || out != a.split.side {
-		a.suspendMode(out)
-	} else if out == modeLive {
-		a.liveDetachCellSurfaces()
-	}
-	if a.split.on { // the players changed panes: each surface places its own afresh
-		if a.split.detached {
-			a.mainVideo.hide()
-			a.splitVideo.hide()
-		}
-		a.mainVideo.player, a.splitVideo.player = nil, nil
-	}
+	a.suspendMode(out)
 	a.clearDanmakuCanvases()
 
-	if (a.mode == modeTikTok) != (next == modeTikTok) {
-		a.swapVideoState(next == modeTikTok)
-	}
-	leftYouTube := a.mode == modeYouTube && next != modeYouTube && !(a.split.on && a.split.side == modeYouTube)
 	a.recordGroupMode(out)
-	a.split.prev = a.mode
 	a.mode = next
 	if next.isPlugin() {
 		a.activePluginID = a.resolvePluginID(next)
@@ -897,13 +781,9 @@ func (a *app) applyMode(next appMode) {
 		a.activePluginID = ""
 	}
 	a.recordGroupMode(next)
-	if leftYouTube {
-		a.ytWeb.touch() // shorten idle timeout after leaving YouTube
-	}
 	if a.win != nil {
 		a.win.SetTitle(tl(a.windowTitle()))
 	}
-	a.syncSplitWindowTitle()
 	a.enterMode(next)
 	if a.isShortVideo() && len(a.pages) > 0 {
 		a.paused = a.cur().paused
@@ -919,10 +799,6 @@ func (a *app) applyMode(next appMode) {
 		a.xmSyncBgLoop()
 	}
 	a.applyRate() // a.pages may now be the other short mode's, at its own speed (#217)
-	if a.split.on {
-		a.setVolume(a.volume, a.muted) // each player to the mute of the pane it is in now
-		a.redrawerMode(next)
-	}
 	a.saveSettings()
 	a.scheduleHeapTrim()
 	a.syncNowPlaying() // the media keys go to what the new mode plays (#786)
@@ -934,12 +810,6 @@ func (a *app) applyMode(next appMode) {
 func (a *app) releaseIdleWebViews() {
 	if a.web.warmIdle() && (a.sheet == nil || !a.signedIn) {
 		a.web.destroy()
-	}
-	if a.ttWeb.warmIdle() {
-		a.ttWeb.destroy()
-	}
-	if a.ytWeb.warmIdle() {
-		a.ytWeb.destroy()
 	}
 	a.destroyGuestLiveSignerIfIdle()
 }
@@ -967,7 +837,7 @@ func (a *app) scheduleHeapTrim() {
 const modeCount = int(modePlugin) + 1
 
 func (m appMode) available() bool {
-	return m.isPlugin() || (int(m) < int(modePlugin) && m != modeYouTube && m != modeTikTok)
+	return m.isPlugin() || int(m) < int(modePlugin)
 }
 
 var availableModes = []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeDouyin, modeFanqie, modeLive, modeXimalaya}
@@ -1026,9 +896,9 @@ type modeGroupDef struct {
 }
 
 var modeGroupDefs = [modeGroupCount]modeGroupDef{
-	modeGroupShort:   {modeGroupShort, "短视频", "短视频", []appMode{modeDouyin, modeTikTok}},
+	modeGroupShort:   {modeGroupShort, "短视频", "短视频", []appMode{modeDouyin}},
 	modeGroupHongguo: {modeGroupHongguo, "红果短剧", "红果", []appMode{modeHongguo}},
-	modeGroupVideo:   {modeGroupVideo, "视频社区", "长视频", []appMode{modeBili, modeYouTube}},
+	modeGroupVideo:   {modeGroupVideo, "视频社区", "长视频", []appMode{modeBili}},
 	modeGroupVOD:     {modeGroupVOD, "影视剧集", "影视", []appMode{modeRenren, modeTVBox}},
 	modeGroupLive:    {modeGroupLive, "聚合直播", "聚合直播", []appMode{modeLive}},
 	modeGroupRead:    {modeGroupRead, "阅读听书", "读听", []appMode{modeFanqie, modeXimalaya}},
@@ -1395,17 +1265,13 @@ func parseModeLayoutWithRegistry(order, hidden []string, reg *plugin.Registry) m
 }
 
 // cycleMode switches to the mode after this one in the lists (#194), past
-// the one 分屏 plays beside it and any that cannot open now, as TikTok
-// without its client; from a mode they leave out, to their first.
+// any that cannot open now; from a mode they leave out, to their first.
 func (a *app) cycleMode() {
 	a.ensurePluginRegistry()
 	ms := a.modes.shown()
 	i := slices.Index(ms, a.mode)
 	for n := 1; n <= len(ms); n++ {
 		next := ms[(i+n)%len(ms)]
-		if a.split.on && next == a.split.side {
-			continue
-		}
 		if a.switchMode(next); a.mode == next {
 			return
 		}
@@ -1416,7 +1282,7 @@ func (a *app) cycleMode() {
 // keeping where each got to for when it comes back.
 func (a *app) suspendMode(m appMode) {
 	switch m {
-	case modeDouyin, modeTikTok:
+	case modeDouyin:
 		if len(a.pages) > 0 {
 			a.cur().paused = a.paused
 		}
@@ -1437,17 +1303,11 @@ func (a *app) suspendMode(m appMode) {
 		a.mainVideo.hide()
 		a.mainVideo.player = nil
 	case modeHongguo:
-		if m == a.mode { // 小窗 shows the main pane's episode, not the side's
-			a.setPip(false)
-		}
+		a.setPip(false)
 		a.hgSuspend()
 	case modeBili:
-		if m == a.mode { // as 红果's: 小窗 shows the main pane's video (#297)
-			a.setPip(false)
-		}
+		a.setPip(false)
 		a.biliSuspend()
-	case modeYouTube:
-		a.ytSuspend()
 	case modeRenren:
 		a.rrSuspend()
 	case modeTVBox:
@@ -1475,10 +1335,6 @@ func (a *app) enterMode(m appMode) {
 	case modeBili:
 		a.ensureBili()
 		a.biliEnsureActiveLoaded()
-	case modeYouTube:
-		a.ensureYT()
-		a.ytEnsureActiveLoaded()
-		a.ytPrewarm()
 	case modeRenren:
 		a.ensureRR()
 		a.rrEnsureActiveLoaded()
@@ -1494,10 +1350,6 @@ func (a *app) enterMode(m appMode) {
 	case modeXimalaya:
 		a.ensureXM()
 		a.xmEnsureActiveLoaded()
-	case modeTikTok:
-		if a.win != nil && (!a.signedIn || a.me.ID == "") {
-			a.startTikTokLogin()
-		}
 	default:
 		if m.isPlugin() {
 			id := a.resolvePluginID(m)
@@ -1530,11 +1382,7 @@ func (a *app) windowButtonsInset(c *ui.Context, pad float32) (left, right float3
 		return pad, pad
 	}
 	bar := c.TitleBar()
-	rightInset := bar.Right
-	if a.splitHorizontal() {
-		rightInset = 0
-	}
-	return bar.Left + pad, rightInset + pad
+	return bar.Left + pad, bar.Right + pad
 }
 
 func (a *app) brandMenuLeft() float32 {
@@ -1552,9 +1400,6 @@ func (a *app) brandSwitcher(c *ui.Context) {
 		a.brandHoverAt = time.Time{}
 		cluster.Children(func() {
 			a.brandActions(c, true)
-			if a.split.on && a.split.detached {
-				a.brandSplitWindowBadge(c)
-			}
 		})
 		return
 	}
@@ -1617,25 +1462,6 @@ func (a *app) brandSwitcher(c *ui.Context) {
 			}
 		}
 
-		if a.mode == modeLive && !(a.split.on && a.split.detached && a.split.side == modeLive) {
-			pb := ui.ButtonBase(c.Key("brand-live-popout")).Row().Height(30).Padding(0, 9).Gap(5).Radius(8).
-				AlignItems(ui.Center).FocusRing(false).Label(tl("弹出副窗")).
-				Tooltip(tl("弹出到副屏独立窗口（主窗口可全屏刷抖音 / B站）")).Border(1, pal.hairline)
-			pb.Background(onOff(pb.Hovered(), pal.press, pal.hover))
-			pb.Children(func() {
-				ui.Icon(c, iconExternalWindow).Size(13, 13).TextColor(pal.accent)
-				ui.Text(c, tl("弹出副窗")).FontSize(12).FontWeight(600).
-					TextColor(onOff(pb.Hovered(), pal.strong, pal.text)).SingleLine()
-			})
-			if pb.Clicked() {
-				a.openSplitWindow(modeLive)
-			}
-		}
-
-		if a.split.on && a.split.detached {
-			a.brandSplitWindowBadge(c)
-		}
-
 		if showSibs {
 			for _, sib := range sibs {
 				sb := ui.ButtonBase(c.Key("brand-sib:"+sib.String())).Row().Height(30).Padding(0, 8).Gap(5).Radius(8).
@@ -1658,60 +1484,6 @@ func (a *app) brandSwitcher(c *ui.Context) {
 	})
 }
 
-func (a *app) brandSplitWindowBadge(c *ui.Context) {
-	side := a.split.side
-	badge := ui.ButtonBase(c.Key("brand-split-win")).Row().Height(30).Padding(0, 8, 0, 6).Gap(5).Radius(8).
-		AlignItems(ui.Center).FocusRing(false).Label(tl("副屏窗口")).
-		Tooltip(tl("副屏独立窗口运行中 · 点击管理（聚焦 / 收回分屏 / 关闭副窗）")).
-		Border(1, pal.accent.Alpha(0.45))
-	badge.Background(pal.accent.Alpha(onOff(badge.Hovered() || a.split.badgeMenu, float32(0.2), 0.12)))
-	badge.Children(func() {
-		if side != modeNone {
-			ui.Image(c, a.modeLogo(side)).Size(15, 15)
-		} else {
-			ui.Icon(c, iconExternalWindow).Size(13, 13).TextColor(pal.accent)
-		}
-		ui.Text(c, tl("副窗")).FontSize(12).FontWeight(700).TextColor(pal.accent).SingleLine()
-	})
-	if badge.Clicked() {
-		a.focusSplitWindow()
-		a.split.badgeMenu = !a.split.badgeMenu
-	}
-	ui.PopoverBase(c.Key("brand-split-win-menu"), badge, &a.split.badgeMenu, func(panel ui.Element) {
-		panel.AttachTo(badge, ui.AnchorBottomLeft, ui.AnchorTopLeft).Margin(6, 0, 0, 0).Padding(5).Gap(2).Width(176).Radius(11).
-			Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 12, 28, -6, pal.cardShadow).
-			Role(ui.RoleMenu).FocusGroup(ui.Vertical).Label(tl("副屏窗口"))
-		item := func(key string, icon *ui.SVG, text string) bool {
-			b := ui.ButtonBase(c.Key(key)).Role(ui.RoleMenuItem).Row().Height(32).PaddingX(9).Gap(8).Radius(7).
-				AlignItems(ui.Center).FocusRing(false).Label(tl(text))
-			if b.Hovered() || b.FocusVisible() {
-				b.Background(pal.popoverHover)
-			}
-			b.Children(func() {
-				ui.Icon(c, icon).Size(14, 14).TextColor(pal.text)
-				ui.Text(c, tl(text)).FontSize(12.5).FontWeight(600).TextColor(pal.text).SingleLine()
-			})
-			return b.Clicked()
-		}
-		if item("badge-split-focus", iconExternalWindow, "聚焦副屏窗口") {
-			a.split.badgeMenu = false
-			a.focusSplitWindow()
-		}
-		if side != modeNone && item("badge-split-swap", iconSwap, "与主屏互换") {
-			a.split.badgeMenu = false
-			a.splitSwap()
-		}
-		if item("badge-split-dock", iconPipBack, "收回分屏") {
-			a.split.badgeMenu = false
-			a.dockSplitWindow()
-		}
-		if item("badge-split-close", iconClose, "关闭副窗") {
-			a.split.badgeMenu = false
-			a.splitClose()
-		}
-	})
-}
-
 type modeAboutInfo struct {
 	short, sub string
 }
@@ -1720,9 +1492,7 @@ type modeAboutInfo struct {
 var builtinModeAbout = [int(modePlugin)]modeAboutInfo{
 	modeDouyin:   {"抖音", "刷抖音 · 直播 · 精选"},
 	modeHongguo:  {"红果", "免费短剧 · 漫剧 · 榜单"},
-	modeTikTok:   {"TikTok", "For You · 字幕翻译 · 直播"},
 	modeBili:     {"B站", "B站首页 · 热门 · 弹幕"},
-	modeYouTube:  {"YouTube", "YouTube · 双语字幕 · 订阅"},
 	modeRenren:   {"人人", "人人视频 · 美剧韩剧 · 弹幕"},
 	modeTVBox:    {"TV", "TVBox 订阅 · T4 / CMS · 直播"},
 	modeFanqie:   {"番茄", "番茄小说 · 书架 · 阅读"},
@@ -1847,49 +1617,6 @@ func (a *app) brandActions(c *ui.Context, compact bool) {
 		}
 		return false
 	}
-	_, playing := a.playback(a.mode)
-	splitKey, pinKey, closeKey := a.splitKeyName(), "", ""
-	if sideable(a.mode) && playing {
-		pinKey = splitKey
-	} else {
-		closeKey = splitKey
-	}
-	if !a.split.on {
-		sub := "副栏接着播上次的长视频，主栏照常用"
-		if playing {
-			sub = "这里在播的挪到副栏，主栏回到上一个模式"
-		}
-		if action("split-open", iconLayers, "分屏", sub, splitKey) {
-			a.splitOpen()
-		}
-		winSub := "在独立副窗看直播、长视频或小说，主屏保持 100% 宽度"
-		if sideable(a.mode) {
-			winSub = "把当前频道弹出到副屏独立窗口，主屏切换看其他内容"
-		}
-		if action("split-window-open", iconExternalWindow, "副屏独立窗口", winSub, "") {
-			a.openSplitWindow(onOff(sideable(a.mode), a.mode, modeNone))
-		}
-	} else if !a.split.detached {
-		if action("split-close", iconClose, "退出分屏", "副栏停止播放，只留主栏", closeKey) {
-			a.splitClose()
-		}
-		if action("split-window-detach", iconExternalWindow, "弹出独立窗口", "把副栏弹出到独立副窗，主屏恢复 100% 宽度", "") {
-			a.detachSplitWindow()
-		}
-		if sideable(a.mode) && action("split-pin", iconPin, "固定到分屏", "把这里在播的挪到副栏", pinKey) {
-			a.splitPin()
-		}
-	} else {
-		if action("split-close", iconClose, "关闭副窗", "关闭副屏独立窗口并停止副屏播放", closeKey) {
-			a.splitClose()
-		}
-		if sideable(a.mode) && action("split-window-send", iconExternalWindow, "发送到副屏窗口", "把当前频道移入副屏独立窗口，主屏回到上一频道", pinKey) {
-			a.openSplitWindow(a.mode)
-		}
-		if action("split-window-dock", iconPipBack, "收回分屏", "把副屏独立窗口收回主窗口并排显示", "") {
-			a.dockSplitWindow()
-		}
-	}
 	if action("quit", iconLogout, "退出聚合视频", "关闭窗口并退出程序", "") {
 		if compact {
 			a.quitConfirmOpen = true
@@ -1946,24 +1673,18 @@ func (a *app) brandMenuModeGrid(c *ui.Context, modes []appMode) {
 
 func (a *app) brandMenuModeCard(c *ui.Context, m appMode) {
 	active := a.mode == m
-	onSide := a.split.on && m == a.split.side
 	about := a.modeAboutOf(m)
 	shortName := about.short
 	subtitle := about.sub
-	if onSide {
-		subtitle = onOff(a.split.detached, "在副屏窗口播放 · 点这里换到主屏", "在副栏播放 · 点这里换到主栏")
-	}
 
 	card := ui.ButtonBase(c.Key("mode:"+m.String())).Column().Grow(1).Shrink(1).MinWidth(0).Height(74).
 		Padding(8, 4).Gap(6).Radius(10).Center().FocusRing(false).
-		Label(tl("切换到 " + a.modeTitle(m))).Tooltip(tl(subtitle)).Drag(modeDrag{mode: m})
+		Label(tl("切换到 " + a.modeTitle(m))).Tooltip(tl(subtitle))
 	switch {
 	case card.Hovered():
-		card.Background(pal.hover).Border(1, onOff(active || onSide, pal.accent, pal.hairline))
+		card.Background(pal.hover).Border(1, onOff(active, pal.accent, pal.hairline))
 	case active:
 		card.Background(pal.press).Border(1, pal.accent)
-	case onSide:
-		card.Background(pal.pillBg).Border(1, pal.accent)
 	default:
 		card.Background(pal.pillBg).Border(1, pal.hairline)
 	}
@@ -1972,10 +1693,6 @@ func (a *app) brandMenuModeCard(c *ui.Context, m appMode) {
 			ui.Box(c).Absolute().Top(6).Right(6).Size(12, 12).Center().Children(func() {
 				ui.Icon(c, iconCheck).Size(12, 12).TextColor(pal.accent)
 			})
-		} else if onSide {
-			ui.Box(c).Absolute().Top(5).Right(5).Padding(1, 4).Radius(4).Background(pal.press).Children(func() {
-				ui.Text(c, tl("副")).FontSize(9.5).FontWeight(700).TextColor(pal.accent).SingleLine()
-			})
 		}
 		ui.Image(c, a.modeLogo(m)).Size(30, 30)
 		ui.Text(c, tl(shortName)).FontSize(12.5).FontWeight(onOff(active, 700, 500)).
@@ -1983,9 +1700,6 @@ func (a *app) brandMenuModeCard(c *ui.Context, m appMode) {
 	})
 	if card.Clicked() {
 		a.switchMode(m)
-	}
-	if card.Dragging() { // the menu and its backdrop go, for the drop targets under them
-		a.brandMenuOpen = false
 	}
 }
 

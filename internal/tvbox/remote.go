@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,10 +129,6 @@ func (c *Client) PlayRemote(ctx context.Context, lib RemoteLibrary, filePath str
 	if siblings, err := c.listRemote(ctx, lib, path.Dir(filePath)); err == nil {
 		res.Subs = pickSubtitles(path.Base(filePath), siblings, urlFor)
 	}
-	res.NeedExternalHint = firstNonEmpty(
-		SuggestExternalPlayerHint(res.URL, "", runtime.GOOS),
-		SuggestExternalPlayerHint(filePath, "", runtime.GOOS),
-	)
 	return res, nil
 }
 

@@ -32,8 +32,6 @@ func TestHubShot(t *testing.T) {
 		{Source: hub.Hongguo, ID: "h1", Title: "总裁的替嫁新娘", Cover: "poster:#9b5de5", Episode: 12, Duration: 6 * time.Minute, Progress: 2 * time.Minute, WatchedAt: ago(10 * time.Minute)},
 		{Source: hub.Bili, ID: "BV1xx", Title: "【4K】这可能是今年最好的动画短片，看完久久不能平静", Author: "动画研究所", Cover: "wide:#3d5a80", Duration: 12 * time.Minute, Progress: 3 * time.Minute, WatchedAt: ago(40 * time.Minute)},
 		{Source: hub.Bili, ID: "ss4321", Ref: 99, Title: "葬送的芙莉莲", Episode: 5, Cover: "wide:#2a9d8f", Duration: 24 * time.Minute, Progress: 24 * time.Minute, WatchedAt: ago(70 * time.Minute)},
-		{Source: hub.YouTube, ID: "yt1", Title: "How CPUs work, explained simply", Author: "Tech Explained", Cover: "wide:#264653", Duration: 18 * time.Minute, Progress: 7 * time.Minute, WatchedAt: ago(26 * time.Hour)},
-		{Source: hub.TikTok, ID: "t1", Title: "POV: your cat judges you", Author: "catmemes", Cover: "tall:#f4a261", Duration: 22 * time.Second, Progress: 5 * time.Second, WatchedAt: ago(27 * time.Hour)},
 		{Source: hub.Hongguo, ID: "h2", Title: "漫剧 · 我在末世开超市", Cover: "poster:#e76f51", Episode: 3, WatchedAt: ago(5 * 24 * time.Hour)},
 	}
 	for _, it := range seed {
@@ -53,10 +51,9 @@ func TestHubShot(t *testing.T) {
 	// What 观看历史 on the server adds, with no time: after the timed ones.
 	a.hubUI.items = hub.Merge(a.hubUI.items, []hub.Item{
 		{Source: hub.Douyin, ID: "srv1", Title: "账号里更早看过的一条抖音", Author: "旅行日记", Cover: "tall:#457b9d", Duration: 61 * time.Second},
-		{Source: hub.YouTube, ID: "srv2", Title: "Lo-fi beats to study to", Author: "Lofi Girl", Cover: "wide:#6d597a", Live: true},
 	})
 	a.hubUI.itemsRev++
-	for _, h := range []*images{a.hubImages(hub.Hongguo), a.hubImages(hub.Bili), a.hubImages(hub.YouTube)} {
+	for _, h := range []*images{a.hubImages(hub.Hongguo), a.hubImages(hub.Bili)} {
 		*h = *newImages(fakeCover, func(fn func()) { pics <- fn })
 	}
 	settle(tt, pics)
@@ -82,7 +79,7 @@ func TestHubShot(t *testing.T) {
 	a.hubUI.filter, a.hubUI.clearAsk = "", false
 
 	// The cross-source search, as it shows while B站 still answers and
-	// YouTube has failed.
+	// 喜马拉雅 has failed.
 	a.hubUI.mode, a.hubUI.query = hubPanelSearch, "猫"
 	a.hubUI.pending = map[hub.Source]bool{hub.Bili: true}
 	a.hubUI.sections = []hub.Section{
@@ -93,9 +90,9 @@ func TestHubShot(t *testing.T) {
 		{Source: hub.Hongguo, Items: []hub.Item{
 			{Source: hub.Hongguo, ID: "s3", Title: "小猫娘", Author: "张三 李四", Cover: "poster:#06d6a0"},
 		}},
-		{Source: hub.TikTok},
+		{Source: hub.Renren},
 		{Source: hub.Bili},
-		{Source: hub.YouTube, Err: "请求超时"},
+		{Source: hub.Ximalaya, Err: "请求超时"},
 	}
 	settle(tt, pics)
 	shoot(t, tt, filepath.Join(dir, "hub-search.png"))

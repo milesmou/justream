@@ -295,7 +295,7 @@ func TestLiveTakesFastRatesOnceReady(t *testing.T) {
 		wantRate(t, l, 3, "ready with pixel output")
 	})
 
-	// YouTube attaches the layer before the item is ready.
+	// The layer can be attached before the item is ready.
 	t.Run("layered item waits until ready", func(t *testing.T) {
 		release := make(chan struct{})
 		unlock := sync.OnceFunc(func() { close(release) })

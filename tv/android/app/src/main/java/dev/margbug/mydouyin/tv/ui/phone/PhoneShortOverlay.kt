@@ -242,7 +242,7 @@ internal fun PhoneShortRail(
         }
         RailButton(PhoneIcons.Share, if (a.shareCount > 0) compactCount(a.shareCount) else "分享", "分享和更多", m, onClick = onShare)
         if (onListen != null && !drama) {
-            val label = if (session.source == Mode.TIKTOK) "听音频" else "听抖音"
+            val label = "听抖音"
             Box(
                 Modifier.size(m.listen).clip(CircleShape).background(Color(0x66000000)).border(1.dp, Color(0x47FFFFFF), CircleShape)
                     .semantics { contentDescription = label }

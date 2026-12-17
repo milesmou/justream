@@ -20,7 +20,7 @@ func TestJuStreamPolicy(t *testing.T) {
 		tv + "res/values/strings.xml":     {`name="app_name">聚合视频</string>`},
 		"tv/android/app/build.gradle.kts": {`applicationId = "com.tv.justream"`, `"arm64-v8a"`},
 		kt + "core/Models.kt":             {"val defaultMode: Mode = Mode.HONGGUO"},
-		kt + "ui/AppRoot.kt":              {"it != Mode.YOUTUBE && it != Mode.TIKTOK && it != Mode.DONGPIAN"},
+		kt + "ui/AppRoot.kt":              {"it !in modePickerOrder && it != Mode.DONGPIAN"},
 		kt + "player/PlayerScreens.kt":    {"val docked = state.phase == ShortPhase.ACTION_DOCK", "if (docked && !cleanScreen)"},
 	}
 	for path, wants := range checks {
@@ -34,7 +34,7 @@ func TestJuStreamPolicy(t *testing.T) {
 			}
 		}
 	}
-	// Pin the complete TV menu, including the two intentionally excluded platforms.
+	// Pin the complete TV menu, including dongpian staying out of the picker.
 	root, err := os.ReadFile(kt + "ui/AppRoot.kt")
 	if err != nil {
 		t.Fatal(err)

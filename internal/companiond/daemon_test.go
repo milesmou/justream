@@ -368,7 +368,6 @@ func TestSettingsPersistenceAndTTSKeyLifecycle(t *testing.T) {
 	// Save full settings + TTS API key.
 	resp, raw := doAdminReq(t, nil, http.MethodPut, srv.AdminURL()+"/admin/api/settings", authHdr, map[string]any{
 		"serverName":   "LivingRoomNAS",
-		"tiktokRegion": "jp",
 		"danmakuBlock": []string{"剧透", " 广告 ", "剧透", ""},
 		"tts": map[string]any{
 			"provider": "openai",
@@ -388,7 +387,7 @@ func TestSettingsPersistenceAndTTSKeyLifecycle(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("decode settings: %v", err)
 	}
-	if got.ServerName != "LivingRoomNAS" || got.TikTokRegion != "JP" {
+	if got.ServerName != "LivingRoomNAS" {
 		t.Fatalf("unexpected settings view: %+v", got)
 	}
 	if !slices.Equal(got.DanmakuBlock, []string{"剧透", "广告"}) {
@@ -682,7 +681,7 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 		"Content-Type":  "application/json",
 	}
 
-	// Verify GET /admin/api/accounts lists all 10 built-in platforms + builtin CapCookieAuth dongpian initially logged out.
+	// Verify GET /admin/api/accounts lists all 8 built-in platforms + builtin CapCookieAuth dongpian initially logged out.
 	resp, raw := doAdminReq(t, nil, http.MethodGet, srv.AdminURL()+"/admin/api/accounts", authHdr, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET accounts status=%d body=%s", resp.StatusCode, raw)
@@ -690,7 +689,7 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 	var listResp struct {
 		Accounts []AccountView `json:"accounts"`
 	}
-	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 11 {
+	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 9 {
 		t.Fatalf("accounts count = %d, err=%v", len(listResp.Accounts), err)
 	}
 
@@ -773,19 +772,9 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 			relFile:  "Douyin/cookies.json",
 		},
 		{
-			platform: "tiktok",
-			payload:  "curl 'https://www.tiktok.com/' -H 'cookie: sessionid=tt_sess_67890; uid_tt=tt_user_88'",
-			relFile:  "TikTok/cookies.json",
-		},
-		{
 			platform: "fanqie",
 			payload:  "sessionid=fq_sess_abc123; uid_tt=fq_uid_777; passport_csrf_token=fq_csrf_1",
 			relFile:  "Douyin/fanqie/fanqie-session.json",
-		},
-		{
-			platform: "youtube",
-			payload:  `{"oauth":{"accessToken":"ya29.test","refreshToken":"1//0gtest_refresh","clientId":"cid","clientSecret":"csec"},"account":{"name":"YT Channel"}}`,
-			relFile:  "Douyin/youtube-session.json",
 		},
 		{
 			platform: "hongguo",
@@ -843,7 +832,6 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 
 	// 1. Populate settings, TVBox subscription, accounts, and watch history via Admin API.
 	resp, _ := doAdminReq(t, nil, http.MethodPut, srv.AdminURL()+"/admin/api/settings", authHdr, map[string]any{
-		"tiktokRegion": "KR",
 		"danmakuBlock": []string{"测试屏蔽"},
 	})
 	if resp.StatusCode != http.StatusOK {
@@ -860,7 +848,6 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 	for platform, ck := range map[string]string{
 		"ximalaya": "1&_token=998877&secret_xm",
 		"douyin":   "sessionid=dy_e2e_sess; uid_tt=101",
-		"tiktok":   "sessionid=tt_e2e_sess; uid_tt=202",
 		"fanqie":   "sessionid=fq_e2e_sess; uid_tt=303",
 	} {
 		resp, raw := doAdminReq(t, nil, http.MethodPost, srv.AdminURL()+"/admin/api/accounts/"+platform+"/cookie", authHdr, map[string]string{"cookie": ck})
@@ -918,7 +905,7 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 			t.Errorf("ping capabilities %v missing %q", ping.Capabilities, wantCap)
 		}
 	}
-	for _, unwanted := range []string{companion.CapYTSign, companion.CapWebEval} {
+	for _, unwanted := range []string{companion.CapWebEval} {
 		if slices.Contains(ping.Capabilities, unwanted) {
 			t.Errorf("headless capabilities %v must not advertise browser capability %q", ping.Capabilities, unwanted)
 		}
@@ -938,7 +925,6 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 		"Douyin/tvbox/tvbox-state.json",
 		"Douyin/ximalaya-session.json",
 		"Douyin/cookies.json",
-		"TikTok/cookies.json",
 		"Douyin/fanqie/fanqie-session.json",
 	} {
 		if len(exported[wantPath]) == 0 {

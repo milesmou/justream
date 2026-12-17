@@ -16,7 +16,6 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -883,7 +882,6 @@ func (c *Client) Play(ctx context.Context, site Site, flag, epURL string) (*Play
 			res.Headers = mergeHeaders(res.Headers, hdrs)
 		}
 	}
-	res.NeedExternalHint = SuggestExternalPlayerHint(res.URL, res.Format, runtime.GOOS)
 	return res, nil
 }
 

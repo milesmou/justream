@@ -16,9 +16,9 @@ import (
 // A Source Reader opened on a URL resolves it as Media Foundation's network
 // source does, through the browser's proxy settings, and a system proxy
 // that does not reach this computer fails the loopback proxy's every URL
-// (0xc00d0035, #258): the AI subtitles of a TikTok video then reported the
-// sound as one Windows cannot decode (#314), and the sound split from the
-// picture (#223) went back to the stream's own. mygo's Media Engine opens
+// (0xc00d0035, #258): the sound could be reported as one Windows cannot
+// decode (#314), and the sound split from the picture (#223) went back to
+// the stream's own. mygo's Media Engine opens
 // loopback URLs with no proxy since eeb28452; the Source Reader opens them
 // alike, through a source resolver whose proxy locator uses none.
 

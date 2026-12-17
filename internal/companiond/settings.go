@@ -10,7 +10,6 @@ import (
 )
 
 const (
-	defaultTikTokRegion = "US"
 	defaultTTSProvider  = "openai"
 	clearSecretSentinel = "__clear__"
 )
@@ -28,7 +27,6 @@ type TTSSettingsView struct {
 // SettingsView is the JSON payload returned by GET and PUT /admin/api/settings.
 type SettingsView struct {
 	ServerName   string          `json:"serverName"`
-	TikTokRegion string          `json:"tiktokRegion"`
 	DanmakuBlock []string        `json:"danmakuBlock"`
 	TTS          TTSSettingsView `json:"tts"`
 }
@@ -45,7 +43,6 @@ type TTSSettingsPatch struct {
 // SettingsPatch is the JSON request body accepted by PUT /admin/api/settings.
 type SettingsPatch struct {
 	ServerName   *string           `json:"serverName"`
-	TikTokRegion *string           `json:"tiktokRegion"`
 	DanmakuBlock *[]string         `json:"danmakuBlock"`
 	TTS          *TTSSettingsPatch `json:"tts"`
 }
@@ -67,7 +64,6 @@ type persistedFQTTSMirror struct {
 
 type settingsState struct {
 	ServerName   string
-	TikTokRegion string
 	DanmakuBlock []string
 	TTS          persistedTTS
 }
@@ -86,7 +82,6 @@ func openSettingsStore(path, defaultServerName string) (*settingsStore, error) {
 		defaultName: strings.TrimSpace(defaultServerName),
 		cur: settingsState{
 			ServerName:   strings.TrimSpace(defaultServerName),
-			TikTokRegion: defaultTikTokRegion,
 			DanmakuBlock: []string{},
 			TTS:          persistedTTS{Provider: defaultTTSProvider},
 		},
@@ -108,7 +103,6 @@ func openSettingsStore(path, defaultServerName string) (*settingsStore, error) {
 	}
 	var disk struct {
 		ServerName   string                `json:"serverName"`
-		TikTokRegion string                `json:"tiktokRegion"`
 		DanmakuBlock []string              `json:"danmakuBlock"`
 		TTS          *persistedTTS         `json:"tts"`
 		FQTTS        *persistedFQTTSMirror `json:"fqTTS"`
@@ -117,9 +111,6 @@ func openSettingsStore(path, defaultServerName string) (*settingsStore, error) {
 
 	if v := strings.TrimSpace(disk.ServerName); v != "" {
 		st.cur.ServerName = v
-	}
-	if v := strings.ToUpper(strings.TrimSpace(disk.TikTokRegion)); v != "" {
-		st.cur.TikTokRegion = v
 	}
 	st.cur.DanmakuBlock = cleanStringList(disk.DanmakuBlock)
 	if disk.TTS != nil {
@@ -196,7 +187,6 @@ func stateToView(s settingsState) SettingsView {
 	}
 	return SettingsView{
 		ServerName:   s.ServerName,
-		TikTokRegion: s.TikTokRegion,
 		DanmakuBlock: blocks,
 		TTS: TTSSettingsView{
 			Provider:  prov,
@@ -221,13 +211,6 @@ func (st *settingsStore) Apply(patch SettingsPatch) (SettingsView, error) {
 			name = st.defaultName
 		}
 		next.ServerName = name
-	}
-	if patch.TikTokRegion != nil {
-		reg := strings.ToUpper(strings.TrimSpace(*patch.TikTokRegion))
-		if reg == "" {
-			reg = defaultTikTokRegion
-		}
-		next.TikTokRegion = reg
 	}
 	if patch.DanmakuBlock != nil {
 		next.DanmakuBlock = cleanStringList(*patch.DanmakuBlock)
@@ -281,7 +264,6 @@ func (st *settingsStore) writeLocked(s settingsState) error {
 		blocks = []string{}
 	}
 	doc["serverName"] = s.ServerName
-	doc["tiktokRegion"] = s.TikTokRegion
 	doc["danmakuBlock"] = blocks
 	doc["tts"] = s.TTS
 	if s.TTS.APIURL != "" || s.TTS.Model != "" || s.TTS.Voice != "" {
@@ -309,7 +291,6 @@ var machineLocalSettingsKeys = []string{
 	"companion",
 	"mode",
 	"downloadDir",
-	"extPlayerPath",
 	"fqSidecarUrl",
 	"fqSidecarAllowRemote",
 	"fqSidecarChapterPath",
@@ -332,7 +313,6 @@ func (st *settingsStore) ExportBackupSettings() (json.RawMessage, error) {
 		blocks = []string{}
 	}
 	doc["serverName"] = st.cur.ServerName
-	doc["tiktokRegion"] = st.cur.TikTokRegion
 	doc["danmakuBlock"] = blocks
 	// Strip TTS API key in portable settings backups to match desktop keepLocal.
 	safeTTS := st.cur.TTS
@@ -373,7 +353,6 @@ func (st *settingsStore) MergeBackupSettings(raw json.RawMessage) error {
 
 	var incoming struct {
 		ServerName   string                `json:"serverName"`
-		TikTokRegion string                `json:"tiktokRegion"`
 		DanmakuBlock []string              `json:"danmakuBlock"`
 		TTS          *persistedTTS         `json:"tts"`
 		FQTTS        *persistedFQTTSMirror `json:"fqTTS"`
@@ -387,9 +366,6 @@ func (st *settingsStore) MergeBackupSettings(raw json.RawMessage) error {
 	next.DanmakuBlock = cleanStringList(append(append([]string{}, st.cur.DanmakuBlock...), incoming.DanmakuBlock...))
 	if v := strings.TrimSpace(incoming.ServerName); v != "" {
 		next.ServerName = v
-	}
-	if v := strings.ToUpper(strings.TrimSpace(incoming.TikTokRegion)); v != "" {
-		next.TikTokRegion = v
 	}
 	if incoming.TTS != nil {
 		if p := strings.ToLower(strings.TrimSpace(incoming.TTS.Provider)); p != "" {

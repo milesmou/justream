@@ -26,8 +26,7 @@ func (a *app) biliCloseChapters() {
 }
 
 func (a *app) biliCloseChaptersOnEscape() bool {
-	if a.mode != modeBili || a.hubUI.open || a.ttWeb.layout || a.brandMenuOpen ||
-		(a.split.on && !a.split.detached && (a.split.menu != sideMenuNone || a.split.zoomed)) ||
+	if a.mode != modeBili || a.hubUI.open || a.brandMenuOpen ||
 		a.picViewer.open || a.upd.dialogOpen || a.settingsOpen || a.bili == nil {
 		return false
 	}

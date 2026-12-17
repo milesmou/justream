@@ -45,7 +45,7 @@ class PhoneAuthSheetsTest {
                 "/api/v1/modes/bili/channels" -> PhoneTestCore.json("""{"channels":[{"id":"home","title":"推荐","kind":"grid"}]}""")
                 "/api/v1/auth/bili/import" -> PhoneTestCore.json("""{"signedIn":true,"account":"小明"}""")
                 "/api/v1/auth/douyin/qr/start" -> PhoneTestCore.json("""{"sessionId":"s1","qrUrl":"https://www.douyin.com/qr/abc","expiresInSec":60}""")
-                "/api/v1/auth/youtube/qr/start" ->
+                "/api/v1/auth/renren/qr/start" ->
                     PhoneTestCore.json("""{"sessionId":"s2","userCode":"ABCD-EFGH","verificationUrl":"https://www.google.com/device","expiresInSec":60}""")
                 else -> null
             }
@@ -74,10 +74,10 @@ class PhoneAuthSheetsTest {
             listOf(LoginMethod.QR, LoginMethod.WEB, LoginMethod.COOKIE, LoginMethod.COMPANION),
             loginMethodsFor(Mode.DOUYIN, ModeInfo(Mode.DOUYIN), AuthModeStatus(canQr = true, canImport = true)),
         )
-        // TikTok has no QR login: web and cookie paste only.
+        // Fanqie has no QR login: web and cookie paste only.
         assertEquals(
             listOf(LoginMethod.WEB, LoginMethod.COOKIE, LoginMethod.COMPANION),
-            loginMethodsFor(Mode.TIKTOK, ModeInfo(Mode.TIKTOK), AuthModeStatus(canImport = true)),
+            loginMethodsFor(Mode.FANQIE, ModeInfo(Mode.FANQIE), AuthModeStatus(canImport = true)),
         )
     }
 
@@ -117,7 +117,7 @@ class PhoneAuthSheetsTest {
     @Test
     fun deviceCodeLoginShowsTheCodeWithCopyAndBrowserButtons() {
         val vm = touchRoot()
-        compose.runOnIdle { vm.startLogin(Mode.YOUTUBE) }
+        compose.runOnIdle { vm.startLogin(Mode.RENREN) }
         core.await { vm.login?.start is Load.Ready }
         compose.onNodeWithText("ABCD-EFGH").assertIsDisplayed()
         compose.onNodeWithText("复制设备码").assertIsDisplayed()

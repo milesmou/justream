@@ -9,12 +9,12 @@ import (
 )
 
 func TestFocusSearchShortcut(t *testing.T) {
-	for _, mode := range []appMode{modeDouyin, modeTikTok, modeHongguo, modeBili, modeYouTube, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")} {
+	for _, mode := range []appMode{modeDouyin, modeHongguo, modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya, pluginMode("dongpian")} {
 		t.Run(mode.String(), func(t *testing.T) {
 			var a *app
 			var tt *ui.Tester
 			switch mode {
-			case modeDouyin, modeTikTok:
+			case modeDouyin:
 				p := stub("推荐", 1)
 				ready(t, p.list[0])
 				a = withRoots(&app{mode: mode, pages: []*page{p}})
@@ -23,8 +23,6 @@ func TestFocusSearchShortcut(t *testing.T) {
 				a, tt = newHGTestApp(t, &stubHGService{})
 			case modeBili:
 				a, tt, _ = newBiliTestApp(t, &stubBiliService{})
-			case modeYouTube:
-				a, tt, _ = ytPlayerHarness(t, filepath.Join(t.TempDir(), "settings.json"), nil, nil)
 			case modeRenren:
 				a, tt, _ = newRRTestApp(t, &stubRRService{}, nil)
 			case modeTVBox:

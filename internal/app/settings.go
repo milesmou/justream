@@ -17,14 +17,12 @@ import (
 	"sync"
 	"time"
 
-	"douyin/internal/aisub"
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/fq"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
 	"douyin/internal/plugin"
-	"douyin/internal/yt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -90,17 +88,11 @@ type settings struct {
 	HGSourceReader        bool          `json:"hgSourceReader,omitempty"`        // Media Engine here rejected 红果's HEVC (#52)
 	HGDenseGrid           bool          `json:"hgDenseGrid,omitempty"`           // 红果's series grids show smaller cards, more to a screen (#199)
 	HGTrackWaterfall      bool          `json:"hgTrackWaterfall,omitempty"`      // 红果追剧/最近观看/预约瀑布流视图 (#509)
-	ExtPlayer             string        `json:"extPlayer,omitempty"`             // 外部播放器's ID, "" for the first found (#185)
-	ExtPlayerPath         string        `json:"extPlayerPath,omitempty"`         // the player program picked by hand
-	ExtPlayerArgs         string        `json:"extPlayerArgs,omitempty"`         // the options it starts with: 超分, 插帧
-	ExtEnhance            extEnhance    `json:"extEnhance,omitempty"`            // composable mpv 超分 / 画面增强 / 60·90·120 补帧 (#546)
 	DownloadDir           string        `json:"downloadDir,omitempty"`           // 下载位置, "" for the system's Downloads (#366)
 	DownloadCover         bool          `json:"downloadCover,omitempty"`         // 下载时保存封面 (#473)
 	DownloadDanmakuSub    bool          `json:"downloadDanmakuSub,omitempty"`    // 下载时保存字幕与弹幕 (#473)
 	DownloadDanmakuFormat string        `json:"downloadDanmakuFormat,omitempty"` // 弹幕保存格式: "", "both", "ass", or "xml" (#473)
-	TikTokRegion          string        `json:"tiktokRegion,omitempty"`          // e.g. "US", "JP", "GB"
-	Subtitles             *bool         `json:"subtitles,omitempty"`             // nil or true shows WebVTT subtitles on TikTok
-	SubTranslate          *bool         `json:"subTranslate,omitempty"`          // nil or true translates non-Chinese subtitles to Chinese
+	Subtitles             *bool         `json:"subtitles,omitempty"`             // nil or true shows subtitles for local videos
 	SubtitleSize          float32       `json:"subtitleSize,omitempty"`          // 字幕大小, a scale of subSizes; 0 for 标准
 	SeeThrough            float64       `json:"seeThrough,omitempty"`            // the pinned window's and 小窗's 透明度, 0 to maxSeeThrough
 	PipShape              string        `json:"pipShape,omitempty"`              // 小窗方向: "" follows the picture, "portrait" or "landscape" (#371)
@@ -126,10 +118,6 @@ type settings struct {
 	CompanionMode         string        `json:"companionMode,omitempty"`         // "off", "server", or "client" (#416)
 	UIScale               float32       `json:"uiScale,omitempty"`               // 界面大小, one of uiScales; 0 for 100%
 	UIFont                string        `json:"uiFont,omitempty"`                // 界面字体, "" for default, preset value, or custom family list (#498)
-	YTQuality             int           `json:"ytQuality,omitempty"`             // MyYouTube's 固定画质, a height of ytQualities; 0 for 自动 (#128)
-	YTTheater             bool          `json:"ytTheater,omitempty"`             // MyYouTube opens videos in 剧场 (#130)
-	AISub                 *aisub.Config `json:"aiSub,omitempty"`                 // AI 实时字幕接口与本地模型配置
-	AISubAuto             bool          `json:"aiSubAuto,omitempty"`             // 无自带字幕时自动启用 AI 字幕
 	Lang                  string        `json:"lang,omitempty"`                  // 界面语言: "" for Chinese, "en" for English (#228)
 
 	IsolatedSearch map[hub.Source]bool `json:"isolatedSearch,omitempty"`
@@ -213,16 +201,6 @@ func (s settings) equal(other settings) bool {
 		}
 		return va == vb
 	}
-	eqAISub := func(a, b *aisub.Config) bool {
-		var va, vb aisub.Config
-		if a != nil {
-			va = a.Normalized()
-		}
-		if b != nil {
-			vb = b.Normalized()
-		}
-		return va == vb
-	}
 	return s.AutoNext == other.AutoNext &&
 		s.ReverseNext == other.ReverseNext &&
 		s.FollowLatest == other.FollowLatest &&
@@ -284,15 +262,11 @@ func (s settings) equal(other settings) bool {
 		s.HGSourceReader == other.HGSourceReader &&
 		s.HGDenseGrid == other.HGDenseGrid &&
 		s.HGTrackWaterfall == other.HGTrackWaterfall &&
-		s.ExtPlayer == other.ExtPlayer && s.ExtPlayerPath == other.ExtPlayerPath && s.ExtPlayerArgs == other.ExtPlayerArgs &&
-		normalizeExtEnhance(s.ExtEnhance) == normalizeExtEnhance(other.ExtEnhance) &&
 		s.DownloadDir == other.DownloadDir &&
 		s.DownloadCover == other.DownloadCover &&
 		s.DownloadDanmakuSub == other.DownloadDanmakuSub &&
 		normalizeDanmakuFormat(s.DownloadDanmakuFormat) == normalizeDanmakuFormat(other.DownloadDanmakuFormat) &&
-		s.TikTokRegion == other.TikTokRegion &&
 		eqBoolPtr(s.Subtitles, other.Subtitles, true) &&
-		eqBoolPtr(s.SubTranslate, other.SubTranslate, true) &&
 		s.SubtitleSize == other.SubtitleSize &&
 		s.SeeThrough == other.SeeThrough &&
 		s.PipShape == other.PipShape &&
@@ -320,10 +294,6 @@ func (s settings) equal(other settings) bool {
 		normalizeCompanionMode(s.CompanionMode, s.Companion) == normalizeCompanionMode(other.CompanionMode, other.Companion) &&
 		s.UIScale == other.UIScale &&
 		strings.TrimSpace(s.UIFont) == strings.TrimSpace(other.UIFont) &&
-		s.YTQuality == other.YTQuality &&
-		s.YTTheater == other.YTTheater &&
-		eqAISub(s.AISub, other.AISub) &&
-		s.AISubAuto == other.AISubAuto &&
 		s.Lang == other.Lang &&
 		s.BiliGridDensity == other.BiliGridDensity &&
 		s.BiliDynamicGridDensity == other.BiliDynamicGridDensity &&
@@ -408,6 +378,15 @@ var knownSettingsJSONKeys = sync.OnceValue(func() map[string]struct{} {
 	return keys
 })
 
+var retiredSettingsJSONKeys = map[string]struct{}{
+	"aiSub":        {},
+	"aiSubAuto":    {},
+	"tiktokRegion": {},
+	"subTranslate": {},
+	"ytQuality":    {},
+	"ytTheater":    {},
+}
+
 func extractUnknownSettingsFields(raw []byte) map[string]json.RawMessage {
 	if len(raw) == 0 {
 		return nil
@@ -419,6 +398,9 @@ func extractUnknownSettingsFields(raw []byte) map[string]json.RawMessage {
 	known := knownSettingsJSONKeys()
 	var unknown map[string]json.RawMessage
 	for k, v := range all {
+		if _, retired := retiredSettingsJSONKeys[k]; retired {
+			continue
+		}
 		if _, ok := known[k]; ok {
 			continue
 		}
@@ -674,8 +656,6 @@ func (a *app) loadSettings(file string) {
 	if a.hg != nil {
 		a.hg.trackWaterfall = s.HGTrackWaterfall
 	}
-	a.ext.id, a.ext.path, a.ext.args = s.ExtPlayer, s.ExtPlayerPath, s.ExtPlayerArgs
-	a.ext.enhance = normalizeExtEnhance(s.ExtEnhance)
 	setDownloadDir(s.DownloadDir)
 	a.dl.saveCover = s.DownloadCover
 	a.dl.saveDanmakuSub = s.DownloadDanmakuSub
@@ -751,7 +731,6 @@ func (a *app) loadSettings(file string) {
 	a.dmPrefs = s.DMNotifications
 	a.dmPrefs.normalize()
 	a.subtitlesOff = s.Subtitles != nil && !*s.Subtitles
-	a.subTranslateOff = s.SubTranslate != nil && !*s.SubTranslate
 	a.subSize = s.SubtitleSize
 	a.seeThrough = min(maxSeeThrough, max(0, s.SeeThrough))
 	if slices.ContainsFunc(pipShapes, func(p struct{ value, label string }) bool { return p.value == s.PipShape }) {
@@ -780,17 +759,6 @@ func (a *app) loadSettings(file string) {
 		a.uiScale = s.UIScale
 	}
 	a.setUIFont(s.UIFont)
-	if slices.Contains(ytQualities, s.YTQuality) {
-		a.ytQuality = s.YTQuality
-	}
-	a.ytTheater = s.YTTheater
-	if s.AISub != nil {
-		a.aiSub.cfg = s.AISub.Normalized()
-	} else {
-		a.aiSub.cfg = aisub.Config{}
-	}
-	a.aiSub.configChanged()
-	a.setAISubAuto(s.AISubAuto)
 	a.biliGridDensity = normalizeBiliGridDensity(s.BiliGridDensity)
 	a.biliDynamicGridDensity = normalizeBiliDynamicGridDensity(s.BiliDynamicGridDensity)
 	a.biliWatchLayout = normalizeBiliWatchLayout(s.BiliWatchLayout)
@@ -828,7 +796,6 @@ func (a *app) loadSettings(file string) {
 	a.fqSidecarAllowRemote = s.FQSidecarAllowRemote
 	a.fqSidecarChapterPath = strings.TrimSpace(s.FQSidecarChapterPath)
 	a.applyFQTTSSettings(s.FQTTS)
-	a.applyTikTokRegion(s.TikTokRegion)
 	a.backup.dav = loadWebDAV(webdavFile(file))
 	a.backup.saved = a.backup.dav
 	a.settingsSave.setUnknown(unknown)
@@ -843,11 +810,7 @@ func (a *app) loadSettings(file string) {
 // current is the settings as they are now.
 func (a *app) current() settings {
 	dm := a.danmakuStyle()
-	region := a.ttRegion
-	if region == "" || region == "US" {
-		region = ""
-	}
-	var subs, subTr, dmMerge, nextSeason, fqRecHist *bool
+	var subs, dmMerge, nextSeason, fqRecHist *bool
 	if a.dmMergeOff {
 		f := false
 		dmMerge = &f
@@ -859,10 +822,6 @@ func (a *app) current() settings {
 	if a.subtitlesOff {
 		f := false
 		subs = &f
-	}
-	if a.subTranslateOff {
-		f := false
-		subTr = &f
 	}
 	if a.fqRecordHistoryOff {
 		f := false
@@ -885,10 +844,6 @@ func (a *app) current() settings {
 	if a.fqParaBubblesOffValue() {
 		f := false
 		fqParaBubbles = &f
-	}
-	var aiSubCfg *aisub.Config
-	if norm := a.aiSub.cfg.Normalized(); !norm.IsZero() {
-		aiSubCfg = &norm
 	}
 	dynamicDensity := normalizeBiliDynamicGridDensity(a.biliDynamicGridDensity)
 	boostRate := a.boostRateValue()
@@ -960,17 +915,11 @@ func (a *app) current() settings {
 		HGSourceReader:        a.hgSourceReader,
 		HGDenseGrid:           a.hgDenseGrid,
 		HGTrackWaterfall:      a.hgTrackWaterfallValue(),
-		ExtPlayer:             a.ext.id,
-		ExtPlayerPath:         a.ext.path,
-		ExtPlayerArgs:         a.ext.args,
-		ExtEnhance:            normalizeExtEnhance(a.ext.enhance),
 		DownloadDir:           customDownloadDir(),
 		DownloadCover:         a.dl.saveCover,
 		DownloadDanmakuSub:    a.dl.saveDanmakuSub,
 		DownloadDanmakuFormat: a.dl.danmakuFormat,
-		TikTokRegion:          region,
 		Subtitles:             subs,
-		SubTranslate:          subTr,
 		SubtitleSize:          a.subSize,
 		SeeThrough:            a.seeThrough,
 		PipShape:              a.pipShape,
@@ -998,10 +947,6 @@ func (a *app) current() settings {
 		CompanionMode:         onOff(compMode == companionModeOff, "", compMode),
 		UIScale:               onOff(a.uiScale == 1, 0, a.uiScale),
 		UIFont:                strings.TrimSpace(a.uiFont),
-		YTQuality:             a.ytQuality,
-		YTTheater:             a.ytTheater,
-		AISub:                 aiSubCfg,
-		AISubAuto:             a.aiSub.autoEnable,
 		Lang:                  uiLang(),
 		KeyBindings:           a.keyOverrides,
 		HiddenDMs:             a.hiddenDMs,
@@ -1310,7 +1255,7 @@ var settingsKeyScopes = []struct {
 	{"all", "全部"},
 	{"window", "全局与切模式"},
 	{"player", "通用播放"},
-	{"short", "抖音 · TikTok"},
+	{"short", "抖音"},
 	{"hongguo", "红果短剧"},
 	{"bili", "哔哩哔哩"},
 	{"fanqie", "番茄阅读"},
@@ -1322,7 +1267,7 @@ func keyGroupScope(title string) string {
 		return "window"
 	case "播放":
 		return "player"
-	case "抖音 / TikTok", "本地视频":
+	case "抖音", "本地视频":
 		return "short"
 	case "红果短剧":
 		return "hongguo"
@@ -1366,12 +1311,6 @@ func (a *app) openSettings(p settingsPage) {
 func (a *app) openModeSettings(m appMode) {
 	a.settingsModeGroup = a.modeGroupOf(m)
 	a.openSettings(settingsModes)
-}
-
-// openAISubSettings opens 播放与弹幕 with the AI 实时字幕接口 panel expanded.
-func (a *app) openAISubSettings() {
-	a.settingsAISubOpen = true
-	a.openSettings(settingsWatch)
 }
 
 // openTVEngineSettings opens 各模式专属 → 影视剧集 with MyTV's TMDB & Android engine panel expanded.
@@ -2120,36 +2059,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 			a.dyDockSettings(c, s)
 		}
 
-	case modeTikTok:
-		a.settingsModeCard(s, modeTikTok, "TikTok（MyTikTok）", isCurrent, collapsible, func() {
-			a.tiktokAccountRow(c, s.row)
-			regionChoice := a.ttRegion
-			if regionChoice == "" {
-				regionChoice = "US"
-			}
-			regionChoices := []string{"US", "JP", "GB", "SG", "KR", "TW"}
-			s.row("TikTok 区域", "告诉 TikTok 你偏好的地区和语言", func() {
-				if trSelect(c.Key("ttRegion"), &regionChoice, regionChoices).Width(92).Label(tl("TikTok 区域选择")).Changed() {
-					a.applyTikTokRegion(regionChoice)
-					if a.isTikTok() && a.ttFeed != nil {
-						a.refresh(a.ttFeed)
-					}
-				}
-			})
-			subOn := !a.subtitlesOff
-			s.row("显示外语字幕", "TikTok 与 YouTube 自动加载多语言字幕", func() {
-				if ui.Switch(c.Key("tt-subtitles"), &subOn).Label(tl("显示字幕开关")).Changed() {
-					a.subtitlesOff = !subOn
-				}
-			})
-			trOn := !a.subTranslateOff
-			s.row("外语字幕自动译为中文", "外语字幕自动翻译为中文显示", func() {
-				if ui.Switch(c.Key("tt-subTranslate"), &trOn).Label(tl("字幕自动译为中文开关")).Changed() {
-					a.subTranslateOff = !trOn
-				}
-			})
-		})
-
 	case modeHongguo:
 		a.settingsModeCard(s, modeHongguo, "红果短剧 · 播放与浏览", isCurrent, false, func() {
 			a.hgAccountSettingsRow(c, s.row)
@@ -2276,39 +2185,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 		if s.searching() || !(collapsible && a.isModeCollapsed(modeBili)) {
 			a.biliLayout().settings(c, s, "bili-dock", "B 站侧栏", "恢复 B 站侧栏的默认顺序并显示所有入口", nil, a.leaveHiddenBiliPage)
 		}
-
-	case modeYouTube:
-		a.settingsModeCard(s, modeYouTube, "YouTube（MyYouTube）", isCurrent, collapsible, func() {
-			a.ytAccountRow(c, s.row)
-			s.row("YouTube 默认画质", "视频没有所选画质时，自动选用最接近的较低画质", func() {
-				labels := make([]string, len(ytQualities))
-				label := ""
-				for i, h := range ytQualities {
-					labels[i] = yt.QualityLabel(h, 0)
-					if h == a.ytQuality {
-						label = labels[i]
-					}
-				}
-				if trSelect(c.Key("ytQuality"), &label, labels).Width(116).Label(tl("YouTube 固定画质")).Changed() {
-					a.ytSetQuality(ytQualities[slices.Index(labels, label)])
-				}
-			})
-			s.row("YouTube 默认剧场模式", "打开视频自动铺满窗口并收起侧栏", func() {
-				ui.Switch(c.Key("ytTheater"), &a.ytTheater).Label(tl("默认剧场模式开关"))
-			})
-			subOn := !a.subtitlesOff
-			s.row("显示外语字幕", "TikTok 与 YouTube 自动加载多语言字幕", func() {
-				if ui.Switch(c.Key("yt-subtitles"), &subOn).Label(tl("YouTube 显示字幕开关")).Changed() {
-					a.subtitlesOff = !subOn
-				}
-			})
-			trOn := !a.subTranslateOff
-			s.row("外语字幕自动译为中文", "外语字幕自动翻译为中文显示", func() {
-				if ui.Switch(c.Key("yt-subTranslate"), &trOn).Label(tl("YouTube 字幕译中开关")).Changed() {
-					a.subTranslateOff = !trOn
-				}
-			})
-		})
 
 	case modeRenren:
 		a.settingsModeCard(s, modeRenren, "人人视频（MyRenren）", isCurrent, collapsible, func() {
@@ -2464,10 +2340,6 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 				}
 			})
 		})
-		a.extPlayerRow(c, s.row)
-		s.disclosure("ext-adv", "外部播放器高级选项（4K 超分 / 插帧）", "MyTV 默认外部打开、mpv 超分 / 画面增强 / 60·90·120 补帧与启动参数", "", false, &a.settingsExtAdvOpen, func() {
-			a.extPlayerAdvRows(c, s.row, s.seg)
-		})
 	})
 
 	s.group("画面与交互", func() {
@@ -2493,7 +2365,7 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 		})
 	})
 
-	s.group("弹幕与 AI 字幕", func() {
+	s.group("弹幕", func() {
 		merge := !a.dmMergeOff
 		s.row("合并重复弹幕", "刷屏内容折叠为单条，如「来了×12」", func() {
 			if ui.Switch(c.Key("dmMerge"), &merge).Label(tl("合并重复弹幕开关")).Changed() {
@@ -2533,11 +2405,6 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 				}
 			})
 		}
-		aiReady := a.aiSub.cfg.Ready()
-		aiPill := onOff(aiReady, "已配置", "未配置")
-		s.disclosure("aisub", "AI 实时字幕接口", "语音识别与翻译可使用 API 或本地模型", aiPill, aiReady, &a.settingsAISubOpen, func() {
-			a.aiSubRows(c, s.row)
-		})
 	})
 
 	s.group("片源与广告过滤", func() {
@@ -2558,7 +2425,7 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 		s.row("下载时保存字幕与弹幕", "同时保存可用的 .srt 字幕与 .ass / .xml 弹幕到视频同目录，获取失败不影响视频下载", func() {
 			ui.Switch(c.Key("downloadDanmakuSub"), &a.dl.saveDanmakuSub).Label(tl("下载时保存字幕与弹幕开关"))
 		})
-		s.row("弹幕保存格式", "ASS 可被 PotPlayer / MPV / VLC / Jellyfin / Emby 自动加载，XML 供内置离线播放与归档工具使用", func() {
+		s.row("弹幕保存格式", "ASS 可被 MPV / VLC / Jellyfin / Emby 自动加载，XML 供内置离线播放与归档工具使用", func() {
 			cur := "ASS + XML"
 			switch normalizeDanmakuFormat(a.dl.danmakuFormat) {
 			case danmakuFormatASS:
@@ -2986,29 +2853,7 @@ func (a *app) dmNotificationRows(s *settingsUI) {
 }
 
 func (a *app) douyinAccountState() (signedIn bool, name string) {
-	if !a.isTikTok() {
-		return a.signedIn, a.me.Name
-	}
-	if a.dySnap != nil {
-		return a.dySnap.signedIn, a.dySnap.me.Name
-	}
-	if a.c != nil && a.c.SignedIn() {
-		return true, ""
-	}
-	return false, ""
-}
-
-func (a *app) tiktokAccountState() (signedIn bool, name string) {
-	if a.isTikTok() {
-		return a.signedIn, a.me.Name
-	}
-	if a.ttSnap != nil {
-		return a.ttSnap.signedIn, a.ttSnap.me.Name
-	}
-	if a.tt != nil && a.tt.HasSession() {
-		return true, ""
-	}
-	return false, ""
+	return a.signedIn, a.me.Name
 }
 
 func (a *app) douyinAccountRow(c *ui.Context, row func(string, string, func())) {
@@ -3021,21 +2866,6 @@ func (a *app) douyinAccountRow(c *ui.Context, row func(string, string, func())) 
 		}
 	}
 	row("抖音账号", who, func() {
-		if a.isTikTok() {
-			if !signedIn {
-				if ui.Button(c.Key("dy-switch-login"), tl("切换到抖音登录")).Clicked() {
-					a.settingsOpen = false
-					a.switchMode(modeDouyin)
-					if a.c != nil {
-						a.openLogin()
-					}
-				}
-			} else if ui.Button(c.Key("dy-switch-manage"), tl("切换到抖音管理")).Clicked() {
-				a.switchMode(modeDouyin)
-				a.openModeSettings(modeDouyin)
-			}
-			return
-		}
 		if a.c == nil {
 			return
 		}
@@ -3047,51 +2877,6 @@ func (a *app) douyinAccountRow(c *ui.Context, row func(string, string, func())) 
 		} else if ui.Button(c.Key("logout"), tl("退出登录")).Clicked() {
 			a.settingsOpen = false
 			a.logout()
-		}
-	})
-}
-
-func (a *app) tiktokAccountRow(c *ui.Context, row func(string, string, func())) {
-	signedIn, name := a.tiktokAccountState()
-	who := "没登录"
-	if signedIn {
-		who = name
-		if who == "" {
-			who = "已登录"
-		}
-	}
-	row("TikTok 账号", who, func() {
-		if !a.isTikTok() {
-			if !signedIn {
-				if ui.Button(c.Key("tt-login"), tl("登录 TikTok")).Clicked() {
-					a.settingsOpen = false
-					a.switchMode(modeTikTok)
-					a.openTikTokLogin()
-				}
-			} else if ui.Button(c.Key("tt-manage"), tl("切换到 TikTok 管理")).Clicked() {
-				a.switchMode(modeTikTok)
-				a.openModeSettings(modeTikTok)
-			}
-			return
-		}
-		if !signedIn {
-			if ui.Button(c.Key("tt-login"), tl("登录 TikTok")).Clicked() {
-				a.settingsOpen = false
-				a.openTikTokLogin()
-			}
-		} else if ui.Button(c.Key("tt-logout"), tl("退出登录")).Clicked() {
-			a.settingsOpen = false
-			if a.tt != nil {
-				_ = a.tt.Logout()
-				clearTikTokWebCookies()
-				a.signedIn = false
-				a.me = dy.User{}
-				a.mine = nil
-				a.mineTab = ""
-				a.ttFollows, a.ttFollowMsg = nil, ""
-				a.ttWeb.destroy()
-				a.toast = "已退出 TikTok"
-			}
 		}
 	})
 }
@@ -3113,27 +2898,6 @@ func (a *app) biliAccountRow(c *ui.Context, row func(string, string, func())) {
 		} else if ui.Button(c.Key("bili-settings-logout"), tl("退出登录")).Clicked() {
 			a.settingsOpen = false
 			a.biliLogout()
-		}
-	})
-}
-
-func (a *app) ytAccountRow(c *ui.Context, row func(string, string, func())) {
-	ytWho := "没登录"
-	ytSignedIn := false
-	if a.yt != nil && a.yt.signedIn {
-		ytSignedIn = true
-		ytWho = ytFirstNonEmpty(a.yt.account.Name, a.yt.account.Handle, "已登录")
-	}
-	row("YouTube 账号", ytWho, func() {
-		if !ytSignedIn {
-			if ui.Button(c.Key("yt-settings-login"), tl("登录 YouTube")).Clicked() {
-				a.settingsOpen = false
-				a.ensureYT()
-				a.ytOpenLogin()
-			}
-		} else if ui.Button(c.Key("yt-settings-logout"), tl("退出登录")).Clicked() {
-			a.settingsOpen = false
-			a.ytLogout()
 		}
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var (
@@ -20,7 +21,7 @@ var (
 
 // ParseSubtitle parses SRT, WebVTT or ASS/SSA text into cues sorted by start.
 // The format is detected from content, with nameOrURL's extension as a hint.
-// A ZIP archive (as online subtitle sites serve) is unpacked first.
+// A ZIP archive is unpacked first.
 func ParseSubtitle(data []byte, nameOrURL string) []SubtitleCue {
 	if inner, name, ok := unzipSubtitle(data); ok {
 		data, nameOrURL = decodeCharset(inner, "text/plain"), name
@@ -74,6 +75,46 @@ func unzipSubtitle(data []byte) ([]byte, string, bool) {
 		return nil, "", false
 	}
 	return out, pick.Name, true
+}
+
+// subLangRank ranks a subtitle by language from its code and name (or file
+// name): 0 简体, 1 中文, 2 繁體, 3 English, 4 anything else.
+func subLangRank(lang, name string) int {
+	text := strings.ToLower(lang + " " + name)
+	tok := map[string]bool{}
+	for _, f := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		tok[f] = true
+	}
+	hasTok := func(ws ...string) bool {
+		for _, w := range ws {
+			if tok[w] {
+				return true
+			}
+		}
+		return false
+	}
+	han := func(ws ...string) bool {
+		for _, w := range ws {
+			if strings.Contains(text, w) {
+				return true
+			}
+		}
+		return false
+	}
+	// Short codes (bg = chinese-bg-code, sc, tc) only count next to a
+	// Chinese marker: alone, bg is Bulgarian.
+	zh := hasTok("zh", "chi", "zho", "chinese") || han("中")
+	switch {
+	case han("简", "簡") || hasTok("chs", "gbk", "hans", "simplified") || (zh && hasTok("cn", "sg", "sc", "gb", "bg")):
+		return 0
+	case han("繁") || hasTok("cht", "big5", "hant", "traditional", "zt") || strings.Contains(text, "big-5") || (zh && hasTok("tw", "hk", "tc")):
+		return 2
+	case zh:
+		return 1
+	case hasTok("en", "eng", "english") || han("英"):
+		return 3
+	}
+	return 4
 }
 
 // ActiveSubtitle joins the text of every cue showing at the given time.

@@ -1411,7 +1411,7 @@ func (a *app) fqDetailReviewsOverlay(c *ui.Context, f *fqApp, d *fqDetailState) 
 	if d == nil || !d.reviewsOpen {
 		return
 	}
-	winW, _ := a.fqRoom(c)
+	winW, _ := a.roomSize(c)
 	rp := fqReaderPaletteFor("follow", pal)
 	drawerW := min(float32(440), max(float32(300), winW-40))
 

@@ -33,9 +33,7 @@ import (
 	"douyin/internal/live/huya"
 	"douyin/internal/plugin"
 	"douyin/internal/rr"
-	"douyin/internal/tiktok"
 	"douyin/internal/xm"
-	"douyin/internal/yt"
 )
 
 const (
@@ -95,9 +93,7 @@ var allPlatforms = []platformSpec{
 	{id: "huya", label: "虎牙直播", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/huya-cookies.json"},
 	{id: "douyu", label: "斗鱼直播", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/douyu-cookies.json"},
 	{id: "douyin", label: "抖音", supportsQR: false, supportsCookie: true, relSessionPath: "Douyin/cookies.json"},
-	{id: "tiktok", label: "TikTok", supportsQR: false, supportsCookie: true, relSessionPath: "TikTok/cookies.json"},
 	{id: "fanqie", label: "番茄小说", supportsQR: false, supportsCookie: true, relSessionPath: "Douyin/fanqie/fanqie-session.json"},
-	{id: "youtube", label: "YouTube", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/youtube-session.json"},
 	{id: "hongguo", label: "红果短剧", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/hongguo-session.json"},
 	{id: "renren", label: "人人视频", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/renren-session.json"},
 }
@@ -122,7 +118,6 @@ type activeQR struct {
 	xmID       string
 	huyaLogin  *huya.QRLogin
 	douyuLogin *douyuQRSession
-	ytDevCode  string
 	hgAttempt  string
 	rrMark     string
 }
@@ -134,7 +129,6 @@ type accountEndpoints struct {
 	xmBaseURLs      map[string]string
 	huyaUDBURL      string
 	douyuPassport   string
-	ytBaseURL       string
 	rrAPIBase       string
 }
 
@@ -147,7 +141,6 @@ type accountManager struct {
 	mu     sync.Mutex
 	bili   *bili.Client
 	xm     *xm.Client
-	yt     *yt.Client
 	hgCli  *hg.Client
 	hgAcct *hg.AccountService
 	rr     *rr.Client
@@ -245,18 +238,6 @@ func (m *accountManager) ensureXMLocked() *xm.Client {
 		})
 	}
 	return m.xm
-}
-
-func (m *accountManager) ensureYTLocked() *yt.Client {
-	if m.yt == nil {
-		_ = os.MkdirAll(m.douyinDir(), 0o700)
-		m.yt = yt.New(yt.Config{
-			ProfileDir: m.douyinDir(),
-			HTTPClient: m.httpClient,
-			BaseURL:    m.endpoints.ytBaseURL,
-		})
-	}
-	return m.yt
 }
 
 func (m *accountManager) ensureHGLocked() (*hg.AccountService, error) {
@@ -368,13 +349,6 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 			view.Username = firstNonEmpty(cookieVal(cs, "uid_tt"), "已导入 Cookie")
 			view.UpdatedAt = modTime
 		}
-	case "tiktok":
-		var cs []dy.Cookie
-		if json.Unmarshal(raw, &cs) == nil && tiktok.LoggedIn(cs) {
-			view.LoggedIn = true
-			view.Username = firstNonEmpty(cookieVal(cs, "uid_tt"), "已导入 Cookie")
-			view.UpdatedAt = modTime
-		}
 	case "fanqie":
 		var outer map[string]string
 		if json.Unmarshal(raw, &outer) == nil {
@@ -398,23 +372,6 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 					}
 				}
 			}
-		}
-	case "youtube":
-		var sess struct {
-			OAuth *struct {
-				AccessToken  string `json:"accessToken"`
-				RefreshToken string `json:"refreshToken"`
-			} `json:"oauth"`
-			Account struct {
-				Name   string `json:"name"`
-				Handle string `json:"handle"`
-			} `json:"account"`
-		}
-		if json.Unmarshal(raw, &sess) == nil && sess.OAuth != nil &&
-			(strings.TrimSpace(sess.OAuth.RefreshToken) != "" || strings.TrimSpace(sess.OAuth.AccessToken) != "") {
-			view.LoggedIn = true
-			view.Username = firstNonEmpty(sess.Account.Name, sess.Account.Handle, "YouTube OAuth")
-			view.UpdatedAt = modTime
 		}
 	case "hongguo":
 		var sess struct {
@@ -655,30 +612,6 @@ func (m *accountManager) StartQR(ctx context.Context, platform string) (QRStartV
 		})
 		return QRStartView{QRID: qrID, QRURL: qrURL, QRImageDataURL: dataURL, ExpiresIn: exp}, nil
 
-	case "youtube":
-		m.mu.Lock()
-		cli := m.ensureYTLocked()
-		m.mu.Unlock()
-		dc, err := cli.StartDeviceLogin(ctx)
-		if err != nil {
-			return QRStartView{}, err
-		}
-		targetURL := firstNonEmpty(dc.ActivateURL, dc.VerificationURL)
-		dataURL, err := encodeQRDataURL(targetURL)
-		if err != nil {
-			return QRStartView{}, err
-		}
-		exp := dc.ExpiresIn
-		if exp <= 0 {
-			exp = 600
-		}
-		m.putQR(&activeQR{
-			id: qrID, platform: spec.id, createdAt: now,
-			expiresAt: now.Add(time.Duration(exp) * time.Second),
-			ytDevCode: dc.DeviceCode,
-		})
-		return QRStartView{QRID: qrID, QRURL: targetURL, QRImageDataURL: dataURL, ExpiresIn: exp}, nil
-
 	case "hongguo":
 		m.mu.Lock()
 		acct, err := m.ensureHGLocked()
@@ -849,25 +782,6 @@ func (m *accountManager) PollQR(ctx context.Context, platform, qrID string) (QRP
 			return QRPollView{State: "waiting", Message: firstNonEmpty(msg, "请打开斗鱼 App 扫码"), Account: m.inspectAccount(spec)}, nil
 		}
 
-	case "youtube":
-		m.mu.Lock()
-		cli := m.ensureYTLocked()
-		m.mu.Unlock()
-		res, err := cli.PollDeviceLogin(ctx, att.ytDevCode)
-		if err != nil {
-			return QRPollView{}, err
-		}
-		switch res.Status {
-		case yt.DeviceAuthSuccess:
-			m.deleteQR(qrID)
-			return QRPollView{State: "confirmed", Message: "登录成功", Account: m.inspectAccount(spec)}, nil
-		case yt.DeviceAuthExpired, yt.DeviceAuthDenied:
-			m.deleteQR(qrID)
-			return QRPollView{State: "expired", Message: firstNonEmpty(res.Message, "授权码已失效"), Account: m.inspectAccount(spec)}, nil
-		default:
-			return QRPollView{State: "waiting", Message: firstNonEmpty(res.Message, "请在手机浏览器确认授权"), Account: m.inspectAccount(spec)}, nil
-		}
-
 	case "hongguo":
 		m.mu.Lock()
 		acct, err := m.ensureHGLocked()
@@ -1015,31 +929,8 @@ func (m *accountManager) ImportCookie(ctx context.Context, platform, rawInput st
 		}
 		return m.inspectAccount(spec), nil
 
-	case "tiktok":
-		cs, err := tiktok.ParseImportedCookies(trimmed)
-		if err != nil {
-			return AccountView{}, errBadInput(err.Error())
-		}
-		if !tiktok.LoggedIn(cs) {
-			return AccountView{}, errBadInput("未检测到 TikTok 登录凭据（缺少 sessionid / sid_tt）")
-		}
-		data, err := json.MarshalIndent(cs, "", "  ")
-		if err != nil {
-			return AccountView{}, err
-		}
-		if err := writeAtomic0600(m.sessionAbsPath(spec), data); err != nil {
-			return AccountView{}, err
-		}
-		return m.inspectAccount(spec), nil
-
 	case "fanqie":
 		if err := m.importFanqieCookie(trimmed, m.sessionAbsPath(spec)); err != nil {
-			return AccountView{}, err
-		}
-		return m.inspectAccount(spec), nil
-
-	case "youtube":
-		if err := m.importYouTubeSession(trimmed, m.sessionAbsPath(spec)); err != nil {
 			return AccountView{}, err
 		}
 		return m.inspectAccount(spec), nil
@@ -1122,7 +1013,6 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 	var (
 		biliCli = m.bili
 		xmCli   = m.xm
-		ytCli   = m.yt
 		hgAcct  = m.hgAcct
 		rrCli   = m.rr
 	)
@@ -1131,8 +1021,6 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 		m.bili = nil
 	case "ximalaya":
 		m.xm = nil
-	case "youtube":
-		m.yt = nil
 	case "hongguo":
 		m.hgAcct = nil
 		m.hgCli = nil
@@ -1150,10 +1038,6 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 	case "ximalaya":
 		if xmCli != nil {
 			_ = xmCli.Logout(ctx)
-		}
-	case "youtube":
-		if ytCli != nil {
-			_ = ytCli.Logout()
 		}
 	case "hongguo":
 		if hgAcct != nil {
@@ -1214,64 +1098,6 @@ func (m *accountManager) importFanqieCookie(trimmed, sessionPath string) error {
 		_ = os.Remove(sessionPath)
 		return errBadInput("未检测到有效的番茄小说登录 Cookie（需包含 sessionid / sid_tt / uid_tt）")
 	}
-	return nil
-}
-
-func (m *accountManager) importYouTubeSession(trimmed, sessionPath string) error {
-	type ytOAuth struct {
-		AccessToken  string    `json:"accessToken"`
-		RefreshToken string    `json:"refreshToken"`
-		ExpiresAt    time.Time `json:"expiresAt,omitempty"`
-		ClientID     string    `json:"clientId,omitempty"`
-		ClientSecret string    `json:"clientSecret,omitempty"`
-		DeviceID     string    `json:"deviceId,omitempty"`
-	}
-	type ytPersisted struct {
-		OAuth   *ytOAuth   `json:"oauth"`
-		Account yt.Account `json:"account,omitempty"`
-	}
-
-	var doc ytPersisted
-	if json.Unmarshal([]byte(trimmed), &doc) != nil || doc.OAuth == nil ||
-		(strings.TrimSpace(doc.OAuth.RefreshToken) == "" && strings.TrimSpace(doc.OAuth.AccessToken) == "") {
-		var flat struct {
-			AccessToken   string `json:"accessToken"`
-			AccessToken2  string `json:"access_token"`
-			RefreshToken  string `json:"refreshToken"`
-			RefreshToken2 string `json:"refresh_token"`
-			ClientID      string `json:"clientId"`
-			ClientSecret  string `json:"clientSecret"`
-			Name          string `json:"name"`
-		}
-		if json.Unmarshal([]byte(trimmed), &flat) == nil {
-			at := firstNonEmpty(flat.AccessToken, flat.AccessToken2)
-			rt := firstNonEmpty(flat.RefreshToken, flat.RefreshToken2)
-			if at != "" || rt != "" {
-				doc = ytPersisted{
-					OAuth: &ytOAuth{
-						AccessToken:  at,
-						RefreshToken: rt,
-						ClientID:     flat.ClientID,
-						ClientSecret: flat.ClientSecret,
-					},
-					Account: yt.Account{Name: flat.Name},
-				}
-			}
-		}
-	}
-	if doc.OAuth == nil || (strings.TrimSpace(doc.OAuth.RefreshToken) == "" && strings.TrimSpace(doc.OAuth.AccessToken) == "") {
-		return errBadInput("YouTube 同步使用设备扫码授权或 youtube-session.json OAuth JSON（含 refreshToken / accessToken）")
-	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writeAtomic0600(sessionPath, raw); err != nil {
-		return err
-	}
-	m.mu.Lock()
-	m.yt = nil
-	m.mu.Unlock()
 	return nil
 }
 

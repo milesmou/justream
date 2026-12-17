@@ -320,39 +320,6 @@ func TestFQReaderShortcutsRebindingSettingsAndSidePaneGuard(t *testing.T) {
 	tt.Key(0, ui.KeyG)
 	tt.Frame()
 
-	// Side-pane guard: when Fanqie is in side pane and NOT zoomed, reader shortcuts must NOT fire.
-	a.mode = modeDouyin
-	a.split.on = true
-	a.split.side = modeFanqie
-	a.split.zoomed = false
-	tt.Frame()
-
-	tt.Key(0, ui.KeyG)
-	tt.Key(0, ui.KeyB)
-	tt.Key(0, ui.KeyR)
-	tt.Key(0, ui.KeyBracketRight)
-	tt.Frame()
-	if a.fq.reader.tocOpen || len(a.fq.svc.ListBookmarks(fq.BuiltinSourceID, bookID)) != 0 || a.fq.tts.state.Active || a.fq.reader.itemID != ch1ID {
-		t.Fatalf("side-pane reader stole keys: toc=%v bm=%d tts=%v item=%s",
-			a.fq.reader.tocOpen, len(a.fq.svc.ListBookmarks(fq.BuiltinSourceID, bookID)), a.fq.tts.state.Active, a.fq.reader.itemID)
-	}
-
-	// Zoomed side pane owns the window and accepts reader shortcuts.
-	a.split.zoomed = true
-	tt.Frame()
-	tt.Key(0, ui.KeyG)
-	tt.Frame()
-	if !a.fq.reader.tocOpen {
-		t.Fatalf("zoomed side pane should accept G for TOC (modalBlocked=%v login=%v beside=%v zoomed=%v top=%v texts=%q)",
-			a.fqReaderModalBlocked(), a.loginOpen, a.fqBeside(), a.split.zoomed, a.fq.top(), tt.Texts())
-	}
-	tt.Key(0, ui.KeyG)
-	tt.Frame()
-	a.split.on = false
-	a.split.zoomed = false
-	a.mode = modeFanqie
-	tt.Frame()
-
 	// Custom rebinding for prev/next chapter, TOC, bookmark, and TTS toggle.
 	a.bindKey(actFQPrevChapter, keyCombo{0, ui.KeyComma})
 	a.bindKey(actFQNextChapter, keyCombo{0, ui.KeyPeriod})

@@ -189,14 +189,6 @@ func (o offloadClient) WebEval(ctx context.Context, platform, op, pageURL, js st
 	return out, nil
 }
 
-func (o offloadClient) YTPrepare(ctx context.Context, req YTPrepare) (YTPrepared, error) {
-	r, err := o.c.YTPrepare(ctx, companion.YTPrepareRequest(req))
-	if err != nil {
-		return YTPrepared{}, err
-	}
-	return YTPrepared(r), nil
-}
-
 func (c *Core) compDiscover(r *http.Request) (any, error) {
 	peers, err := companion.Discover(r.Context(), 1500*time.Millisecond)
 	if err != nil {
@@ -535,7 +527,6 @@ func (r syncResult) summary() string {
 
 type companionDesktopSettings struct {
 	HasSettings  bool            `json:"hasSettings,omitempty"`
-	TikTokRegion string          `json:"tiktokRegion,omitempty"`
 	DanmakuBlock []string        `json:"danmakuBlock,omitempty"`
 	TTS          json.RawMessage `json:"tts,omitempty"`
 	FQTTS        json.RawMessage `json:"fqTTS,omitempty"`
@@ -738,8 +729,8 @@ func extractCompanionSnapshotData(files []companion.File) ([]companion.File, com
 
 // syncCompanion brings the desktop's config, sessions and history over:
 // its files land under the TV's config dir as on the desktop, the modes
-// using them are rebuilt, and its proxy, TikTok region and blocked words
-// go into the TV's settings.
+// using them are rebuilt, and its proxy and blocked words go into the TV's
+// settings.
 func (c *Core) syncCompanion(ctx context.Context) (syncResult, error) {
 	c.comp.syncMu.Lock()
 	defer c.comp.syncMu.Unlock()
@@ -982,13 +973,17 @@ func keepDouyinLogin(root string, next []byte) error {
 }
 
 // importPath allows only the desktop's own data: a clean relative path in
-// its Douyin or TikTok directory.
+// its Douyin directory. Shared paths that used to carry removed platforms
+// are refused too.
 func importPath(p string) (string, bool) {
 	clean := path.Clean(p)
 	if clean != p || path.IsAbs(clean) || strings.HasPrefix(clean, "../") || clean == ".." {
 		return "", false
 	}
-	if !strings.HasPrefix(clean, "Douyin/") && !strings.HasPrefix(clean, "TikTok/") {
+	if !strings.HasPrefix(clean, "Douyin/") {
+		return "", false
+	}
+	if strings.HasPrefix(clean, "Douyin/youtube") || strings.HasPrefix(clean, "Douyin/tiktok") {
 		return "", false
 	}
 	return clean, true
@@ -1004,7 +999,6 @@ func nonNullRawJSON(raw json.RawMessage) json.RawMessage {
 
 func parseDesktopSettings(raw []byte) (companionDesktopSettings, error) {
 	var d struct {
-		TikTokRegion string          `json:"tiktokRegion"`
 		DanmakuBlock []string        `json:"danmakuBlock"`
 		TTS          json.RawMessage `json:"tts"`
 		FQTTS        json.RawMessage `json:"fqTTS"`
@@ -1014,7 +1008,6 @@ func parseDesktopSettings(raw []byte) (companionDesktopSettings, error) {
 	}
 	return companionDesktopSettings{
 		HasSettings:  true,
-		TikTokRegion: d.TikTokRegion,
 		DanmakuBlock: d.DanmakuBlock,
 		TTS:          nonNullRawJSON(d.TTS),
 		FQTTS:        nonNullRawJSON(d.FQTTS),
@@ -1027,9 +1020,6 @@ func parseDesktopSettings(raw []byte) (companionDesktopSettings, error) {
 func (c *Core) applyDesktopSettings(ds companionDesktopSettings, clearManagedTTS bool) (bool, error) {
 	patch := map[string]any{}
 	if ds.HasSettings {
-		if ds.TikTokRegion != "" {
-			patch["tiktokRegion"] = ds.TikTokRegion
-		}
 		if len(ds.DanmakuBlock) > 0 {
 			patch["danmakuBlock"] = ds.DanmakuBlock
 		}

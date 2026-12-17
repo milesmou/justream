@@ -363,7 +363,7 @@ type assScrollLane struct {
 }
 
 // formatDanmakuASS renders danmaku entries as a SubStation Alpha v4+ (.ass)
-// script compatible with MPV, PotPlayer, VLC, IINA, Kodi, Jellyfin, Emby, and
+// script compatible with MPV, VLC, IINA, Kodi, Jellyfin, Emby, and
 // Plex. Returns nil when entries contains no non-empty danmaku text.
 func formatDanmakuASS(entries []danmakuXMLEntry, opts ...danmakuASSOpts) []byte {
 	var cfg danmakuASSOpts

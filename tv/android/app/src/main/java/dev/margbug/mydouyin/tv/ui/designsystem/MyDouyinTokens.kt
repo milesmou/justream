@@ -214,12 +214,6 @@ data class ModeAccentPair(
 
 private val BuiltInModeAccents: Map<String, ModeAccentPair> = mapOf(
     Mode.DOUYIN.id to ModeAccentPair(light = Color(0xFFE61F47), dark = Color(0xFFFE2C55)),
-    Mode.TIKTOK.id to ModeAccentPair(
-        light = Color(0xFF008A82),
-        dark = Color(0xFF25F4EE),
-        onLightFill = Color.White,
-        onDarkFill = Color(0xFF071414),
-    ),
     Mode.HONGGUO.id to ModeAccentPair(light = Color(0xFFE23D2D), dark = Color(0xFFFF4D3D)),
     Mode.BILI.id to ModeAccentPair(
         light = Color(0xFFD64371),
@@ -227,7 +221,6 @@ private val BuiltInModeAccents: Map<String, ModeAccentPair> = mapOf(
         onLightFill = Color.White,
         onDarkFill = Color(0xFF1A0810),
     ),
-    Mode.YOUTUBE.id to ModeAccentPair(light = Color(0xFFD9002B), dark = Color(0xFFFF284D)),
     Mode.RENREN.id to ModeAccentPair(light = Color(0xFF006CE0), dark = Color(0xFF0A84FF)),
     Mode.TVBOX.id to ModeAccentPair(light = Color(0xFF6242E6), dark = Color(0xFF8B6FFF)),
     Mode.DONGPIAN.id to ModeAccentPair(light = Color(0xFF4F46E5), dark = Color(0xFF7A7DFF)),
@@ -247,11 +240,11 @@ fun onModeAccentInkFor(mode: Mode, darkTheme: Boolean): Color =
 
 /** Subtle dark cinema canvas mood tint derived from mode for Media Detail. */
 fun detailMoodCanvasFor(mode: Mode): Color = when (mode) {
-    Mode.HONGGUO, Mode.DOUYIN, Mode.YOUTUBE -> Color(0xFF120A0E)
+    Mode.HONGGUO, Mode.DOUYIN -> Color(0xFF120A0E)
     Mode.RENREN, Mode.TVBOX -> Color(0xFF0B111C)
     Mode.DONGPIAN -> Color(0xFF0E0E1C)
     Mode.BILI -> Color(0xFF140B11)
-    Mode.LIVE, Mode.TIKTOK -> Color(0xFF0A1411)
+    Mode.LIVE -> Color(0xFF0A1411)
     Mode.FANQIE, Mode.XIMALAYA -> Color(0xFF120D0B)
     else -> Color(0xFF101218)
 }

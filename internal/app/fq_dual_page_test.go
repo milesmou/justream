@@ -530,14 +530,6 @@ func TestFQReaderDualPageResponsiveFallbackSplitPaneAndAnchorPreservation(t *tes
 		t.Fatalf("closing docked comments at 1060px should restore 2-column spread on %q; texts=%q", dockedSnippet, tt.Texts())
 	}
 
-	tt.SetSize(1100, 760)
-	a.switchMode(modeDouyin)
-	a.dropMode(modeFanqie)
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText("窄窗自动单页") {
-		t.Fatalf("expected beside split-pane reader in dual mode to auto-fallback to single column; texts=%q", tt.Texts())
-	}
 }
 
 func TestFQReaderDualPageSearchBookmarksAutoReadAndEnglishI18n(t *testing.T) {

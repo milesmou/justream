@@ -208,31 +208,6 @@ func sourceReaderWithAudio(t *testing.T) (*Live, string) {
 	return l, path
 }
 
-func TestWindowsSourceReaderWaitsForSubtitles(t *testing.T) {
-	l, path := sourceReaderWithAudio(t)
-	emitted := false
-	err := decodeSubtitlePCM(t.Context(), path, 0, func(time.Duration, []int16) bool {
-		emitted = true
-		l.Close()
-		if ShutdownPlayback(20 * time.Millisecond) {
-			t.Error("shutdown finished while subtitles were decoding")
-		}
-		if _, err := os.Stat(path); err != nil {
-			t.Errorf("source removed during subtitle decode: %v", err)
-		}
-		return false
-	})
-	if err != nil || !emitted {
-		t.Fatalf("reading subtitle audio: %v, emitted=%v", err, emitted)
-	}
-	if !ShutdownPlayback(5 * time.Second) {
-		t.Fatal("shutdown did not finish after subtitle decoding")
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Errorf("source still present after subtitle shutdown: %v", err)
-	}
-}
-
 func TestWindowsSourceReaderWaitsForBackgroundAudio(t *testing.T) {
 	l, path := sourceReaderWithAudio(t)
 	a := l.split.mp4.AudioDecoder

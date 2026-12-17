@@ -117,7 +117,6 @@ class PhoneNavStackTest {
             MediaCard(Mode.XIMALAYA, "album") to PhoneCardRoute.LONG_PLAYER,
             MediaCard(Mode.FANQIE, "book") to PhoneCardRoute.READER,
             MediaCard(Mode.DOUYIN, "7001") to PhoneCardRoute.SHORT_FEED,
-            MediaCard(Mode.TIKTOK, "t1") to PhoneCardRoute.SHORT_FEED,
             MediaCard(Mode.HONGGUO, "drama") to PhoneCardRoute.SHORT_FEED,
             MediaCard(Mode.DOUYIN, "mix:1") to PhoneCardRoute.DETAIL,
             MediaCard(Mode.DOUYIN, "user:abc") to PhoneCardRoute.CREATOR,

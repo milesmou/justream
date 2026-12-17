@@ -243,7 +243,7 @@ func defaultUpdaterKeyPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve home directory for default key path: %w", err)
 	}
-	return filepath.Join(home, "Library", "Application Support", "mygo", "update-keys", "MyDouyin", "mygo-update.key"), nil
+	return filepath.Join(home, "Library", "Application Support", "mygo", "update-keys", "JuStream", "mygo-update.key"), nil
 }
 
 func loadPrivateKey(flagPath string, flagSet bool) (ed25519.PrivateKey, error) {

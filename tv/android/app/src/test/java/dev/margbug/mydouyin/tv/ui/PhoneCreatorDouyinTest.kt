@@ -111,19 +111,6 @@ class PhoneCreatorDouyinTest {
                         FeedPage.serializer(),
                         if (channel == "author:sec1") FeedPage(hero = douyinHero, items = douyinWorks) else FeedPage(),
                     )
-                    "/api/v1/modes/youtube/feed" -> CoreJson.encodeToString(
-                        FeedPage.serializer(),
-                        FeedPage(
-                            hero = MediaCard(Mode.YOUTUBE, "author:UC1", "科技频道", author = "科技频道", authorId = "UC1", extra = buildJsonObject {
-                                put("followers", "1.2M subscribers")
-                                put("likes", 0)
-                                put("worksCount", 3)
-                                put("canFollow", true)
-                                put("followed", false)
-                            }),
-                            items = List(3) { MediaCard(Mode.YOUTUBE, "yt$it", "YouTube 视频 $it", aspect = Aspect.LANDSCAPE, durationSec = 600) },
-                        ),
-                    )
                     "/api/v1/play/interact" -> {
                         val req = CoreJson.decodeFromString(InteractRequest.serializer(), request.body.readUtf8())
                         """{"canFollow":true,"followed":${req.on}}"""
@@ -236,17 +223,6 @@ class PhoneCreatorDouyinTest {
             node.boundsInRoot.top >= 0f && node.boundsInRoot.bottom < 120f * compose.activity.resources.displayMetrics.density
         }
         assertTrue("the creator's name shows in the nav bar after scrolling", nameInBar)
-    }
-
-    @Test
-    fun youtubeCreatorSubscribesInsteadOfFollowing() {
-        val vm = readyVm()
-        openCreator(vm, Mode.YOUTUBE, "UC1", "科技频道")
-        compose.onNodeWithText("1.2M subscribers").assertIsDisplayed()
-        compose.onNodeWithText("订阅").assertIsDisplayed().performClick()
-        awaitCondition { vm.creator?.followedOverride == true }
-        compose.onNode(hasText("已订阅") and hasClickAction()).assertIsDisplayed()
-        compose.onNodeWithText("YouTube 视频 0").assertIsDisplayed()
     }
 
     @Test

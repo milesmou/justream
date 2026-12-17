@@ -16,7 +16,6 @@ import (
 	"douyin/internal/fq/tts"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
-	"douyin/internal/tiktok"
 	"douyin/internal/tvbox"
 )
 
@@ -69,7 +68,6 @@ func newCompanionClientTestApp(t *testing.T, settingsJSON string) (*app, string)
 		a.liveClose()
 		a.xmClose()
 		a.biliClose()
-		a.ytClose()
 		a.rrClose()
 		a.hgClose()
 		a.pluginsClose()
@@ -139,9 +137,6 @@ func TestCompanionRoleModeBackwardCompatAndSwitching(t *testing.T) {
 }
 
 func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
-	restoreProt := tiktok.SetDefaultCookieProtectorForTest(appTestCookieProtector{key: 0x33})
-	defer restoreProt()
-
 	// Prepare encoded Fanqie session payload (matching desktop & companiond export).
 	wantFQSession := `{"cookies":{"sessionid":"nas_fq_sess","uid_tt":"9001"},"user_id":"9001","nickname":"NAS番茄"}`
 	encodedFQSession, err := fq.EncodeFileSecret(fq.AuthSecretKey, wantFQSession)
@@ -177,17 +172,14 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 						"companionMode": "server",
 						"keyBindings": {"speedUp": "F12"},
 						"proxyUrl": "http://127.0.0.1:7891",
-						"tiktokRegion": "JP",
 						"danmakuBlock": ["剧透", "广告"],
 						"tts": {"provider":"openai","apiUrl":"https://tts.nas.local/v1","apiKey":"sk-nas-tts-key","model":"tts-1","voice":"nova"},
 						"fqTTS": {"provider":"openai","openAIBaseURL":"https://tts.nas.local/v1","openAIModel":"tts-1","openAIVoice":"nova","cacheDir":"/nas/tts-cache"}
 					}`),
 				},
 				{Path: "Douyin/cookies.json", Data: []byte(`[{"name":"sessionid","value":"dy_nas_sess","domain":".douyin.com","path":"/"}]`)},
-				{Path: "TikTok/cookies.json", Data: []byte(`[{"name":"sessionid","value":"tt_nas_sess","domain":".tiktok.com","path":"/"}]`)},
 				{Path: "Douyin/fanqie/fanqie-session.json", Data: encodedFQSession},
 				{Path: "Douyin/bilibili-session.json", Data: []byte(`{"SESSDATA":"bili-nas-a"}`)},
-				{Path: "Douyin/youtube-session.json", Data: []byte(`{"yt":"yt-nas-a"}`)},
 				{Path: "Douyin/renren-session.json", Data: []byte(`{"token":"rr-nas-a"}`)},
 				{Path: "Douyin/hongguo-session.json", Data: []byte(`{"token":"hg-nas-a"}`)},
 				{Path: "Douyin/ximalaya-session.json", Data: []byte(`{"cookie":"xm-nas-a"}`)},
@@ -204,12 +196,11 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	}
 	defer srvA.Close()
 
-	// Companion Server B (different proxy="" / region="SG" / TVBox sub-b, no bilibili/fanqie/tts).
+	// Companion Server B (different proxy and danmakuBlock / TVBox sub-b, no bilibili/fanqie/tts).
 	srvB := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "书房电脑"}, companion.Handlers{
 		Export: func(context.Context, []string) (companion.Export, error) {
 			return companion.Export{Files: []companion.File{
-				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"","tiktokRegion":"SG"}`)},
-				{Path: "Douyin/youtube-session.json", Data: []byte(`{"yt":"yt-desk-b"}`)},
+				{Path: "Douyin/settings.json", Data: []byte(`{"proxyUrl":"","danmakuBlock":["广告"]}`)},
 				{Path: "Douyin/tvbox/tvbox-state.json", Data: []byte(`{"activeSubId":"sub-desk-b","subscriptions":[{"id":"sub-desk-b","name":"书房影视源","url":"https://desk-b.example/sub.json"}]}`)},
 			}}, nil
 		},
@@ -293,9 +284,9 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 		t.Fatalf("PC-local fqTTS.cacheDir clobbered: %+v", cur.FQTTS)
 	}
 
-	// Verify shared settings (proxy, region, danmakuBlock, TTS + API key) landed accurately.
-	if cur.TikTokRegion != "JP" || !slices.Equal(cur.DanmakuBlock, []string{"剧透", "广告"}) {
-		t.Fatalf("shared settings not synced: region=%q block=%v", cur.TikTokRegion, cur.DanmakuBlock)
+	// Verify shared settings (danmakuBlock, TTS + API key) landed accurately.
+	if !slices.Equal(cur.DanmakuBlock, []string{"剧透", "广告"}) {
+		t.Fatalf("shared settings not synced: block=%v", cur.DanmakuBlock)
 	}
 	if a.fqTTS.provider != tts.ProviderOpenAI || a.fqTTS.openAIBaseURL != "https://tts.nas.local/v1" || a.fqTTS.openAIModel != "tts-1" || a.fqTTS.openAIVoice != "nova" {
 		t.Fatalf("TTS settings not synced: %+v", a.fqTTS)
@@ -309,19 +300,10 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 		t.Fatalf("Fanqie secret store = %q, %v; want %q", gotFQ, err, wantFQSession)
 	}
 
-	// Verify TikTok cookies imported into protected cookie store (no plaintext cookies.json).
-	if exportedTT, err := tiktok.ExportPersistedCookiesJSON(); err != nil || !strings.Contains(string(exportedTT), "tt_nas_sess") {
-		t.Fatalf("TikTok cookies not imported cleanly: %s, %v", exportedTT, err)
-	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(profileDir), "TikTok", "cookies.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected protected TikTok cookie storage without plaintext cookies.json: %v", err)
-	}
-
 	// Verify platform sessions & plugins written under profileDir.
 	for rel, wantSub := range map[string]string{
 		"cookies.json":               "dy_nas_sess",
 		"bilibili-session.json":      "bili-nas-a",
-		"youtube-session.json":       "yt-nas-a",
 		"renren-session.json":        "rr-nas-a",
 		"hongguo-session.json":       "hg-nas-a",
 		"ximalaya-session.json":      "xm-nas-a",
@@ -385,8 +367,8 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pair Desk-B: %v", err)
 	}
-	if a.ttRegion != "SG" {
-		t.Fatalf("settings after Desk-B: region=%q", a.ttRegion)
+	if !slices.Equal(a.current().DanmakuBlock, []string{"广告"}) {
+		t.Fatalf("settings after Desk-B: block=%v", a.current().DanmakuBlock)
 	}
 	if _, err := os.Stat(filepath.Join(profileDir, "bilibili-session.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale bilibili-session.json not cleaned when switching to Desk-B: %v", err)
@@ -407,8 +389,8 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if !actA.AppliedSnapshot || actA.LastSyncAt.IsZero() {
 		t.Fatalf("expected offline snapshot applied: %+v", actA)
 	}
-	if a.ttRegion != "JP" || a.fqTTS.openAIVoice != "nova" {
-		t.Fatalf("NAS-A settings not restored offline: region=%q voice=%q", a.ttRegion, a.fqTTS.openAIVoice)
+	if !slices.Equal(a.current().DanmakuBlock, []string{"剧透", "广告"}) || a.fqTTS.openAIVoice != "nova" {
+		t.Fatalf("NAS-A settings not restored offline: block=%v voice=%q", a.current().DanmakuBlock, a.fqTTS.openAIVoice)
 	}
 	if got, err := os.ReadFile(filepath.Join(profileDir, "bilibili-session.json")); err != nil || !strings.Contains(string(got), "bili-nas-a") {
 		t.Fatalf("NAS-A bilibili-session.json not restored offline: %q, %v", got, err)

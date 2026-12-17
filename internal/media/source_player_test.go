@@ -30,7 +30,6 @@ func TestSourceReaderFallback(t *testing.T) {
 		{"DASH AV1", "stream.m3u8", dash("av01"), false},
 		{"HLS", "stream.m3u8", StreamOptions{}, false},
 		{"FLV", "stream.flv", StreamOptions{}, false},
-		{"SABR", "stream.mp4", StreamOptions{SABR: &SABRSource{}}, false},
 		{"explicit", "stream.mp4", StreamOptions{SourceReader: true}, false},
 		{"caller retries", "stream.mp4", StreamOptions{ManualReaderFallback: true}, false},
 	} {

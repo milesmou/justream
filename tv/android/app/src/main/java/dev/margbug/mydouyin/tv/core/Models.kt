@@ -90,9 +90,7 @@ class Mode private constructor(
         val BILI: Mode = builtin("bili", "MyBili", "哔哩哔哩", 0xFFFB7299, false, R.drawable.mode_bili)
         val HONGGUO: Mode = builtin("hongguo", "MyHongguo", "红果短剧", 0xFFFF4D3D, true, R.drawable.mode_hongguo)
         val RENREN: Mode = builtin("renren", "MyRenren", "人人视频", 0xFF0A84FF, false, R.drawable.mode_renren)
-        val YOUTUBE: Mode = builtin("youtube", "MyYouTube", "YouTube", 0xFFFF0033, false, R.drawable.mode_youtube)
         val DOUYIN: Mode = builtin("douyin", "MyDouyin", "抖音", 0xFFFE2C55, true, R.drawable.mode_douyin)
-        val TIKTOK: Mode = builtin("tiktok", "MyTikTok", "TikTok", 0xFF25F4EE, true, R.drawable.mode_tiktok)
         val LIVE: Mode = builtin("live", "MyLive", "聚合直播", 0xFF10B981, false, R.drawable.mode_live)
         val FANQIE: Mode = builtin("fanqie", "MyFanqie", "番茄小说", 0xFFFA541C, false, R.drawable.mode_fanqie)
         val XIMALAYA: Mode = builtin("ximalaya", "MyXimalaya", "喜马拉雅", 0xFFF86442, false, R.drawable.mode_ximalaya)
@@ -100,10 +98,10 @@ class Mode private constructor(
 
         /** Canonical built-in mode list in default order. */
         val entries: List<Mode> = listOf(
-            TVBOX, BILI, HONGGUO, RENREN, YOUTUBE, DOUYIN, TIKTOK, LIVE, FANQIE, XIMALAYA, DONGPIAN,
+            TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE, FANQIE, XIMALAYA, DONGPIAN,
         )
 
-        /** Built-in modes available in JuStream (excluding YouTube, TikTok, and Dongpian which is integrated into MyTV). */
+        /** Built-in modes available in JuStream (excluding Dongpian which is integrated into MyTV). */
         val available: List<Mode> = listOf(
             TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE, FANQIE, XIMALAYA,
         )
@@ -373,7 +371,7 @@ data class PlayRequest(
     val quality: String = "",
     val extra: JsonObject = EmptyExtra,
     val audioQuality: String = "",
-    /** The language track of a dubbed YouTube video (an [PlaySession.audioTracks] id); "" is the original. */
+    /** The language track of a dubbed video (a [PlaySession.audioTracks] id); "" is the original. */
     val audioTrack: String = "",
     /** Keeps the older live sessions playing beside this live one (a live grid); null is omitted. */
     val keepLive: Boolean? = null,
@@ -466,7 +464,7 @@ data class PlaySession(
     val skipOutroSec: Int = 0,
     val qualities: List<QualityOption> = emptyList(),
     val audioQualities: List<QualityOption> = emptyList(),
-    /** A dubbed video's languages (YouTube), shown as 音轨 when there is more than one. */
+    /** A dubbed video's languages, shown as 音轨 when there is more than one. */
     val audioTracks: List<QualityOption> = emptyList(),
     val routes: List<RouteOption> = emptyList(),
     val episodes: List<Episode> = emptyList(),
@@ -1124,13 +1122,10 @@ data class TvSettings(
     val skipIntroOutro: Boolean = true,
     val loudnessNorm: Boolean = true,
     val defaultSpeed: Float = 1f,
-    val tiktokRegion: String = "US",
     val defaultMode: Mode = Mode.HONGGUO,
-    /** The definition Douyin and TikTok videos play in unless picked in the player; "" is 智能. */
+    /** The definition Douyin videos play in unless picked in the player; "" is 智能. */
     val preferredQuality: String = "",
     val hongguoResolution: Int = 0,
-    /** The height YouTube videos start at, or the highest below it; 0 is 自动. */
-    val youtubeQuality: Int = 0,
     val biliAudioQuality: String = "",
     /** Platforms hidden by the user; always leaves at least one platform visible. */
     val hiddenModes: List<Mode> = emptyList(),

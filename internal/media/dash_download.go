@@ -1,7 +1,9 @@
 package media
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net/http"
@@ -55,7 +57,7 @@ func DownloadDASH(ctx context.Context, client *http.Client, headers map[string]s
 	}
 	defer f.Close()
 
-	next, end, err := sabrDownloadCheckpoint(f, init, n)
+	next, end, err := muxedDownloadCheckpoint(f, init, n)
 	if err != nil {
 		return err
 	}
@@ -92,4 +94,48 @@ func DownloadDASH(ctx context.Context, client *http.Client, headers map[string]s
 		return err
 	}
 	return os.Rename(part, dst)
+}
+
+// Each muxed fragment is a moof and mdat pair. Ignore a torn final pair,
+// leaving all earlier fragments intact and skipping their media requests.
+func muxedDownloadCheckpoint(f *os.File, init []byte, total int) (next int, end int64, err error) {
+	info, err := f.Stat()
+	if err != nil {
+		return 0, 0, err
+	}
+	size := info.Size()
+	prefix := make([]byte, int(min(size, int64(len(init)))))
+	if _, err := f.ReadAt(prefix, 0); err != nil {
+		return 0, 0, err
+	}
+	if !bytes.Equal(prefix, init[:len(prefix)]) {
+		return 0, 0, errors.New("已有的下载片段和当前视频格式不一致")
+	}
+	if len(prefix) < len(init) {
+		return 0, 0, nil
+	}
+	end = int64(len(init))
+	for next < total && end < size {
+		pos := end
+		for _, kind := range []string{"moof", "mdat"} {
+			var header [8]byte
+			if size-pos < int64(len(header)) {
+				return next, end, nil
+			}
+			if _, err := f.ReadAt(header[:], pos); err != nil {
+				return 0, 0, err
+			}
+			boxSize := int64(binary.BigEndian.Uint32(header[:4]))
+			if string(header[4:]) != kind || boxSize < int64(len(header)) {
+				return 0, 0, errors.New("已有的下载片段损坏")
+			}
+			if boxSize > size-pos {
+				return next, end, nil
+			}
+			pos += boxSize
+		}
+		end = pos
+		next++
+	}
+	return next, end, nil
 }

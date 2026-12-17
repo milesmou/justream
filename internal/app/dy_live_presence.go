@@ -74,7 +74,7 @@ func normalizeLiveCardVideo(v dy.Video) dy.Video {
 // with Live=true and a canonical "live:<web_rid>" ID so history preserves live
 // rooms separately from VOD videos and can reopen them cleanly.
 func (a *app) recordDouyinLiveWatch(v dy.Video) {
-	if a.isTikTok() || v.Live == nil {
+	if v.Live == nil {
 		return
 	}
 	id := dyLiveIDOf(v)
@@ -325,7 +325,7 @@ func filterNonLivePager(next dy.Pager[dy.Video]) dy.Pager[dy.Video] {
 // searchLiveRooms collects live rooms for a search page's header strip from
 // both matched live accounts (p.users[i].Live) and SearchLive results.
 func (a *app) searchLiveRooms(p *page) []dy.Video {
-	if a.isTikTok() || p == nil {
+	if p == nil {
 		return nil
 	}
 	var out []dy.Video

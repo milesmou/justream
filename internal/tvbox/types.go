@@ -1,7 +1,6 @@
 // Package tvbox implements a pure-Go TVBox HTTP client for T4 remote spiders,
 // CMS JSON/XML sites (type 0/1), alist-tvbox T4 servers, M3U/TXT live playlists,
-// external subtitle parsing, local subscription/history/favorite persistence,
-// and cross-platform external player handoff.
+// external subtitle parsing, and local subscription/history/favorite persistence.
 package tvbox
 
 import (
@@ -21,7 +20,6 @@ var (
 	ErrUnsupportedType3  = errors.New("tvbox: type 3 Android JAR/script spiders are not supported locally")
 	ErrNoPlayableURL     = errors.New("tvbox: no playable stream url returned")
 	ErrNeedWebSniff      = errors.New("tvbox: stream requires web sniffing or external parse")
-	ErrNoExternalPlayer  = errors.New("tvbox: no external player available")
 	// ErrNotSubscription is a document that is none of the formats a
 	// subscription comes in, as a web page pasted for its address.
 	ErrNotSubscription = errors.New("tvbox: no sites found; expected TVBox JSON, a JSON site array, an M3U/TXT playlist, or 名称|接口地址 lines")
@@ -272,18 +270,17 @@ type SubtitleTrack struct {
 
 // PlayResult holds the resolved playback payload for one episode.
 type PlayResult struct {
-	PluginFlags      map[string]bool `json:"-"`
-	URL              string
-	Streams          []PlayStream
-	Headers          map[string]string
-	Parse            bool
-	JX               bool
-	PlayURL          string
-	Format           string
-	Subs             []SubtitleTrack
-	DanmakuURL       string
-	Message          string
-	NeedExternalHint string
+	PluginFlags map[string]bool `json:"-"`
+	URL         string
+	Streams     []PlayStream
+	Headers     map[string]string
+	Parse       bool
+	JX          bool
+	PlayURL     string
+	Format      string
+	Subs        []SubtitleTrack
+	DanmakuURL  string
+	Message     string
 }
 
 // LiveChannel is one live TV channel with one or more stream URLs (lines).
@@ -308,39 +305,10 @@ type SubtitleCue struct {
 	Text  string
 }
 
-// ExternalPlayer describes one locally available desktop player for handoff.
-type ExternalPlayer struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
-	// Args are options the player starts with, ahead of the address, as
-	// mpv's --vf=d3d11vpp=scale=2:scaling-mode=nvidia. A macOS .app opened
-	// with `open -a` takes none.
-	Args []string `json:"args,omitempty"`
-	// Only set for a single mpv launch with an episode queue.
-	MPVPlaylist *MPVPlaylist `json:"-"`
-}
-
-type MPVPlaylist struct {
-	Before, After string
-	Index         int
-	StartSec      int
-}
-
 // SkipRule stores per-title intro/outro skip durations in seconds.
 type SkipRule struct {
 	IntroSec int `json:"introSec,omitempty"`
 	OutroSec int `json:"outroSec,omitempty"`
-}
-
-// CastDevice describes one discovered LAN DLNA MediaRenderer.
-type CastDevice struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Location    string `json:"location"`
-	ControlURL  string `json:"controlUrl"`
-	ServiceType string `json:"serviceType"`
-	Host        string `json:"host"`
 }
 
 // State is the persisted TVBox user configuration in ProfileDir.
@@ -349,8 +317,6 @@ type State struct {
 	ActiveSubID       string              `json:"activeSubId,omitempty"`
 	ActiveDepotURL    string              `json:"activeDepotUrl,omitempty"`
 	ActiveSiteKey     string              `json:"activeSiteKey,omitempty"`
-	ExternalPlayerID  string              `json:"externalPlayerId,omitempty"`
-	CustomPlayerPath  string              `json:"customPlayerPath,omitempty"`
 	Libraries         []RemoteLibrary     `json:"libraries,omitempty"`
 	DanmakuSource     string              `json:"danmakuSource,omitempty"`
 	TMDBKey           string              `json:"tmdbKey,omitempty"`
@@ -362,9 +328,6 @@ type State struct {
 	CompanionURL      string              `json:"companionUrl,omitempty"`
 	PanCookies        map[string]string   `json:"panCookies,omitempty"`
 
-	// DefaultExternalPlayer hands every VOD episode straight to the external
-	// player instead of the built-in one. Live channels stay built in.
-	DefaultExternalPlayer bool `json:"defaultExternalPlayer,omitempty"`
 	// BuiltinInitialized marks that the default built-in CineFlow subscription
 	// has been seeded once, so manually removing all subscriptions stays empty.
 	BuiltinInitialized bool `json:"builtinInitialized,omitempty"`
@@ -447,10 +410,9 @@ type RemoteEntry struct {
 // RemotePlayResult holds the resolved direct stream, auth headers, and sibling
 // subtitles for a video inside a RemoteLibrary.
 type RemotePlayResult struct {
-	URL              string
-	Headers          map[string]string
-	Subs             []SubtitleTrack
-	NeedExternalHint string
+	URL     string
+	Headers map[string]string
+	Subs    []SubtitleTrack
 }
 
 // MergedVod combines matching hits for the same title across multiple sources.
@@ -538,12 +500,11 @@ type CineService interface {
 }
 
 // ExtraCineService extends CineService with every.film ID lookup, Movy 4K
-// overseas streaming, online subtitle search, and TMDB credential testing.
+// overseas streaming, and TMDB credential testing.
 type ExtraCineService interface {
 	LookupEveryfilm(ctx context.Context, title, year string, isTV bool) (*EveryfilmMeta, error)
 	LookupTMDB(ctx context.Context, key, title, year string, isTV bool) (*EveryfilmMeta, error)
 	FetchMovy4K(ctx context.Context, tmdbID int, imdbID, title, year string, isTV bool, provider string, season, episode int) (*MovyResult, error)
-	SearchOnlineSubtitles(ctx context.Context, q OnlineSubQuery) ([]SubtitleTrack, error)
 	TestTMDBKey(ctx context.Context, key string) (string, error)
 }
 

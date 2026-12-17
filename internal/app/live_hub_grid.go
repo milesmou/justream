@@ -427,9 +427,6 @@ func (a *app) liveCellIsOccluded(l *liveApp, slotIdx int) bool {
 	if l.modeSuspended {
 		return true
 	}
-	if a.split.on && a.split.side == modeLive {
-		return slotIdx != l.focusedPlaySlot()
-	}
 	vis := l.layout.visibleCount()
 	if slotIdx >= vis {
 		return true
@@ -1719,7 +1716,7 @@ func (a *app) liveView(c *ui.Context) {
 	// so pure UI overlays (brandMenu, drag drop-zones, QR auth card) render
 	// cleanly over live video without blanking any playing cell.
 	modalBlock := a.settingsOpen || a.upd.dialogOpen || a.hubUI.open ||
-		a.picViewer.open || a.liveAuthShowsWebView() || (a.dragTrack.on && !a.split.on)
+		a.picViewer.open || a.liveAuthShowsWebView()
 	for i, cell := range l.cells {
 		cell.surface.begin(a.win)
 		cell.surface.off = modalBlock || a.liveCellIsOccluded(l, i) || cell.paused && cell.pauseSuspended
@@ -2026,7 +2023,6 @@ func (a *app) liveCellLogin(cell *liveCell) {
 }
 
 func (a *app) liveGridStage(c *ui.Context, l *liveApp) {
-	a.liveSettleAISub(l)
 	vis := l.layout.visibleCount()
 	l.colPct = clampLivePct(l.colPct)
 	l.rowPct = clampLivePct(l.rowPct)
@@ -2349,10 +2345,6 @@ func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey s
 			})
 		}
 
-		if lw == nil {
-			a.liveCellAISub(c, l, cell, paneKey, alpha > 0.01 || wantControls, bounds.H)
-		}
-
 		// Floating cell header in OS fullscreen: auto-hides with the HUD so
 		// it never permanently eats vertical video space, and stays pinned
 		// when hovering near the top edge or while a menu is open.
@@ -2534,9 +2526,6 @@ func (a *app) liveCellBar(c *ui.Context, l *liveApp, cell *liveCell, paneKey str
 					cell.menuOpen = ""
 				}
 			}
-			if lw == nil && !inPip && w >= 300 {
-				a.liveCellSubtitleMenu(c, l, cell, paneKey)
-			}
 			if !inPip && (w >= 340 || cell.menuOpen == "delay") {
 				a.liveCellDelayMenu(c, l, cell, paneKey)
 			}
@@ -2650,14 +2639,6 @@ func (a *app) liveCellMenu(m *ui.Menu, slotIdx int) {
 	}
 	if m.Item(tl("全部弹幕")).Checked(l.danmakuOn).Chosen() {
 		a.liveSetAllDanmaku(!l.danmakuOn)
-	}
-	// Subtitles follow the focused cell: choosing another cell moves them there.
-	subHere := a.aiSub.on && a.liveSubtitleCell(l) == cell
-	if m.Item(tl("AI 实时字幕")).Checked(subHere).Chosen() {
-		l.focusedSlot = slotIdx
-		if subHere || !a.aiSub.on {
-			a.setAISubEnabled(!subHere)
-		}
 	}
 	if m.Item(tl("互动")).Checked(l.chatOpen && l.focusedPlaySlot() == slotIdx).Shortcut(0, ui.KeyX).Chosen() {
 		a.liveChatFor(slotIdx)
@@ -2972,82 +2953,20 @@ func (a *app) liveCellVolumeControl(c *ui.Context, l *liveApp, cell *liveCell, p
 	}
 }
 
-// --- Cross-Mode Split Side Pane Integration (split.go & split_picker.go) ---
-
-func (a *app) liveSidePlayback() (sidePlay, bool) {
+func (a *app) livePlayback() (playbackState, bool) {
 	l := a.ml
 	if l == nil {
-		return sidePlay{}, false
+		return playbackState{}, false
 	}
 	idx := l.focusedPlaySlot()
 	cell := l.cells[idx]
 	if !cell.hasRoom() {
-		return sidePlay{}, false
+		return playbackState{}, false
 	}
-	errMsg := cell.errMsg
-	if errMsg == "" && cell.pl.vp != nil && cell.pl.vp.Err() != nil {
-		errMsg = cell.pl.vp.Err().Error()
-	}
-	var qualities func() []sideOption
-	if len(cell.plan.Qualities) > 1 {
-		qs := append([]livepkg.Quality(nil), cell.plan.Qualities...)
-		labels := make([]string, len(qs))
-		cur := 0
-		for i, q := range qs {
-			labels[i] = q.Label
-			if q.Active {
-				cur = i
-			}
-		}
-		slotIdx := idx
-		qualities = func() []sideOption {
-			return sideOptions(labels, cur, func(pick int) {
-				if pick >= 0 && pick < len(qs) {
-					l.cells[slotIdx].qualityID = qs[pick].ID
-					a.liveLoadCellStream(slotIdx, false)
-				}
-			})
-		}
-	}
-	slotIdx := idx
-	return sidePlay{
-		vp:        cell.pl.vp,
-		title:     cell.displayTitle(),
-		artist:    cell.anchor,
-		err:       errMsg,
-		paused:    cell.paused,
-		loading:   cell.loading,
-		toggle:    func() { a.liveToggleCellPlay(slotIdx) },
-		tick:      func() { a.liveTick(nil) },
-		live:      true,
-		quality:   cell.qualityShown(),
-		qualities: qualities,
-		dmFly: func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
-			return a.liveCellFly(cell, w, h, late, pt)
-		},
+	return playbackState{
+		vp: cell.pl.vp, title: cell.displayTitle(), artist: cell.anchor,
+		paused: cell.paused, toggle: func() { a.liveToggleCellPlay(idx) }, live: true,
 	}, true
-}
-
-func (a *app) liveSplitFeed() ([]hub.Item, bool, string) {
-	l := a.ensureLive()
-	if !l.initialLoaded {
-		a.liveEnsureActiveLoaded()
-	}
-	channels := l.filteredChannels()
-	items := make([]hub.Item, 0, len(channels))
-	for _, ch := range channels {
-		st, _ := l.roomStatus(ch)
-		title := firstNonEmptyStr(st.Title, ch.Name)
-		items = append(items, hub.Item{
-			Source: hub.Live,
-			ID:     liveEncodeHubID(ch.Platform, ch.RoomID),
-			Title:  title,
-			Author: ch.Name,
-			Cover:  st.Cover,
-			Live:   true,
-		})
-	}
-	return items, l.checking, l.err
 }
 
 // --- Drag-to-Partition Spatial Drop Overlay ---

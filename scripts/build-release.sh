@@ -4,7 +4,7 @@ set -euo pipefail
 repo=${MYDOUYIN_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
 build_root="$repo/build.noindex"
 keep_releases=${KEEP_RELEASES:-1}
-key_file=${MYGO_UPDATER_KEY_FILE:-$HOME/Library/Application Support/mygo/update-keys/MyDouyin/mygo-update.key}
+key_file=${MYGO_UPDATER_KEY_FILE:-$HOME/Library/Application Support/mygo/update-keys/JuStream/mygo-update.key}
 platforms=${PLATFORMS:-windows/amd64}
 prune_only=0
 with_android_tv=0
@@ -17,7 +17,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/build-release.sh [options] [mygo build flags...]
 
-Builds MyDouyin from a committed Git snapshot in a temporary directory (always
+Builds JuStream from a committed Git snapshot in a temporary directory (always
 deleted on exit) and prunes old build.noindex/release-* directories so disk
 usage stays bounded. Windows uses system Media Foundation via mygo/ui/video
 with no bundled FFmpeg binaries.
@@ -136,7 +136,7 @@ if [[ $with_installer -eq 0 ]]; then
   mygo_args+=(-skip-installer)
 fi
 
-printf 'Building MyDouyin %s (%s) for %s\nOutput: %s\n' "$version" "$short_commit" "$platforms" "$output"
+printf 'Building JuStream %s (%s) for %s\nOutput: %s\n' "$version" "$short_commit" "$platforms" "$output"
 # makensis aborts under the C locale when launched from GUI apps.
 export LC_ALL=en_US.UTF-8
 if [[ $with_android_tv -eq 1 ]]; then

@@ -25,46 +25,22 @@ class SettingsPaneTest {
 
     @Test
     fun hidingPlatformsFiltersPlatformSpecificSettingsAndAccountRows() {
-        // All enabled: short-video settings, TikTok region, and all 9 non-TVBox accounts show.
+        // All enabled: short-video settings and all non-TVBox accounts show.
         val allVisible = platformSettingsVisibility(emptySet())
         assertTrue(allVisible.showShortVideoQuality)
         assertTrue(allVisible.showShortVideoSkipLive)
         assertTrue(allVisible.showDouyinOptions)
-        assertTrue(allVisible.showTikTokRegion)
-        assertEquals("抖音 / TikTok", shortVideoSettingsHeader(emptySet()))
+        assertEquals("抖音", shortVideoSettingsHeader(emptySet()))
         assertEquals(Mode.entries.filter { it != Mode.TVBOX }, allVisible.accountModes)
 
-        // Hide TikTok only: Douyin settings (including 精选 toggle) stay, TikTok region & TikTok account disappear.
-        val noTikTok = setOf(Mode.TIKTOK)
-        val visNoTikTok = platformSettingsVisibility(noTikTok)
-        assertTrue(visNoTikTok.showShortVideoQuality)
-        assertTrue(visNoTikTok.showShortVideoSkipLive)
-        assertTrue(visNoTikTok.showDouyinOptions)
-        assertFalse(visNoTikTok.showTikTokRegion)
-        assertEquals("抖音", shortVideoSettingsHeader(noTikTok))
-        assertFalse(Mode.TIKTOK in visNoTikTok.accountModes)
-        assertTrue(Mode.DOUYIN in visNoTikTok.accountModes)
-
-        // Hide Douyin only: TikTok settings & region stay, Douyin 精选 toggle & account disappear.
+        // Hide Douyin: all short-video settings and its account disappear.
         val noDouyin = setOf(Mode.DOUYIN)
         val visNoDouyin = platformSettingsVisibility(noDouyin)
-        assertTrue(visNoDouyin.showShortVideoQuality)
-        assertTrue(visNoDouyin.showShortVideoSkipLive)
+        assertFalse(visNoDouyin.showShortVideoQuality)
+        assertFalse(visNoDouyin.showShortVideoSkipLive)
         assertFalse(visNoDouyin.showDouyinOptions)
-        assertTrue(visNoDouyin.showTikTokRegion)
-        assertEquals("TikTok", shortVideoSettingsHeader(noDouyin))
+        assertEquals("", shortVideoSettingsHeader(noDouyin))
         assertFalse(Mode.DOUYIN in visNoDouyin.accountModes)
-        assertTrue(Mode.TIKTOK in visNoDouyin.accountModes)
-
-        // Hide both Douyin and TikTok: all short-video settings disappear.
-        val noShortVideo = setOf(Mode.DOUYIN, Mode.TIKTOK)
-        val visNoShort = platformSettingsVisibility(noShortVideo)
-        assertFalse(visNoShort.showShortVideoQuality)
-        assertFalse(visNoShort.showShortVideoSkipLive)
-        assertFalse(visNoShort.showDouyinOptions)
-        assertFalse(visNoShort.showTikTokRegion)
-        assertFalse(Mode.DOUYIN in visNoShort.accountModes)
-        assertFalse(Mode.TIKTOK in visNoShort.accountModes)
 
         // Hide every account-backed platform (leaving only TVBox): account list is empty.
         val onlyTvBoxHidden = Mode.entries.filter { it != Mode.TVBOX }.toSet()
@@ -83,21 +59,21 @@ class SettingsPaneTest {
         assertEquals(Mode.TVBOX, hidActive.fallbackActiveMode)
 
         // Hiding an inactive non-default mode leaves activeMode and defaultMode untouched.
-        val hidOther = toggleModeVisibility(hidActive.settings, activeMode = Mode.TVBOX, target = Mode.TIKTOK)
+        val hidOther = toggleModeVisibility(hidActive.settings, activeMode = Mode.TVBOX, target = Mode.RENREN)
         assertFalse(hidOther.blockedLastVisible)
-        assertEquals(listOf(Mode.DOUYIN, Mode.TIKTOK), hidOther.settings.hiddenModes)
+        assertEquals(listOf(Mode.DOUYIN, Mode.RENREN), hidOther.settings.hiddenModes)
         assertEquals(Mode.TVBOX, hidOther.settings.defaultMode)
         assertNull(hidOther.fallbackActiveMode)
 
         // Re-enabling a hidden mode removes it from hiddenModes.
         val reenabled = toggleModeVisibility(hidOther.settings, activeMode = Mode.TVBOX, target = Mode.DOUYIN)
         assertFalse(reenabled.blockedLastVisible)
-        assertEquals(listOf(Mode.TIKTOK), reenabled.settings.hiddenModes)
+        assertEquals(listOf(Mode.RENREN), reenabled.settings.hiddenModes)
         assertNull(reenabled.fallbackActiveMode)
 
         // Attempting to hide the last remaining enabled platform is blocked.
-        val nineHidden = Mode.entries.filter { it != Mode.BILI }
-        val almostAllHidden = TvSettings(defaultMode = Mode.BILI, hiddenModes = nineHidden)
+        val allButBili = Mode.entries.filter { it != Mode.BILI }
+        val almostAllHidden = TvSettings(defaultMode = Mode.BILI, hiddenModes = allButBili)
         val blocked = toggleModeVisibility(almostAllHidden, activeMode = Mode.BILI, target = Mode.BILI)
         assertTrue(blocked.blockedLastVisible)
         assertEquals(almostAllHidden, blocked.settings)

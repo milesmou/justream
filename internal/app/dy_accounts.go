@@ -99,7 +99,7 @@ func (a *app) resetAccount() {
 	a.acctGen++
 	a.stopDMWatch()
 	a.signedIn = false
-	if !a.isTikTok() && len(a.pages) > 0 {
+	if len(a.pages) > 0 {
 		r := a.launchRoot()
 		if a.held != nil {
 			a.release(a.held)
@@ -130,7 +130,7 @@ func (a *app) resetAccount() {
 		a.watchTimer = nil
 	}
 	a.web.destroy()
-	if !a.isTikTok() && len(a.pages) > 0 {
+	if len(a.pages) > 0 {
 		a.fill()
 	}
 }
@@ -273,9 +273,6 @@ func (a *app) removeAccount(session string) {
 // use: a press goes on as one, its × forgets it, and 添加账号 logs another
 // in beside them.
 func (a *app) accountSwitcher(c *ui.Context) {
-	if a.isTikTok() {
-		return
-	}
 	ui.Box(c).Height(1).Background(pal.hairline).Margin(2, 0, 2, 0)
 	for _, acc := range a.accounts.List {
 		a.accountChoice(c, acc)

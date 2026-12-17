@@ -392,7 +392,7 @@ func (a *app) changelogSettingsView(c *ui.Context) {
 				Background(pal.searchTint).Border(1, onOff(c.Focused(a.upd.changelogBox), pal.focusBorder, pal.searchBorder)).Children(func() {
 				ui.Icon(c, iconSearch).Size(13, 13).TextColor(pal.muted)
 				ui.TextInputBase(c.Key("changelog-search"), &a.upd.changelogQuery).Bind(&a.upd.changelogBox).Grow(1).MinWidth(0).
-					Placeholder(tl("搜索功能，如「隐身」「分屏」「下载」")).FontSize(12).Label(tl("搜索更新日志"))
+					Placeholder(tl("搜索功能，如「隐身」「下载」「小窗」")).FontSize(12).Label(tl("搜索更新日志"))
 				if a.upd.changelogQuery != "" {
 					if iconButton(c.Key("changelog-search-clear"), iconClose, 11, pal.muted, "清空搜索").Clicked() {
 						a.upd.changelogQuery = ""

@@ -41,8 +41,8 @@ func TestRecordSeekBackOverwritesProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Record(Item{Source: YouTube, ID: "yt1", Title: "视频", Duration: 3 * time.Minute, Progress: 70 * time.Second, WatchedAt: at(1)})
-	l.Record(Item{Source: YouTube, ID: "yt1", Progress: 30 * time.Second, WatchedAt: at(2)})
+	l.Record(Item{Source: Bili, ID: "yt1", Title: "视频", Duration: 3 * time.Minute, Progress: 70 * time.Second, WatchedAt: at(1)})
+	l.Record(Item{Source: Bili, ID: "yt1", Progress: 30 * time.Second, WatchedAt: at(2)})
 	got := l.Recent(0)
 	if len(got) != 1 {
 		t.Fatalf("want one entry, got %d", len(got))
@@ -55,7 +55,7 @@ func TestRecordSeekBackOverwritesProgress(t *testing.T) {
 	}
 
 	// Unknown progress (0) on a metadata-only update still preserves known progress.
-	l.Record(Item{Source: YouTube, ID: "yt1", Author: "Creator", WatchedAt: at(3)})
+	l.Record(Item{Source: Bili, ID: "yt1", Author: "Creator", WatchedAt: at(3)})
 	got = l.Recent(0)
 	if got[0].Progress != 30*time.Second || got[0].Author != "Creator" {
 		t.Fatalf("zero progress should keep 30s, got %+v", got[0])
@@ -63,8 +63,8 @@ func TestRecordSeekBackOverwritesProgress(t *testing.T) {
 
 	// Cross-source Merge still keeps max progress within one episode.
 	merged := Merge(
-		[]Item{{Source: YouTube, ID: "yt1", Progress: 70 * time.Second, WatchedAt: at(1)}},
-		[]Item{{Source: YouTube, ID: "yt1", Progress: 30 * time.Second, WatchedAt: at(2)}},
+		[]Item{{Source: Bili, ID: "yt1", Progress: 70 * time.Second, WatchedAt: at(1)}},
+		[]Item{{Source: Bili, ID: "yt1", Progress: 30 * time.Second, WatchedAt: at(2)}},
 	)
 	if len(merged) != 1 || merged[0].Progress != 70*time.Second {
 		t.Fatalf("Merge should keep max progress 70s, got %+v", merged)
@@ -95,7 +95,7 @@ func TestMergeKeepsBothSides(t *testing.T) {
 	}
 	server := []Item{
 		{Source: Douyin, ID: "a", Title: "服务端标题", Author: "作者", Progress: 40 * time.Second, WatchedAt: at(9)},
-		{Source: YouTube, ID: "c", Title: "服务端", WatchedAt: at(7)},
+		{Source: Bili, ID: "c", Title: "服务端", WatchedAt: at(7)},
 	}
 	got := Merge(local, server)
 	if len(got) != 3 {
@@ -113,7 +113,7 @@ func TestMergeKeepsBothSides(t *testing.T) {
 	}
 }
 
-// Douyin's and YouTube's histories keep no watch time: their items must not
+// Sites that keep no watch time: their items must not
 // jump ahead of what was really watched just now, nor take a local item's
 // time away, and they keep the order the site gave them.
 func TestMergeUndatedServerGoesLast(t *testing.T) {
@@ -276,8 +276,8 @@ func TestLogPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Record(Item{Source: YouTube, ID: "v1", Title: "视频", Progress: 42 * time.Second})
-	l.RecordSearch("golang", YouTube)
+	l.Record(Item{Source: Bili, ID: "v1", Title: "视频", Progress: 42 * time.Second})
+	l.RecordSearch("golang", Bili)
 	if err := l.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -330,12 +330,12 @@ func TestLogWriteSerializesConcurrentFlush(t *testing.T) {
 		return err
 	}
 
-	l.Record(Item{Source: YouTube, ID: "v1", Title: "first"})
+	l.Record(Item{Source: Bili, ID: "v1", Title: "first"})
 	bgDone := make(chan error, 1)
 	go func() { bgDone <- l.write() }()
 	<-firstEntered
 
-	l.Record(Item{Source: YouTube, ID: "v2", Title: "second"})
+	l.Record(Item{Source: Bili, ID: "v2", Title: "second"})
 	flushDone := make(chan error, 1)
 	go func() { flushDone <- l.Flush() }()
 
@@ -389,7 +389,7 @@ func TestSearchAllGroupsAndClips(t *testing.T) {
 	ps := []Provider{
 		fakeProvider{src: Douyin, search: []Item{{Source: Douyin, ID: "1"}, {Source: Douyin, ID: "2"}, {Source: Douyin, ID: "3"}}},
 		fakeProvider{src: Bili, searchE: errors.New("boom")},
-		fakeProvider{src: YouTube},
+		fakeProvider{src: Renren},
 	}
 	secs := map[Source]Section{}
 	var mu sync.Mutex
@@ -407,8 +407,8 @@ func TestSearchAllGroupsAndClips(t *testing.T) {
 	if secs[Bili].Err == "" {
 		t.Fatal("error not reported")
 	}
-	if len(secs[YouTube].Items) != 0 || secs[YouTube].Err != "" {
-		t.Fatalf("empty source = %+v", secs[YouTube])
+	if len(secs[Renren].Items) != 0 || secs[Renren].Err != "" {
+		t.Fatalf("empty source = %+v", secs[Renren])
 	}
 }
 
@@ -423,8 +423,8 @@ func TestSearchAllEndsSitesThatIgnoreTheDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	var got Section
-	SearchAll(ctx, []Provider{blockingProvider{fakeProvider{src: TikTok}}}, "q", 6, func(s Section) { got = s })
-	if got.Source != TikTok || got.Err != ErrTimeout {
+	SearchAll(ctx, []Provider{blockingProvider{fakeProvider{src: Hongguo}}}, "q", 6, func(s Section) { got = s })
+	if got.Source != Hongguo || got.Err != ErrTimeout {
 		t.Fatalf("section = %+v", got)
 	}
 }
@@ -432,7 +432,7 @@ func TestSearchAllEndsSitesThatIgnoreTheDeadline(t *testing.T) {
 func TestRecentAllKeepsGoingPastFailures(t *testing.T) {
 	ps := []Provider{
 		fakeProvider{src: Douyin, recentE: errors.New("no login")},
-		fakeProvider{src: YouTube, recent: []Item{{Source: YouTube, ID: "v"}}},
+		fakeProvider{src: Bili, recent: []Item{{Source: Bili, ID: "v"}}},
 	}
 	items, errs := RecentAll(context.Background(), ps)
 	if len(items) != 1 || len(errs) != 1 {
@@ -485,7 +485,7 @@ func TestItemUnfinishedAndFinished(t *testing.T) {
 		},
 		{
 			name:       "at full duration",
-			it:         Item{Source: YouTube, ID: "done", Progress: 5 * time.Minute, Duration: 5 * time.Minute},
+			it:         Item{Source: Bili, ID: "done", Progress: 5 * time.Minute, Duration: 5 * time.Minute},
 			unfinished: false,
 			finished:   true,
 		},
@@ -581,29 +581,29 @@ func TestForgetIgnoresUnchangedCheckpointUntilProgressChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.now = func() time.Time { return at(10) }
-	l.Record(Item{Source: YouTube, ID: "yt1", Title: "暂停中的视频", Progress: 30 * time.Second, Duration: 5 * time.Minute})
-	if !l.Forget(YouTube, "yt1") {
+	l.Record(Item{Source: Bili, ID: "yt1", Title: "暂停中的视频", Progress: 30 * time.Second, Duration: 5 * time.Minute})
+	if !l.Forget(Bili, "yt1") {
 		t.Fatal("Forget returned false")
 	}
 
 	// A passive checkpoint at the same position does not resurrect the item or clear its tombstone.
 	l.now = func() time.Time { return at(11) }
-	l.Record(Item{Source: YouTube, ID: "yt1", Title: "暂停中的视频", Progress: 30 * time.Second, Duration: 5 * time.Minute})
+	l.Record(Item{Source: Bili, ID: "yt1", Title: "暂停中的视频", Progress: 30 * time.Second, Duration: 5 * time.Minute})
 	if got := l.Recent(0); len(got) != 0 {
 		t.Fatalf("unchanged checkpoint resurrected item: %+v", got)
 	}
-	if got := l.Visible([]Item{{Source: YouTube, ID: "yt1", WatchedAt: at(10)}}); len(got) != 0 {
+	if got := l.Visible([]Item{{Source: Bili, ID: "yt1", WatchedAt: at(10)}}); len(got) != 0 {
 		t.Fatalf("tombstone cleared by unchanged checkpoint: %+v", got)
 	}
 
 	// Once playback actually advances, the item reappears and the tombstone clears.
 	l.now = func() time.Time { return at(12) }
-	l.Record(Item{Source: YouTube, ID: "yt1", Title: "暂停中的视频", Progress: 35 * time.Second, Duration: 5 * time.Minute})
+	l.Record(Item{Source: Bili, ID: "yt1", Title: "暂停中的视频", Progress: 35 * time.Second, Duration: 5 * time.Minute})
 	got := l.Recent(0)
 	if len(got) != 1 || got[0].ID != "yt1" || got[0].Progress != 35*time.Second {
 		t.Fatalf("after progress advanced: %+v", got)
 	}
-	if vis := l.Visible([]Item{{Source: YouTube, ID: "yt1", WatchedAt: at(10)}}); len(vis) != 1 {
+	if vis := l.Visible([]Item{{Source: Bili, ID: "yt1", WatchedAt: at(10)}}); len(vis) != 1 {
 		t.Fatalf("tombstone should clear after progress advances: %+v", vis)
 	}
 }

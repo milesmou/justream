@@ -83,7 +83,6 @@ func newImages(fetch func(string) ([]byte, error), post func(func())) *images {
 
 func (a *app) initFeedImages() {
 	a.img = newImages(a.fetchImage, a.post)
-	a.img.failed = a.imageFailed
 	a.img.cacheDir = a.coverCacheDir()
 	a.img.releasePixels = true
 	// Two 20-card grids at 640×480 need 47 MiB, plus avatars and posters.

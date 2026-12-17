@@ -258,7 +258,7 @@ class CoverDownloadTest {
 
     @Test
     fun coverAloneEnablesLongAndShortPlayerActions() {
-        val video = PlaySession("session", Mode.YOUTUBE, "1", streamUrl = "", cover = path)
+        val video = PlaySession("session", Mode.DOUYIN, "1", streamUrl = "", cover = path)
         assertTrue(DrawerTab.INTERACT in drawerTabs(video))
         assertTrue(shortFeedButtons(video, false).any { it.action == DockAction.DownloadCover })
         val blank = video.copy(cover = " ")

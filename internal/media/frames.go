@@ -2,16 +2,13 @@ package media
 
 import (
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 )
 
 // Frames is a video's seek preview: small frames laid out Cols×Rows to a
 // sprite sheet, the sheets at URLs in order, the frame for a moment shown over
-// the progress bar where the pointer is. Douyin and Hongguo (big_thumbs) and
-// YouTube (storyboards) space them every Interval; Bilibili (videoshot) gives
-// each frame's time in Times.
+// the progress bar where the pointer is. Douyin and Hongguo (big_thumbs) space
+// them every Interval; Bilibili (videoshot) gives each frame's time in Times.
 type Frames struct {
 	URLs       []string
 	N          int // frames in all
@@ -22,8 +19,8 @@ type Frames struct {
 }
 
 // maxFrameSheet is the largest side a sheet may claim, past which its numbers
-// make no sense. Douyin's are 680×1200, YouTube's 800×450, Bilibili's
-// 1600×900 or, in HD, 4800×2700 (2026-12-11).
+// make no sense. Douyin's are 680×1200, Bilibili's 1600×900 or, in HD,
+// 4800×2700 (2026-12-11).
 const maxFrameSheet = 8192
 
 // At is where the frame for d is: the sheet's address and the frame's box in
@@ -106,52 +103,4 @@ func VideoshotFrames(images []string, cols, rows, w, h int, index []int64) *Fram
 	}
 	f := &Frames{URLs: images, N: min(len(times), len(images)*cols*rows), Cols: cols, Rows: rows, W: w, H: h, Times: times}
 	return f.valid()
-}
-
-// StoryboardFrames is YouTube's playerStoryboardSpecRenderer.spec: a URL
-// template, then levels of w#h#count#cols#rows#intervalMs#name#sigh, from the
-// smallest frames up. It takes the largest level at most maxW wide; a level
-// with interval 0 spreads its frames over dur.
-func StoryboardFrames(spec string, dur time.Duration, maxW int) *Frames {
-	parts := strings.Split(spec, "|")
-	if len(parts) < 2 {
-		return nil
-	}
-	var best *Frames
-	for lvl, raw := range parts[1:] {
-		fs := strings.Split(raw, "#")
-		if len(fs) < 8 {
-			continue
-		}
-		var n [6]int
-		for i := range n {
-			n[i], _ = strconv.Atoi(fs[i])
-		}
-		w, h, count, cols, rows, ms := n[0], n[1], n[2], n[3], n[4], n[5]
-		if w <= 0 || w > maxW || count <= 0 || cols <= 0 || rows <= 0 {
-			continue
-		}
-		interval := time.Duration(ms) * time.Millisecond
-		if interval <= 0 {
-			if dur <= 0 {
-				continue
-			}
-			interval = dur / time.Duration(count)
-		}
-		name, sigh := fs[6], fs[7]
-		base := strings.ReplaceAll(parts[0], "$L", strconv.Itoa(lvl))
-		sheets := (count + cols*rows - 1) / (cols * rows)
-		urls := make([]string, sheets)
-		for i := range urls {
-			u := strings.ReplaceAll(base, "$N", strings.ReplaceAll(name, "$M", strconv.Itoa(i)))
-			if sigh != "" {
-				u += "&sigh=" + sigh
-			}
-			urls[i] = u
-		}
-		if f := (&Frames{URLs: urls, N: count, Cols: cols, Rows: rows, W: w, H: h, Interval: interval}).valid(); f != nil {
-			best = f
-		}
-	}
-	return best
 }

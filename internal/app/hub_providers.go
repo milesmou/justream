@@ -111,7 +111,7 @@ func (a *app) hubHistoryNow(ctx context.Context, providers []hub.Provider) []hub
 	return a.hub.Visible(hub.Merge(local, server))
 }
 
-// dyHubProvider is MyDouyin's (and, swapped in, MyTikTok's) way into the hub.
+// dyHubProvider is MyDouyin's way into the hub.
 type dyHubProvider struct{ a *app }
 
 func (p dyHubProvider) Source() hub.Source { return hub.Douyin }

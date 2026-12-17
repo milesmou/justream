@@ -128,18 +128,11 @@ class NativeReverseBridgeTest {
     }
 
     @Test
-    fun tiktokSidAndUntrustedCookieScopesStayIsolated() {
-        val url = WebLoginSite.TIKTOK.cookieUrl
+    fun retiredTikTokSeedsAreRejected() {
         val manager = RecordingCookieManager()
-        val seeds = listOf(
-            SeedCookie("sid_tt", "login", ".tiktok.com"), SeedCookie("other", "x", ".douyin.com"),
-            SeedCookie("bad", "x; Domain=example.org"), SeedCookie("expired", "x", expires = 1),
-        )
-        assertFalse(seedWebCookies(manager, "https://www.tiktok.com.example.org/", seeds))
-        assertFalse(seedWebCookies(manager, WebLoginSite.DOUYIN.cookieUrl, seeds))
+        val seeds = listOf(SeedCookie("sid_tt", "login", ".tiktok.com"))
+        assertFalse(seedWebCookies(manager, "https://www.tiktok.com/", seeds))
         assertTrue(manager.writes.isEmpty())
-        assertTrue(seedWebCookies(manager, url, seeds))
-        assertEquals(listOf(url to "sid_tt=login; Domain=.tiktok.com; Path=/; Secure"), manager.writes)
     }
 
     @Test
@@ -192,9 +185,8 @@ class NativeReverseBridgeTest {
             val douyin = "$desktop Chrome/$expected.0.0.0 Safari/537.36"
             assertEquals(douyin, navigate(feed))
             assertEquals(usual, navigate(feed, blank = true))
-            assertEquals(usual, navigate(WebLoginSite.TIKTOK.loginUrl))
             assertEquals(douyin, navigate(WebLoginSite.DOUYIN.loginUrl))
-            assertEquals(system, navigate("https://www.youtube.com/robots.txt", blank = true))
+            assertEquals(system, navigate("https://example.org/robots.txt", blank = true))
             bridge.stop()
             shadowOf(Looper.getMainLooper()).idle()
         }

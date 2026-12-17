@@ -295,7 +295,7 @@ internal fun castMembersOf(actors: List<String>, source: Mode): List<CastMember>
     val defaultRole = when (source) {
         Mode.FANQIE -> "作者"
         Mode.XIMALAYA -> "主播"
-        Mode.DOUYIN, Mode.TIKTOK, Mode.BILI, Mode.YOUTUBE -> "创作者"
+        Mode.DOUYIN, Mode.BILI -> "创作者"
         else -> "主演"
     }
     return actors.map { it.trim() }.filter { it.isNotEmpty() }.map { raw ->
@@ -724,7 +724,7 @@ internal fun PhoneDetailScreen(
                         title = when (source) {
                             Mode.FANQIE -> "作者"
                             Mode.XIMALAYA -> "主播"
-                            Mode.DOUYIN, Mode.TIKTOK, Mode.BILI, Mode.YOUTUBE -> "创作者"
+                            Mode.DOUYIN, Mode.BILI -> "创作者"
                             else -> "主演"
                         },
                         members = cast,

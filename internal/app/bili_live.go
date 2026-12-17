@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/aisub"
 	"douyin/internal/bili"
 	"douyin/internal/media"
 )
@@ -77,7 +76,6 @@ type biliLivePlayer struct {
 	hud            hgStageHUD
 	qualityOpen    bool
 	volumeOpen     bool
-	subtitleOpen   bool
 	dmSettingsOpen bool
 	drawerOpen     bool
 	drawerInit     bool
@@ -433,7 +431,7 @@ func (a *app) biliOpenLiveLine(lp *biliLivePlayer, first int, audioOnly bool) {
 				}
 				if perr == nil {
 					pl = p
-					pl.stream = i // the address 外部播放 hands over
+					pl.stream = i
 					lastErr = nil
 					break
 				}
@@ -1041,7 +1039,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 		now := c.Now()
 		px, py, over := box.PointerPosition()
 		overBar := over && bounds.H > 0 && py >= bounds.H-64
-		pinned := lp.paused || lp.errMsg != "" || lp.qualityOpen || lp.volumeOpen || lp.subtitleOpen || lp.dmSettingsOpen || overBar
+		pinned := lp.paused || lp.errMsg != "" || lp.qualityOpen || lp.volumeOpen || lp.dmSettingsOpen || overBar
 		if (a.theater || a.fullScreen()) && a.indicator.fresh {
 			lp.hud.activeAt = c.Now()
 		}
@@ -1147,7 +1145,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 			// 收起栏 / 展开栏 only in 网页全屏 and 全屏, as the video's (#296): elsewhere the
 			// chat's × closes it and 展开互动 over the video opens it again.
 			show := fitBar(bounds.W-fit.width(), biliLiveBarBase, []float32{
-				biliLiveBarDrawer: onOff(a.theater, float32(63), 0), biliLiveBarSplit: 38, biliLiveBarPip: onOff(lp.audioOnly, float32(0), 38), biliLiveBarExt: 38, biliLiveBarDanmaku: 38, biliLiveBarQuality: onOff(lp.audioOnly, float32(0), 82), biliLiveBarSubtitle: 49, biliLiveBarReload: 37, biliLiveBarDanmakuSet: 36, biliLiveBarClear: 75, biliLiveBarRotate: onOff(a.canShowRotateButton(), float32(rotationButtonSize+6), 0),
+				biliLiveBarDrawer: onOff(a.theater, float32(63), 0), biliLiveBarPip: onOff(lp.audioOnly, float32(0), 38), biliLiveBarDanmaku: 38, biliLiveBarQuality: onOff(lp.audioOnly, float32(0), 82), biliLiveBarReload: 37, biliLiveBarDanmakuSet: 36, biliLiveBarClear: 75, biliLiveBarRotate: onOff(a.canShowRotateButton(), float32(rotationButtonSize+6), 0),
 			})
 			bar.Children(func() {
 				if iconButton(c.Key("blive-toggle"), onOff(lp.paused, iconPlay, iconPause), 16, white, onOff(lp.paused, "继续", "暂停")).Clicked() {
@@ -1163,15 +1161,12 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 				}
 				if show[biliLiveBarDanmakuSet] {
 					a.danmakuSettingsButton(c, "blive-dm-set", &lp.dmSettingsOpen, func() {
-						lp.qualityOpen, lp.volumeOpen, lp.subtitleOpen = false, false, false
+						lp.qualityOpen, lp.volumeOpen = false, false
 					})
 				}
 				ui.Box(c).Grow(1)
 				if show[biliLiveBarClear] && toggleChip(c.Key("blive-clear"), "清屏", a.clear).Clicked() {
 					a.setClear(!a.clear)
-				}
-				if show[biliLiveBarSubtitle] {
-					a.biliLiveSubtitleMenu(c, lp)
 				}
 				if biliListenButton(c, "blive-listen", "听直播", lp.audioOnly, lp.loading) {
 					lp.qualityOpen = false
@@ -1186,7 +1181,7 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 					if qBtn.Clicked() {
 						lp.qualityOpen = !lp.qualityOpen
 						if lp.qualityOpen {
-							lp.volumeOpen, lp.subtitleOpen, lp.dmSettingsOpen = false, false, false
+							lp.volumeOpen, lp.dmSettingsOpen = false, false
 						}
 					}
 					barMenu(c, "blive-q-menu", qBtn, &lp.qualityOpen, 112, func() {
@@ -1204,12 +1199,6 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 				if !lp.audioOnly && show[biliLiveBarPip] && iconButton(c.Key("blive-pip"), iconPip, 16, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
 					a.setPip(!a.pipOn)
 				}
-				if show[biliLiveBarExt] {
-					a.extPlayerButton(c, "blive-ext", a.biliLiveHandoff)
-				}
-				if show[biliLiveBarSplit] {
-					a.splitButton(c)
-				}
 				if iconButton(c.Key("blive-theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, "网页全屏").Clicked() {
 					a.toggleTheater()
 				}
@@ -1226,56 +1215,6 @@ func (a *app) biliLiveStage(c *ui.Context, b *biliApp, lp *biliLivePlayer, attac
 			})
 		}
 		a.stageIndicator(c)
-		subBottom := onOff(wantControls, float32(64), 24)
-		subAt := time.Since(lp.startedAt)
-		if lp.pl.live != nil {
-			subAt = lp.pl.live.Position()
-		}
-		a.syncAndDrawAISubtitle(c, "blive", lp.aiSubSource(), subAt, lp.paused, false, subBottom, bounds.H)
-	})
-}
-
-func (lp *biliLivePlayer) aiSubKey() string {
-	if lp == nil || lp.room.RoomID == 0 {
-		return ""
-	}
-	return fmt.Sprintf("blive:%d", lp.room.RoomID)
-}
-
-func (lp *biliLivePlayer) aiSubSource() aisub.StreamSource {
-	if lp == nil || lp.room.RoomID == 0 {
-		return aisub.StreamSource{}
-	}
-	rawURL := ""
-	if len(lp.pb.URLs) > 0 {
-		rawURL = lp.pb.URLs[0]
-	}
-	return aisub.StreamSource{
-		Key:     lp.aiSubKey(),
-		URL:     rawURL,
-		Headers: lp.pb.MediaHeaders,
-		Live:    true,
-		Media:   lp.pl.live,
-	}
-}
-
-func (a *app) biliLiveSubtitleMenu(c *ui.Context, lp *biliLivePlayer) {
-	label := onOff(a.aiSub.on, "AI 字幕", "字幕")
-	btn := chip(c.Key("blive-subtitle"), label, a.aiSub.on)
-	btn.Label(tl("字幕：" + label))
-	if btn.Clicked() {
-		lp.subtitleOpen = !lp.subtitleOpen
-		if lp.subtitleOpen {
-			lp.qualityOpen, lp.volumeOpen, lp.dmSettingsOpen = false, false, false
-		}
-	}
-	barMenu(c, "blive-subtitle-menu", btn, &lp.subtitleOpen, 184, func() {
-		if choice(c, "关闭字幕", !a.aiSub.on).Clicked() {
-			lp.subtitleOpen = false
-			a.setAISubEnabled(false)
-		}
-		a.aiSubMenuItems(c, "blive-sub", func() { lp.subtitleOpen = false }, nil)
-		a.subtitleSizeRow(c, "blive-sub-size")
 	})
 }
 
@@ -1284,12 +1223,9 @@ func (a *app) biliLiveSubtitleMenu(c *ui.Context, lp *biliLivePlayer) {
 // 网页全屏 and 全屏 always show.
 const (
 	biliLiveBarDrawer = iota
-	biliLiveBarSplit  // 分屏 (#166)
 	biliLiveBarPip    // 小窗 (#297)
-	biliLiveBarExt    // 外部播放 (#201)
 	biliLiveBarDanmaku
 	biliLiveBarQuality
-	biliLiveBarSubtitle
 	biliLiveBarReload
 	biliLiveBarDanmakuSet
 	biliLiveBarClear

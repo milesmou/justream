@@ -451,14 +451,6 @@ func TestCommentComposeMentionButtonAndSubmitFlow(t *testing.T) {
 		t.Fatalf("stale mentions leaked into next comment: %+v", sent[1])
 	}
 
-	// TikTok hides the Douyin-only @好友 button.
-	a.mode = modeTikTok
-	a.signedIn = true
-	a.sheet = &sheet{v: dy.Video{ID: "tt-1"}, done: true}
-	tt.Frame()
-	if _, ok := tt.Find("@好友"); ok {
-		t.Fatal("TikTok composer should hide Douyin-only @好友 button")
-	}
 }
 
 func TestCommentComposeMentionTypingFilterDismissAndPrune(t *testing.T) {

@@ -41,7 +41,7 @@ func TestPipTooltip(t *testing.T) {
 }
 
 func TestPipLoadingVideo(t *testing.T) {
-	for _, mode := range []appMode{modeDouyin, modeTikTok} {
+	for _, mode := range []appMode{modeDouyin} {
 		t.Run(mode.String(), func(t *testing.T) {
 			p := stub("推荐", 3)
 			a := withRoots(&app{mode: mode, pages: []*page{p}})
@@ -122,13 +122,11 @@ func TestPipSpeed(t *testing.T) {
 }
 
 func TestPipSpeedPlayers(t *testing.T) {
-	for _, mode := range []appMode{modeTikTok, modeHongguo, modeBili} {
+	for _, mode := range []appMode{modeHongguo, modeBili} {
 		t.Run(mode.String(), func(t *testing.T) {
 			a := withRoots(&app{mode: mode, pages: []*page{stub("推荐", 1)}})
 			var vp *fakeHGVideoPlayer
 			switch mode {
-			case modeTikTok:
-				ready(t, a.feed.list[0])
 			case modeHongguo:
 				vp = &fakeHGVideoPlayer{dur: time.Minute, playing: true}
 				a.ensureHG()
