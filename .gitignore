@@ -9,3 +9,4 @@ build.noindex/
 /douyin
 __pycache__/
 *.pyc
+.env.local

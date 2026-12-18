@@ -18,7 +18,7 @@
 
 - 当前客户端范围是桌面端与 Android TV，不包含独立浏览器客户端；发布产物为 Windows、macOS 和 Android，伴侣服务保留独立 Docker 部署方式。
 
-正式发布只构建 Windows x64 单文件、macOS arm64 和 Android TV arm64-v8a 单包。由 GitHub Actions 手动触发并发布至 GitHub Releases，每次正式发布后自动清理旧的 Release 与对应标签，只保留最新 5 个版本。TV 本地构建可调用 Go 核心构建逻辑，PowerShell 脚本提供测试、离线和可选安装流程。Windows 跳过安装器，不另发 ZIP。macOS 在 Ubuntu 上交叉编译，跳过 DMG，并用 `rcodesign` 做临时签名。
+正式发布只构建 Windows x64 单文件、macOS arm64 和 Android TV arm64-v8a 单包。由 GitHub Actions 手动触发并发布至 GitHub Releases，每次正式发布后自动清理旧的 Release 与对应标签，只保留最新 5 个版本。TV 本地构建可调用 Go 核心构建逻辑，PowerShell 脚本提供测试、离线和可选安装流程。Windows 跳过安装器，不另发 ZIP。macOS 在 Ubuntu 上交叉编译，跳过 DMG，并用 `rcodesign` 做临时签名。CI 用 `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...` 校验 macOS 交叉编译，平台专属帧计数通过可选接口读取。
 
 主要文件有 `.github/workflows/release.yml`、`mygo.json`、`scripts/build-release.sh`、`scripts/build-windows.ps1`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`、`scripts/build-android-tv-core.sh`、`scripts/publish-release.sh`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`。
 

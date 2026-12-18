@@ -9,3 +9,7 @@ Go desktop + Android TV client (`internal/core`, `tv/android`). Verify with `go 
 每次选择性吸收上游内容时，在同一次提交中更新 `README.md` 的「上游参考与选择性同步」一节和 `docs/local-changes.md`，记录实际参考的上游标签或提交、日期、本次合入内容及跳过范围。在 `docs/local-changes.md` 统一维护「功能与架构记录」，README 保留入口。新增、调整或撤销行为时，在同一次提交中更新对应模块的行为、关键路径和核对方法，只记录当前仍然生效的实现。同步后运行受影响平台的构建和测试。
 
 数据目录 `Douyin/`、`MYDOUYIN_*` 环境变量、`mydouyin-companion` 二进制/容器名、WebDAV 兼容文件名与既有媒体路径属于升级兼容接口，品牌文案调整不要顺手更名。发布、版本与更新源统一使用 `milesmou/JuStream`。
+
+## 依赖工具（.env.local）
+
+本工程维护一份根目录 `.env.local`，且不提交版本库。寻找依赖工具时优先查看 `.env.local`；没有记录，或记录的路径不存在、不可执行时，才去外部查找。外部查找成功后，把可用的绝对路径写回 `.env.local` 缓存，供下次优先使用。

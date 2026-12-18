@@ -482,7 +482,11 @@ func streamPictureCount(engine streamEngine, live *media.Live) uint64 {
 		return counted.PictureCount()
 	}
 	if live != nil {
-		return live.PictureCount()
+		// Only the Windows Live counts pictures the engine presents itself;
+		// other platforms have no counter to fall back to.
+		if counted, ok := any(live).(interface{ PictureCount() uint64 }); ok {
+			return counted.PictureCount()
+		}
 	}
 	return 0
 }

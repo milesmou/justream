@@ -41,6 +41,13 @@ jobs:
       - name: Run short Go tests
         run: go test -short -parallel 4 -count=1 . ./cmd/hevcdiag ./cmd/hgdiag ./cmd/spike ./cmd/sourceaudit ./internal/...
 
+      - name: Cross-compile macOS arm64
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go build ./...
+
       - name: Verify release scripts
         run: ./scripts/test-build-release.sh
 

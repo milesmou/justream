@@ -19,6 +19,23 @@ import (
 
 type streamFrames struct{ n int }
 
+type pictureCountingEngine struct {
+	*ui.VideoPlayer
+	pictures uint64
+}
+
+func (e *pictureCountingEngine) PictureCount() uint64 { return e.pictures }
+
+func TestStreamPictureCount(t *testing.T) {
+	e := &pictureCountingEngine{pictures: 3}
+	if got := streamPictureCount(e, nil); got != 3 {
+		t.Fatalf("picture count = %d, want 3", got)
+	}
+	if got := streamPictureCount(&ui.VideoPlayer{}, nil); got != 0 {
+		t.Fatalf("picture count without counter = %d, want 0", got)
+	}
+}
+
 func (d *streamFrames) Next() (ui.VideoFrame, error) {
 	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	img.SetRGBA(0, 0, color.RGBA{R: uint8(d.n), A: 255})
