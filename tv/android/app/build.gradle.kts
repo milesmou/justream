@@ -45,7 +45,7 @@ android {
         if (api22) applicationIdSuffix = ".legacy"
         targetSdk = 35
         versionCode = explicitVersionCode ?: 31
-        versionName = "0.1.27" + if (api22) "-api22" else ""
+        versionName = "0.1.28" + if (api22) "-api22" else ""
         // Release and prebuilt packages stay arm64-v8a only.
         ndk {
             abiFilters += listOf("arm64-v8a")

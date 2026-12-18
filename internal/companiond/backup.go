@@ -14,10 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"douyin/internal/fq"
 	livepkg "douyin/internal/live"
 	"douyin/internal/tvbox"
-	"douyin/internal/xm"
 )
 
 const (
@@ -31,17 +29,14 @@ const (
 // and accepted by POST /admin/api/backup/import (which also accepts desktop
 // "mydouyin-settings" envelopes).
 type BackupArchive struct {
-	Format          string                     `json:"format"`
-	Version         int                        `json:"version"`
-	ExportedAt      time.Time                  `json:"exportedAt"`
-	Platform        string                     `json:"platform"`
-	AppVersion      string                     `json:"appVersion"`
-	Settings        json.RawMessage            `json:"settings,omitempty"`
-	TVBoxState      json.RawMessage            `json:"tvboxState,omitempty"`
-	LiveFollows     json.RawMessage            `json:"liveFollows,omitempty"`
-	FanqieShelf     json.RawMessage            `json:"fanqieShelf,omitempty"`
-	FanqieSources   json.RawMessage            `json:"fanqieSources,omitempty"`
-	XimalayaSubs    json.RawMessage            `json:"ximalayaSubs,omitempty"`
+	Format      string          `json:"format"`
+	Version     int             `json:"version"`
+	ExportedAt  time.Time       `json:"exportedAt"`
+	Platform    string          `json:"platform"`
+	AppVersion  string          `json:"appVersion"`
+	Settings    json.RawMessage `json:"settings,omitempty"`
+	TVBoxState  json.RawMessage `json:"tvboxState,omitempty"`
+	LiveFollows json.RawMessage `json:"liveFollows,omitempty"`
 }
 
 type settingsBackupEnvelope struct {
@@ -180,23 +175,6 @@ func (s *Server) buildBackupArchive(now time.Time) (BackupArchive, error) {
 		ar.LiveFollows = json.RawMessage(liveRaw)
 	}
 
-	shelfRaw, sourcesRaw, err := s.fanqieBackupPayloads()
-	if err != nil {
-		return BackupArchive{}, err
-	}
-	if len(shelfRaw) > 0 {
-		ar.FanqieShelf = json.RawMessage(shelfRaw)
-	}
-	if len(sourcesRaw) > 0 {
-		ar.FanqieSources = json.RawMessage(sourcesRaw)
-	}
-
-	if xmRaw, err := s.ximalayaBackupPayload(); err != nil {
-		return BackupArchive{}, err
-	} else if len(xmRaw) > 0 {
-		ar.XimalayaSubs = json.RawMessage(xmRaw)
-	}
-
 	return ar, nil
 }
 
@@ -222,25 +200,6 @@ func (s *Server) applyBackupArchive(ar BackupArchive) ([]string, error) {
 			return nil, err
 		}
 		restored = append(restored, "liveFollows")
-	}
-
-	if len(bytes.TrimSpace(ar.FanqieShelf)) > 0 || len(bytes.TrimSpace(ar.FanqieSources)) > 0 {
-		if err := s.restoreFanqieBackup(ar.FanqieShelf, ar.FanqieSources); err != nil {
-			return nil, err
-		}
-		if len(bytes.TrimSpace(ar.FanqieShelf)) > 0 {
-			restored = append(restored, "fanqieShelf")
-		}
-		if len(bytes.TrimSpace(ar.FanqieSources)) > 0 {
-			restored = append(restored, "fanqieSources")
-		}
-	}
-
-	if len(bytes.TrimSpace(ar.XimalayaSubs)) > 0 && string(bytes.TrimSpace(ar.XimalayaSubs)) != "null" {
-		if err := s.restoreXimalayaBackup(ar.XimalayaSubs); err != nil {
-			return nil, err
-		}
-		restored = append(restored, "ximalayaSubs")
 	}
 
 	slices.Sort(restored)
@@ -419,143 +378,4 @@ func (s *Server) restoreLiveFollowsBackup(payload []byte) error {
 	}
 	_, err = st.ImportBackup(payload)
 	return err
-}
-
-func (s *Server) fanqieDir() string {
-	return filepath.Join(s.douyinDir(), "fanqie")
-}
-
-func (s *Server) fanqieBackupPayloads() (shelf, sources []byte, err error) {
-	dir := s.fanqieDir()
-	if localFileExists(filepath.Join(dir, "fanqie-shelf.json")) {
-		st, err := fq.NewStore(dir, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		shelf, err = st.ExportJSON()
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	if localFileExists(filepath.Join(dir, "fanqie-sources.json")) {
-		ss, err := fq.NewSourceStore(dir)
-		if err != nil {
-			return nil, nil, err
-		}
-		sources, err = ss.ExportJSON()
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	return shelf, sources, nil
-}
-
-func (s *Server) restoreFanqieBackup(shelf, sources []byte) error {
-	dir := s.fanqieDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if len(bytes.TrimSpace(shelf)) > 0 {
-		st, err := fq.NewStore(dir, nil)
-		if err != nil {
-			return err
-		}
-		if _, _, err := st.ImportJSON(shelf); err != nil {
-			return errBadInput("番茄书架备份格式无效：" + err.Error())
-		}
-	}
-	if len(bytes.TrimSpace(sources)) > 0 {
-		ss, err := fq.NewSourceStore(dir)
-		if err != nil {
-			return err
-		}
-		if _, err := ss.ImportJSON(sources); err != nil {
-			return errBadInput("番茄书源备份格式无效：" + err.Error())
-		}
-	}
-	return nil
-}
-
-func (s *Server) ximalayaSubsPath() string {
-	return filepath.Join(s.douyinDir(), "ximalaya-subs.json")
-}
-
-func (s *Server) ximalayaBackupPayload() ([]byte, error) {
-	path := s.ximalayaSubsPath()
-	if !localFileExists(path) {
-		alt := filepath.Join(s.douyinDir(), "ximalaya", "ximalaya-subs.json")
-		if localFileExists(alt) {
-			path = alt
-		} else {
-			return nil, nil
-		}
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var list []xm.Album
-	if err := json.Unmarshal(raw, &list); err != nil || len(list) == 0 {
-		return nil, nil
-	}
-	return json.MarshalIndent(list, "", "  ")
-}
-
-func (s *Server) restoreXimalayaBackup(payload []byte) error {
-	if len(bytes.TrimSpace(payload)) == 0 {
-		return nil
-	}
-	var incoming []xm.Album
-	if err := json.Unmarshal(payload, &incoming); err != nil {
-		return errBadInput("喜马拉雅订阅备份格式无效：" + err.Error())
-	}
-	path := s.ximalayaSubsPath()
-	var existing []xm.Album
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, &existing)
-	}
-	seen := make(map[string]int, len(existing)+len(incoming))
-	merged := make([]xm.Album, 0, len(existing)+len(incoming))
-	for _, al := range append(existing, incoming...) {
-		id := strings.TrimSpace(al.ID)
-		if id == "" {
-			continue
-		}
-		al.ID = id
-		al.CoverURL = xm.NormalizeImageURL(al.CoverURL)
-		if idx, ok := seen[id]; ok {
-			merged[idx] = mergeXMAlbum(merged[idx], al)
-			continue
-		}
-		seen[id] = len(merged)
-		merged = append(merged, al)
-	}
-	raw, err := json.MarshalIndent(merged, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic0600(path, raw)
-}
-
-func mergeXMAlbum(cur, inc xm.Album) xm.Album {
-	out := cur
-	if strings.TrimSpace(out.Title) == "" {
-		out.Title = inc.Title
-	}
-	if strings.TrimSpace(out.Author) == "" {
-		out.Author = inc.Author
-	}
-	if strings.TrimSpace(out.CoverURL) == "" {
-		out.CoverURL = inc.CoverURL
-	}
-	if strings.TrimSpace(out.Intro) == "" {
-		out.Intro = inc.Intro
-	}
-	if inc.TrackCount > out.TrackCount {
-		out.TrackCount = inc.TrackCount
-	}
-	if inc.PlayCount > out.PlayCount {
-		out.PlayCount = inc.PlayCount
-	}
-	return out
 }

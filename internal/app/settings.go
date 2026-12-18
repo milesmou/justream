@@ -20,9 +20,9 @@ import (
 	"douyin/internal/atomicfile"
 	"douyin/internal/bili"
 	"douyin/internal/dy"
-	"douyin/internal/fq"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
+	"douyin/internal/settingscompat"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -145,26 +145,6 @@ type settings struct {
 	BiliSponsorServer string            `json:"biliSponsorServer,omitempty"`
 	BiliSponsorPolicy map[string]string `json:"biliSponsorPolicy,omitempty"`
 
-	// 番茄小说 (#293): reader defaults, bounded offline cache (pointer so explicit 0 disables cache), and optional external chapter sidecar.
-	FQFontSize           int    `json:"fqFontSize,omitempty"`
-	FQLineHeight         int    `json:"fqLineHeight,omitempty"` // line-height percent 130..240 (1.30..2.40); 0 for default 175
-	FQPageWidth          int    `json:"fqPageWidth,omitempty"`
-	FQPaperTheme         string `json:"fqPaperTheme,omitempty"` // "", "follow", "paper", "sepia", "green", "night"
-	FQReaderFont         string `json:"fqReaderFont,omitempty"`
-	FQPageAnimation      string `json:"fqPageAnimation,omitempty"`
-	FQPageMode           string `json:"fqPageMode,omitempty"`
-	FQSpineStyle         string `json:"fqSpineStyle,omitempty"`
-	FQTapTurn            string `json:"fqTapTurn,omitempty"`
-	FQCommentsLayout     string `json:"fqCommentsLayout,omitempty"` // "", "modal", "docked"
-	FQParaBubbles        *bool  `json:"fqParaBubbles,omitempty"`    // nil or true shows inline paragraph comment bubbles
-	FQCacheLimitMB       *int   `json:"fqCacheLimitMB,omitempty"`
-	FQRecordHistory      *bool  `json:"fqRecordHistory,omitempty"` // nil or true records local reading history
-	FQSidecarURL         string `json:"fqSidecarURL,omitempty"`
-	FQSidecarAllowRemote bool   `json:"fqSidecarAllowRemote,omitempty"`
-	FQSidecarChapterPath string `json:"fqSidecarChapterPath,omitempty"`
-
-	FQTTS *fqTTSSettingsJSON `json:"fqTTS,omitempty"`
-
 	// KeyBindings are the shortcuts bound to other keys than their defaults,
 	// by keyAction id, as "speedUp": "Shift+Period"; "" for none.
 	KeyBindings     map[string]string      `json:"keyBindings,omitempty"`
@@ -178,16 +158,6 @@ type settings struct {
 
 func (s settings) equal(other settings) bool {
 	eqBoolPtr := func(a, b *bool, def bool) bool {
-		va, vb := def, def
-		if a != nil {
-			va = *a
-		}
-		if b != nil {
-			vb = *b
-		}
-		return va == vb
-	}
-	eqIntPtr := func(a, b *int, def int) bool {
 		va, vb := def, def
 		if a != nil {
 			va = *a
@@ -302,22 +272,6 @@ func (s settings) equal(other settings) bool {
 		s.BiliSponsor == other.BiliSponsor &&
 		s.BiliSponsorServer == other.BiliSponsorServer &&
 		maps.Equal(s.BiliSponsorPolicy, other.BiliSponsorPolicy) &&
-		clampFQFontSize(s.FQFontSize) == clampFQFontSize(other.FQFontSize) &&
-		clampFQLineHeightPct(s.FQLineHeight) == clampFQLineHeightPct(other.FQLineHeight) &&
-		clampFQPageWidth(s.FQPageWidth) == clampFQPageWidth(other.FQPageWidth) &&
-		normalizeFQPaperTheme(s.FQPaperTheme) == normalizeFQPaperTheme(other.FQPaperTheme) &&
-		s.FQReaderFont == other.FQReaderFont && s.FQPageAnimation == other.FQPageAnimation &&
-		normalizeFQPageMode(s.FQPageMode) == normalizeFQPageMode(other.FQPageMode) &&
-		normalizeFQSpineStyle(s.FQSpineStyle) == normalizeFQSpineStyle(other.FQSpineStyle) &&
-		normalizeFQTapTurn(s.FQTapTurn) == normalizeFQTapTurn(other.FQTapTurn) &&
-		normalizeFQCommentsLayout(s.FQCommentsLayout) == normalizeFQCommentsLayout(other.FQCommentsLayout) &&
-		eqBoolPtr(s.FQParaBubbles, other.FQParaBubbles, true) &&
-		eqIntPtr(s.FQCacheLimitMB, other.FQCacheLimitMB, fq.DefaultCacheLimitMB) &&
-		eqBoolPtr(s.FQRecordHistory, other.FQRecordHistory, true) &&
-		strings.TrimSpace(s.FQSidecarURL) == strings.TrimSpace(other.FQSidecarURL) &&
-		s.FQSidecarAllowRemote == other.FQSidecarAllowRemote &&
-		strings.TrimSpace(s.FQSidecarChapterPath) == strings.TrimSpace(other.FQSidecarChapterPath) &&
-		eqFQTTSSettings(s.FQTTS, other.FQTTS) &&
 		maps.Equal(s.KeyBindings, other.KeyBindings) &&
 		s.DMNotifications == other.DMNotifications &&
 		maps.EqualFunc(s.HiddenDMs, other.HiddenDMs, maps.Equal[map[string]int64, map[string]int64])
@@ -448,7 +402,7 @@ func parseSettingsJSON(raw []byte, dst *settings) bool {
 	return true
 }
 
-func readFileWithRetry(path string) ([]byte, error) {
+func readSettingsWithRetry(path string) ([]byte, error) {
 	const maxAttempts = 5
 	var (
 		b   []byte
@@ -456,7 +410,14 @@ func readFileWithRetry(path string) ([]byte, error) {
 	)
 	for attempt := range maxAttempts {
 		b, err = os.ReadFile(path)
-		if err == nil || errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			// Keep invalid bytes intact for quarantine and backup recovery.
+			if clean, e := settingscompat.Clean(b); e == nil {
+				return clean, nil
+			}
+			return b, nil
+		}
+		if errors.Is(err, os.ErrNotExist) {
 			return b, err
 		}
 		if attempt < maxAttempts-1 && settingsIODelay > 0 {
@@ -522,14 +483,14 @@ func (a *app) loadSettings(file string) {
 	if file != "" {
 		bakPath := settingsBackupPath(file)
 		tryLoadBackup := func() ([]byte, bool) {
-			bakBytes, bErr := readFileWithRetry(bakPath)
+			bakBytes, bErr := readSettingsWithRetry(bakPath)
 			if bErr != nil || !parseSettingsJSON(bakBytes, &s) {
 				return nil, false
 			}
 			unknown = extractUnknownSettingsFields(bakBytes)
 			return bakBytes, true
 		}
-		b, err := readFileWithRetry(file)
+		b, err := readSettingsWithRetry(file)
 		switch {
 		case err == nil:
 			if parseSettingsJSON(b, &s) {
@@ -710,33 +671,6 @@ func (a *app) loadSettings(file string) {
 	a.settingsSave.liveRoomDelays = normalizeLiveRoomDelays(s.LiveRoomDelays)
 	a.settingsSave.biliWindowSize = s.BiliWindowSize
 	a.sponsor.on, a.sponsor.server, a.sponsor.policy = s.BiliSponsor, s.BiliSponsorServer, loadSponsorPolicy(s.BiliSponsorPolicy)
-	a.fqFontSize = clampFQFontSize(s.FQFontSize)
-	a.fqLineHeightPct = clampFQLineHeightPct(s.FQLineHeight)
-	a.fqPageWidth = clampFQPageWidth(s.FQPageWidth)
-	a.fqPaperTheme = normalizeFQPaperTheme(s.FQPaperTheme)
-	a.fqReaderFont = fqChoiceValue(fqReaderFonts, s.FQReaderFont)
-	a.fqPageAnimation = fqChoiceValue(fqPageAnimations, s.FQPageAnimation)
-	a.fqPageMode = normalizeFQPageMode(s.FQPageMode)
-	a.fqSpineStyle = normalizeFQSpineStyle(s.FQSpineStyle)
-	a.fqTapTurn = normalizeFQTapTurn(s.FQTapTurn)
-	a.settingsSave.fqCommentsLayout = normalizeFQCommentsLayout(s.FQCommentsLayout)
-	a.settingsSave.fqParaBubblesOff = s.FQParaBubbles != nil && !*s.FQParaBubbles
-	if a.fq != nil {
-		a.fq.paraBubblesOff = a.settingsSave.fqParaBubblesOff
-		a.fq.paraBubblesInit = true
-	}
-	if s.FQCacheLimitMB != nil {
-		a.fqCacheLimitMB = clampFQCacheLimitMB(*s.FQCacheLimitMB)
-		a.fqCacheLimitSet = true
-	} else {
-		a.fqCacheLimitMB = fq.DefaultCacheLimitMB
-		a.fqCacheLimitSet = false
-	}
-	a.fqRecordHistoryOff = s.FQRecordHistory != nil && !*s.FQRecordHistory
-	a.fqSidecarURL = strings.TrimSpace(s.FQSidecarURL)
-	a.fqSidecarAllowRemote = s.FQSidecarAllowRemote
-	a.fqSidecarChapterPath = strings.TrimSpace(s.FQSidecarChapterPath)
-	a.applyFQTTSSettings(s.FQTTS)
 	a.backup.dav = loadWebDAV(webdavFile(file))
 	a.backup.saved = a.backup.dav
 	a.settingsSave.setUnknown(unknown)
@@ -751,7 +685,7 @@ func (a *app) loadSettings(file string) {
 // current is the settings as they are now.
 func (a *app) current() settings {
 	dm := a.danmakuStyle()
-	var subs, dmMerge, nextSeason, fqRecHist *bool
+	var subs, dmMerge, nextSeason *bool
 	if a.dmMergeOff {
 		f := false
 		dmMerge = &f
@@ -763,28 +697,6 @@ func (a *app) current() settings {
 	if a.subtitlesOff {
 		f := false
 		subs = &f
-	}
-	if a.fqRecordHistoryOff {
-		f := false
-		fqRecHist = &f
-	}
-	var fqCachePtr *int
-	if lim := a.fqCacheLimitMBValue(); lim != fq.DefaultCacheLimitMB {
-		v := lim
-		fqCachePtr = &v
-	}
-	fqFont := a.fqFontSizeValue()
-	fqLine := a.fqLineHeightPctValue()
-	fqWidth := a.fqPageWidthValue()
-	fqTheme := a.fqPaperThemeValue()
-	fqMode := a.fqPageModeValue()
-	fqSpineStyle := a.fqSpineStyleValue()
-	fqTapTurn := a.fqTapTurnValue()
-	fqCommentsLayout := a.fqCommentsLayoutValue()
-	var fqParaBubbles *bool
-	if a.fqParaBubblesOffValue() {
-		f := false
-		fqParaBubbles = &f
 	}
 	dynamicDensity := normalizeBiliDynamicGridDensity(a.biliDynamicGridDensity)
 	boostRate := a.boostRateValue()
@@ -908,24 +820,6 @@ func (a *app) current() settings {
 		BiliSponsor:       a.sponsor.on,
 		BiliSponsorServer: strings.TrimSpace(a.sponsor.server),
 		BiliSponsorPolicy: cloneSponsorPolicy(a.sponsor.policy),
-
-		FQFontSize:           onOff(fqFont == fqDefaultFontSize, 0, fqFont),
-		FQLineHeight:         onOff(fqLine == fqDefaultLineHeightPct, 0, fqLine),
-		FQPageWidth:          onOff(fqWidth == fqDefaultPageWidth, 0, fqWidth),
-		FQPaperTheme:         onOff(fqTheme == fqDefaultPaperTheme, "", fqTheme),
-		FQReaderFont:         a.fqReaderFont,
-		FQPageAnimation:      a.fqPageAnimation,
-		FQPageMode:           onOff(fqMode == fqDefaultPageMode, "", fqMode),
-		FQSpineStyle:         onOff(fqSpineStyle == fqDefaultSpineStyle, "", fqSpineStyle),
-		FQTapTurn:            onOff(fqTapTurn == fqDefaultTapTurn, "", fqTapTurn),
-		FQCommentsLayout:     onOff(fqCommentsLayout == fqDefaultCommentsLayout, "", fqCommentsLayout),
-		FQParaBubbles:        fqParaBubbles,
-		FQCacheLimitMB:       fqCachePtr,
-		FQRecordHistory:      fqRecHist,
-		FQSidecarURL:         strings.TrimSpace(a.fqSidecarURL),
-		FQSidecarAllowRemote: a.fqSidecarAllowRemote,
-		FQSidecarChapterPath: strings.TrimSpace(a.fqSidecarChapterPath),
-		FQTTS:                a.exportFQTTSSettings(),
 	}
 }
 
@@ -939,10 +833,6 @@ type settingsWriter struct {
 	timer       *time.Timer
 	loadBlocked bool
 	blockedPath string
-
-	// Reader comment preferences held per-app before ensureFQ initializes a.fq.
-	fqCommentsLayout string
-	fqParaBubblesOff bool
 
 	// Hongguo preferences available before ensureHG initializes a.hg.
 	hgNewKind        hgNewKindFilter
@@ -1093,7 +983,7 @@ func writeSettingsWithUnknown(path string, s *settings, extra map[string]json.Ra
 	}
 	addUnknown(extra)
 	var prevValid []byte
-	if existing, err := readFileWithRetry(path); err == nil {
+	if existing, err := readSettingsWithRetry(path); err == nil {
 		addUnknown(extractUnknownSettingsFields(existing))
 		if isValidSettingsJSONObject(existing) {
 			prevValid = existing
@@ -1184,7 +1074,6 @@ var settingsModeGroupLabels = [modeGroupCount]string{
 	modeGroupVideo:   "视频社区",
 	modeGroupVOD:     "影视剧集",
 	modeGroupLive:    "聚合直播",
-	modeGroupRead:    "阅读听书",
 }
 
 var settingsKeyScopes = []struct {
@@ -1196,7 +1085,6 @@ var settingsKeyScopes = []struct {
 	{"short", "抖音"},
 	{"hongguo", "红果短剧"},
 	{"bili", "哔哩哔哩"},
-	{"fanqie", "番茄阅读"},
 }
 
 func keyGroupScope(title string) string {
@@ -1211,8 +1099,6 @@ func keyGroupScope(title string) string {
 		return "hongguo"
 	case "哔哩哔哩":
 		return "bili"
-	case "番茄小说阅读":
-		return "fanqie"
 	default:
 		return "other"
 	}
@@ -2142,32 +2028,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 			})
 		})
 
-	case modeFanqie:
-		if s.searching() {
-			s.breadcrumb = "各模式专属 · 番茄"
-			a.fqSettingsSection(c, s.group, s.row, s.seg, s.disclosure)
-			return
-		}
-		if a.settingsModeHeader(s, modeFanqie, "番茄小说（MyFanqie）", isCurrent, collapsible) {
-			s.groupIdx++
-			return
-		}
-		s.groupIdx++
-		a.fqSettingsSection(c, func(title string, body func()) {
-			if title != "" && title != "番茄小说" {
-				ui.Text(c, tl(title)).FontSize(12).FontWeight(600).TextColor(pal.muted).Margin(14, 4, 8, 4)
-			}
-			ui.Column(c).Radius(12).Background(pal.hover).Border(1, pal.hairline).Clip().Children(func() {
-				s.rows = 0
-				body()
-			})
-		}, s.row, s.seg, s.disclosure)
-
-	case modeXimalaya:
-		a.settingsModeCard(s, modeXimalaya, "喜马拉雅（MyXimalaya）", isCurrent, collapsible, func() {
-			a.xmAccountRow(c, s.row)
-			s.row("跨模式底部迷你播放器", "切到番茄小说或其他模式时有声书在底栏继续后台播放，其他模式播放视频时自动暂停", nil)
-		})
 	}
 }
 
@@ -2820,59 +2680,6 @@ func (a *app) rrAccountRow(c *ui.Context, row func(string, string, func())) {
 	})
 }
 
-func (a *app) fqAccountSummaryRow(c *ui.Context, row func(string, string, func())) {
-	// Never call ensureFQ() passively during settings rendering so opening
-	// settings never touches the OS Keychain.
-	who := "未登录（免费章节可直接阅读）"
-	signedOrExpired := false
-	if a.fq != nil && a.fq.svc != nil {
-		st := a.fq.authStatus
-		signedOrExpired = st.Authenticated || st.Expired
-		switch {
-		case st.Expired:
-			who = "登录态已过期，请重新登录"
-		case st.Authenticated && st.IsVIP:
-			who = "已登录（SVIP 会员）"
-		case st.Authenticated:
-			who = "已登录"
-		}
-	}
-	row("番茄小说账号", who, func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c.Key("fq-acct-auth"), tl("登录 / 管理")).Clicked() {
-				a.fqOpenAuthDialog()
-			}
-			if signedOrExpired {
-				if ui.Button(c.Key("fq-acct-logout"), tl("退出")).Clicked() {
-					a.fqLogout()
-				}
-			}
-		})
-	})
-}
-
-func (a *app) xmAccountRow(c *ui.Context, row func(string, string, func())) {
-	// Passive read only: never call ensureXM() while rendering settings.
-	who := "没登录"
-	signedIn := false
-	if a.xm != nil && a.xm.signedIn {
-		signedIn = true
-		who = xmFirstNonEmpty(a.xm.session.Nickname, "已登录")
-	}
-	row("喜马拉雅账号", who, func() {
-		if !signedIn {
-			if ui.Button(c.Key("xm-settings-login"), tl("登录喜马拉雅")).Clicked() {
-				a.settingsOpen = false
-				a.switchMode(modeXimalaya)
-				a.xmOpenLogin()
-			}
-		} else if ui.Button(c.Key("xm-settings-logout"), tl("退出登录")).Clicked() {
-			a.settingsOpen = false
-			a.xmLogout()
-		}
-	})
-}
-
 func (a *app) liveAccountsSummary() string {
 	huyaIn := a.ml != nil && a.livePlatformLoggedIn(a.ml, livepkg.PlatformHuya)
 	douyuIn := a.ml != nil && a.livePlatformLoggedIn(a.ml, livepkg.PlatformDouyu)
@@ -2893,8 +2700,6 @@ func (a *app) allAccountsRows(c *ui.Context, row func(string, string, func())) {
 	a.biliAccountRow(c, row)
 	a.hgAccountSettingsRow(c, row)
 	a.rrAccountRow(c, row)
-	a.fqAccountSummaryRow(c, row)
-	a.xmAccountRow(c, row)
 }
 
 // updateRows renders the version, auto-update toggle and diagnostics in 备份与关于.

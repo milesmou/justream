@@ -313,43 +313,4 @@ class CoreClientTest {
         assertEquals("/api/v1/companion/saved/peer-pc", delReq.path)
     }
 
-    @Test
-    fun fanqieOfficialAudioEndpointsSendExpectedQueryAndBody() = runBlocking {
-        server.enqueue(json("""{"bookId":"b1","defaultToneId":80,"tones":[{"id":80,"title":"多角色升级版","displayName":"多角色升级版","multiTone":true}]}"""))
-        val tones = client.fanqieAudioTones("b1")
-        assertEquals(80L, tones.defaultToneId)
-        assertEquals("多角色升级版", tones.tones.single().label)
-        val tonesReq = server.takeRequest()
-        assertEquals("GET", tonesReq.method)
-        assertEquals("/api/v1/fanqie/audio/tones", tonesReq.requestUrl!!.encodedPath)
-        assertEquals("b1", tonesReq.requestUrl!!.queryParameter("book"))
-
-        server.enqueue(json("""{"sessionId":"aud-1","bookId":"b1","itemId":"i1","toneId":51,"toneTitle":"经典多角色","streamUrl":"http://127.0.0.1:43210/s/1","durationMs":15000}"""))
-        val play = client.fanqieAudioPlay("b1", "i1", tone = 51L)
-        assertEquals("aud-1", play.sessionId)
-        val playReq = server.takeRequest()
-        assertEquals("GET", playReq.method)
-        assertEquals("/api/v1/fanqie/audio/play", playReq.requestUrl!!.encodedPath)
-        assertEquals("b1", playReq.requestUrl!!.queryParameter("book"))
-        assertEquals("i1", playReq.requestUrl!!.queryParameter("item"))
-        assertEquals("51", playReq.requestUrl!!.queryParameter("tone"))
-
-        server.enqueue(json("""{"sessionId":"aud-2","streamUrl":"http://127.0.0.1:43210/s/2"}"""))
-        client.fanqieAudioPlay("b1", "i1")
-        val defaultToneReq = server.takeRequest()
-        assertEquals(null, defaultToneReq.requestUrl!!.queryParameter("tone"))
-
-        server.enqueue(json("""{"sessionId":"st-1","bookId":"b1","itemId":"i1","toneId":80,"taskId":"t-1","segments":[{"partNo":1,"sentenceIndex":1,"durationMs":2000,"streamUrl":"http://127.0.0.1:43210/s/p1","paraIndex":0,"hasParaIndex":true}],"isEnd":false,"reqGapMs":600}"""))
-        val stream = client.fanqieAudioStream(FanqieAudioStreamRequest(bookId = "b1", itemId = "i1", toneId = 80L))
-        assertEquals("st-1", stream.sessionId)
-        assertEquals("t-1", stream.taskId)
-        val streamReq = server.takeRequest()
-        assertEquals("POST", streamReq.method)
-        assertEquals("/api/v1/fanqie/audio/stream", streamReq.path)
-        val body = streamReq.body.readUtf8()
-        assertTrue(body.contains("\"bookId\":\"b1\""))
-        assertTrue(body.contains("\"itemId\":\"i1\""))
-        assertTrue(!body.contains("\"sessionId\""))
-        assertTrue(!body.contains("\"taskId\""))
-    }
 }

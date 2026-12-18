@@ -243,12 +243,6 @@ internal fun parseDetailSeasons(card: MediaCard, related: List<MediaCard>, curre
     return (listOf(current) + others).sortedBy { it.number }
 }
 
-/** The adapted novel a drama names: a `related` card with `adaptationKind == "novel"`, or `card.extra.originalNovel`. */
-internal fun originalNovelOf(card: MediaCard, related: List<MediaCard>): MediaCard? =
-    related.firstOrNull { it.extra.text("adaptationKind") == "novel" }
-        ?: (card.extra["originalNovel"] as? JsonObject)?.let { obj ->
-            runCatching { CoreJson.decodeFromJsonElement(MediaCard.serializer(), obj) }.getOrNull()
-        }
 
 /** The season title with the series name and separators stripped (iOS `seasonArcHeadline`). */
 internal fun seasonArcHeadline(season: DetailSeason, seriesTitle: String, fallback: String): String {
@@ -257,8 +251,6 @@ internal fun seasonArcHeadline(season: DetailSeason, seriesTitle: String, fallba
 }
 
 private fun unitOf(source: Mode) = when (source) {
-    Mode.FANQIE -> "章"
-    Mode.XIMALAYA -> "期"
     else -> "集"
 }
 
@@ -278,8 +270,6 @@ internal fun detailPrimaryLabel(source: Mode, det: Detail?, episodes: List<Episo
         }
     }
     return when (source) {
-        Mode.FANQIE -> if (det != null && det.resumeRouteId.isNotEmpty()) "续读 第${n}章" else "立即阅读"
-        Mode.XIMALAYA -> if (position > 0 || n > 1) "续听 第${n}期" else "立即收听"
         else -> when {
             episodes.size > 1 && (position > 0 || n > 1) -> "续播 第${n}集"
             position > 0 -> "续播 ${formatTime(position.toLong())}"
@@ -293,8 +283,6 @@ internal data class CastMember(val name: String, val role: String)
 /** `actors` as shelf tiles; a "角色 · 演员" entry shows the actor with the role under it. */
 internal fun castMembersOf(actors: List<String>, source: Mode): List<CastMember> {
     val defaultRole = when (source) {
-        Mode.FANQIE -> "作者"
-        Mode.XIMALAYA -> "主播"
         Mode.DOUYIN, Mode.BILI -> "创作者"
         else -> "主演"
     }
@@ -338,7 +326,6 @@ private class HeroCircle(val icon: ImageVector, val description: String, val tin
 private class MoreRow(val icon: ImageVector, val label: String, val onClick: () -> Unit)
 
 private sealed interface ShelfItem {
-    data class Novel(val card: MediaCard) : ShelfItem
     data class Season(val season: DetailSeason) : ShelfItem
     data class Related(val card: MediaCard) : ShelfItem
 }
@@ -361,8 +348,6 @@ internal fun PhoneDetailScreen(
     val baseDet = ui.load.valueOrNull
     val baseCard = baseDet?.card ?: ui.card
     val source = baseCard.source
-    val book = source == Mode.FANQIE
-    val audio = source == Mode.XIMALAYA
     val unit = unitOf(source)
     val scope = rememberCoroutineScope()
     val haptics = rememberPhoneHaptics()
@@ -390,17 +375,16 @@ internal fun PhoneDetailScreen(
     val episodes = route?.episodes.orEmpty()
     val resumeEp = activeDet?.let { d -> episodes.firstOrNull { it.index == d.resumeEpisodeIndex } }
     val canResume = activeDet != null && resumeEp != null &&
-        if (book) activeDet.resumeRouteId.isNotEmpty() else activeDet.resumePositionSec > 0
+        activeDet.resumePositionSec > 0
     val upcoming = activeSeason?.upcoming == true
     val related = baseDet?.related.orEmpty()
-    val novel = originalNovelOf(baseCard, related)
     val relatedCards = related.filter { rel ->
-        rel !== novel && !(seasons.size > 1 && (rel.isSeasonAdaptation() || seasons.any { it.id == rel.id }))
+        rel.source in Mode.available && rel.extra.text("adaptationKind") != "novel" && !(seasons.size > 1 && (rel.isSeasonAdaptation() || seasons.any { it.id == rel.id }))
     }
     val studio = baseCard.author.ifEmpty { vm.modeInfo(source).label }
     val yearArea = listOf(baseDet?.year.orEmpty(), baseDet?.area.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · ")
-    val commentLabel = if (book) "书评" else "剧评"
-    val canDownload = !activeCard.isLive && source != Mode.LIVE && source != Mode.FANQIE
+    val commentLabel = "剧评"
+    val canDownload = !activeCard.isLive && source != Mode.LIVE
 
     val theme = detailMoodTheme(ArtworkMood.of("${source.id}/${activeCard.id}"))
     val canvas by animateColorAsState(theme.canvas, tween(340), label = "detailCanvas")
@@ -495,8 +479,6 @@ internal fun PhoneDetailScreen(
 
     val collectLabel = when {
         baseDet == null -> ""
-        book -> if (baseDet.collected) "移出书架" else "加入书架"
-        audio -> if (baseDet.collected) "取消订阅" else "订阅"
         else -> if (baseDet.collected) "取消收藏" else "收藏"
     }
     val followLabel = when {
@@ -563,7 +545,6 @@ internal fun PhoneDetailScreen(
                             add(HeroCircle(if (baseDet.collected) PhoneIcons.StarFilled else PhoneIcons.Star, collectLabel, if (baseDet.collected) StarGold else Color.White, toggleCollect))
                         }
                         if (canDownload && activeDet != null) add(HeroCircle(PhoneIcons.Download, "离线下载", Color.White, ::download))
-                        if (novel != null) add(HeroCircle(PhoneIcons.BookOpen, "阅读原著小说", Color.White) { vm.openReader(novel) })
                     }
                     DetailHeroStage(
                         coverUrl = LocalCoverUrl.current(activeSeason?.takeIf { !it.current }?.card ?: activeCard),
@@ -583,8 +564,6 @@ internal fun PhoneDetailScreen(
                         primaryLabel = detailPrimaryLabel(source, activeDet, episodes, upcoming, collection = activeCard.isCollection),
                         primaryIcon = when {
                             upcoming -> PhoneIcons.Timer
-                            book -> PhoneIcons.BookOpen
-                            audio -> PhoneIcons.Headphones
                             else -> PhoneIcons.Play
                         },
                         primaryColor = actionColor,
@@ -609,8 +588,6 @@ internal fun PhoneDetailScreen(
                     PhoneSecondaryButton(
                         label = when {
                             baseCard.isCollection -> "从头全部播放"
-                            book -> "从第一章读"
-                            audio -> "从第一期听"
                             else -> "从头播放"
                         },
                         onClick = { playEpisode(episodes.first().index, resume = false) },
@@ -651,7 +628,7 @@ internal fun PhoneDetailScreen(
                 val routes = regularRoutes
                 if (routes.size > 1) item("routes") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DetailSectionHeader(if (audio) "选集区间" else "播放线路")
+                        DetailSectionHeader("播放线路")
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
                             itemsIndexed(routes, key = { i, r -> "${r.id}:$i" }) { _, r ->
                                 PhoneChip(label = "${r.name.ifEmpty { r.id }} (${r.episodes.size})", selected = r.id == route?.id, onClick = { vm.selectRoute(r.id) })
@@ -672,7 +649,7 @@ internal fun PhoneDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                DetailSectionHeader("${if (book) "目录" else "选集"} · 共 ${episodes.size} $unit")
+                                DetailSectionHeader("选集 · 共 ${episodes.size} $unit")
                                 PhoneChip(label = if (episodesReversed) "倒序" else "正序", selected = episodesReversed, onClick = onToggleEpisodeOrder)
                             }
                             if (groups.size > 1) {
@@ -688,12 +665,6 @@ internal fun PhoneDetailScreen(
                             }
                         }
                     }
-                    if (book) {
-                        itemsIndexed(shown, key = { i, ep -> "chapter:${ep.index}:${ep.id}:$i" }) { _, ep ->
-                            val here = canResume && ep.index == resumeIndex
-                            PhoneChapterRow(ep, active = here, accent = glow, onClick = { playEpisode(ep.index, resume = here) })
-                        }
-                    } else {
                         itemsIndexed(shown.chunked(5), key = { i, row -> "eprow:${activeCard.id}:$safeGroup:$episodesReversed:$i:${row.first().index}" }) { _, row ->
                             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { ep ->
@@ -709,7 +680,6 @@ internal fun PhoneDetailScreen(
                                 repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
-                    }
                 }
 
                 if (collectionRoute != null) item("bili_collection") {
@@ -722,8 +692,6 @@ internal fun PhoneDetailScreen(
                 if (cast.isNotEmpty()) item("cast") {
                     CastShelf(
                         title = when (source) {
-                            Mode.FANQIE -> "作者"
-                            Mode.XIMALAYA -> "主播"
                             Mode.DOUYIN, Mode.BILI -> "创作者"
                             else -> "主演"
                         },
@@ -733,7 +701,6 @@ internal fun PhoneDetailScreen(
                 }
 
                 val shelf = buildList {
-                    novel?.let { add(ShelfItem.Novel(it)) }
                     seasons.filter { it.id != activeSeason?.id }.forEach { add(ShelfItem.Season(it)) }
                     relatedCards.forEach { add(ShelfItem.Related(it)) }
                 }
@@ -743,7 +710,6 @@ internal fun PhoneDetailScreen(
                         items = shelf,
                         unit = unit,
                         arcOf = { seasonArcHeadline(it, baseCard.title, yearArea.ifEmpty { studio }) },
-                        onNovel = { vm.openReader(it) },
                         onSeason = { selectSeason(it, scrollToTop = true) },
                         onRelated = { vm.openCard(it, relatedCards) },
                         onRelatedLong = { card, i -> vm.openCardMenu(card, "related/${card.id}/$i", relatedCards, null) },
@@ -779,7 +745,6 @@ internal fun PhoneDetailScreen(
                     add(MoreRow(PhoneIcons.Comment, "查看$commentLabel", ::openComments))
                     if (canDownload && activeDet != null) add(MoreRow(PhoneIcons.Download, "离线下载", ::download))
                     if (activeCard.cover.isNotBlank()) add(MoreRow(PhoneIcons.Grid, "保存封面") { vm.downloadCover(vm.coverUrl(activeCard)) })
-                    if (novel != null) add(MoreRow(PhoneIcons.BookOpen, "阅读原著小说") { vm.openReader(novel) })
                     add(MoreRow(PhoneIcons.Share, "分享给好友", ::share))
                 }
                 DetailMoreSheet(rows) { moreOpen = false }
@@ -804,8 +769,6 @@ internal fun detailHeroMeta(card: MediaCard, det: Detail?, season: DetailSeason?
     }
     val count = maxOf(episodeCount, card.totalEpisodes).takeIf { it > 0 }
     return when (card.source) {
-        Mode.FANQIE -> listOfNotNull(card.author.ifEmpty { null }, count?.let { "全 $it 章" }, if (card.episode > 1) "已读至第 ${card.episode} 章" else null)
-        Mode.XIMALAYA -> listOfNotNull(card.author.ifEmpty { null }, count?.let { "全 $it 期" }, if (card.episode > 1) "已听至第 ${card.episode} 期" else null)
         else -> listOfNotNull(
             followCount,
             det?.year?.ifEmpty { null },
@@ -1178,41 +1141,6 @@ private fun compactEpisodeTileLabel(ep: Episode): String {
 }
 
 @Composable
-private fun PhoneChapterRow(episode: Episode, active: Boolean, accent: Color, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(MyDouyinRadius.tile)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .background(if (active) accent.copy(alpha = 0.20f) else Color(0x14FFFFFF), shape)
-            .border(1.dp, if (active) accent.copy(alpha = 0.50f) else Color(0x18FFFFFF), shape)
-            .semantics { selected = active }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PhoneText("${episode.index + 1}", style = PhoneTypography.tabularMeta(12.5.sp), color = if (active) accent else Color(0x8FFFFFFF), maxLines = 1)
-        PhoneText(
-            text = episode.title.ifEmpty { "第${episode.index + 1}章" },
-            modifier = Modifier.weight(1f),
-            style = PhoneTypography.body.copy(fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
-            color = Color(0xF0FFFFFF),
-            maxLines = 2,
-        )
-        if (active) {
-            PhoneText(
-                text = "正在读",
-                modifier = Modifier.background(accent.copy(alpha = 0.16f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
-                style = PhoneTypography.badge,
-                color = accent,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
 private fun CastShelf(title: String, members: List<CastMember>, onTap: (CastMember) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DetailSectionHeader(title)
@@ -1241,7 +1169,6 @@ private fun RelatedShelf(
     items: List<ShelfItem>,
     unit: String,
     arcOf: (DetailSeason) -> String,
-    onNovel: (MediaCard) -> Unit,
     onSeason: (DetailSeason) -> Unit,
     onRelated: (MediaCard) -> Unit,
     onRelatedLong: (MediaCard, Int) -> Unit,
@@ -1252,27 +1179,21 @@ private fun RelatedShelf(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
             itemsIndexed(items, key = { i, item ->
                 when (item) {
-                    is ShelfItem.Novel -> "novel:${item.card.id}"
                     is ShelfItem.Season -> "season:${item.season.id}"
                     is ShelfItem.Related -> "rel:${item.card.source.id}:${item.card.id}:$i"
                 }
             }) { i, item ->
                 when (item) {
-                    is ShelfItem.Novel -> RelatedPosterTile(
-                        url = coverUrl(item.card), seed = "${item.card.source.id}/${item.card.id}", title = item.card.title,
-                        subtitle = item.card.author, badge = "原著小说", badgeFill = Color(0xFFE7AD3E), badgeInk = Color(0xFF1E1404),
-                        book = true, onClick = { onNovel(item.card) },
-                    )
                     is ShelfItem.Season -> RelatedPosterTile(
                         url = coverUrl(item.season.card), seed = "${item.season.card.source.id}/${item.season.id}", title = arcOf(item.season),
                         subtitle = item.season.episodeCount.takeIf { it > 0 }?.let { "全 $it $unit" } ?: item.season.statusText,
                         badge = if (item.season.number > 0) "第 ${item.season.number} 季" else item.season.label,
-                        badgeFill = Color(0x9E000000), badgeInk = Color.White, book = false, onClick = { onSeason(item.season) },
+                        badgeFill = Color(0x9E000000), badgeInk = Color.White, onClick = { onSeason(item.season) },
                     )
                     is ShelfItem.Related -> RelatedPosterTile(
                         url = coverUrl(item.card), seed = "${item.card.source.id}/${item.card.id}", title = item.card.title,
                         subtitle = item.card.author.ifEmpty { item.card.subtitle }, badge = item.card.score.takeIf { it.isNotEmpty() }?.let { "${it}分" },
-                        badgeFill = Color(0x99000000), badgeInk = Color(0xFFFFD26A), book = item.card.source == Mode.FANQIE,
+                        badgeFill = Color(0x99000000), badgeInk = Color(0xFFFFD26A),
                         onClick = { onRelated(item.card) }, onLongClick = { onRelatedLong(item.card, i) },
                     )
                 }
@@ -1290,7 +1211,6 @@ private fun RelatedPosterTile(
     badge: String?,
     badgeFill: Color,
     badgeInk: Color,
-    book: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -1306,7 +1226,6 @@ private fun RelatedPosterTile(
             title = title,
             modifier = Modifier.fillMaxWidth().height(138.dp).border(0.5.dp, Color(0x1AFFFFFF), RoundedCornerShape(11.dp)),
             shape = RoundedCornerShape(11.dp),
-            showBookSpine = book,
             topEnd = badge?.let { text ->
                 {
                     PhoneText(

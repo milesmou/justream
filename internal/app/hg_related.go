@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/fq"
 	"douyin/internal/hg"
 )
 
@@ -192,19 +191,6 @@ func hgDetailRemainingRecommends(p *hgPage) []hg.Series {
 	return out
 }
 
-func hgNovelStatusText(status int) string {
-	switch status {
-	case 0:
-		return "已完结"
-	case 1:
-		return "连载中"
-	case 3:
-		return "今日更新"
-	default:
-		return ""
-	}
-}
-
 func hgAdaptationRelationBadge(ad hg.Adaptation) (string, ui.Color) {
 	if ad.Series.IsUpcoming() {
 		return "待上线", hgBadgeWarnColor
@@ -251,10 +237,6 @@ func (a *app) hgDetailRelatedSection(c *ui.Context, h *hgApp, p *hgPage) {
 				Background(pal.raised).Border(1, pal.cardBorder).Children(func() {
 				ui.Text(c, tl(heading)).FontSize(13.5).FontWeight(700).TextColor(pal.strong)
 
-				if novel != nil {
-					a.hgRelatedNovelBanner(c, h, "detail", novel, p.series.Title, false)
-				}
-
 				ui.Column(c.Key("hg-adapt-list")).Gap(8).Children(func() {
 					for i, ad := range adaptations {
 						a.hgAdaptationRow(c, h, "detail", i, ad, false, func(target hg.Series) {
@@ -279,70 +261,6 @@ func (a *app) hgDetailRelatedSection(c *ui.Context, h *hgApp, p *hgPage) {
 					}
 				})
 			})
-		}
-	})
-}
-
-func (a *app) hgRelatedNovelBanner(c *ui.Context, h *hgApp, scope string, novel *hg.RelatedNovel, fallbackTitle string, compact bool) {
-	if novel == nil {
-		return
-	}
-	bookID := strings.TrimSpace(novel.BookID)
-	fullTitle := hgFirstNonEmpty(novel.Title, novel.ShortTitle, fallbackTitle)
-	displayTitle := hgFirstNonEmpty(novel.ShortTitle, novel.Title, fallbackTitle)
-	padV, padH := float32(10), float32(12)
-	if compact {
-		padV, padH = 8, 10
-	}
-
-	ui.Row(c.Key("hg-novel-banner:"+scope+":"+bookID)).FillWidth().Padding(padV, padH).Gap(10).Radius(10).
-		AlignItems(ui.Center).Background(pal.well).Border(1, pal.hairline).Children(func() {
-		if !compact {
-			ui.Box(c).Size(36, 48).Radius(6).Clip().Background(fanqieAccent.Alpha(0.12)).Center().Children(func() {
-				if novel.CoverURL != "" && h != nil && h.img != nil {
-					if bmp := h.img.getSized(novel.CoverURL, thumbEdge); bmp != nil {
-						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
-						return
-					}
-				}
-				ui.Icon(c, fqIconBookOpen).Size(16, 16).TextColor(fanqieAccent)
-			})
-		}
-		ui.Column(c).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				hgTag(c, "番茄原著", fanqieAccent)
-				rawText(c, displayTitle).FontSize(onOff(compact, float32(13), 14)).FontWeight(700).TextColor(pal.strong).SingleLine().Shrink(1).MinWidth(0)
-			})
-			var metaParts []string
-			if st := hgNovelStatusText(novel.Status); st != "" {
-				metaParts = append(metaParts, tl(st))
-			}
-			if novel.Reads > 0 {
-				metaParts = append(metaParts, biliCount(novel.Reads))
-			}
-			for i, tag := range novel.Tags {
-				if i >= 3 {
-					break
-				}
-				if t := strings.TrimSpace(tag); t != "" {
-					metaParts = append(metaParts, t)
-				}
-			}
-			if len(metaParts) > 0 {
-				rawText(c, strings.Join(metaParts, " · ")).FontSize(11.5).TextColor(pal.muted).SingleLine()
-			}
-		})
-		if bookID != "" {
-			nb := ui.ButtonBase(c.Key("hg-related-novel-open:" + scope)).Height(onOff(compact, float32(28), 32)).PaddingX(onOff(compact, float32(10), 12)).Gap(5).Radius(8).
-				AlignItems(ui.Center).FocusRing(false).Label(tl("阅读原著"))
-			nb.Background(onOff(nb.Hovered(), fanqieAccent.Alpha(0.18), fanqieAccent.Alpha(0.1))).Border(1, fanqieAccent.Alpha(0.35))
-			nb.Children(func() {
-				ui.Icon(c, fqIconBookOpen).Size(13, 13).TextColor(fanqieAccent)
-				ui.Text(c, tl("阅读原著")).FontSize(12).FontWeight(600).TextColor(fanqieAccent).SingleLine()
-			})
-			if nb.Clicked() {
-				a.fqOpenBookByID(fq.BuiltinSourceID, bookID, fullTitle, novel.CoverURL)
-			}
 		}
 	})
 }
@@ -448,9 +366,6 @@ func (a *app) hgInfoRelatedSection(c *ui.Context, h *hgApp, hp *hgPlayer) {
 				ui.Text(c, tl(heading)).FontSize(14).FontWeight(700).TextColor(pal.strong)
 				ui.Text(c, tl(fmt.Sprintf("共 %d 部改编", len(adaptations)))).FontSize(11.5).TextColor(pal.muted)
 			})
-			if novel != nil {
-				a.hgRelatedNovelBanner(c, h, "drawer", novel, hp.series.Title, true)
-			}
 			for i, ad := range adaptations {
 				a.hgAdaptationRow(c, h, "drawer", i, ad, true, func(target hg.Series) {
 					a.hgPlayerSwitchSeries(target)

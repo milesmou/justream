@@ -150,8 +150,6 @@ func TestParseCLI(t *testing.T) {
 			{"renren", modeRenren},
 			{"tv", modeTVBox},
 			{"mytv", modeTVBox},
-			{"fq", modeFanqie},
-			{"fanqie", modeFanqie},
 			{"live", modeLive},
 			{"/mylive", modeLive},
 		}
@@ -175,7 +173,7 @@ func TestParseCLI(t *testing.T) {
 				t.Fatalf("removed plugin mode %q still parses", removed)
 			}
 		}
-		for _, retired := range []string{"tt", "tiktok", "yt", "youtube"} {
+		for _, retired := range []string{"tt", "tiktok", "yt", "youtube", "fq", "fanqie", "novel", "xm", "xmly", "ximalaya"} {
 			if _, err := ParseCLI([]string{retired, "测试"}); err == nil {
 				t.Fatalf("retired mode %q still parses", retired)
 			}

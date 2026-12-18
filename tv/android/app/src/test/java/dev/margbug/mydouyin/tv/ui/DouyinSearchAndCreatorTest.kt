@@ -126,11 +126,11 @@ class DouyinSearchAndCreatorTest {
 
     @Test
     fun douyinMineGridEmptyStatesMatchEachPersonalCenterTab() {
-        assertEquals("还没有关注的创作者", gridEmptyState(Mode.DOUYIN, "mine", emptyMap(), fanqieSignedIn = false).message)
-        assertEquals("还没有关注的创作者", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "following"), fanqieSignedIn = false).message)
-        assertEquals("还没有喜欢的视频", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "likes"), fanqieSignedIn = false).message)
-        assertEquals("还没有收藏的视频", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "collect"), fanqieSignedIn = false).message)
-        assertEquals("稍后再看还是空的", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "watch_later"), fanqieSignedIn = false).message)
-        assertEquals("还没有发布作品", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "posts"), fanqieSignedIn = false).message)
+        assertEquals("还没有关注的创作者", gridEmptyState(Mode.DOUYIN, "mine", emptyMap()).message)
+        assertEquals("还没有关注的创作者", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "following")).message)
+        assertEquals("还没有喜欢的视频", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "likes")).message)
+        assertEquals("还没有收藏的视频", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "collect")).message)
+        assertEquals("稍后再看还是空的", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "watch_later")).message)
+        assertEquals("还没有发布作品", gridEmptyState(Mode.DOUYIN, "mine", mapOf("tab" to "posts")).message)
     }
 }

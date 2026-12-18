@@ -123,7 +123,6 @@ var (
 	reBV      = regexp.MustCompile(`\b(BV[0-9A-Za-z]{10})\b`)
 	reURL     = regexp.MustCompile(`https?://[^\s<>"'，。]+`)
 	reDigits  = regexp.MustCompile(`^\d{8,}$`)
-	reXMNum   = regexp.MustCompile(`^\d+$`)
 	reAVID    = regexp.MustCompile(`(?i)\bav(\d+)\b`)
 	reDYVideo = regexp.MustCompile(`/(?:video|note)/(\d+)`)
 )
@@ -165,7 +164,6 @@ func parseOpen(text string) (openTarget, bool) {
 	}
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 	host = strings.TrimPrefix(host, "m.")
-	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
 	switch {
 	case host == "huya.com" || strings.HasSuffix(host, ".huya.com") ||
 		host == "douyu.com" || strings.HasSuffix(host, ".douyu.com") ||
@@ -187,12 +185,6 @@ func parseOpen(text string) (openTarget, bool) {
 			return openTarget{Source: ModeDouyin, ID: id, URL: raw}, true
 		}
 		return openTarget{Source: ModeDouyin, URL: raw}, true
-	case host == "fanqienovel.com" || strings.HasSuffix(host, ".fanqienovel.com"):
-		if len(segs) >= 2 && segs[0] == "page" && reXMNum.MatchString(segs[1]) {
-			return openTarget{Source: ModeFanqie, ID: segs[1], URL: raw}, true
-		}
-	case host == "ximalaya.com" || strings.HasSuffix(host, ".ximalaya.com") || host == "xmly.com" || strings.HasSuffix(host, ".xmly.com"):
-		return parseXimalayaOpen(u, segs, raw), true
 	case retiredOpenHost(host):
 		return openTarget{}, false
 	}
@@ -201,63 +193,12 @@ func parseOpen(text string) (openTarget, bool) {
 }
 
 func retiredOpenHost(host string) bool {
-	for _, domain := range []string{"youtube.com", "youtu.be", "tiktok.com"} {
+	for _, domain := range []string{"youtube.com", "youtu.be", "tiktok.com", "fanqienovel.com", "ximalaya.com", "xmly.com"} {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
 		}
 	}
 	return false
-}
-
-func parseXimalayaOpen(u *url.URL, segs []string, raw string) openTarget {
-	var albumID, soundID string
-	for i := 0; i < len(segs); i++ {
-		switch strings.ToLower(segs[i]) {
-		case "album":
-			if i+1 < len(segs) && reXMNum.MatchString(segs[i+1]) {
-				albumID = segs[i+1]
-				if i+2 < len(segs) && reXMNum.MatchString(segs[i+2]) {
-					soundID = segs[i+2]
-				}
-			}
-		case "sound":
-			if i+1 < len(segs) && reXMNum.MatchString(segs[i+1]) {
-				soundID = segs[i+1]
-			}
-		}
-	}
-	// Category path style: /{categoryPinyin}/{albumId}[/{soundId}]
-	if albumID == "" && soundID == "" && len(segs) >= 2 && !reXMNum.MatchString(segs[0]) && reXMNum.MatchString(segs[1]) {
-		albumID = segs[1]
-		if len(segs) >= 3 && reXMNum.MatchString(segs[2]) {
-			soundID = segs[2]
-		}
-	}
-	q := u.Query()
-	if albumID == "" {
-		if v := q.Get("albumId"); reXMNum.MatchString(v) {
-			albumID = v
-		} else if v := q.Get("album_id"); reXMNum.MatchString(v) {
-			albumID = v
-		}
-	}
-	if soundID == "" {
-		if v := q.Get("trackId"); reXMNum.MatchString(v) {
-			soundID = v
-		} else if v := q.Get("soundId"); reXMNum.MatchString(v) {
-			soundID = v
-		}
-	}
-	switch {
-	case albumID != "" && soundID != "":
-		return openTarget{Source: ModeXimalaya, ID: albumID + ":" + soundID, URL: raw}
-	case albumID != "":
-		return openTarget{Source: ModeXimalaya, ID: albumID, URL: raw}
-	case soundID != "":
-		return openTarget{Source: ModeXimalaya, ID: "sound:" + soundID, URL: raw}
-	default:
-		return openTarget{Source: ModeXimalaya, URL: raw}
-	}
 }
 
 func (c *Core) remoteSource(r *http.Request) (any, error) {

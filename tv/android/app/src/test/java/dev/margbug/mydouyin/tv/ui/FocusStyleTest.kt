@@ -67,8 +67,6 @@ class FocusStyleTest {
             assertTrue("$name focusText on focusFill: $c:1", c >= 7.0f)
             val bodyVsSurface = contrast(p.text, p.surface)
             assertTrue("$name text on surface: $bodyVsSurface:1", bodyVsSurface >= 10.0f)
-            val readerContrast = contrast(p.readerInk, p.readerPaper)
-            assertTrue("$name readerInk on readerPaper: $readerContrast:1", readerContrast >= 10.0f)
         }
     }
 

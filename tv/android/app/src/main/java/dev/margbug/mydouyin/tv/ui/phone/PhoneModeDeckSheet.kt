@@ -368,8 +368,6 @@ private fun compactSubModeLabel(mode: Mode, info: ModeInfo): String = when (mode
     Mode.BILI -> "B站"
     Mode.RENREN -> "人人"
     Mode.TVBOX -> "TVBox"
-    Mode.FANQIE -> "番茄"
-    Mode.XIMALAYA -> "喜马拉雅"
     else -> info.label
 }
 

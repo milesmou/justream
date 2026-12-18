@@ -212,10 +212,6 @@ class PhoneDetailParityTest {
         assertEquals("续播 02:05", detailPrimaryLabel(Mode.BILI, Detail(resumePositionSec = 125), eps.take(1), upcoming = false))
         assertEquals("开始观看", detailPrimaryLabel(Mode.BILI, Detail(), eps, upcoming = false))
         assertEquals("暂未上线", detailPrimaryLabel(Mode.HONGGUO, video, eps, upcoming = true))
-        assertEquals("续读 第5章", detailPrimaryLabel(Mode.FANQIE, Detail(resumeRouteId = "r", resumeEpisodeIndex = 4), eps, upcoming = false))
-        assertEquals("立即阅读", detailPrimaryLabel(Mode.FANQIE, Detail(), eps, upcoming = false))
-        assertEquals("续听 第2期", detailPrimaryLabel(Mode.XIMALAYA, Detail(resumeEpisodeIndex = 1), eps, upcoming = false))
-        assertEquals("立即收听", detailPrimaryLabel(Mode.XIMALAYA, Detail(), eps, upcoming = false))
         // Collections keep Android's play-all wording.
         assertEquals("继续播放 第3集 00:30", detailPrimaryLabel(Mode.BILI, video, eps, upcoming = false, collection = true))
         assertEquals("▶ 全部播放", detailPrimaryLabel(Mode.DOUYIN, Detail(), eps, upcoming = false, collection = true))
@@ -226,7 +222,6 @@ class PhoneDetailParityTest {
         val members = castMembersOf(listOf("龙妈 · 艾米莉亚", "雪诺", " "), Mode.RENREN)
         assertEquals(listOf("艾米莉亚", "雪诺"), members.map { it.name })
         assertEquals(listOf("龙妈", "主演"), members.map { it.role })
-        assertEquals("作者", castMembersOf(listOf("天蚕土豆"), Mode.FANQIE).single().role)
 
         val upload = MediaCard(Mode.BILI, "BV1", author = "老番茄", authorId = "546195")
         assertEquals("546195", castCreatorAuthorId(upload, "老番茄"))

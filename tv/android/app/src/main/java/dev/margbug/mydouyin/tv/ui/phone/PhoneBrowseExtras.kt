@@ -63,8 +63,6 @@ internal fun PhoneContinueResumeStrip(
     }
 
     val eyebrowBase = when (card.source) {
-        Mode.FANQIE -> "继续阅读"
-        Mode.XIMALAYA -> "继续收听"
         else -> "继续观看"
     }
     val eyebrowDetail = when {

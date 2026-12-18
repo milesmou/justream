@@ -208,7 +208,6 @@ private fun WideDetailScreen(
                     Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(card.title, style = MaterialTheme.typography.displaySmall, color = TvColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val meta = listOfNotNull(
-                            card.author.takeIf { (card.source == Mode.FANQIE || card.source == Mode.XIMALAYA) && it.isNotEmpty() },
                             card.score.takeIf { it.isNotEmpty() }?.let { "★ $it" },
                             det?.year?.takeIf { it.isNotEmpty() },
                             det?.area?.takeIf { it.isNotEmpty() },
@@ -219,7 +218,7 @@ private fun WideDetailScreen(
                             Text(det.description, style = MaterialTheme.typography.bodyMedium, color = TvColors.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         }
                         if (det != null && det.actors.isNotEmpty()) {
-                            val roleLabel = if (card.source == Mode.XIMALAYA) "主播：" else "主演："
+                            val roleLabel = "主演："
                             Text(roleLabel + det.actors.take(6).joinToString(" / "), style = MaterialTheme.typography.bodySmall, color = TvColors.textDim, maxLines = 1)
                         }
                     }
@@ -263,22 +262,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
     val card = det.card ?: ui.card
     val source = card.source
     val collection = card.isCollection && episodes.size > 1
-    // A book (MyFanqie) reads its chapters; it has been read when the core names a resume route.
-    val book = source == Mode.FANQIE
-    val audio = source == Mode.XIMALAYA
-    val canResume = resumeEp != null && if (book) det.resumeRouteId.isNotEmpty() else det.resumePositionSec > 0
+    val canResume = resumeEp != null && det.resumePositionSec > 0
     item("actions") {
         val modifier = if (LocalIsTv.current) Modifier.focusRestorer() else Modifier.horizontalScroll(rememberScrollState())
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier) {
             PillButton(
                 when {
-                    book && canResume -> "继续阅读 ${resumeEp.title}"
-                    book -> "开始阅读"
                     collection && canResume -> "继续播放 第${resumeEp.index + 1}集 ${formatTime(det.resumePositionSec.toLong())}"
                     collection && det.resumeEpisodeIndex > 0 -> "从第${det.resumeEpisodeIndex + 1}集连播"
                     collection -> "全部播放"
                     canResume -> "继续播放 ${resumeEp.title.ifEmpty { "第${resumeEp.index + 1}集" }} ${formatTime(det.resumePositionSec.toLong())}"
-                    audio && resumeEp != null && det.resumeEpisodeIndex > 0 -> "播放 ${resumeEp.title.ifEmpty { "第${resumeEp.index + 1}集" }}"
                     else -> "播放"
                 },
                 { vm.playFromDetail(resumeEp?.index ?: episodes.firstOrNull()?.index ?: 0, resume = canResume) },
@@ -289,12 +282,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
             if (collection && (canResume || det.resumeEpisodeIndex > 0)) {
                 PillButton("从头全部播放", { vm.playFromDetail(episodes.first().index, resume = false) })
             } else if (canResume) {
-                PillButton(if (book) "从第一章读" else "从头播放", { vm.playFromDetail(episodes.firstOrNull()?.index ?: 0, resume = false) })
+                PillButton("从头播放", { vm.playFromDetail(episodes.firstOrNull()?.index ?: 0, resume = false) })
             }
             if (det.canCollect) {
                 val label = when {
-                    book -> if (det.collected) "已在书架" else "加入书架"
-                    audio -> if (det.collected) "已订阅" else "订阅"
                     else -> if (det.collected) "已收藏" else "收藏"
                 }
                 PillButton(label, { vm.toggleDetailAction(InteractAction.COLLECT) }, selected = det.collected, leading = if (det.collected) "★" else "☆")
@@ -327,7 +318,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
     if (det.routes.size > 1) {
         item("routes") {
             Column {
-                SectionTitle(if (audio) "选集区间" else "线路")
+                SectionTitle("线路")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp), modifier = Modifier.focusRestorer()) {
                     itemsIndexed(det.routes, key = { i, r -> "${r.id}:$i" }) { _, r ->
                         PillButton("${r.name.ifEmpty { r.id }} (${r.episodes.size})", { vm.selectRoute(r.id) }, selected = r.id == route?.id)
@@ -354,7 +345,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (book) "目录 · 共 ${episodes.size} 章" else "选集 · 共 ${episodes.size} 集",
+                        "选集 · 共 ${episodes.size} 集",
                         style = MaterialTheme.typography.titleLarge,
                         color = TvColors.text,
                     )
@@ -380,7 +371,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                         }
                     }
                 }
-                if (isTv || !book) {
                     val episodeRowState = rememberLazyListState()
                     LaunchedEffect(safeGroup, episodesReversed, ui.routeId) {
                         episodeRowState.scrollToItem(0)
@@ -401,50 +391,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                             )
                         }
                     }
-                }
-            }
-        }
-        if (!isTv && book) {
-            itemsIndexed(shown, key = { i, e -> "book_ch:${e.index}:$i" }) { _, ep ->
-                val here = canResume && ep.index == det.resumeEpisodeIndex
-                val accent = LocalAccent.current
-                TvSurface(
-                    onClick = { vm.playFromDetail(ep.index, resume = here) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    container = if (here) accent.copy(alpha = 0.24f) else TvColors.surface.copy(alpha = 0.85f),
-                    focusedContainer = if (here) accent.copy(alpha = 0.44f) else TvColors.focusFill,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "${ep.index + 1}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (here) accent else TvColors.textDim,
-                            maxLines = 1,
-                        )
-                        Text(
-                            ep.title.ifEmpty { "第${ep.index + 1}章" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (here) FontWeight.SemiBold else FontWeight.Normal,
-                            color = TvColors.text,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (here) {
-                            Text(
-                                "正在读",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
             }
         }
     }

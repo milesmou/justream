@@ -91,20 +91,12 @@ class MainActivity : ComponentActivity() {
             configureTouchEdgeToEdge()
         }
         setContent {
-            val ximalayaSession = vm.playback.session?.source == Mode.XIMALAYA
-            // Phones/tablets let the screen dim and turn off while pure-audio Ximalaya plays (#463).
-            val keepScreenOn = shouldKeepScreenOn(vm.sleepTimer.state) && (isTv || !ximalayaSession)
+            val keepScreenOn = shouldKeepScreenOn(vm.sleepTimer.state)
             LaunchedEffect(keepScreenOn) {
                 if (keepScreenOn) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-            }
-            val ximalayaPlaying = ximalayaSession && vm.playback.isPlaying
-            LaunchedEffect(ximalayaPlaying) {
-                if (ximalayaPlaying && !isTv) {
-                    maybeRequestPostNotifications()
                 }
             }
             val inDarkPlayer = isPlayerRemoteState(vm.remote)
@@ -306,7 +298,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // Free video MediaCodec decoders on TV SoCs; pure-audio Ximalaya stays alive in PlaybackController (#463).
+        // Free video MediaCodec decoders on TV SoCs.
         vm.onStop()
         super.onStop()
     }
@@ -370,9 +362,9 @@ interface PipController {
 
 val LocalPipController = staticCompositionLocalOf<PipController?> { null }
 
-/** A touch long video (not Ximalaya's audio) that is playing floats into PiP when the user leaves. */
+/** A touch long video that is playing floats into PiP when the user leaves. */
 internal fun isPipEligibleLongPlayer(isTv: Boolean, remote: RemoteState, source: Mode?, playing: Boolean, blocked: Boolean): Boolean =
-    !isTv && !blocked && playing && source != null && source != Mode.XIMALAYA && baseRemoteOf(remote) is RemoteState.LongPlayer
+    !isTv && !blocked && playing && source != null && baseRemoteOf(remote) is RemoteState.LongPlayer
 
 /** Android rejects PiP aspect ratios outside 1:2.39 to 2.39:1 (0.42 keeps rounding inside the floor). */
 internal fun pipAspectRatio(videoAspect: Float): Rational {

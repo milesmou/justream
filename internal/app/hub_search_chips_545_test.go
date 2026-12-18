@@ -39,13 +39,13 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 		{"老词十三", hub.Douyin},
 		{"老词十二", hub.Bili},
 		{"老词十一", hub.Hongguo},
-		{"番茄小说", hub.Fanqie},
+		{"自然风光", hub.Douyin},
 		{"人人美剧", hub.Renren},
 		{"游戏直播", hub.Live},
-		{"喜马播客", hub.Ximalaya},
+		{"影视混剪", hub.Bili},
 		{"红果短剧", hub.Hongguo},
 		{"人人新剧", hub.Renren},
-		{"喜马有声书", hub.Ximalaya},
+		{"生活纪录片", hub.Bili},
 		{"B站鬼畜", hub.Bili},
 		{"抖音萌宠", hub.Douyin},
 		{"极客评测", hub.Bili},
@@ -69,7 +69,7 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 	}
 
 	// Initially collapsed: newest 10 terms visible, oldest 3 hidden behind 展开更多.
-	if !tt.HasText("极客评测") || !tt.HasText("番茄小说") {
+	if !tt.HasText("极客评测") || !tt.HasText("自然风光") {
 		t.Fatalf("expected newest 10 terms visible: %q", tt.Texts())
 	}
 	if tt.HasText("老词十一") || tt.HasText("老词十二") || tt.HasText("老词十三") {
@@ -83,7 +83,7 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 	// and later chips wrap onto lower rows (strictly greater Y).
 	r0, ok0 := tt.Find("极客评测")
 	r1, ok1 := tt.Find("抖音萌宠")
-	r9, ok9 := tt.Find("番茄小说")
+	r9, ok9 := tt.Find("自然风光")
 	if !ok0 || !ok1 || !ok9 {
 		t.Fatalf("missing chips: ok0=%v ok1=%v ok9=%v", ok0, ok1, ok9)
 	}
@@ -184,12 +184,12 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 	}
 
 	// Clicking a chip picks it and runs the search.
-	if err := tt.Click("喜马有声书"); err != nil {
-		t.Fatalf("click chip 喜马有声书: %v", err)
+	if err := tt.Click("生活纪录片"); err != nil {
+		t.Fatalf("click chip 生活纪录片: %v", err)
 	}
 	tt.Frame()
-	if a.query != "喜马有声书" {
-		t.Fatalf("clicking chip set query = %q, want 喜马有声书", a.query)
+	if a.query != "生活纪录片" {
+		t.Fatalf("clicking chip set query = %q, want 生活纪录片", a.query)
 	}
 
 	// Clear all removes everything and resets expansion cleanly.

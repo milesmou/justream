@@ -130,7 +130,7 @@ class PhoneAudioSessionTest {
     )
 
     private val album = PlaySession(
-        sessionId = "xm-1", source = Mode.XIMALAYA, id = "album-9", title = "三体广播剧", author = "喜马拉雅出品",
+        sessionId = "xm-1", source = Mode.BILI, id = "album-9", title = "三体广播剧", author = "示例作者",
         streamUrl = "", episodes = List(3) { Episode(index = it, id = "ep-$it", title = "第${it + 1}集") },
     )
 
@@ -191,7 +191,7 @@ class PhoneAudioSessionTest {
     @Test fun aParkedAlbumResolvesWhereItStoppedAndHaltsAfterItsLastEpisode() {
         val fake = FakePlayer()
         val lane = lane(autoplay = true) { fake.proxy }
-        val queue = albumQueue(album.copy(currentEpisodeIndex = 1), PlayRequest(Mode.XIMALAYA, "album-9", routeId = "main"), null, "")
+        val queue = albumQueue(album.copy(currentEpisodeIndex = 1), PlayRequest(Mode.BILI, "album-9", routeId = "main"), null, "")
         lane.park(queue, positionMs = 42_000, display = album)
         assertEquals("parked: nothing is asked of the core", 0, resolved.size)
         assertEquals("三体广播剧", lane.nowPlaying?.title)
@@ -199,7 +199,7 @@ class PhoneAudioSessionTest {
 
         lane.play()
         poll { fake.prepared }
-        assertEquals(PlayRequest(Mode.XIMALAYA, "album-9", routeId = "main", episodeIndex = 1, episodeId = "ep-1"), resolved.single())
+        assertEquals(PlayRequest(Mode.BILI, "album-9", routeId = "main", episodeIndex = 1, episodeId = "ep-1"), resolved.single())
         assertEquals(42_000L, fake.startPositionMs)
         assertEquals("第2集", fake.metadata.title.toString())
 
@@ -218,7 +218,7 @@ class PhoneAudioSessionTest {
     @Test fun mediaSessionNamesTheTrackAndRoutesTheLockScreenTransportToTheLane() {
         val lane = lane()
         AudioPlaybackService.sessionPlayer = { lane.sessionPlayer }
-        val queue = albumQueue(album, PlayRequest(Mode.XIMALAYA, "album-9"), null, "https://img.example/cover.jpg")
+        val queue = albumQueue(album, PlayRequest(Mode.BILI, "album-9"), null, "https://img.example/cover.jpg")
         lane.start(queue.copy(index = 1))
         poll { lane.session != null }
         val controller = Robolectric.buildService(
@@ -231,7 +231,7 @@ class PhoneAudioSessionTest {
             ShadowLooper.idleMainLooper()
             val meta = session.player.mediaMetadata
             assertEquals("第2集", meta.title.toString())
-            assertEquals("喜马拉雅出品", meta.artist.toString())
+            assertEquals("示例作者", meta.artist.toString())
             assertEquals("三体广播剧", meta.albumTitle.toString())
             assertEquals("https://img.example/cover.jpg", meta.artworkUri.toString())
             assertTrue(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
@@ -334,67 +334,6 @@ class PhoneAudioSessionTest {
         compose.onNodeWithText("抖音1").performClick()
         core.await { vm.playback.session?.id == "d1" }
         assertEquals(1, vm.playbackQueue?.index)
-    }
-
-    @Test fun aMinimizedAlbumMovesToTheLaneWhenAVideoTakesThePlayerAndComesBackFromTheOrb() {
-        val vm = core.readyVm(Mode.DOUYIN).also { vms += it }
-        val fake = FakePlayer(playWhenReady = true)
-        compose.runOnIdle {
-            vm.setTouchRouting(true)
-            vm.intent(UiIntent.PlayLong(live = false))
-            attach(vm.playback, fake.proxy)
-            vm.playback.applyOpenedState(album.copy(currentEpisodeIndex = 1), PlayRequest(Mode.XIMALAYA, "album-9", episodeIndex = 1, episodeId = "ep-1"))
-            vm.minimizeAudioPlayer()
-            // A short video tapped while the album plays behind the tabs.
-            vm.openCardForPhone(cards[0], cards.take(3), "douyin/recommend")
-        }
-        assertEquals(AudioLaneKind.ALBUM, vm.audio.queue?.kind)
-        assertEquals(1, vm.audio.queue?.index)
-        assertTrue("the orb stays", vm.hasMinimizedAudio)
-        assertEquals("三体广播剧", vm.backgroundAudio.session?.title)
-        assertFalse("a video pauses the album, it does not end it", vm.backgroundAudio.isPlaying)
-        assertEquals(12_000L, vm.backgroundAudio.positionMs())
-
-        // Tapping the orb hands the album back to the full player where it was.
-        compose.runOnIdle { vm.reopenAudioPlayer() }
-        assertNull(vm.audio.queue)
-        assertTrue(vm.remote is dev.margbug.mydouyin.tv.remote.RemoteState.LongPlayer)
-        core.await { core.requests.any { it.second.contains("\"id\":\"album-9\"") && it.second.contains("\"episodeId\":\"ep-1\"") } }
-    }
-
-    @Test fun audioPlayerSwitchesBetweenNowPlayingTranscriptAndASearchableEpisodeList() {
-        val vm = core.readyVm(Mode.DOUYIN).also { vms += it }
-        core.route = { req, _ ->
-            when (req.requestUrl!!.encodedPath) {
-                "/sub.vtt" -> PhoneTestCore.json("WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n汪淼看到了倒计时\n\n00:00:09.000 --> 00:00:12.000\n宇宙在闪烁\n")
-                else -> null
-            }
-        }
-        val fake = FakePlayer(playWhenReady = true)
-        val session = album.copy(
-            streamUrl = core.server.url("/a.m4a").toString(),
-            subtitles = listOf(dev.margbug.mydouyin.tv.core.SubtitleTrack("zh", url = core.server.url("/sub.vtt").toString())),
-        )
-        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        compose.runOnIdle {
-            vm.intent(UiIntent.PlayLong(live = false))
-            attach(vm.playback, fake.proxy)
-            vm.playback.applyOpenedState(session, PlayRequest(Mode.XIMALAYA, "album-9"))
-        }
-        compose.onNodeWithText("1.0x").assertExists()
-
-        compose.onNodeWithText("逐字文稿").performClick()
-        core.await { compose.onAllNodesWithText("宇宙在闪烁").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("宇宙在闪烁").performClick()
-        compose.waitForIdle()
-        assertEquals("a transcript card jumps playback to its start", 9_000L, fake.seeks.last())
-
-        compose.onNodeWithText("选集列表").performClick()
-        compose.onNodeWithText("第3集").assertExists()
-        compose.onNodeWithContentDescription("搜索选集").performTextInput("2")
-        compose.waitForIdle()
-        compose.onNodeWithText("第2集").assertExists()
-        compose.onNodeWithText("第3集").assertDoesNotExist()
     }
 
     /** A view model on a phone, in the short feed over [cards]. */

@@ -219,7 +219,7 @@ class PlaybackController(
     private var queuedNext: QueuedNext? = null
     /** True while paused by the sleep timer, so [suspend] tears down instead of keeping audio alive. */
     private var pausedForSleep = false
-    /** True while [MainActivity.onStop] left pure-audio Ximalaya playback running in the background. */
+    /** True while [MainActivity.onStop] left background audio playback running in the background. */
     private var suspendedInBackground = false
     private var audioServiceRunning = false
     private var lastAudioNotifTitle = ""
@@ -280,8 +280,7 @@ class PlaybackController(
 
     /** Stops the current stream at once while the next video or episode is being resolved (#265). */
     fun prepareSwitch(targetCard: MediaCard? = null) {
-        val keepAudioService = audioServiceRunning && (suspendedInBackground ||
-            session?.source == Mode.XIMALAYA && (targetCard == null || targetCard.source == Mode.XIMALAYA))
+        val keepAudioService = audioServiceRunning && suspendedInBackground
         if (!switching && !endedFired) reportProgress(flush = true)
         progressJob?.cancel()
         firstFrameJob?.cancel()
@@ -318,7 +317,6 @@ class PlaybackController(
     internal fun canSeamlessEpisodeSwitch(): Boolean {
         val s = session ?: return false
         return s.episodes.size > 1 &&
-            s.source != Mode.XIMALAYA &&
             (renderedFirstFrame || preserveSeriesFrame)
     }
 
@@ -401,7 +399,6 @@ class PlaybackController(
         val keepSeriesFrame = sameItem &&
             previous.episodes.size > 1 &&
             session.episodes.size > 1 &&
-            session.source != Mode.XIMALAYA &&
             !keepRendered &&
             (renderedFirstFrame || preserveSeriesFrame)
         if (!sameItem || session.isLive) {
@@ -488,7 +485,7 @@ class PlaybackController(
         failed: Format? = player?.videoFormat,
         beyondDevice: Boolean = false,
     ): Boolean {
-        if (player == null || s.isLive || s.source == Mode.XIMALAYA) return false
+        if (player == null || s.isLive) return false
         // A format past every decoder's declared profile or level fails the same way on a fresh
         // player, as High@5.2 AVC on MTK tablets (#930): step down at once instead.
         if (beyondDevice) {
@@ -611,14 +608,13 @@ class PlaybackController(
     private fun recoverVod(): Boolean {
         val r = request ?: return false
         if (switching || pausedForSleep || endedFired || player?.playWhenReady != true ||
-            session?.isLive != false || r.source == Mode.XIMALAYA
+            session?.isLive != false
         ) return false
         return vodRecovery.tryRecover { onVodRecovery(r, (positionMs().coerceAtLeast(0) / 1000).toInt()) }
     }
 
     private fun checkVodStall(p: ExoPlayer, position: Long): Boolean {
-        if (switching || endedFired || pausedForSleep || !p.playWhenReady || error != null ||
-            session?.source == Mode.XIMALAYA
+        if (switching || endedFired || pausedForSleep || !p.playWhenReady || error != null
         ) {
             vodRecovery.resetObservation()
             return false
@@ -652,31 +648,30 @@ class PlaybackController(
     }
 
     /**
-     * Pure-audio Ximalaya uses no hardware video decoder, so it stays alive across onStop (#463);
-     * a video does too when 后台播放 (#752) is on while playing or while the phone's
+     * Keep the video session when 后台播放 (#752) is on while playing or while the phone's
      * [backgroundVideoAudio] toggle is active.
      */
     internal fun shouldKeepAliveOnSuspend(): Boolean {
         val p = player ?: return false
         val s = session ?: return false
         if (error != null || pausedForSleep) return false
-        return s.source == Mode.XIMALAYA || backgroundVideoAudio || (settings().backgroundPlayback && p.playWhenReady)
+        return backgroundVideoAudio || (settings().backgroundPlayback && p.playWhenReady)
     }
 
     /** A video playing on with the app off screen decodes no frames and keeps the network awake (#752). */
     private fun applyBackgroundState(p: ExoPlayer, s: PlaySession) {
-        val soundOnly = suspendedInBackground && s.source != Mode.XIMALAYA
+        val soundOnly = suspendedInBackground
         val params = p.trackSelectionParameters
         if ((C.TRACK_TYPE_VIDEO in params.disabledTrackTypes) != soundOnly) {
             p.trackSelectionParameters = params.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, soundOnly).build()
         }
-        p.setWakeMode(if (s.source == Mode.XIMALAYA || soundOnly || backgroundVideoAudio) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
+        p.setWakeMode(if (soundOnly || backgroundVideoAudio) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
     }
 
     private fun wakeModeFor(s: PlaySession) =
-        if (s.source == Mode.XIMALAYA || backgroundVideoAudio) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE
+        if (backgroundVideoAudio) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE
 
-    /** Activity onStop: free video decoders, or keep pure-audio Ximalaya running in the background. */
+    /** Activity onStop: free video decoders, or keep background audio running in the background. */
     fun suspend() {
         val p = player
         if (shouldKeepAliveOnSuspend()) {
@@ -951,7 +946,7 @@ class PlaybackController(
     internal fun shouldRunAudioService(): Boolean {
         val s = session ?: return false
         if (error != null || pausedForSleep) return false
-        if (s.source != Mode.XIMALAYA && !suspendedInBackground) return false
+        if (!suspendedInBackground) return false
         if (switching) return audioServiceRunning
         val p = player ?: return false
         if (endedFired) return false
@@ -965,9 +960,8 @@ class PlaybackController(
             return
         }
         if (switching && audioServiceRunning) return
-        val audio = s.source == Mode.XIMALAYA
-        val title = s.title.ifBlank { origin?.title.orEmpty() }.ifBlank { if (audio) "喜马拉雅" else "后台播放" }
-        val subtitle = if (audio) s.subtitle.ifBlank { s.author } else s.author.ifBlank { s.subtitle }
+        val title = s.title.ifBlank { origin?.title.orEmpty() }.ifBlank { "后台播放" }
+        val subtitle = s.author.ifBlank { s.subtitle }
         val subtitleShown = subtitle.ifBlank { origin?.author.orEmpty() }.ifBlank { "正在后台播放" }
         val playing = isPlaying || (player?.playWhenReady == true && !switching)
         if (audioServiceRunning &&
@@ -978,7 +972,7 @@ class PlaybackController(
             return
         }
         AudioPlaybackService.attach(serviceBridge)
-        if (AudioPlaybackService.startOrUpdate(context, title, subtitleShown, playing, canSkip = !audio)) {
+        if (AudioPlaybackService.startOrUpdate(context, title, subtitleShown, playing, canSkip = true)) {
             audioServiceRunning = true
             lastAudioNotifTitle = title
             lastAudioNotifSubtitle = subtitleShown
@@ -1243,7 +1237,7 @@ class PlaybackController(
                 diagnostics.sample(p)
                 if (s.isLive) {
                     if (checkLiveStall(p.playbackState, p.playWhenReady)) diagnostics.record("live_stall_recovery")
-                } else if (s.source != Mode.XIMALAYA && error == null) {
+                } else if (error == null) {
                     val frames = if (p.isPlaying && p.audioFormat != null && p.videoFormat != null) {
                         p.videoDecoderCounters?.run {
                             ensureUpdated()

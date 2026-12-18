@@ -40,7 +40,7 @@ func TestJuStreamPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	compact := strings.Join(strings.Fields(string(root)), "")
-	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.DOUYIN,Mode.FANQIE,Mode.LIVE,Mode.XIMALAYA,)") {
+	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.DOUYIN,Mode.LIVE,)") {
 		t.Error("check Android TV channel order")
 	}
 	for _, forbidden := range []string{"Mode.DONGPIAN", "isPlugin", "moejs"} {

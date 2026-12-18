@@ -137,9 +137,6 @@ func (a *app) playToggle() func() {
 			toggle = a.tvTogglePlay
 		}
 	}
-	if toggle == nil && a.xmActivelyPlaying() {
-		toggle = a.xmTogglePlay
-	}
 	return toggle
 }
 
@@ -418,14 +415,6 @@ func (a *app) mainPlayControl() (toggle func(), playing bool) {
 			}
 		}
 		return a.liveToggleFocusedPlay, playing
-	case a.mode == modeXimalaya && a.xmPlaying():
-		return a.xmTogglePlay, !a.xm.player.paused
-	}
-	if a.xmPlaying() {
-		return a.xmTogglePlay, !a.xm.player.paused
-	}
-	if a.fq != nil && a.fq.tts.engine != nil && a.fq.tts.state.Active {
-		return a.fq.tts.engine.Toggle, !a.fq.tts.state.Paused
 	}
 	return nil, false
 }
@@ -706,24 +695,12 @@ func (a *app) trayIsMuted() bool {
 
 type trayMenuState struct {
 	canHide, canPlay, muted, playing bool
-	xm, prev, next                   bool
-	title, subtitle                  string
 	unread                           int
 }
 
 func (a *app) trayState() trayMenuState {
-	s := trayMenuState{unread: a.trayDMUnread(), canHide: !a.inTray && !a.bossHidden, muted: a.trayIsMuted(), xm: a.xmPlaying()}
-	if s.xm {
-		pl := &a.xm.player
-		s.title = xmFirstNonEmpty(pl.track.Title, pl.album.Title, tl("喜马拉雅"))
-		if pl.track.Title != "" {
-			s.subtitle = xmFirstNonEmpty(pl.album.Title, pl.track.Author)
-		}
-		s.prev, s.next = pl.canStep(-1), pl.canStep(1)
-		s.canPlay, s.playing = true, a.xmActivelyPlaying()
-	} else {
-		_, s.playing, s.canPlay = a.trayPlayControl()
-	}
+	s := trayMenuState{unread: a.trayDMUnread(), canHide: !a.inTray && !a.bossHidden, muted: a.trayIsMuted()}
+	_, s.playing, s.canPlay = a.trayPlayControl()
 	return s
 }
 
@@ -784,50 +761,14 @@ func (s trayMenuState) items(a *app) []*mygo.MenuItem {
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.openDMNotice(id) },
 		}, mygo.Separator())
 	}
-	if s.xm {
-		items = append(items, &mygo.MenuItem{
-			Label:    rawStr(s.title),
-			Subtitle: rawStr(s.subtitle),
-			Disabled: true,
-		})
-	}
 	if s.canPlay {
 		items = append(items, &mygo.MenuItem{
 			Label: tl(onOff(s.playing, "暂停", "播放")),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				// The active player can change without changing the labels.
-				if a.xmPlaying() {
-					a.xmTogglePlay()
-				} else if toggle, _, ok := a.trayPlayControl(); ok {
+				if toggle, _, ok := a.trayPlayControl(); ok {
 					toggle()
 				}
-				a.redraw()
-			},
-		})
-	}
-	if s.xm {
-		if s.prev {
-			items = append(items, &mygo.MenuItem{
-				Label: tl("上一集"),
-				Click: func(*mygo.MenuItem, *mygo.Window) {
-					a.xmStepTrack(-1)
-					a.redraw()
-				},
-			})
-		}
-		if s.next {
-			items = append(items, &mygo.MenuItem{
-				Label: tl("下一集"),
-				Click: func(*mygo.MenuItem, *mygo.Window) {
-					a.xmStepTrack(1)
-					a.redraw()
-				},
-			})
-		}
-		items = append(items, &mygo.MenuItem{
-			Label: tl("停止"),
-			Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.xmStopAudio()
 				a.redraw()
 			},
 		})

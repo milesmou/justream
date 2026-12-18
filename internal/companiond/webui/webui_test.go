@@ -168,7 +168,7 @@ func TestAdminAPIContractAndUXWiring(t *testing.T) {
 		"伴侣配对",
 		"片源与扩展",
 		"平台账号",
-		"网络与 TTS",
+		"通用",
 		"在 Android TV 端「设置 → 客厅伴侣 → 手动输入地址」填写上方 IP:端口 与 6 位配对码即可跨网段连接",
 		"生成新配对码",
 		"配置与登录同步",
@@ -189,7 +189,6 @@ func TestAdminAPIContractAndUXWiring(t *testing.T) {
 		"导入还原备份",
 		"上传到云端",
 		"从云端同步还原",
-		"edge-tts",
 		"__clear__",
 	}
 	for _, tok := range requiredTokens {

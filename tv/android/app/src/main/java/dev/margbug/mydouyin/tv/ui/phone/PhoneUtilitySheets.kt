@@ -95,14 +95,12 @@ internal fun PhoneContextMenuSheet(vm: AppViewModel, returnTo: RemoteState) {
         ) {
             if (card != null) {
                 val progress = if (card.durationSec > 0 && card.progressSec > 0) card.progressSec.toFloat() / card.durationSec else null
-                val book = card.source == Mode.FANQIE
                 MediaArtworkView(
                     url = vm.coverUrl(card),
                     seed = card.id,
                     title = card.title,
                     progress = progress,
-                    showBookSpine = book,
-                    modifier = if (book) Modifier.size(width = 44.dp, height = 60.dp) else Modifier.size(width = 76.dp, height = 56.dp),
+                    modifier = Modifier.size(width = 76.dp, height = 56.dp),
                     topStart = if (card.isLive) ({ ArtworkBadge("直播", fill = tokens.danger) }) else null,
                     topEnd = card.score.takeIf { it.isNotBlank() }?.let { score -> { ArtworkBadge(score) } },
                     bottomEnd = card.badge.takeIf { it.isNotBlank() }?.let { badge -> { ArtworkBadge(badge) } },

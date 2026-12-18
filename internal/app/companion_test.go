@@ -7,11 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"douyin/internal/companion"
 	"douyin/internal/dy"
-	"douyin/internal/fq"
 )
 
 // Turning on 客厅伴侣服务 serves a TV that pairs by the code shown: it gets
@@ -71,57 +71,6 @@ func TestCompanionAddressNote(t *testing.T) {
 				t.Fatalf("companionAddressNote(%v, %d) = %q, want %q", tc.addrs, tc.port, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestCompanionExportIncludesFanqieSessionAndShelf(t *testing.T) {
-	useConfigHome(t)
-	root, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	shelfPath := filepath.Join(root, "Douyin", "fanqie", "fanqie-shelf.json")
-	if err := os.MkdirAll(filepath.Dir(shelfPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	wantShelf := `{"version":1,"items":[{"book_id":"7100000001","source_id":"fanqie","title":"桌面书架书","in_shelf":true}]}`
-	if err := os.WriteFile(shelfPath, []byte(wantShelf), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	wantSession := `{"cookies":{"sessionid":"desk-fq-sess"},"user_id":"42","nickname":"桌面番茄"}`
-	oldFn := companionFanqieSessionFn
-	companionFanqieSessionFn = func() (string, error) { return wantSession, nil }
-	t.Cleanup(func() { companionFanqieSessionFn = oldFn })
-
-	exp, err := companionExport(context.Background(), []string{companion.PartConfig, companion.PartSessions})
-	if err != nil {
-		t.Fatalf("companionExport: %v", err)
-	}
-	files := make(map[string][]byte, len(exp.Files))
-	for _, f := range exp.Files {
-		files[f.Path] = f.Data
-	}
-	if string(files["Douyin/fanqie/fanqie-shelf.json"]) != wantShelf {
-		t.Fatalf("exported shelf = %q, want %q", string(files["Douyin/fanqie/fanqie-shelf.json"]), wantShelf)
-	}
-	sessData, ok := files[companionFanqieSessionPath]
-	if !ok {
-		t.Fatalf("missing %s in export: %v", companionFanqieSessionPath, exp.Files)
-	}
-	// Verify exported session bytes are directly readable by TV's fq.FileSecretStore & AuthManager.
-	tvSessPath := filepath.Join(t.TempDir(), "fanqie-session.json")
-	if err := os.WriteFile(tvSessPath, sessData, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	am, err := fq.NewAuthManager(fq.NewFileSecretStore(tvSessPath), nil, nil, "", "", nil)
-	if err != nil {
-		t.Fatalf("NewAuthManager from exported session: %v", err)
-	}
-	st := am.Status()
-	if !st.Authenticated || st.Nickname != "桌面番茄" || st.UserID != "42" {
-		t.Fatalf("restored auth status = %+v", st)
 	}
 }
 
@@ -202,4 +151,51 @@ func TestCompanionExportIncludesEveryDouyinAccount(t *testing.T) {
 		logins[1].Name != "Bob" || logins[1].Avatar != "https://p.example/b.jpg" || dy.SessionOf(logins[1].Cookies) != "sess-acc-2" {
 		t.Fatalf("exported logins %+v", logins)
 	}
+}
+
+func TestRetiredSettingsDesktop(t *testing.T) {
+	useConfigHome(t)
+	root, err := appUserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "Douyin", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := []byte(`{"fqTTS":{"apiKey":"secret"},"fqPageMode":"old","isolatedSearch":{"fanqie":true,"live":true},"danmakuByMode":{"ximalaya":true},"future":42}`)
+	if err := os.WriteFile(path, legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(raw []byte, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]json.RawMessage
+		if json.Unmarshal(raw, &doc) != nil || string(doc["future"]) != "42" || !strings.Contains(string(doc["isolatedSearch"]), "live") {
+			t.Fatalf("lost settings: %s", raw)
+		}
+		for _, s := range []string{"secret", "fqPageMode", "fanqie", "ximalaya"} {
+			if strings.Contains(string(raw), s) {
+				t.Fatalf("retired setting %s: %s", s, raw)
+			}
+		}
+	}
+	exp, err := companionExportFiles(context.Background(), []string{companion.PartConfig})
+	if err != nil || len(exp.Files) != 1 {
+		t.Fatalf("export: %v, %d files", err, len(exp.Files))
+	}
+	check(exp.Files[0].Data, nil)
+	a := withRoots(&app{pages: []*page{stub("test", 1)}})
+	a.loadSettings(path)
+	bk, err := json.Marshal(backupFile{Format: settingsBackupFormat, Version: settingsBackupVersion, Settings: legacy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.restoreSettings(bk); err != nil {
+		t.Fatal(err)
+	}
+	check(os.ReadFile(path))
+	check(os.ReadFile(settingsBackupPath(path)))
 }

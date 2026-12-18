@@ -442,17 +442,10 @@ func (a *app) view(c *ui.Context) {
 		a.mainVideo.off = !a.rrPlaying() || a.settingsOpen || a.upd.dialogOpen || a.rrModalOpen() || a.picViewer.open
 	case modeTVBox:
 		a.mainVideo.off = !(a.tvPlaying() || a.tvLivePlaying()) || a.settingsOpen || a.upd.dialogOpen || a.tvModalOpen() || a.picViewer.open
-	case modeFanqie:
-		a.mainVideo.off = true
 	case modeLive:
-		a.mainVideo.off = true
-	case modeXimalaya:
 		a.mainVideo.off = true
 	default:
 		a.mainVideo.off = giftOpen || a.group.open || a.picViewer.open || a.upd.dialogOpen || a.loginOpen && a.login.verify && a.web.v != nil
-	}
-	if a.fq != nil && a.fq.reader.autoRead.active && a.mode != modeFanqie {
-		a.fqAutoReadStop()
 	}
 	a.syncClip() // as the slideshow moved on, or the mode changed
 	a.syncAwake()
@@ -463,7 +456,6 @@ func (a *app) view(c *ui.Context) {
 	t.Font = a.effectiveUIFont()
 	c.SetTheme(&t)
 	defer a.sweepModeImages(a.hubUI.open)
-	defer a.fqSweepImages()
 	defer a.img.sweep()
 	defer a.photos.sweep()
 	defer a.saveSettings()
@@ -480,17 +472,14 @@ func (a *app) view(c *ui.Context) {
 	rrInputFocused := a.mode == modeRenren && a.rr != nil &&
 		(c.Focused(a.rr.searchBox) || c.Focused(a.rr.mobileBox) || c.Focused(a.rr.smsCodeBox))
 	tvInputFocused := a.mode == modeTVBox && a.tv != nil && a.tv.inputFocused(c)
-	fqInputFocused := a.mode == modeFanqie && a.fq != nil && a.fq.inputFocused(c)
 	mlInputFocused := a.mode == modeLive && a.ml != nil && a.ml.inputFocused(c)
-	xmInputFocused := a.mode == modeXimalaya && a.xm != nil && a.xm.inputFocused(c)
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
-	modalOpen := a.quitConfirmOpen || a.settingsOpen || a.upd.dialogOpen || a.loginOpen || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.fqModalOpen() || a.liveModalOpen() || a.xmModalOpen() || a.hubUI.open || a.dl.open || a.lv.modalOpen() && a.isShortVideo()
+	modalOpen := a.quitConfirmOpen || a.settingsOpen || a.upd.dialogOpen || a.loginOpen || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.liveModalOpen() || a.hubUI.open || a.dl.open || a.lv.modalOpen() && a.isShortVideo()
 	pageSearch := c.Focused(a.searchBox) || hgSearchFocused || biliSearchFocused ||
 		rrInputFocused && c.Focused(a.rr.searchBox) || tvInputFocused && c.Focused(a.tv.searchBox) ||
-		a.mode == modeFanqie && fqInputFocused && c.Focused(a.fq.searchBox) || mlInputFocused && c.Focused(a.ml.searchBox) ||
-		xmInputFocused && c.Focused(a.xm.searchBox)
+		mlInputFocused && c.Focused(a.ml.searchBox)
 	composerFocused := liveInputFocused || dmInputFocused || commentInputFocused || settingsInputFocused || biliPlayerInputFocused || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput || c.Focused(a.lv.catBox)
-	otherInput := !pageSearch && (rrInputFocused || tvInputFocused || fqInputFocused || mlInputFocused || xmInputFocused)
+	otherInput := !pageSearch && (rrInputFocused || tvInputFocused || mlInputFocused)
 	textFocused := composerFocused || pageSearch || otherInput
 	if !modalOpen && !composerFocused && !otherInput {
 		groups := a.visibleModeGroups()
@@ -621,16 +610,8 @@ func (a *app) view(c *ui.Context) {
 			a.tvView(c)
 			return
 		}
-		if a.mode == modeFanqie {
-			a.fqView(c)
-			return
-		}
 		if a.mode == modeLive {
 			a.liveView(c)
-			return
-		}
-		if a.mode == modeXimalaya {
-			a.xmView(c)
 			return
 		}
 		if chat := a.liveChat; chat != nil && chat.view != nil {
@@ -728,12 +709,6 @@ func (a *app) view(c *ui.Context) {
 	if a.mode == modeRenren && a.rr != nil && c.Focused(a.rr.searchBox) {
 		a.rrSearchList(c)
 	}
-	if a.mode == modeFanqie && a.fq != nil && c.Focused(a.fq.searchBox) {
-		a.fqSearchList(c)
-	}
-	if a.mode == modeXimalaya && a.xm != nil && c.Focused(a.xm.searchBox) {
-		a.xmSearchList(c)
-	}
 	a.brandMenu(c, a.brandMenuLeft())
 	a.settingsDialog(c)
 	a.updateDialog(c)
@@ -765,17 +740,11 @@ func (a *app) view(c *ui.Context) {
 		a.tvSiteMenu(c)
 		a.tvSubDialog(c)
 	}
-	if a.mode == modeFanqie {
-		a.fqDialogs(c)
-	}
 	if a.mode == modeLive {
 		a.liveDialogs(c)
 		if !a.liveModalOpen() {
 			a.loginPanel(c)
 		}
-	}
-	if a.mode == modeXimalaya {
-		a.xmDialogs(c)
 	}
 	a.hubOverlay(c) // 历史 / 全部来源搜索, over whichever mode shows
 	a.quitConfirmDialog(c)
@@ -3459,7 +3428,6 @@ func (a *app) redraw() {
 const (
 	minWinW, minWinH         = 960, 620
 	launchWinW, launchWinH   = 1280, 820 // a first launch's, before window-state.json has one
-	fqMinWinW                = 500       // MyFanqie reading/browsing shrinks narrower than video modes (#433)
 	theaterMinW, theaterMinH = 400, 200  // a side panel, 360, floats in it
 )
 
@@ -3571,12 +3539,7 @@ func (a *app) panelWidth(panel ui.Element, w float32) ui.Element {
 const theaterDragH = 44
 
 // modeMinSize returns the non-player minimum window size for the active mode.
-// Standalone MyFanqie allows narrower windows so readers can place the novel
-// beside other apps on scaled screens (#433).
 func (a *app) modeMinSize() (int, int) {
-	if a.mode == modeFanqie {
-		return fqMinWinW, minWinH
-	}
 	return minWinW, minWinH
 }
 
@@ -3702,12 +3665,8 @@ func (a *app) showsPlayer() bool {
 		return a.rrPlaying()
 	case modeTVBox:
 		return a.tvPlaying() || a.tvLivePlaying()
-	case modeFanqie:
-		return false
 	case modeLive:
 		return a.livePlaying()
-	case modeXimalaya:
-		return false
 	}
 	return len(a.pages) > 0 && a.cur().plays()
 }
@@ -6566,3 +6525,30 @@ var (
 	iconPinFilled      = fillIcon(pinHeadPath + `<rect x="11.1" y="16.5" width="1.8" height="5.5" rx="0.9"/>`)
 	iconExternalWindow = strokeIcon(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
 )
+
+func rawText(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s)
+}
+
+func rawStr(s string) string {
+	return s
+}
+
+func loadOnListEnd(list *ui.ListState, enabled bool, more func()) {
+	list.NearEnd = 2
+	list.EndReached = nil
+	if enabled && more != nil {
+		list.EndReached = func(int) { more() }
+	}
+}
+
+type commentScroll struct {
+	ui.ScrollState
+	lastY float32
+}
+
+func (s *commentScroll) reachedEnd() bool {
+	down := s.Y > s.lastY
+	s.lastY = s.Y
+	return down && s.MaxY > 0 && s.MaxY-s.Y <= 160
+}

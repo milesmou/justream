@@ -157,7 +157,6 @@ func TestHGDetailRelatedNovelAdaptationsComicRecsAndNavigation(t *testing.T) {
 	for _, want := range []string{
 		"相关作品",
 		"原著 → 改编作品",
-		"番茄原著",
 		"正在观看",
 		"真人短剧",
 		"漫剧",
@@ -340,7 +339,6 @@ func TestHGPlayerDrawerInfoInlinesAdaptationsAndSwitchesDirectly(t *testing.T) {
 		"一场精心设计的反向猎杀。",
 		"原著 → 改编作品",
 		"共 2 部改编",
-		"番茄原著",
 		"正在观看",
 		"引她入室（漫剧版）",
 		"同类型漫剧推荐",

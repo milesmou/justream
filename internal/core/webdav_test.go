@@ -44,7 +44,7 @@ func TestWebDAVLoginsBetweenDevices(t *testing.T) {
 		t.Fatalf("test: %d", code)
 	}
 	var res WebDAVResult
-	if code := call(t, phone, "POST", "/api/v1/webdav/upload", map[string]string{}, &res); code != http.StatusOK || res.Logins != 2 {
+	if code := call(t, phone, "POST", "/api/v1/webdav/upload", map[string]string{}, &res); code != http.StatusOK || res.Logins != 1 {
 		t.Fatalf("upload: %d %+v", code, res)
 	}
 
@@ -56,7 +56,7 @@ func TestWebDAVLoginsBetweenDevices(t *testing.T) {
 		t.Fatal("a wrong passphrase restored")
 	}
 	call(t, tv, "PUT", "/api/v1/webdav", map[string]string{"passphrase": "correct horse"}, nil)
-	if code := call(t, tv, "POST", "/api/v1/webdav/restore", map[string]string{}, &res); code != http.StatusOK || res.Logins != 2 {
+	if code := call(t, tv, "POST", "/api/v1/webdav/restore", map[string]string{}, &res); code != http.StatusOK || res.Logins != 1 {
 		t.Fatalf("restore: %d %+v", code, res)
 	}
 	if b, _ := os.ReadFile(filepath.Join(tvRoot, "Douyin", "bilibili-session.json")); string(b) != "bili-phone" {

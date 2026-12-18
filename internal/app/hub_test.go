@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,7 +16,6 @@ import (
 	"douyin/internal/live/livehub"
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
-	"douyin/internal/xm"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -38,8 +35,6 @@ func newHubApp(t *testing.T) *app {
 	a.newBiliService = func(bili.Config) bili.Service { return &stubBiliService{} }
 	a.newRRService = func(rr.Config) rr.Service { return &stubRRService{} }
 	a.newTVService = func(tvbox.Config) tvbox.Service { return &fakeTVService{} }
-	a.newFQService = newOfflineFQService
-	a.newXMService = func(xm.Config) xm.Service { return newFakeXMService() }
 	a.newLiveService = func(livehub.Config, *livehub.Hub) liveService { return newStubLiveBackend() }
 	return a
 }
@@ -603,66 +598,5 @@ func TestHubHidesOldRemovedPlatformHistory(t *testing.T) {
 	}
 	if got := a.hub.Recent(0); len(got) != 1 || got[0].Source != hub.Douyin {
 		t.Fatalf("stored history: %+v", got)
-	}
-}
-
-func TestHubFanqieFormattingAndNoClock(t *testing.T) {
-	if !hubPortrait(hub.Fanqie) {
-		t.Fatal("hubPortrait(hub.Fanqie) = false, want true")
-	}
-	if got := hubSourceColor(hub.Fanqie); got != fanqieAccent {
-		t.Fatalf("hubSourceColor(hub.Fanqie) = %v, want fanqieAccent", got)
-	}
-	if got := modeHubSource(modeFanqie); got != hub.Fanqie {
-		t.Fatalf("modeHubSource(modeFanqie) = %v, want hub.Fanqie", got)
-	}
-
-	it := hub.Item{
-		Source:   hub.Fanqie,
-		ID:       "7143038691944959011",
-		Title:    "十日终焉",
-		Author:   "杀虫队队员",
-		Episode:  5,
-		Ref:      7143038691944959005,
-		Duration: 90 * time.Second, // even if malformed data carried clocks, Fanqie must never render them
-		Progress: 90 * time.Second,
-	}
-	if got := hubItemSub(it); got != "杀虫队队员 · 第 5 章" {
-		t.Fatalf("hubItemSub = %q, want %q", got, "杀虫队队员 · 第 5 章")
-	}
-	if got := hubItemSub(hub.Item{Source: hub.Fanqie, ID: "1", Episode: 5}); got != "第 5 章" {
-		t.Fatalf("hubItemSub without author = %q, want %q", got, "第 5 章")
-	}
-	if got := hubProgressText(it); got != "" {
-		t.Fatalf("hubProgressText(Fanqie) = %q, want empty", got)
-	}
-
-	a := newHubApp(t)
-	a.hub.Record(it)
-	tt := newTester(a)
-	tt.Frame()
-	if err := tt.Click("历史"); err != nil {
-		t.Fatal(err)
-	}
-	drainPost(t, a)
-	tt.Frame()
-	texts := tt.Texts()
-	panelIdx := slices.Index(texts, "观看历史")
-	if panelIdx < 0 {
-		t.Fatalf("hub panel header missing: %q", texts)
-	}
-	panelTexts := texts[panelIdx:]
-	if !slices.Contains(panelTexts, "十日终焉") || !slices.Contains(panelTexts, "番茄 · 杀虫队队员 · 第 5 章") {
-		t.Fatalf("missing Fanqie chapter text: %q", panelTexts)
-	}
-	for _, s := range panelTexts {
-		for _, bad := range []string{"第 5 集", "00:00", "01:30", "已看完"} {
-			if strings.Contains(s, bad) {
-				t.Fatalf("unexpected video-clock/episode text %q in panel texts %q", bad, panelTexts)
-			}
-		}
-	}
-	if a.hubImages(hub.Fanqie) == nil || a.hubImages(hub.Fanqie) != a.fq.img {
-		t.Fatalf("hubImages(hub.Fanqie) did not return a.fq.img after hubEnsureWatched")
 	}
 }

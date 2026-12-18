@@ -61,10 +61,6 @@ data class TvPalette(
     val keycapBg: Color,
     val railGradientExpanded: List<Color>,
     val railGradientCollapsed: List<Color>,
-    val readerPaper: Color,
-    val readerInk: Color,
-    val readerInkDim: Color,
-    val readerNotice: Color,
 )
 
 val DarkTvPalette = TvPalette(
@@ -88,10 +84,6 @@ val DarkTvPalette = TvPalette(
     keycapBg = Color(0x33FFFFFF),
     railGradientExpanded = listOf(Color(0xF7000000), Color(0xF0000000), Color(0xCC000000)),
     railGradientCollapsed = listOf(Color(0xCC000000), Color.Transparent),
-    readerPaper = Color(0xFF12110E),
-    readerInk = Color(0xFFD9D3C3),
-    readerInkDim = Color(0xFF8A8577),
-    readerNotice = Color(0xFFE0A050),
 )
 
 val LocalTvPalette = staticCompositionLocalOf { DarkTvPalette }
@@ -118,10 +110,6 @@ object TvColors {
     val keycapBg: Color @Composable @ReadOnlyComposable get() = LocalTvPalette.current.keycapBg
     val railGradientExpanded: List<Color> @Composable @ReadOnlyComposable get() = LocalTvPalette.current.railGradientExpanded
     val railGradientCollapsed: List<Color> @Composable @ReadOnlyComposable get() = LocalTvPalette.current.railGradientCollapsed
-    val readerPaper: Color @Composable @ReadOnlyComposable get() = LocalTvPalette.current.readerPaper
-    val readerInk: Color @Composable @ReadOnlyComposable get() = LocalTvPalette.current.readerInk
-    val readerInkDim: Color @Composable @ReadOnlyComposable get() = LocalTvPalette.current.readerInkDim
-    val readerNotice: Color @Composable @ReadOnlyComposable get() = LocalTvPalette.current.readerNotice
 }
 
 val LocalAccent = staticCompositionLocalOf { Color(Mode.TVBOX.fallbackAccent) }

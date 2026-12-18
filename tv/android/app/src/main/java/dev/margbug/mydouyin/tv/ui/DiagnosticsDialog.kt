@@ -85,9 +85,7 @@ internal fun androidBugModeLabel(mode: Mode): String = when (mode) {
     Mode.BILI -> "哔哩哔哩（MyBili）"
     Mode.RENREN -> "人人视频（MyRenren）"
     Mode.TVBOX -> "影视（MyTV / TVBox）"
-    Mode.FANQIE -> "番茄小说（MyFanqie）"
     Mode.LIVE -> "聚合直播（MyLive）"
-    Mode.XIMALAYA -> "喜马拉雅（MyXimalaya）"
     else -> "聚合视频（JuStream）"
 }
 

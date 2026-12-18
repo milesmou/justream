@@ -216,7 +216,7 @@ class PhoneBrowseUiTest {
     fun phoneGridsKeepIosColumnsAndWideWindowsAdapt() {
         assertEquals(2, phoneGridColumns(PhoneCardStyle.LANDSCAPE, 358.dp))
         assertEquals(3, phoneGridColumns(PhoneCardStyle.DRAMA_POSTER, 358.dp))
-        assertEquals(1, phoneGridColumns(PhoneCardStyle.BOOK_ROW, 358.dp))
+        assertEquals(1, phoneGridColumns(PhoneCardStyle.HONGGUO_ROW, 358.dp))
         assertTrue(phoneGridColumns(PhoneCardStyle.DRAMA_POSTER, 900.dp) > 3)
     }
 

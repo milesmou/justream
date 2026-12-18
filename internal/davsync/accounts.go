@@ -78,7 +78,9 @@ func IsAccountPath(rel string) bool {
 		return false
 	}
 	switch rel {
-	case "Douyin/cookies.json", "TikTok/cookies.json", "Douyin/fanqie/fanqie-session.json",
+	case "Douyin/ximalaya-session.json", "Douyin/fanqie-session.json":
+		return false
+	case "Douyin/cookies.json", "TikTok/cookies.json",
 		"Douyin/bilibili-device.json", "Douyin/hongguo-device.json":
 		return true
 	}

@@ -93,14 +93,15 @@ class PhoneRemoteTest {
     }
 
     @Test
-    fun fanqieAccountEntryAppearsAndRoutesNonQrModesToPhoneOrCompanion() {
+    fun retiredAccountsAreExcludedFromSettingsAndQrLogin() {
         val modes = accountSettingsModes()
-        assertTrue(Mode.FANQIE in modes)
+        assertFalse(Mode.of("fanqie") in modes)
+        assertFalse(Mode.of("ximalaya") in modes)
         assertFalse(Mode.TVBOX in modes)
-        assertFalse(modeSupportsQrLogin(Mode.FANQIE))
+        assertFalse(modeSupportsQrLogin(Mode.of("fanqie")))
         assertFalse(modeSupportsQrLogin(Mode.LIVE))
         assertTrue(modeSupportsQrLogin(Mode.BILI))
         assertTrue(modeSupportsQrLogin(Mode.DOUYIN))
-        assertTrue(modeSupportsQrLogin(Mode.XIMALAYA))
+        assertFalse(modeSupportsQrLogin(Mode.of("ximalaya")))
     }
 }

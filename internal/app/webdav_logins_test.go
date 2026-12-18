@@ -111,7 +111,7 @@ func TestWebDAVLoginsRoundTrip(t *testing.T) {
 
 	// A folder only a phone uploaded to restores its logins alone.
 	phone.Dir = "phone"
-	if _, err := phone.UploadAccounts(t.Context(), []davsync.File{{Path: "Douyin/ximalaya-session.json", Data: []byte("xm-phone")}}, "android", pass, time.Now()); err != nil {
+	if _, err := phone.UploadAccounts(t.Context(), []davsync.File{{Path: "Douyin/renren-session.json", Data: []byte("rr-phone")}}, "android", pass, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	only := cfg
@@ -123,7 +123,7 @@ func TestWebDAVLoginsRoundTrip(t *testing.T) {
 	if _, _, err := to.restoreWebDAVBundle(got); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(toDir, "ximalaya-session.json")); string(b) != "xm-phone" || !to.current().AutoNext {
+	if b, _ := os.ReadFile(filepath.Join(toDir, "renren-session.json")); string(b) != "rr-phone" || !to.current().AutoNext {
 		t.Fatalf("logins-only restore: %q autoNext=%v", b, to.current().AutoNext)
 	}
 }

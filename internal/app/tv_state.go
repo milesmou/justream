@@ -1021,11 +1021,19 @@ func (a *app) tvActivateSub(sub tvbox.Subscription) {
 // one loaded.
 func (a *app) tvSetActiveSub(sub tvbox.Subscription) {
 	t := a.ensureTV()
-	if sub.ID != t.activeSubID || sub.URL != t.activeSub.URL || sub.UserAgent != t.activeSub.UserAgent {
+	changing := sub.ID != t.activeSubID || sub.URL != t.activeSub.URL || sub.UserAgent != t.activeSub.UserAgent
+	clearedSite := false
+	if changing {
 		a.tvResetConfig()
+		if t.activeSubID != "" {
+			// The previous subscription's site is not a choice for this one;
+			// pick its own default once its config loads.
+			t.state.ActiveSiteKey = ""
+			clearedSite = true
+		}
 	}
 	t.activeSub, t.activeSubID = sub, sub.ID
-	if t.state.ActiveSubID != sub.ID {
+	if t.state.ActiveSubID != sub.ID || clearedSite {
 		t.state.ActiveSubID = sub.ID
 		t.state.ActiveDepotURL = ""
 		t.saveState()
@@ -1118,26 +1126,7 @@ func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
 	}
 	key := t.state.ActiveSiteKey
 	if _, ok := t.site(key); !ok {
-		key = ""
-		for _, s := range t.visibleSites() {
-			if s.Hide == 0 {
-				key = s.Key
-				break
-			}
-		}
-		if key == "" {
-			for _, s := range t.sites() {
-				if s.Hide == 0 {
-					key = s.Key
-					break
-				}
-			}
-		}
-		if key == "" {
-			if all := t.sites(); len(all) > 0 {
-				key = all[0].Key
-			}
-		}
+		key = t.defaultSiteKey()
 	}
 	t.activeSiteKey = key
 	if t.state.ActiveSiteKey != key {
@@ -1158,6 +1147,35 @@ func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
 		a.toast = "订阅中找不到这部影片的站点"
 	}
 	a.tvEnsureActiveLoaded()
+}
+
+// defaultSiteKey picks the site 片库 opens first: the subscription's own
+// first visible site, ahead of the Dongpian site injected into every config.
+func (t *tvApp) defaultSiteKey() string {
+	for _, s := range t.visibleSites() {
+		if s.Hide == 0 && !tvbox.IsBuiltinDongpianSite(s) {
+			return s.Key
+		}
+	}
+	for _, s := range t.visibleSites() {
+		if s.Hide == 0 {
+			return s.Key
+		}
+	}
+	for _, s := range t.sites() {
+		if s.Hide == 0 && !tvbox.IsBuiltinDongpianSite(s) {
+			return s.Key
+		}
+	}
+	for _, s := range t.sites() {
+		if s.Hide == 0 {
+			return s.Key
+		}
+	}
+	if all := t.sites(); len(all) > 0 {
+		return all[0].Key
+	}
+	return ""
 }
 
 // tvSelectSite switches 片库 to another site of the subscription.

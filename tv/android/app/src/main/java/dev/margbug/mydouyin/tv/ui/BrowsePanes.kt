@@ -182,7 +182,7 @@ private fun HeroHeader(card: MediaCard?, compact: Boolean = false) {
             .filter { !it.isNullOrEmpty() }.joinToString("  ·  ")
         if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
         if (card.progressSec > 0) {
-            val verb = if (card.source == Mode.XIMALAYA) "听到" else "看到"
+            val verb = "看到"
             Text(
                 "$verb ${formatTime(card.progressSec.toLong())}" + if (card.totalEpisodes > 0) " · 第 ${card.episode.coerceAtLeast(1)}/${card.totalEpisodes} 集" else "",
                 style = MaterialTheme.typography.labelMedium,
@@ -451,18 +451,8 @@ private fun GridFeed(
         // at once: a TV loads more only as focus nears the end, which one card never asks for (#377).
         if (page.hasMore && items.size < 6) LaunchedEffect(key, page.nextCursor) { vm.loadMore(mode, tab.id) }
         if (items.isEmpty()) {
-            val empty = gridEmptyState(mode, tab.id, state.filter, vm.isSignedIn(Mode.FANQIE))
-            if (empty.showFanqieLoginActions) {
-                StatusMessage(
-                    empty.message,
-                    actionLabel = if (!isTv && WebLoginSite.forMode(Mode.FANQIE) != null) "网页登录" else "登录番茄小说",
-                    onAction = { vm.startLogin(Mode.FANQIE, preferWeb = !isTv) },
-                    secondLabel = "桌面伴侣同步",
-                    onSecond = { vm.showPage(Page.COMPANION) },
-                )
-            } else {
+            val empty = gridEmptyState(mode, tab.id, state.filter)
                 StatusMessage(empty.message)
-            }
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -533,30 +523,13 @@ private fun GridFeed(
 
 internal data class GridEmptyState(
     val message: String,
-    val showFanqieLoginActions: Boolean = false,
 )
 
 internal fun gridEmptyState(
     mode: Mode,
     tabId: String,
     filter: Map<String, String>,
-    fanqieSignedIn: Boolean,
 ): GridEmptyState {
-    if (mode == Mode.FANQIE && tabId == "shelf") {
-        val comic = filter["kind"] == "comic"
-        return when {
-            comic && !fanqieSignedIn -> GridEmptyState(
-                message = "还没有同步番茄漫剧收藏。登录番茄小说账号可同步云端漫剧收藏。",
-                showFanqieLoginActions = true,
-            )
-            comic -> GridEmptyState(message = "暂无番茄漫剧收藏")
-            !fanqieSignedIn -> GridEmptyState(
-                message = "书架还是空的。登录番茄小说账号可同步云端书架与阅读进度。",
-                showFanqieLoginActions = true,
-            )
-            else -> GridEmptyState(message = "这里还没有内容")
-        }
-    }
     if (mode == Mode.BILI && tabId == "mine" && filter["tab"] == "collections") {
         return GridEmptyState("还没有收藏的合集或订阅夹")
     }

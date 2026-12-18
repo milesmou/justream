@@ -79,7 +79,7 @@ func TestHubShot(t *testing.T) {
 	a.hubUI.filter, a.hubUI.clearAsk = "", false
 
 	// The cross-source search, as it shows while B站 still answers and
-	// 喜马拉雅 has failed.
+	// MyTV has failed.
 	a.hubUI.mode, a.hubUI.query = hubPanelSearch, "猫"
 	a.hubUI.pending = map[hub.Source]bool{hub.Bili: true}
 	a.hubUI.sections = []hub.Section{
@@ -92,7 +92,7 @@ func TestHubShot(t *testing.T) {
 		}},
 		{Source: hub.Renren},
 		{Source: hub.Bili},
-		{Source: hub.Ximalaya, Err: "请求超时"},
+		{Source: hub.TVBox, Err: "请求超时"},
 	}
 	settle(tt, pics)
 	shoot(t, tt, filepath.Join(dir, "hub-search.png"))

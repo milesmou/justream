@@ -125,9 +125,6 @@ func TestHeadlessCompanionWebUIAndAndroidTVCoreEndToEnd(t *testing.T) {
 	adminJSON(http.MethodPost, "/admin/api/accounts/douyin/cookie", map[string]any{
 		"cookie": "sessionid=dy_sess_416; sid_guard=dy_guard_416; uid_tt=dy_uid_416",
 	}, nil)
-	adminJSON(http.MethodPost, "/admin/api/accounts/fanqie/cookie", map[string]any{
-		"cookie": "sessionid=fq_sess_416; uid_tt=fq_uid_416",
-	}, nil)
 
 	var pairResp struct {
 		Code string `json:"code"`
@@ -245,8 +242,8 @@ func TestHeadlessCompanionWebUIAndAndroidTVCoreEndToEnd(t *testing.T) {
 		} `json:"modes"`
 	}
 	tvAPI(http.MethodGet, "/api/v1/auth/status", nil, &authSt)
-	if !authSt.Modes["douyin"].SignedIn || !authSt.Modes["fanqie"].SignedIn {
-		t.Fatalf("expected douyin and fanqie signedIn on TV after companion sync, got %+v", authSt.Modes)
+	if !authSt.Modes["douyin"].SignedIn || authSt.Modes["fanqie"].SignedIn {
+		t.Fatalf("expected only douyin signedIn on TV after companion sync, got %+v", authSt.Modes)
 	}
 
 	// Verify NAS Admin status reflects the paired TV and synced watch history,

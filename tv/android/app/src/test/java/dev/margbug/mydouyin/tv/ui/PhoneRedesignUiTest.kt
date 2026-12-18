@@ -42,7 +42,6 @@ import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.designsystem.BlackHoleDarkTokens
-import dev.margbug.mydouyin.tv.ui.designsystem.ReaderPaperTheme
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
 import dev.margbug.mydouyin.tv.ui.designsystem.onModeAccentInkFor
 import dev.margbug.mydouyin.tv.ui.theme.accentOf
@@ -95,7 +94,6 @@ class PhoneRedesignUiTest {
         recordedProxyBodies.clear()
         val app = compose.activity.application
         app.getSharedPreferences("browsing", Context.MODE_PRIVATE).edit().clear().commit()
-        app.getSharedPreferences("reader", Context.MODE_PRIVATE).edit().clear().commit()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -245,7 +243,7 @@ class PhoneRedesignUiTest {
     }
 
     @Test
-    fun designTokensContrastSafetyAndIndependentReaderPaperThemes() {
+    fun designTokensContrastSafety() {
         assertEquals(Color(0xFF000000), BlackHoleDarkTokens.canvas)
         assertEquals(Color(0xFF15161C), BlackHoleDarkTokens.surface)
 
@@ -253,20 +251,10 @@ class PhoneRedesignUiTest {
         assertEquals(Color(0xFFFB7299), accentOf(Mode.BILI, null, darkTheme = true))
         assertEquals(Color(0xFF1A0810), onAccentInkOf(Mode.BILI, darkTheme = true))
 
-        // Reader paper themes default from the fixed dark app appearance, then persist independently.
-        assertEquals(ReaderPaperTheme.OLED_INK, ReaderPaperTheme.defaultForAppDark(appDark = true))
-        val vm = createReadyVm()
-        assertEquals(null, vm.readerPaperTheme)
-        vm.selectReaderPaperTheme(ReaderPaperTheme.SAGE_EYE)
-        assertEquals(ReaderPaperTheme.SAGE_EYE, vm.readerPaperTheme)
-
-        vm.selectReaderPaperTheme(ReaderPaperTheme.OLED_INK)
-        val reloaded = createReadyVm()
-        assertEquals(ReaderPaperTheme.OLED_INK, reloaded.readerPaperTheme)
     }
 
     @Test
-    fun floatingDockAndBackgroundAudioOrbContinuity() {
+    fun floatingDockShowsPrimaryTabs() {
         val vm = createReadyVm()
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         awaitCondition { vm.channels is Load.Ready }
@@ -276,76 +264,6 @@ class PhoneRedesignUiTest {
         compose.onNodeWithText("搜索").assertIsDisplayed()
         compose.onNodeWithText("续看").assertIsDisplayed()
         compose.onNodeWithText("设置").assertIsDisplayed()
-        assertFalse(vm.hasMinimizedAudio)
-
-        // Open a Ximalaya audio session -> PhoneAudioPlayerScreen renders.
-        val audioSession = PlaySession(
-            sessionId = "xm-1",
-            source = Mode.XIMALAYA,
-            id = "album-42",
-            title = "三体广播剧",
-            subtitle = "第 1 集 · 科学边界",
-            author = "喜马拉雅出品",
-            streamUrl = server.url("/audio.m4a").toString(),
-            episodes = listOf(
-                Episode(index = 0, title = "第 1 集 · 科学边界", id = "ep-1"),
-                Episode(index = 1, title = "第 2 集 · 台球", id = "ep-2"),
-            ),
-        )
-        compose.runOnIdle {
-            vm.intent(UiIntent.PlayLong(live = false))
-            vm.playback.applyOpenedState(audioSession, PlayRequest(Mode.XIMALAYA, "album-42"), startAtSec = 0)
-        }
-        compose.onNodeWithText("喜马拉雅 · 后台播放中").assertIsDisplayed()
-
-        // Tapping minimize ("收起播放") returns to Browse while preserving session and showing Audio Orb in dock.
-        compose.onNodeWithContentDescription("收起播放").assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        assertTrue(vm.remote is RemoteState.Browse)
-        assertTrue(vm.hasMinimizedAudio)
-        assertNotNull(vm.playback.session)
-
-        val orb = compose.onNodeWithContentDescription("展开播放器：三体广播剧，长按更多").assertIsDisplayed()
-        // Tapping the embedded Audio Orb reopens PhoneAudioPlayerScreen.
-        orb.performClick()
-        compose.waitForIdle()
-        assertTrue(vm.remote is RemoteState.LongPlayer)
-        assertFalse(vm.audioPlayerMinimized)
-        compose.onNodeWithText("喜马拉雅 · 后台播放中").assertIsDisplayed()
-
-        // Stopping background audio clears the orb cleanly.
-        compose.onNodeWithContentDescription("关闭播放").performClick()
-        compose.waitForIdle()
-        assertFalse(vm.hasMinimizedAudio)
-    }
-
-    @Test
-    fun audioOrbLongPressOpensAMenuInsteadOfStoppingAudio() {
-        val vm = createReadyVm()
-        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        awaitCondition { vm.channels is Load.Ready }
-        val session = PlaySession(
-            sessionId = "xm-2",
-            source = Mode.XIMALAYA,
-            id = "album-7",
-            title = "明朝那些事儿",
-            streamUrl = server.url("/audio.m4a").toString(),
-        )
-        compose.runOnIdle {
-            vm.intent(UiIntent.PlayLong(live = false))
-            vm.playback.applyOpenedState(session, PlayRequest(Mode.XIMALAYA, "album-7"), startAtSec = 0)
-        }
-        compose.onNodeWithContentDescription("收起播放").performClick()
-        compose.waitForIdle()
-
-        compose.onNodeWithContentDescription("展开播放器：明朝那些事儿，长按更多").performTouchInput { longClick() }
-        compose.waitForIdle()
-        assertTrue("a long press must not stop the audio", vm.hasMinimizedAudio)
-        compose.onNodeWithText("打开播放器").assertIsDisplayed()
-        compose.onNodeWithText("关闭音频").assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        assertFalse(vm.hasMinimizedAudio)
-        compose.onNodeWithText("打开播放器").assertDoesNotExist()
     }
 
     @Test

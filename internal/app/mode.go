@@ -15,11 +15,9 @@ import (
 
 	"douyin/internal/bili"
 	"douyin/internal/dongpian"
-	"douyin/internal/fq"
 	"douyin/internal/hg"
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
-	"douyin/internal/xm"
 )
 
 // appMode selects which top-level product surface is active in the window.
@@ -31,9 +29,7 @@ const (
 	modeBili
 	modeRenren
 	modeTVBox
-	modeFanqie
 	modeLive
-	modeXimalaya
 )
 
 var builtinModes = []appMode{
@@ -42,9 +38,7 @@ var builtinModes = []appMode{
 	modeRenren,
 	modeTVBox,
 	modeDouyin,
-	modeFanqie,
 	modeLive,
-	modeXimalaya,
 }
 
 func (m appMode) String() string {
@@ -57,12 +51,8 @@ func (m appMode) String() string {
 		return "renren"
 	case modeTVBox:
 		return "tvbox"
-	case modeFanqie:
-		return "fanqie"
 	case modeLive:
 		return "live"
-	case modeXimalaya:
-		return "ximalaya"
 	}
 	return "douyin"
 }
@@ -79,12 +69,8 @@ func parseBuiltinAppMode(s string) (appMode, bool) {
 		return modeRenren, true
 	case "tvbox", "tv", "mytv":
 		return modeTVBox, true
-	case "fanqie", "fq", "novel", "myfanqie":
-		return modeFanqie, true
 	case "live", "mylive", "livehub":
 		return modeLive, true
-	case "ximalaya", "xmly", "xm", "myximalaya":
-		return modeXimalaya, true
 	}
 	return availableModes[0], false
 }
@@ -122,12 +108,8 @@ func modeLogo(m appMode) *ui.Bitmap {
 		return renrenLogo
 	case modeTVBox:
 		return tvboxLogo
-	case modeFanqie:
-		return fanqieLogo
 	case modeLive:
 		return liveLogo
-	case modeXimalaya:
-		return ximalayaLogo
 	}
 	return logo
 }
@@ -480,7 +462,11 @@ func (a *app) ensureTV() *tvApp {
 			},
 		})))
 		svc = cli
+		if cfg.ProfileDir != "" {
+			_, _, _ = store.DropRetiredSubscriptions()
+		}
 		store.EnsureDefaultBuiltinSubscription()
+		store.EnsureDefaultSite()
 	} else {
 		svc = newSvc(cfg)
 	}
@@ -524,139 +510,6 @@ func (a *app) tvClose() {
 		}
 	}
 	a.tv = nil
-}
-
-func (a *app) fqDir() string {
-	if a.settingsFile == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(a.settingsFile), "fanqie")
-}
-
-func (a *app) fqConfig() fq.Config {
-	cfg := fq.DefaultConfig(a.fqDir())
-	cfg.CacheLimitMB = a.fqCacheLimitMBValue()
-	cfg.Secrets = a.fqNewSecretStore()
-	cfg.Sidecar = fq.SidecarConfig{
-		BaseURL:     strings.TrimSpace(a.fqSidecarURL),
-		AllowRemote: a.fqSidecarAllowRemote,
-		ChapterPath: strings.TrimSpace(a.fqSidecarChapterPath),
-	}
-	return cfg
-}
-
-// ensureFQ lazily creates the MyFanqie state and pure-Go Fanqie novel service
-// on first entry into MyFanqie mode.
-func (a *app) ensureFQ() *fqApp {
-	if a.fq != nil {
-		return a.fq
-	}
-	cfg := a.fqConfig()
-	f := newFQApp(cfg)
-	// Publish a.fq before newSvc(cfg) because reading OS secrets via
-	// mygo.Secrets pumps the native event loop on the main thread and may
-	// trigger a reentrant fqView() frame before newSvc returns.
-	a.fq = f
-	newSvc := a.newFQService
-	if newSvc == nil {
-		newSvc = fq.NewService
-	}
-	svc, err := newSvc(cfg)
-	if err != nil {
-		f.err = err.Error()
-	} else {
-		f.svc = svc
-		f.initImages(a)
-		f.reloadLocal()
-	}
-	return f
-}
-
-// fqSuspend checkpoints reading progress and releases decoded cover bitmaps
-// when leaving MyFanqie mode, keeping the page stack intact to resume cleanly.
-func (a *app) fqSuspend() {
-	if a.fq != nil {
-		a.fqTTSStop()
-		a.fqCloseDialogs()
-		a.fqReaderCheckpoint()
-		a.fq.img.clear()
-	}
-	a.dropPicture(modeFanqie)
-}
-
-// fqClose cleans up MyFanqie resources on window close.
-func (a *app) fqClose() {
-	a.fqSuspend()
-	if a.fq != nil {
-		a.fqCancelBatchCache()
-		if a.fq.imgHTTP != nil {
-			a.fq.imgHTTP.CloseIdleConnections()
-		}
-		if a.fq.svc != nil {
-			_ = a.fq.svc.Close()
-		}
-	}
-	a.fq = nil
-}
-
-func (a *app) xmConfig() xm.Config {
-	return xm.Config{
-		ProfileDir: a.hgDir(),
-	}
-}
-
-func (a *app) ensureXM() *xmApp {
-	if a.xm != nil {
-		return a.xm
-	}
-	cfg := a.xmConfig()
-	newSvc := a.newXMService
-	if newSvc == nil {
-		newSvc = func(c xm.Config) xm.Service { return xm.New(c) }
-	}
-	x := newXMApp(cfg, newSvc(cfg))
-	x.initImages(a)
-	a.xm = x
-	return x
-}
-
-// modeAutoPlaysOnEnter reports whether entering m immediately starts playing
-// feed video/audio without the user picking a card first.
-func modeAutoPlaysOnEnter(m appMode) bool {
-	return m == modeDouyin
-}
-
-func (a *app) xmSuspend() {
-	a.xmSuspendKeepAudio(a.xmBgActive())
-}
-
-func (a *app) xmSuspendKeepAudio(keepAudio bool) {
-	if a.xm != nil {
-		a.xmCloseLogin()
-		a.xm.accountOpen = false
-		a.xm.manuscriptOpen = false
-		a.xm.commentsOpen = false
-		a.xmCheckpoint(true)
-		if !keepAudio {
-			a.xmSuspendAudio()
-			a.syncNowPlaying()
-		}
-		if a.xm.img != nil {
-			a.xm.img.clear()
-		}
-		if a.xm.svc != nil {
-			a.xm.svc.Trim()
-		}
-	}
-	a.dropPicture(modeXimalaya)
-}
-
-func (a *app) xmClose() {
-	a.xmSuspendKeepAudio(false)
-	if a.xm != nil && a.xm.svc != nil {
-		_ = a.xm.svc.Close()
-	}
-	a.xm = nil
 }
 
 // switchMode transitions cleanly between channels, releasing active media from
@@ -711,15 +564,6 @@ func (a *app) applyMode(next appMode) {
 		a.paused = a.cur().paused
 		a.fill()
 	}
-	if a.mode != modeXimalaya && a.xmBgActive() {
-		if modeAutoPlaysOnEnter(a.mode) || a.otherModeAudioPlaying() {
-			a.xmSetPaused(true)
-		} else {
-			a.xmSyncBgLoop()
-		}
-	} else if a.mode == modeXimalaya {
-		a.xmSyncBgLoop()
-	}
 	a.applyRate() // a.pages may now be the other short mode's, at its own speed (#217)
 	a.saveSettings()
 	a.scheduleHeapTrim()
@@ -756,15 +600,15 @@ func (a *app) scheduleHeapTrim() {
 	}()
 }
 
-const modeCount = int(modeXimalaya) + 1
+const modeCount = int(modeLive) + 1
 
 func (m appMode) available() bool {
-	return int(m) < modeCount
+	return slices.Contains(builtinModes, m)
 }
 
-var availableModes = []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeDouyin, modeFanqie, modeLive, modeXimalaya}
+var availableModes = []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeDouyin, modeLive}
 
-// modeGroupID identifies one of the 6 Scheme B top-level mode groups.
+// modeGroupID identifies one of the 5 Scheme B top-level mode groups.
 type modeGroupID uint8
 
 const (
@@ -773,7 +617,6 @@ const (
 	modeGroupVideo
 	modeGroupVOD
 	modeGroupLive
-	modeGroupRead
 	modeGroupCount
 )
 
@@ -787,8 +630,6 @@ func (id modeGroupID) String() string {
 		return "vod"
 	case modeGroupLive:
 		return "live"
-	case modeGroupRead:
-		return "read"
 	}
 	return "short"
 }
@@ -806,7 +647,6 @@ var modeGroupDefs = [modeGroupCount]modeGroupDef{
 	modeGroupVideo:   {modeGroupVideo, "视频社区", "长视频", []appMode{modeBili}},
 	modeGroupVOD:     {modeGroupVOD, "影视剧集", "影视", []appMode{modeRenren, modeTVBox}},
 	modeGroupLive:    {modeGroupLive, "聚合直播", "聚合直播", []appMode{modeLive}},
-	modeGroupRead:    {modeGroupRead, "阅读听书", "读听", []appMode{modeFanqie, modeXimalaya}},
 }
 
 // modeGroup is one visible group derived from modeLayout.shown().
@@ -843,15 +683,12 @@ func (a *app) groupModes(gid modeGroupID) []appMode {
 // groups derives the visible mode groups from l.shown(), filtering each
 // group's members to visible modes (preserving their relative order in
 // l.shown()), dropping empty groups, and ordering groups by the earliest
-// visible member position (with default tail Live/Read preserving Live=5, Read=6).
+// visible member position.
 func (l modeLayout) groups() []modeGroup {
 	ordered := l.ordered()
 	sortKey := make(map[appMode]int, len(ordered))
 	for i, m := range ordered {
 		sortKey[m] = i
-	}
-	if len(ordered) > int(modeLive) && ordered[7] == modeFanqie && ordered[8] == modeLive {
-		sortKey[modeLive], sortKey[modeFanqie] = 7, 8
 	}
 
 	shown := l.shown()
@@ -1158,12 +995,8 @@ func (a *app) suspendMode(m appMode) {
 		a.rrSuspend()
 	case modeTVBox:
 		a.tvSuspend()
-	case modeFanqie:
-		a.fqSuspend()
 	case modeLive:
 		a.liveSuspend()
-	case modeXimalaya:
-		a.xmSuspend()
 	}
 }
 
@@ -1183,15 +1016,9 @@ func (a *app) enterMode(m appMode) {
 	case modeTVBox:
 		a.ensureTV()
 		a.tvEnsureActiveLoaded()
-	case modeFanqie:
-		a.ensureFQ()
-		a.fqEnsureActiveLoaded()
 	case modeLive:
 		a.ensureLive()
 		a.liveEnsureActiveLoaded()
-	case modeXimalaya:
-		a.ensureXM()
-		a.xmEnsureActiveLoaded()
 	default:
 		a.startDouyinServices()
 	}
@@ -1325,14 +1152,12 @@ type modeAboutInfo struct {
 
 // builtinModeAbout is what the brand menu says under each built-in mode's name.
 var builtinModeAbout = [modeCount]modeAboutInfo{
-	modeDouyin:   {"抖音", "刷抖音 · 直播 · 精选"},
-	modeHongguo:  {"红果", "免费短剧 · 漫剧 · 榜单"},
-	modeBili:     {"B站", "B站首页 · 热门 · 弹幕"},
-	modeRenren:   {"人人", "人人视频 · 美剧韩剧 · 弹幕"},
-	modeTVBox:    {"TV", "TVBox 订阅 · T4 / CMS · 直播"},
-	modeFanqie:   {"番茄", "番茄小说 · 书架 · 阅读"},
-	modeLive:     {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音 · Twitch"},
-	modeXimalaya: {"喜马拉雅", "喜马拉雅 · 有声书 · 播客 · 榜单"},
+	modeDouyin:  {"抖音", "刷抖音 · 直播 · 精选"},
+	modeHongguo: {"红果", "免费短剧 · 漫剧 · 榜单"},
+	modeBili:    {"B站", "B站首页 · 热门 · 弹幕"},
+	modeRenren:  {"人人", "人人视频 · 美剧韩剧 · 弹幕"},
+	modeTVBox:   {"TV", "TVBox 订阅 · T4 / CMS · 直播"},
+	modeLive:    {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音 · Twitch"},
 }
 
 func modeAboutOf(m appMode) modeAboutInfo {

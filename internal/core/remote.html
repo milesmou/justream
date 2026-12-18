@@ -148,7 +148,7 @@ textarea{min-height:96px;resize:vertical}
     <select id="cmode">
       <option value="douyin">抖音</option><option value="bili">B站</option>
       <option value="live:huya">聚合直播 · 虎牙</option><option value="live:douyu">聚合直播 · 斗鱼</option>
-      <option value="renren">人人视频</option><option value="hongguo">红果短剧</option><option value="fanqie">番茄小说</option><option value="ximalaya">喜马拉雅</option>
+      <option value="renren">人人视频</option><option value="hongguo">红果短剧</option>
     </select>
     <label>Cookie JSON（浏览器插件导出的数组）或 Cookie 字符串</label>
     <textarea id="cjson" placeholder='[{"name":"sessionid","value":"...","domain":".douyin.com"}]'></textarea>
@@ -207,7 +207,7 @@ textarea{min-height:96px;resize:vertical}
     [].forEach.call(document.querySelectorAll('section'), function(s){ s.classList.toggle('on', s.id === b.dataset.t); });
   });
   // search
-  var fallbackModes = [['all','全部'],['tvbox','影视'],['live','聚合直播'],['bili','B站'],['hongguo','红果'],['renren','人人'],['douyin','抖音'],['fanqie','番茄小说'],['ximalaya','喜马拉雅']];
+  var fallbackModes = [['all','全部'],['tvbox','影视'],['live','聚合直播'],['bili','B站'],['hongguo','红果'],['renren','人人'],['douyin','抖音']];
   var mode = 'all';
   function renderModes(list){
     var box = $('modes'); box.innerHTML = '';

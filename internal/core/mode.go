@@ -188,25 +188,21 @@ func (base) Close()                                     {}
 
 // modeMeta is each built-in channel's static card.
 var modeMeta = map[Mode]ModeInfo{
-	ModeTVBox:    {ID: ModeTVBox, Name: "MyTV", Label: "影视", Group: "vod_drama", AccentColor: "#0EA5E9"},
-	ModeBili:     {ID: ModeBili, Name: "MyBili", Label: "B站", Group: "video_community", AccentColor: "#FB7299"},
-	ModeHongguo:  {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", Group: "hongguo", AccentColor: "#FF4D4F", IsVertical: true},
-	ModeRenren:   {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", Group: "vod_drama", AccentColor: "#00B2FF"},
-	ModeDouyin:   {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", Group: "short_video", AccentColor: "#FE2C55", IsVertical: true},
-	ModeLive:     {ID: ModeLive, Name: "MyLive", Label: "聚合直播", Group: "live_hub", AccentColor: "#10B981"},
-	ModeFanqie:   {ID: ModeFanqie, Name: "MyFanqie", Label: "番茄小说", Group: "read_listen", AccentColor: "#FA541C"},
-	ModeXimalaya: {ID: ModeXimalaya, Name: "MyXimalaya", Label: "喜马拉雅", Group: "read_listen", AccentColor: "#F86442"},
+	ModeTVBox:   {ID: ModeTVBox, Name: "MyTV", Label: "影视", Group: "vod_drama", AccentColor: "#0EA5E9"},
+	ModeBili:    {ID: ModeBili, Name: "MyBili", Label: "B站", Group: "video_community", AccentColor: "#FB7299"},
+	ModeHongguo: {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", Group: "hongguo", AccentColor: "#FF4D4F", IsVertical: true},
+	ModeRenren:  {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", Group: "vod_drama", AccentColor: "#00B2FF"},
+	ModeDouyin:  {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", Group: "short_video", AccentColor: "#FE2C55", IsVertical: true},
+	ModeLive:    {ID: ModeLive, Name: "MyLive", Label: "聚合直播", Group: "live_hub", AccentColor: "#10B981"},
 }
 
 // sessionFiles is where each built-in mode that signs in keeps its login, relative to
 // the config dir (os.UserConfigDir()), as on the desktop.
 var sessionFiles = map[Mode]string{
-	ModeBili:     "Douyin/bilibili-session.json",
-	ModeHongguo:  "Douyin/hongguo-session.json",
-	ModeRenren:   "Douyin/renren-session.json",
-	ModeDouyin:   "Douyin/cookies.json",
-	ModeFanqie:   "Douyin/fanqie/fanqie-session.json",
-	ModeXimalaya: "Douyin/ximalaya-session.json",
+	ModeBili:    "Douyin/bilibili-session.json",
+	ModeHongguo: "Douyin/hongguo-session.json",
+	ModeRenren:  "Douyin/renren-session.json",
+	ModeDouyin:  "Douyin/cookies.json",
 }
 
 // hubSource maps a mode to the hub's source; they share their ids.

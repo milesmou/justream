@@ -196,14 +196,6 @@ internal fun phoneBrowseSections(
             val landscape = items.isNotEmpty() && items.all { it.aspect == Aspect.LANDSCAPE }
             grid(tab.title, if (landscape) PhoneCardStyle.LANDSCAPE else PhoneCardStyle.SHORT_VIDEO)
         }
-        Mode.FANQIE -> {
-            hero(4); resume(); shelves()
-            grid(tab.title, PhoneCardStyle.BOOK_ROW)
-        }
-        Mode.XIMALAYA -> {
-            hero(4); resume(); shelves()
-            grid(tab.title, PhoneCardStyle.AUDIO_ROW)
-        }
         else -> {
             hero(4); resume(); shelves()
             grid(tab.title, phoneCardStyleFor(mode, hongguoList, items.firstOrNull()))
@@ -466,18 +458,8 @@ private fun ShelfRail(vm: AppViewModel, shelf: Shelf, open: (MediaCard) -> Unit,
 
 @Composable
 private fun EmptyFeed(vm: AppViewModel, tab: ChannelTab, filter: Map<String, String>) {
-    val empty = gridEmptyState(vm.mode, tab.id, filter, vm.isSignedIn(Mode.FANQIE))
-    if (empty.showFanqieLoginActions) {
-        StatusMessage(
-            empty.message,
-            actionLabel = if (WebLoginSite.forMode(Mode.FANQIE) != null) "网页登录" else "登录番茄小说",
-            onAction = { vm.startLogin(Mode.FANQIE, preferWeb = true) },
-            secondLabel = "桌面伴侣同步",
-            onSecond = { vm.showPage(Page.COMPANION) },
-        )
-    } else {
+    val empty = gridEmptyState(vm.mode, tab.id, filter)
         StatusMessage(empty.message)
-    }
 }
 
 /** MyTV 网盘: the drives, then the folder being browsed with a way back up. */
@@ -579,10 +561,9 @@ internal fun phoneCardActionsFor(card: MediaCard, canDislike: Boolean, fromHisto
 }
 
 internal fun phoneCardActionLabel(action: PhoneCardAction, card: MediaCard, collected: Boolean): String = when (action) {
-    PhoneCardAction.PLAY -> if (card.source == Mode.FANQIE) "立即阅读" else "立即播放"
+    PhoneCardAction.PLAY -> "立即播放"
     PhoneCardAction.DETAIL -> "查看详情"
     PhoneCardAction.COLLECT -> when (card.source) {
-        Mode.FANQIE -> if (collected) "移出书架" else "加入书架"
         Mode.HONGGUO, Mode.RENREN, Mode.TVBOX -> if (collected) "取消追剧" else "加入追剧"
         else -> if (collected) "移出收藏" else "加入收藏"
     }

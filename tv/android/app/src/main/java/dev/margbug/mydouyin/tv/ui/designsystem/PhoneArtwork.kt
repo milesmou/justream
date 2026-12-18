@@ -81,7 +81,6 @@ fun MediaArtworkView(
     modifier: Modifier = Modifier,
     title: String = "",
     shape: Shape = RoundedCornerShape(MyDouyinRadius.tile),
-    showBookSpine: Boolean = false,
     progress: Float? = null,
     topStart: (@Composable BoxScope.() -> Unit)? = null,
     topEnd: (@Composable BoxScope.() -> Unit)? = null,
@@ -129,9 +128,6 @@ fun MediaArtworkView(
                 },
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha },
             )
-        }
-        if (showBookSpine) {
-            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(4.dp).background(Color.White.copy(alpha = 0.14f)))
         }
         if (progress != null || bottomEnd != null) {
             Box(

@@ -186,6 +186,10 @@ func TestTVBoxDefaultCineFlow(t *testing.T) {
 		if err != nil || loaded == nil || loaded.SourceURL != sub.URL || len(loaded.Sites) == 0 {
 			t.Fatalf("loading CineFlow: %+v, %v", loaded, err)
 		}
+		site, ok := m.activeSite(loaded)
+		if !ok || site.Key != tvbox.BuiltinCineFlowSites()[0].Key {
+			t.Fatalf("default site = %+v (%v), want %s", site, ok, tvbox.BuiltinCineFlowSites()[0].Key)
+		}
 		if _, err := m.store.RemoveSubscription(sub.ID); err != nil {
 			t.Fatal(err)
 		}

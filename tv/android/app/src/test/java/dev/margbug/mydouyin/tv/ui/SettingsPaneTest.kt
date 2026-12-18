@@ -47,15 +47,15 @@ class SettingsPaneTest {
 
     @Test
     fun nextDefaultModeAndStartupModeSkipHiddenPlatforms() {
-        val hidden = Mode.entries.filter { it != Mode.BILI && it != Mode.XIMALAYA }.toSet()
-        // Only BILI and XIMALAYA are visible.
-        assertEquals(Mode.XIMALAYA, nextDefaultMode(Mode.BILI, hidden))
-        assertEquals(Mode.BILI, nextDefaultMode(Mode.XIMALAYA, hidden))
+        val hidden = Mode.entries.filter { it != Mode.BILI && it != Mode.LIVE }.toSet()
+        // Only BILI and LIVE are visible.
+        assertEquals(Mode.LIVE, nextDefaultMode(Mode.BILI, hidden))
+        assertEquals(Mode.BILI, nextDefaultMode(Mode.LIVE, hidden))
         assertEquals(Mode.BILI, nextDefaultMode(Mode.TVBOX, hidden))
 
         val allInfos = Mode.entries.map { ModeInfo(it) }
         assertEquals(Mode.BILI, startupMode(Mode.DOUYIN, allInfos, hidden))
-        assertEquals(Mode.XIMALAYA, startupMode(Mode.XIMALAYA, allInfos, hidden))
+        assertEquals(Mode.LIVE, startupMode(Mode.LIVE, allInfos, hidden))
     }
 
     @Test

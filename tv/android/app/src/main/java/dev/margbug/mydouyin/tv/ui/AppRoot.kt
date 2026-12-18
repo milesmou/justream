@@ -261,9 +261,6 @@ private fun ReadyRoot(vm: AppViewModel) {
     if (base is RemoteState.ShortFeed) SwipeBackPage(vm, !pageBlocked, browseUnderlay, edgeWidth = 44.dp, underlayMaxDepth = 0) {
         MyDouyinTvTheme(LocalAccent.current) { ShortFeedScreen(vm, base) }
     }
-    if (base is RemoteState.Reader) SwipeBackPage(vm, !pageBlocked, browseUnderlay, edgeWidth = 28.dp, underlayMaxDepth = 0) {
-        ReaderScreen(vm, base)
-    }
     if (base is RemoteState.LongPlayer || base is RemoteState.ShortFeed) {
         if (vm.diagnosticsEnabled) {
             LaunchedEffect(vm, vm.playback.session?.sessionId, vm.background) {
@@ -417,9 +414,7 @@ private val modePickerOrder = listOf(
     Mode.RENREN,
     Mode.TVBOX,
     Mode.DOUYIN,
-    Mode.FANQIE,
     Mode.LIVE,
-    Mode.XIMALAYA,
 )
 
 internal val MODE_PICKER_CARD_WIDTH = 112.dp

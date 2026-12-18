@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"douyin/internal/companion"
-	"douyin/internal/fq"
 	"douyin/internal/hub"
 	"douyin/internal/tvbox"
 )
@@ -354,7 +353,7 @@ func TestAdminAuthSessionLoginLogoutAndCSRF(t *testing.T) {
 	}
 }
 
-func TestSettingsPersistenceAndTTSKeyLifecycle(t *testing.T) {
+func TestSettingsPersistenceIgnoresLegacyTTS(t *testing.T) {
 	dataDir := t.TempDir()
 	srv := startTestDaemon(t, func(c *Config) {
 		c.DataDir = dataDir
@@ -393,18 +392,6 @@ func TestSettingsPersistenceAndTTSKeyLifecycle(t *testing.T) {
 	if !slices.Equal(got.DanmakuBlock, []string{"剧透", "广告"}) {
 		t.Fatalf("danmakuBlock = %v", got.DanmakuBlock)
 	}
-	if !got.TTS.APIKeySet || got.TTS.APIURL != "https://tts.example.com/v1" || got.TTS.Voice != "nova" {
-		t.Fatalf("TTS view = %+v", got.TTS)
-	}
-
-	// Empty apiKey keeps existing secret.
-	resp, raw = doAdminReq(t, nil, http.MethodPut, srv.AdminURL()+"/admin/api/settings", authHdr, map[string]any{
-		"tts": map[string]any{"apiKey": "", "voice": "alloy"},
-	})
-	_ = json.Unmarshal(raw, &got)
-	if resp.StatusCode != http.StatusOK || !got.TTS.APIKeySet || got.TTS.Voice != "alloy" {
-		t.Fatalf("empty apiKey should preserve secret: %+v", got)
-	}
 
 	// Verify Douyin/settings.json on disk is 0600 and reloadable across restarts.
 	settingsFile := filepath.Join(dataDir, "Douyin", "settings.json")
@@ -416,18 +403,10 @@ func TestSettingsPersistenceAndTTSKeyLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload settings: %v", err)
 	}
-	if rv := reloaded.View(); rv.ServerName != "LivingRoomNAS" || !rv.TTS.APIKeySet || rv.TTS.Voice != "alloy" {
+	if rv := reloaded.View(); rv.ServerName != "LivingRoomNAS" {
 		t.Fatalf("reloaded view = %+v", rv)
 	}
 
-	// "__clear__" clears the persisted TTS API key.
-	resp, raw = doAdminReq(t, nil, http.MethodPut, srv.AdminURL()+"/admin/api/settings", authHdr, map[string]any{
-		"tts": map[string]any{"apiKey": "__clear__"},
-	})
-	_ = json.Unmarshal(raw, &got)
-	if resp.StatusCode != http.StatusOK || got.TTS.APIKeySet {
-		t.Fatalf("__clear__ did not clear TTS key: %+v", got)
-	}
 }
 
 func TestTVBoxSourcesTMDBAndEngineEndpoints(t *testing.T) {
@@ -665,15 +644,9 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 			biliBaseURL:     mockUpstream.URL,
 			biliPassportURL: mockUpstream.URL,
 			biliWebURL:      mockUpstream.URL,
-			xmBaseURLs: map[string]string{
-				"passport.ximalaya.com": mockUpstream.URL,
-				"mobile.ximalaya.com":   mockUpstream.URL,
-				"mobwsa.ximalaya.com":   mockUpstream.URL,
-				"www.ximalaya.com":      mockUpstream.URL,
-			},
-			huyaUDBURL:    mockUpstream.URL,
-			douyuPassport: mockUpstream.URL,
-			rrAPIBase:     mockUpstream.URL,
+			huyaUDBURL:      mockUpstream.URL,
+			douyuPassport:   mockUpstream.URL,
+			rrAPIBase:       mockUpstream.URL,
 		}
 	})
 	authHdr := map[string]string{
@@ -689,12 +662,12 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 	var listResp struct {
 		Accounts []AccountView `json:"accounts"`
 	}
-	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 8 {
+	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 6 {
 		t.Fatalf("accounts count = %d, err=%v", len(listResp.Accounts), err)
 	}
 
 	// Test pure-Go QR flows (bili, ximalaya, huya, douyu): PNG data URL + poll lifecycle.
-	for _, platform := range []string{"bili", "ximalaya", "huya", "douyu"} {
+	for _, platform := range []string{"bili", "huya", "douyu"} {
 		resp, raw = doAdminReq(t, nil, http.MethodPost, srv.AdminURL()+"/admin/api/accounts/"+platform+"/qr/start", authHdr, "{}")
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s qr/start status=%d body=%s", platform, resp.StatusCode, raw)
@@ -752,11 +725,6 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 			relFile:  "Douyin/bilibili-session.json",
 		},
 		{
-			platform: "ximalaya",
-			payload:  "1&_token=123456&xm_secret_abc; 1&_device=android&dev-uuid-1&3.4.10",
-			relFile:  "Douyin/ximalaya-session.json",
-		},
-		{
 			platform: "huya",
 			payload:  `[{"name":"yyuid","value":"800100","domain":".huya.com","path":"/"},{"name":"udb_biztoken","value":"hy_biz","domain":".huya.com","path":"/"}]`,
 			relFile:  "Douyin/huya-cookies.json",
@@ -770,11 +738,6 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 			platform: "douyin",
 			payload:  "Cookie: sessionid=dy_sess_12345; uid_tt=dy_user_99; ttwid=tw_1",
 			relFile:  "Douyin/cookies.json",
-		},
-		{
-			platform: "fanqie",
-			payload:  "sessionid=fq_sess_abc123; uid_tt=fq_uid_777; passport_csrf_token=fq_csrf_1",
-			relFile:  "Douyin/fanqie/fanqie-session.json",
 		},
 		{
 			platform: "hongguo",
@@ -846,9 +809,7 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 		t.Fatalf("POST tvbox source status = %d", resp.StatusCode)
 	}
 	for platform, ck := range map[string]string{
-		"ximalaya": "1&_token=998877&secret_xm",
-		"douyin":   "sessionid=dy_e2e_sess; uid_tt=101",
-		"fanqie":   "sessionid=fq_e2e_sess; uid_tt=303",
+		"douyin": "sessionid=dy_e2e_sess; uid_tt=101",
 	} {
 		resp, raw := doAdminReq(t, nil, http.MethodPost, srv.AdminURL()+"/admin/api/accounts/"+platform+"/cookie", authHdr, map[string]string{"cookie": ck})
 		if resp.StatusCode != http.StatusOK {
@@ -923,9 +884,7 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 	for _, wantPath := range []string{
 		"Douyin/settings.json",
 		"Douyin/tvbox/tvbox-state.json",
-		"Douyin/ximalaya-session.json",
 		"Douyin/cookies.json",
-		"Douyin/fanqie/fanqie-session.json",
 	} {
 		if len(exported[wantPath]) == 0 {
 			t.Fatalf("Export missing %s (got keys: %v)", wantPath, slices.Collect(func(yield func(string) bool) {
@@ -946,21 +905,6 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 	tvStore := tvbox.NewStore(tvSideDir)
 	if subs := tvStore.LoadState().Subscriptions; len(subs) != 1 || subs[0].Name != "家庭源" {
 		t.Fatalf("TV decoded tvbox subscriptions = %+v", subs)
-	}
-
-	fqPath := filepath.Join(tvSideDir, "fanqie-session.json")
-	if err := os.WriteFile(fqPath, exported["Douyin/fanqie/fanqie-session.json"], 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fqCfg := fq.DefaultConfig(tvSideDir)
-	fqCfg.Secrets = fq.NewFileSecretStore(fqPath)
-	fqSvc, err := fq.NewService(fqCfg)
-	if err != nil {
-		t.Fatalf("TV fq.NewService: %v", err)
-	}
-	defer fqSvc.Close()
-	if !fqSvc.AuthStatus().Authenticated {
-		t.Fatalf("TV fq.Service did not recognize exported fanqie-session.json: %+v", fqSvc.AuthStatus())
 	}
 
 	// 5. Verify bidirectional SyncHistory merges TV and NAS items!

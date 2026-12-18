@@ -939,28 +939,6 @@
     "pollIntervalSec": 5,
     "hint": "请扫码登录"
   },
-  "readChapter": {
-    "bookId": "7200000000000000001",
-    "bookTitle": "四季",
-    "itemId": "7200000000000000102",
-    "title": "第二章 落雪",
-    "index": 1,
-    "total": 3,
-    "prevId": "7200000000000000101",
-    "nextId": "7200000000000000103",
-    "paragraphs": [
-      "落雪了。",
-      "天黑了。"
-    ],
-    "paragraph": 1,
-    "locked": false,
-    "notice": "这一章用了番茄的加密字体，有些字显示不出来"
-  },
-  "readProgress": {
-    "bookId": "7200000000000000001",
-    "itemId": "7200000000000000102",
-    "paragraph": 1
-  },
   "searchResponse": {
     "sections": [
       {
@@ -1048,9 +1026,7 @@
       "hongguo",
       "renren",
       "douyin",
-      "live",
-      "fanqie",
-      "ximalaya"
+      "live"
     ],
     "hiddenDouyinChannels": [
       "picks"

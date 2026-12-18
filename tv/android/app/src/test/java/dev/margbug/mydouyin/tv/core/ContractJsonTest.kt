@@ -264,14 +264,6 @@ class ContractJsonTest {
         assertEquals("@alice", accounts.single { it.active }.handle)
         assertEquals("", accounts[1].avatar)
 
-        val chapter = fixture("readChapter", ReadChapter.serializer())
-        assertEquals(listOf("落雪了。", "天黑了。"), chapter.paragraphs)
-        assertEquals(1 to 3, chapter.index to chapter.total)
-        assertEquals("7200000000000000103", chapter.nextId)
-        assertEquals(1, chapter.paragraph)
-        assertFalse(chapter.locked)
-        val sent = CoreJson.parseToJsonElement(CoreJson.encodeToString(ReadProgress.serializer(), fixture("readProgress", ReadProgress.serializer())))
-        assertEquals(fixtures["readProgress"], sent)
 
         val peers = fixture("companionPeers", CompanionPeers.serializer())
         val peer: CompanionPeer = peers.peers.single()
@@ -358,12 +350,12 @@ class ContractJsonTest {
         val frames = mapOf(
             """{"type":"remote.open","payload":{"source":"renren","id":"abc"}}""" to CoreEvent.RemoteOpen(Mode.RENREN, "abc"),
             """{"type":"remote.open","payload":{"source":"live","id":"huya:660000"}}""" to CoreEvent.RemoteOpen(Mode.LIVE, "huya:660000"),
-            """{"type":"remote.open","payload":{"source":"ximalaya","id":"12580785:98765432"}}""" to CoreEvent.RemoteOpen(Mode.XIMALAYA, "12580785:98765432"),
+            """{"type":"remote.open","payload":{"source":"ximalaya","id":"12580785:98765432"}}""" to CoreEvent.RemoteOpen(Mode.of("ximalaya"), "12580785:98765432"),
             """{"type":"remote.source_added","payload":{"kind":"sub","name":"饭太硬"}}""" to CoreEvent.SourceAdded("sub", "饭太硬"),
             """{"type":"remote.key","payload":{"key":"play_pause"}}""" to CoreEvent.RemoteKeyPressed("play_pause"),
             """{"type":"companion.status","payload":{"paired":true,"online":true,"peerName":"书房"}}""" to CoreEvent.CompanionChanged(true, true, "书房"),
             """{"type":"auth.updated","payload":{"mode":"bili","signedIn":true,"account":"u"}}""" to CoreEvent.AuthUpdated(Mode.BILI, true, "u"),
-            """{"type":"auth.updated","payload":{"mode":"ximalaya","signedIn":true,"account":"客厅听友"}}""" to CoreEvent.AuthUpdated(Mode.XIMALAYA, true, "客厅听友"),
+            """{"type":"auth.updated","payload":{"mode":"ximalaya","signedIn":true,"account":"客厅听友"}}""" to CoreEvent.AuthUpdated(Mode.of("ximalaya"), true, "客厅听友"),
             """{"type":"toast","payload":{"message":"已添加","level":"warn"}}""" to CoreEvent.Toast("已添加", ToastLevel.WARN),
             """{"type":"future.thing","payload":{}}""" to CoreEvent.Unknown("future.thing"),
         )
@@ -521,54 +513,14 @@ class ContractJsonTest {
     }
 
     @Test
-    fun ximalayaModeModelsAndAudioStreamsRoundTrip() {
-        assertEquals(Mode.XIMALAYA, Mode.fromId("ximalaya"))
-        assertEquals("ximalaya", Mode.XIMALAYA.id)
-        assertEquals("MyXimalaya", Mode.XIMALAYA.fallbackName)
-        assertEquals("喜马拉雅", Mode.XIMALAYA.fallbackLabel)
-        assertFalse(Mode.XIMALAYA.vertical)
-
-        val info = CoreJson.decodeFromString(
-            ModeInfo.serializer(),
-            """{"id":"ximalaya","name":"MyXimalaya","label":"喜马拉雅","accentColor":"#F86442","ready":true,"signedIn":true}""",
-        )
-        assertEquals(Mode.XIMALAYA, info.id)
-        assertTrue(info.signedIn)
-
-        val detail = CoreJson.decodeFromString(
-            Detail.serializer(),
-            """{"card":{"source":"ximalaya","id":"12580785","title":"三体（全集）","author":"729声工场","aspect":"3:4","badge":"VIP","totalEpisodes":240},"routes":[{"id":"r1","name":"第 1-200 集","episodes":[{"index":0,"id":"9001","title":"第一集 科学边界","durationSec":1200}]},{"id":"r2","name":"第 201-240 集","episodes":[{"index":200,"id":"9201","title":"第二百零一集","durationSec":1180}]}],"resumeRouteId":"r1","resumeEpisodeIndex":0,"resumePositionSec":420,"canCollect":true,"collected":true}""",
-        )
-        val detailCard = requireNotNull(detail.card)
-        assertEquals(Mode.XIMALAYA, detailCard.source)
-        assertEquals(Aspect.PORTRAIT, detailCard.aspect)
-        assertEquals("729声工场", detailCard.author)
-        assertEquals(2, detail.routes.size)
-        assertTrue(detail.canCollect && detail.collected)
-
-        val req = PlayRequest(source = Mode.XIMALAYA, id = "12580785", routeId = "r1", episodeIndex = 1, episodeId = "9002")
-        val reqJson = CoreJson.parseToJsonElement(CoreJson.encodeToString(PlayRequest.serializer(), req)).jsonObject
-        assertEquals("ximalaya", reqJson["source"]!!.jsonPrimitive.content)
-
-        val m4aSession = CoreJson.decodeFromString(
-            PlaySession.serializer(),
-            """{"sessionId":"xm-1","source":"ximalaya","id":"12580785","title":"三体（全集）","subtitle":"第二集 台球","author":"729声工场","streamUrl":"http://127.0.0.1:43211/stream/s1.m4a","streamType":"progressive","durationSec":1350,"currentEpisodeIndex":1,"actions":{"canCollect":true,"collected":true}}""",
-        )
-        assertEquals(Mode.XIMALAYA, m4aSession.source)
-        assertEquals(StreamType.PROGRESSIVE, m4aSession.streamKind)
-        assertEquals(StreamType.PROGRESSIVE, m4aSession.copy(streamType = "m4a").streamKind)
-        assertEquals(StreamType.PROGRESSIVE, m4aSession.copy(streamType = "", streamUrl = "http://127.0.0.1:43211/stream/s1.mp3?token=1").streamKind)
-
-        val qr = CoreJson.decodeFromString(
-            QrStart.serializer(),
-            """{"sessionId":"qr-tv-1","qrUrl":"data:image/png;base64,iVBORw0KGgo=","expiresInSec":120,"pollIntervalSec":2,"hint":"打开喜马拉雅 App 扫码登录"}""",
-        )
-        assertTrue(qr.qrUrl.startsWith("data:image/png;base64,"))
+    fun retiredSourcesCannotBeSelected() {
+        assertNull(Mode.fromId("ximalaya"))
+        assertNull(Mode.fromId("fanqie"))
     }
 
     @Test
     fun fixedChannelsRejectRemovedModes() {
-        assertEquals(8, Mode.entries.size)
+        assertEquals(6, Mode.entries.size)
         assertEquals(Mode.entries, Mode.available)
         assertNull(Mode.fromId("dongpian"))
         assertNull(Mode.fromId("novavod"))
@@ -628,85 +580,4 @@ class ContractJsonTest {
         assertEquals(snap, CoreJson.decodeFromString(DiagnosticsSnapshot.serializer(), CoreJson.encodeToString(DiagnosticsSnapshot.serializer(), snap)))
     }
 
-    @Test
-    fun fanqieOfficialAudioModelsRoundTripAndMatchWireContract() {
-        val tones = CoreJson.decodeFromString(
-            FanqieAudioTones.serializer(),
-            """{"bookId":"720001","defaultToneId":80,"ttsStatus":"ok","tones":[{"id":80,"title":"多角色升级版","displayName":"多角色升级版","description":"AI多角色","badge":"热门","multiTone":true,"gender":0},{"id":51,"title":"经典多角色","displayName":""}]}""",
-        )
-        assertEquals("720001", tones.bookId)
-        assertEquals(80L, tones.defaultToneId)
-        assertEquals("ok", tones.ttsStatus)
-        assertEquals(2, tones.tones.size)
-        assertEquals("多角色升级版", tones.tones[0].label)
-        assertTrue(tones.tones[0].multiTone)
-        assertEquals("经典多角色", tones.tones[1].label)
-        assertEquals("", tones.tones[1].badge)
-
-        val nullTones = CoreJson.decodeFromString(
-            FanqieAudioTones.serializer(),
-            """{"bookId":"720001","defaultToneId":80,"tones":null}""",
-        )
-        assertTrue(nullTones.tones.isEmpty())
-
-        val play = CoreJson.decodeFromString(
-            FanqieAudioPlay.serializer(),
-            """{"sessionId":"aud-1","bookId":"720001","itemId":"9001","toneId":80,"toneTitle":"多角色升级版","streamUrl":"http://127.0.0.1:43210/s/1","durationMs":12345,"codec":"opus","bitrate":64000,"size":98765,"expiresAt":"2026-12-16T04:00:00Z"}""",
-        )
-        assertEquals("aud-1", play.sessionId)
-        assertEquals(12345L, play.durationMs)
-        assertEquals("opus", play.codec)
-        assertEquals("2026-12-16T04:00:00Z", play.expiresAt)
-        val minimalPlay = CoreJson.decodeFromString(
-            FanqieAudioPlay.serializer(),
-            """{"sessionId":"aud-2","streamUrl":"http://127.0.0.1:43210/s/2"}""",
-        )
-        assertNull(minimalPlay.expiresAt)
-        assertEquals(0L, minimalPlay.durationMs)
-
-        // Optional fields matching Go omitempty are omitted when at their defaults.
-        val minimalReq = FanqieAudioStreamRequest(bookId = "720001", itemId = "9001", toneId = 80L)
-        val minimalObj = CoreJson.parseToJsonElement(
-            CoreJson.encodeToString(FanqieAudioStreamRequest.serializer(), minimalReq),
-        ).jsonObject
-        assertEquals(setOf("bookId", "itemId", "toneId"), minimalObj.keys)
-        assertEquals("720001", minimalObj["bookId"]!!.jsonPrimitive.content)
-        assertEquals("9001", minimalObj["itemId"]!!.jsonPrimitive.content)
-        assertEquals("80", minimalObj["toneId"]!!.jsonPrimitive.content)
-
-        val fullReq = FanqieAudioStreamRequest(
-            sessionId = "st-1",
-            bookId = "720001",
-            itemId = "9001",
-            toneId = 80L,
-            taskId = "task-1",
-            isLocalBook = true,
-            blockReaderSentencePart = true,
-        )
-        val fullEncoded = CoreJson.encodeToString(FanqieAudioStreamRequest.serializer(), fullReq)
-        assertEquals(fullReq, CoreJson.decodeFromString(FanqieAudioStreamRequest.serializer(), fullEncoded))
-
-        val stream = CoreJson.decodeFromString(
-            FanqieAudioStream.serializer(),
-            """{"sessionId":"st-1","bookId":"720001","itemId":"9001","toneId":80,"toneTitle":"多角色升级版","taskId":"task-1","segments":[{"partNo":1,"sentenceIndex":0,"durationMs":3200,"predictDurationMs":3300,"streamUrl":"http://127.0.0.1:43210/s/p1","paraIndex":2,"hasParaIndex":true,"startOffset":0,"endOffset":18,"text":"落雪了。"}],"isEnd":false,"status":1,"reqGapMs":800,"predictDurationMs":45000,"startSentenceIndex":0,"notSupportAudioSync":false}""",
-        )
-        assertEquals("st-1", stream.sessionId)
-        assertEquals("task-1", stream.taskId)
-        assertNull(stream.offAudio)
-        assertEquals(1, stream.segments.size)
-        val seg: FanqieAudioStreamSegment = stream.segments.single()
-        assertEquals(1, seg.partNo)
-        assertEquals(3200L, seg.durationMs)
-        assertEquals(2, seg.paraIndex)
-        assertTrue(seg.hasParaIndex)
-        assertEquals("落雪了。", seg.text)
-
-        val offStream = CoreJson.decodeFromString(
-            FanqieAudioStream.serializer(),
-            """{"sessionId":"st-2","bookId":"720001","itemId":"9001","toneId":80,"toneTitle":"多角色升级版","offAudio":{"sessionId":"st-2","bookId":"720001","itemId":"9001","toneId":80,"toneTitle":"多角色升级版","streamUrl":"http://127.0.0.1:43210/s/off","durationMs":60000},"segments":null,"isEnd":true}""",
-        )
-        assertEquals("http://127.0.0.1:43210/s/off", offStream.offAudio?.streamUrl)
-        assertTrue(offStream.segments.isEmpty())
-        assertTrue(offStream.isEnd)
-    }
 }

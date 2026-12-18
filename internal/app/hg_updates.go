@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/fq"
 	"douyin/internal/hg"
 )
 
@@ -102,20 +101,13 @@ func (a *app) hgUpdateTick(c *ui.Context, manual bool) {
 	u := &h.updates
 	now := c.Now()
 	v := hgTrackVersion{local: h.trackRev, cloud: h.auth.trackRev, account: h.auth.gen, signedIn: h.auth.signedIn}
-	if a.fq != nil {
-		v.fqRev = a.fq.videoRev
-	}
 	if !manual && v == u.version && (u.empty || now.Before(u.next)) {
 		if !u.empty {
 			c.After(u.next.Sub(now))
 		}
 		return
 	}
-	var fqFavs []fq.CloudVideoFavorite
-	if a.fq != nil {
-		fqFavs = a.fq.videoFavs
-	}
-	favs := hgMergedFavoritesWithFanqie(h, fqFavs)
+	favs := hgMergedFavorites(h)
 	if u.byID == nil {
 		*u = loadHGTrackUpdates(h.cfg.ProfileDir)
 	}

@@ -262,21 +262,6 @@ class CoreClient(
         get<DiskListing>(v1("tvbox", "disk", "list").addQueryParameter("sourceId", sourceId).addQueryParameter("path", path)).entries
     suspend fun liveGroups(): List<LiveGroup> = get<LiveGroups>(v1("tvbox", "live", "groups")).groups
 
-    /** An empty [item] is where the book was left, else its first chapter. */
-    suspend fun readChapter(book: String, item: String = ""): ReadChapter =
-        get(v1("fanqie", "chapter").addQueryParameter("book", book).addQueryParameter("item", item))
-    suspend fun saveReadProgress(p: ReadProgress) { post<ReadProgress, Map<String, Boolean>>(v1("fanqie", "progress"), p) }
-    suspend fun fanqieAudioTones(book: String): FanqieAudioTones =
-        get(v1("fanqie", "audio", "tones").addQueryParameter("book", book))
-    suspend fun fanqieAudioPlay(book: String, item: String, tone: Long = 0L): FanqieAudioPlay =
-        get(
-            v1("fanqie", "audio", "play")
-                .addQueryParameter("book", book)
-                .addQueryParameter("item", item)
-                .apply { if (tone > 0L) addQueryParameter("tone", tone.toString()) },
-        )
-    suspend fun fanqieAudioStream(request: FanqieAudioStreamRequest): FanqieAudioStream =
-        post(v1("fanqie", "audio", "stream"), request)
 
     // --- Hongguo ---
 

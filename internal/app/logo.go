@@ -88,22 +88,6 @@ var tvboxLogo = func() *ui.Bitmap {
 	return b
 }()
 
-// fanqie_logo.png is the MyFanqie rounded-square badge at 128 pixels, drawn
-// from resources/fanqie-icon.svg.
-//
-//go:embed fanqie_logo.png
-var fanqieLogoPNG []byte
-
-// fanqieLogo is the MyFanqie mode icon, shown in the top-left brand switcher
-// and brand menu.
-var fanqieLogo = func() *ui.Bitmap {
-	b, err := ui.DecodeBitmap(fanqieLogoPNG)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}()
-
 //go:embed plat_huya.png
 var platHuyaPNG []byte
 
@@ -352,13 +336,3 @@ func buildLiveLogoPNG() []byte {
 	}
 	return buf.Bytes()
 }
-
-// ximalaya_logo.png is the MyXimalaya rounded-square badge at 128 pixels, drawn
-// from resources/ximalaya-icon.svg.
-//
-//go:embed ximalaya_logo.png
-var ximalayaLogoPNG []byte
-
-// ximalayaLogo is the MyXimalaya mode icon, shown in the top-left brand
-// switcher, edge dock, and brand menu.
-var ximalayaLogo = mustDecodeBitmap(ximalayaLogoPNG)

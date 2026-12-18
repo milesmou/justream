@@ -80,8 +80,6 @@ internal enum class PhoneCardStyle(val phoneColumns: Int, val minTabletWidth: Dp
     HONGGUO_ROW(1, 320.dp, 10.dp),
     LANDSCAPE(2, 220.dp, 8.dp),
     LIVE_ROOM(2, 220.dp, 10.dp),
-    BOOK_ROW(1, 340.dp, 10.dp),
-    AUDIO_ROW(1, 340.dp, 10.dp),
 }
 
 /** The card style a mode's grid uses; a live card always shows as a live room. */
@@ -91,8 +89,6 @@ internal fun phoneCardStyleFor(mode: Mode, hongguoList: Boolean, sample: MediaCa
     mode == Mode.RENREN || mode == Mode.TVBOX -> PhoneCardStyle.DRAMA_POSTER
     mode == Mode.BILI -> PhoneCardStyle.LANDSCAPE
     mode == Mode.DOUYIN -> PhoneCardStyle.SHORT_VIDEO
-    mode == Mode.FANQIE -> PhoneCardStyle.BOOK_ROW
-    mode == Mode.XIMALAYA -> PhoneCardStyle.AUDIO_ROW
     sample?.aspect == Aspect.VERTICAL -> PhoneCardStyle.SHORT_VIDEO
     sample?.aspect == Aspect.POSTER || sample?.aspect == Aspect.PORTRAIT -> PhoneCardStyle.DRAMA_POSTER
     else -> PhoneCardStyle.LANDSCAPE
@@ -100,19 +96,19 @@ internal fun phoneCardStyleFor(mode: Mode, hongguoList: Boolean, sample: MediaCa
 
 /** A horizontal rail shows tiles: row styles become posters there. */
 internal fun PhoneCardStyle.inRail(): PhoneCardStyle = when (this) {
-    PhoneCardStyle.HONGGUO_ROW, PhoneCardStyle.BOOK_ROW, PhoneCardStyle.AUDIO_ROW -> PhoneCardStyle.DRAMA_POSTER
+    PhoneCardStyle.HONGGUO_ROW -> PhoneCardStyle.DRAMA_POSTER
     else -> this
 }
 
 internal val PhoneCardStyle.railWidth: Dp
     get() = when (this) {
-        PhoneCardStyle.DRAMA_POSTER, PhoneCardStyle.HONGGUO_ROW, PhoneCardStyle.BOOK_ROW, PhoneCardStyle.AUDIO_ROW -> 108.dp
+        PhoneCardStyle.DRAMA_POSTER, PhoneCardStyle.HONGGUO_ROW -> 108.dp
         PhoneCardStyle.SHORT_VIDEO -> 132.dp
         PhoneCardStyle.LANDSCAPE, PhoneCardStyle.LIVE_ROOM -> 196.dp
     }
 
 internal val PhoneCardStyle.isRow: Boolean
-    get() = this == PhoneCardStyle.HONGGUO_ROW || this == PhoneCardStyle.BOOK_ROW || this == PhoneCardStyle.AUDIO_ROW
+    get() = this == PhoneCardStyle.HONGGUO_ROW
 
 /** Fixed phone columns below 600dp (portrait phones); wider windows fit as many as the style's minimum width allows. */
 internal fun phoneGridColumns(style: PhoneCardStyle, width: Dp): Int =
@@ -162,19 +158,6 @@ internal fun PhoneEditorialCard(
         PhoneCardStyle.HONGGUO_ROW -> HongguoCompactRow(card, cover, modifier.then(clicks))
         PhoneCardStyle.LANDSCAPE -> LandscapeVideoCard(vm, card, cover, avatar, modifier.then(clicks))
         PhoneCardStyle.LIVE_ROOM -> LiveRoomCard(card, cover, avatar, modifier.then(clicks))
-        PhoneCardStyle.BOOK_ROW -> BookListRow(card, cover, modifier.then(clicks))
-        PhoneCardStyle.AUDIO_ROW -> {
-            val session = vm.playback.session
-            val active = session != null && session.source == card.source && session.id == card.id
-            AudioRow(
-                card = card,
-                cover = cover,
-                active = active,
-                playing = active && vm.playback.isPlaying,
-                onPlayPause = { if (active) vm.playback.togglePlayPause() else vm.openCard(card, list) },
-                modifier = modifier.then(clicks),
-            )
-        }
     }
 }
 
@@ -400,33 +383,6 @@ internal fun LiveRoomCard(card: MediaCard, cover: String, avatar: String, modifi
     }
 }
 
-/** Fanqie book: spine cover, author, score and category pills, two-line synopsis, reading progress or 免费直读. */
-@Composable
-internal fun BookListRow(card: MediaCard, cover: String, modifier: Modifier = Modifier) {
-    val tokens = MyDouyinColors.current
-    val progress = card.progressFraction()
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        MediaArtworkView(cover, "${card.source.id}/${card.id}", Modifier.size(width = 72.dp, height = 96.dp), title = card.title, showBookSpine = true)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TitleText(card.title, lines = 1)
-            if (card.author.isNotEmpty()) MetaText(card.author)
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (card.score.isNotEmpty()) Pill("${card.score} 分", tokens.scoreGold)
-                val category = card.extraText("category").ifEmpty { card.badge }
-                if (category.isNotEmpty()) Pill(category, tokens.textSecondary)
-            }
-            if (card.subtitle.isNotEmpty()) PhoneText(card.subtitle, style = PhoneTypography.meta, color = tokens.textTertiary, maxLines = 2)
-            if (progress > 0f) {
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(tokens.hairline)) {
-                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(modeAccentFor(card.source, null, tokens.isDark)))
-                }
-            } else {
-                MetaText("免费直读", color = tokens.positive)
-            }
-        }
-    }
-}
-
 @Composable
 private fun Pill(text: String, color: Color) {
     PhoneText(
@@ -436,47 +392,6 @@ private fun Pill(text: String, color: Color) {
         color = color,
         maxLines = 1,
     )
-}
-
-/** Ximalaya album: square cover, anchor · episodes · plays, and a play/pause button that follows the audio playing now. */
-@Composable
-internal fun AudioRow(
-    card: MediaCard,
-    cover: String,
-    active: Boolean,
-    playing: Boolean,
-    onPlayPause: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = MyDouyinColors.current
-    val accent = modeAccentFor(card.source, null, tokens.isDark)
-    val meta = listOfNotNull(
-        card.author.takeIf { it.isNotEmpty() },
-        card.totalEpisodes.takeIf { it > 0 }?.let { "${it}集" },
-        card.extraText("viewCount").ifEmpty { card.extraCount("playCount", "plays")?.let(::cardCompactCount).orEmpty() }
-            .takeIf { it.isNotEmpty() }?.let { "$it 播放" },
-    ).joinToString(" · ")
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        MediaArtworkView(cover, "${card.source.id}/${card.id}", Modifier.size(64.dp), title = card.title)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            PhoneText(card.title, style = PhoneTypography.cardTitleCompact, color = if (active) accent else tokens.textPrimary, maxLines = 2)
-            if (meta.isNotEmpty()) MetaText(meta, color = tokens.textTertiary)
-        }
-        Box(
-            Modifier.size(36.dp).clip(CircleShape)
-                .background(if (active) accent else tokens.surfaceElevated)
-                .semantics { contentDescription = if (playing) "暂停" else "播放" }
-                .clickable(role = Role.Button, onClick = onPlayPause),
-            contentAlignment = Alignment.Center,
-        ) {
-            PhoneIcon(
-                if (playing) PhoneIcons.Pause else PhoneIcons.Play,
-                null,
-                Modifier.size(15.dp),
-                tint = if (active) Color.White else tokens.textPrimary,
-            )
-        }
-    }
 }
 
 /** A MyTV subscription, drive or live source: tap activates it (subscriptions), long press deletes it. */

@@ -42,13 +42,50 @@ func TestRemoveRetiredFamilySubscriptionKeepsOtherSources(t *testing.T) {
 		Subscriptions: []Subscription{
 			{ID: "same-name", Name: "家庭影视源", URL: "https://custom.example/config.json"},
 			{ID: "same-url", Name: "我的家庭源", URL: "http://localhost:5049/config.json/"},
+			{ID: "relocated", Name: "家庭影视源", URL: "http://127.0.0.1:61190/config.json"},
 			{ID: "ok", Name: "正常", URL: "https://ok.example/config.json"},
 		},
 	}
 	got, changed := RemoveRetiredSubscriptions(st)
-	if !changed || len(got.Subscriptions) != 2 ||
-		got.Subscriptions[0].ID != "same-name" || got.Subscriptions[1].ID != "ok" ||
+	if !changed || len(got.Subscriptions) != 3 ||
+		got.Subscriptions[0].ID != "same-name" || got.Subscriptions[1].ID != "relocated" || got.Subscriptions[2].ID != "ok" ||
 		got.ActiveSubID != "same-name" {
 		t.Fatalf("RemoveRetiredSubscriptions() = (%+v, %v)", got, changed)
+	}
+}
+
+func TestEnsureDefaultSiteMigratesLegacyCineFlowDefault(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.SaveState(State{
+		ActiveSubID:   "builtin",
+		ActiveSiteKey: BuiltinDongpianKey,
+		Subscriptions: []Subscription{{ID: "builtin", Name: BuiltinCineFlowName, URL: BuiltinCineFlowURL}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.EnsureDefaultSite(); got.ActiveSiteKey != "" || got.SiteDefaultVersion != currentSiteDefaultVersion {
+		t.Fatalf("migrated state = %+v", got)
+	}
+	if err := store.SaveState(State{
+		ActiveSubID:        "builtin",
+		ActiveSiteKey:      BuiltinDongpianKey,
+		Subscriptions:      []Subscription{{ID: "builtin", Name: BuiltinCineFlowName, URL: BuiltinCineFlowURL}},
+		SiteDefaultVersion: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.EnsureDefaultSite(); got.ActiveSiteKey != "" || got.SiteDefaultVersion != currentSiteDefaultVersion {
+		t.Fatalf("version 1 migrated state = %+v", got)
+	}
+	if err := store.SaveState(State{
+		ActiveSubID:        "builtin",
+		ActiveSiteKey:      BuiltinDongpianKey,
+		Subscriptions:      []Subscription{{ID: "builtin", Name: BuiltinCineFlowName, URL: BuiltinCineFlowURL}},
+		SiteDefaultVersion: currentSiteDefaultVersion,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.EnsureDefaultSite(); got.ActiveSiteKey != BuiltinDongpianKey {
+		t.Fatalf("explicit choice changed: %+v", got)
 	}
 }

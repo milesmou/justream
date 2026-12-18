@@ -38,7 +38,7 @@ import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
-class XimalayaBackgroundPlaybackTest {
+class VideoBackgroundPlaybackTest {
 
     private lateinit var server: MockWebServer
     private lateinit var core: CoreClient
@@ -77,25 +77,6 @@ class XimalayaBackgroundPlaybackTest {
         ShadowLooper.idleMainLooper()
     }
 
-    private fun ximalayaSession(
-        sessionId: String = "xm-sess-1",
-        id: String = "album-1001",
-        title: String = "第1集 宇宙闪烁",
-        subtitle: String = "三体全集有声剧",
-        episodeIndex: Int = 0,
-    ) = PlaySession(
-        sessionId = sessionId,
-        source = Mode.XIMALAYA,
-        id = id,
-        title = title,
-        subtitle = subtitle,
-        author = "喜马演播团",
-        streamUrl = server.url("/stream/$sessionId.m4a").toString(),
-        streamType = "m4a",
-        durationSec = 600,
-        currentEpisodeIndex = episodeIndex,
-    )
-
     private fun videoSession(
         source: Mode = Mode.BILI,
         sessionId: String = "vid-sess-1",
@@ -120,44 +101,6 @@ class XimalayaBackgroundPlaybackTest {
     }
 
     @Test
-    fun ximalayaSurvivesSuspendAndResumeWithoutReleasingPlayerOrClosingCoreSession() {
-        val app = RuntimeEnvironment.getApplication()
-        val shadowApp = Shadows.shadowOf(app)
-        val pb = PlaybackController(app, scope, { core }, { TvSettings() }, {})
-        try {
-            val s = ximalayaSession(sessionId = "xm-bg-1")
-            val r = PlayRequest(Mode.XIMALAYA, s.id)
-            pb.open(s, r)
-
-            val initialPlayer = pb.player
-            assertNotNull("ExoPlayer should be built on open", initialPlayer)
-            assertTrue("Ximalaya should stay alive on suspend", pb.shouldKeepAliveOnSuspend())
-
-            val started = shadowApp.nextStartedService
-            assertNotNull("AudioPlaybackService should start when Ximalaya opens", started)
-            assertEquals(AudioPlaybackService::class.java.name, started.component?.className)
-            assertEquals("第1集 宇宙闪烁", started.getStringExtra(AudioPlaybackService.EXTRA_TITLE))
-            assertEquals("三体全集有声剧", started.getStringExtra(AudioPlaybackService.EXTRA_SUBTITLE))
-            assertTrue(started.getBooleanExtra(AudioPlaybackService.EXTRA_IS_PLAYING, false))
-
-            // Simulate screen-off / Home button (Activity.onStop -> PlaybackController.suspend).
-            pb.suspend()
-
-            assertSame("ExoPlayer must stay alive across onStop for Ximalaya", initialPlayer, pb.player)
-            assertNull("reopenRequestAfterSuspend must be null when Ximalaya stays alive", pb.reopenRequestAfterSuspend())
-            assertNull("AudioPlaybackService must not stop on suspend while playing", shadowApp.nextStoppedService)
-            assertFalse("Core PlayScope must not be closed on suspend", waitForDelete("xm-bg-1", timeoutMs = 150L))
-
-            // Returning to foreground (Activity.onStart -> resume) keeps the uninterrupted player.
-            pb.resume()
-            assertSame("ExoPlayer must remain the exact uninterrupted instance on resume", initialPlayer, pb.player)
-        } finally {
-            pb.close()
-        }
-        assertTrue("close() must still close the core PlayScope", waitForDelete("xm-bg-1"))
-    }
-
-    @Test
     fun videoModeStillReleasesPlayerAndClosesCoreSessionOnSuspend() {
         val app = RuntimeEnvironment.getApplication()
         val shadowApp = Shadows.shadowOf(app)
@@ -169,7 +112,7 @@ class XimalayaBackgroundPlaybackTest {
 
             assertNotNull(pb.player)
             assertNull("Video playback must not start AudioPlaybackService", shadowApp.nextStartedService)
-            assertFalse("Non-Ximalaya session must not stay alive on suspend", pb.shouldKeepAliveOnSuspend())
+            assertFalse("Video session must not stay alive on suspend", pb.shouldKeepAliveOnSuspend())
 
             pb.suspend()
 
@@ -217,116 +160,6 @@ class XimalayaBackgroundPlaybackTest {
             pb.playWhenReady(false)
             pb.suspend()
             assertNull("A paused video still frees its decoders on onStop", pb.player)
-        } finally {
-            pb.close()
-        }
-    }
-
-    @Test
-    fun pauseSleepSwitchAndCloseStopForegroundServiceAndCleanup() {
-        val app = RuntimeEnvironment.getApplication()
-        val shadowApp = Shadows.shadowOf(app)
-        val pb = PlaybackController(app, scope, { core }, { TvSettings() }, {})
-        try {
-            val s = ximalayaSession(sessionId = "xm-ctrl-1")
-            val r = PlayRequest(Mode.XIMALAYA, s.id)
-            pb.open(s, r)
-            assertNotNull(shadowApp.nextStartedService)
-
-            // User pause stops the foreground service right away, but paused-in-session still survives onStop.
-            pb.playWhenReady(false)
-            val stoppedOnPause = shadowApp.nextStoppedService
-            assertNotNull("Pausing must stop AudioPlaybackService immediately", stoppedOnPause)
-            assertEquals(AudioPlaybackService::class.java.name, stoppedOnPause.component?.className)
-            assertTrue("Paused-in-session Ximalaya without error keeps player alive on suspend", pb.shouldKeepAliveOnSuspend())
-            val pausedPlayer = pb.player
-            pb.suspend()
-            assertSame(pausedPlayer, pb.player)
-            assertNull(pb.reopenRequestAfterSuspend())
-            pb.resume()
-
-            // Resuming restarts the foreground service.
-            pb.playWhenReady(true)
-            assertNotNull("Resuming Ximalaya must restart AudioPlaybackService", shadowApp.nextStartedService)
-
-            // Sleep timer pause stops service AND lets suspend() tear down cleanly.
-            pb.pauseForSleep()
-            assertNotNull("pauseForSleep must stop AudioPlaybackService", shadowApp.nextStoppedService)
-            assertFalse("Sleep-paused Ximalaya must not stay alive on suspend", pb.shouldKeepAliveOnSuspend())
-            pb.suspend()
-            assertNull("Sleep-paused suspend releases player", pb.player)
-            assertTrue("Sleep-paused suspend closes core session", waitForDelete("xm-ctrl-1"))
-
-            // Switching from Ximalaya to a video card stops foreground service and closes core session.
-            val s2 = ximalayaSession(sessionId = "xm-ctrl-2")
-            pb.open(s2, r)
-            assertNotNull(shadowApp.nextStartedService)
-            pb.prepareSwitch(MediaCard(source = Mode.DOUYIN, id = "dy-1", title = "抖音视频"))
-            assertNotNull("Switching to non-Ximalaya must stop AudioPlaybackService", shadowApp.nextStoppedService)
-            assertTrue("prepareSwitch must close outgoing Ximalaya core session", waitForDelete("xm-ctrl-2"))
-        } finally {
-            pb.close()
-        }
-    }
-
-    @Test
-    fun backgroundEpisodeSwitchKeepsForegroundServiceAliveAndUpdatesNotification() {
-        val app = RuntimeEnvironment.getApplication()
-        val shadowApp = Shadows.shadowOf(app)
-        val pb = PlaybackController(app, scope, { core }, { TvSettings() }, {})
-        try {
-            val ep1 = ximalayaSession(sessionId = "xm-ep-1", title = "第1集", episodeIndex = 0)
-            val req1 = PlayRequest(Mode.XIMALAYA, ep1.id, episodeIndex = 0)
-            pb.open(ep1, req1)
-            assertNotNull(shadowApp.nextStartedService)
-
-            // Move to background.
-            pb.suspend()
-            assertNull(shadowApp.nextStoppedService)
-
-            // Auto-advance from onEnded calls prepareSwitch() with null targetCard before resolving ep2.
-            pb.prepareSwitch()
-            assertNull("In-mode Ximalaya episode switch must keep AudioPlaybackService alive", shadowApp.nextStoppedService)
-            assertTrue("Old episode core session closes on prepareSwitch", waitForDelete("xm-ep-1"))
-
-            val ep2 = ximalayaSession(sessionId = "xm-ep-2", title = "第2集 黑暗森林", episodeIndex = 1)
-            val req2 = PlayRequest(Mode.XIMALAYA, ep2.id, episodeIndex = 1)
-            pb.open(ep2, req2)
-
-            val updated = shadowApp.nextStartedService
-            assertNotNull("Opening next episode must update AudioPlaybackService notification", updated)
-            assertEquals("第2集 黑暗森林", updated.getStringExtra(AudioPlaybackService.EXTRA_TITLE))
-        } finally {
-            pb.close()
-        }
-    }
-
-    @Test
-    fun stopFromNotificationReleasesBackgroundAudioAndPausesForegroundAudio() {
-        val app = RuntimeEnvironment.getApplication()
-        val shadowApp = Shadows.shadowOf(app)
-        val pb = PlaybackController(app, scope, { core }, { TvSettings() }, {})
-        try {
-            val fgSession = ximalayaSession(sessionId = "xm-notif-fg")
-            val req = PlayRequest(Mode.XIMALAYA, fgSession.id)
-            pb.open(fgSession, req)
-            assertNotNull(shadowApp.nextStartedService)
-
-            // Foreground Stop pauses playback & removes notification without breaking on-screen replay.
-            pb.stopFromNotification()
-            assertNotNull(shadowApp.nextStoppedService)
-            assertNotNull("Foreground stop keeps player instance ready for on-screen resume", pb.player)
-            assertFalse(pb.player!!.playWhenReady)
-
-            // Background Stop tears down ExoPlayer, closes core session, and stops the service.
-            val bgSession = ximalayaSession(sessionId = "xm-notif-bg")
-            pb.open(bgSession, req)
-            assertNotNull(shadowApp.nextStartedService)
-            pb.suspend()
-            pb.stopFromNotification()
-            assertNotNull(shadowApp.nextStoppedService)
-            assertNull("Background stop releases ExoPlayer", pb.player)
-            assertTrue("Background stop closes core session", waitForDelete("xm-notif-bg"))
         } finally {
             pb.close()
         }

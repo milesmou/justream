@@ -9,7 +9,7 @@ import (
 )
 
 func TestFocusSearchShortcut(t *testing.T) {
-	for _, mode := range []appMode{modeDouyin, modeHongguo, modeBili, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya} {
+	for _, mode := range []appMode{modeDouyin, modeHongguo, modeBili, modeRenren, modeTVBox, modeLive} {
 		t.Run(mode.String(), func(t *testing.T) {
 			var a *app
 			var tt *ui.Tester
@@ -27,13 +27,9 @@ func TestFocusSearchShortcut(t *testing.T) {
 				a, tt, _ = newRRTestApp(t, &stubRRService{}, nil)
 			case modeTVBox:
 				a, tt, _ = newTVTestApp(t, &fakeTVService{})
-			case modeFanqie:
-				a, tt = newFQTestApp(t, nil)
 			case modeLive:
 				env := newMyLiveTestEnv(t)
 				a, tt = env.a, env.tt
-			case modeXimalaya:
-				a, tt, _, _ = newXMTestApp(t, nil)
 			}
 			if a.mode != mode {
 				a.switchMode(mode)

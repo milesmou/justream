@@ -456,12 +456,6 @@ func contractFixtures() map[string]any {
 			{ID: "dev-a", Name: "Alice", Handle: "@alice", Avatar: "http://127.0.0.1:43210/api/v1/image?url=a", Active: true},
 			{ID: "dev-b", Name: "Bob"},
 		}},
-		"readChapter": ReadChapter{
-			BookID: "7200000000000000001", BookTitle: "四季", ItemID: "7200000000000000102", Title: "第二章 落雪",
-			Index: 1, Total: 3, PrevID: "7200000000000000101", NextID: "7200000000000000103",
-			Paragraphs: []string{"落雪了。", "天黑了。"}, Paragraph: 1, Notice: "这一章用了番茄的加密字体，有些字显示不出来",
-		},
-		"readProgress": ReadProgress{BookID: "7200000000000000001", ItemID: "7200000000000000102", Paragraph: 1},
 		"companionPeers": map[string]any{
 			"peers": []map[string]any{
 				{"id": "peer-1", "name": "书房电脑", "host": "192.168.1.10", "port": 43220, "ver": "1"},

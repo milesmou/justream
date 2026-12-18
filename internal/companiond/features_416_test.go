@@ -13,9 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"douyin/internal/fq"
 	livepkg "douyin/internal/live"
-	"douyin/internal/xm"
 )
 
 func TestAdminTVBoxProbeLivenessAndKeywordSearch(t *testing.T) {
@@ -170,52 +168,6 @@ func seedRichBackupState(t *testing.T, srv *Server, suffix string) {
 		t.Fatalf("seed live follow: %v", err)
 	}
 
-	// Fanqie shelf & custom sources
-	fqStore, err := fq.NewStore(srv.fanqieDir(), nil)
-	if err != nil {
-		t.Fatalf("fq store: %v", err)
-	}
-	if _, err := fqStore.AddToShelf(fq.ShelfItem{
-		SourceID: "fq",
-		BookID:   "book-" + suffix,
-		Title:    "Novel-" + suffix,
-		Author:   "Author-" + suffix,
-	}); err != nil {
-		t.Fatalf("seed fq shelf: %v", err)
-	}
-	fqSrcStore, err := fq.NewSourceStore(srv.fanqieDir())
-	if err != nil {
-		t.Fatalf("fq source store: %v", err)
-	}
-	srcJSON, err := json.Marshal([]fq.BookSource{{
-		ID:         "src-" + suffix,
-		Name:       "Source-" + suffix,
-		BaseURL:    "https://src-" + suffix + ".example.com",
-		Enabled:    true,
-		SearchURL:  "https://src-" + suffix + ".example.com/search?q={query}",
-		SearchMode: fq.RuleModeJSON,
-		Search: fq.SearchRule{
-			List:   "items",
-			BookID: "id",
-			Title:  "title",
-		},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fqSrcStore.ImportJSON(srcJSON); err != nil {
-		t.Fatalf("seed fq source: %v", err)
-	}
-
-	// Ximalaya subs
-	xmRaw, err := json.MarshalIndent([]xm.Album{{ID: "xm-" + suffix, Title: "Album-" + suffix}}, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeAtomic0600(srv.ximalayaSubsPath(), xmRaw); err != nil {
-		t.Fatalf("seed xm subs: %v", err)
-	}
-
 	if err := writeAtomic0600(filepath.Join(srv.dataDir, "Douyin", "dongpian-session.json"), []byte(`{"cookie":"dp_tok_`+suffix+`"}`)); err != nil {
 		t.Fatalf("seed Dongpian session: %v", err)
 	}
@@ -279,14 +231,11 @@ func TestAdminBackupExportImportPreservesTokenAndMergesAdditively(t *testing.T) 
 	if err := json.Unmarshal(raw, &bSettings); err != nil {
 		t.Fatal(err)
 	}
-	if !bSettings.TTS.APIKeySet {
-		t.Fatal("Server B existing TTS API key was wiped by backup import")
-	}
 	if !slices.Contains(bSettings.DanmakuBlock, "block-1alpha") || !slices.Contains(bSettings.DanmakuBlock, "block-2beta") {
 		t.Fatalf("danmakuBlock not merged additively: %v", bSettings.DanmakuBlock)
 	}
 
-	// Verify additive merge across TVBox, live follows, fanqie shelf & sources, ximalaya subs.
+	// Verify additive merge across TVBox and live follows.
 	tvState := srvB.tvbox.store.LoadState()
 	if len(tvState.Subscriptions) != 2 {
 		t.Fatalf("TVBox subscriptions not merged additively: %+v", tvState.Subscriptions)
@@ -294,20 +243,6 @@ func TestAdminBackupExportImportPreservesTokenAndMergesAdditively(t *testing.T) 
 	liveStore, _ := livepkg.NewFollowStore(srvB.liveFollowsPath())
 	if len(liveStore.List()) != 2 {
 		t.Fatalf("live follows not merged additively: %+v", liveStore.List())
-	}
-	fqStore, _ := fq.NewStore(srvB.fanqieDir(), nil)
-	if len(fqStore.ListShelf()) != 2 {
-		t.Fatalf("fanqie shelf not merged additively: %+v", fqStore.ListShelf())
-	}
-	fqSrcStore, _ := fq.NewSourceStore(srvB.fanqieDir())
-	if len(fqSrcStore.List()) != 2 {
-		t.Fatalf("fanqie sources not merged additively: %+v", fqSrcStore.List())
-	}
-	xmRaw, _ := os.ReadFile(srvB.ximalayaSubsPath())
-	var xmList []xm.Album
-	_ = json.Unmarshal(xmRaw, &xmList)
-	if len(xmList) != 2 {
-		t.Fatalf("ximalaya subs not merged additively: %+v", xmList)
 	}
 }
 
@@ -480,10 +415,7 @@ func TestAdminWebDAVConfigTestPushAndPull(t *testing.T) {
 	wantRemoteFiles := []string{
 		"/dav/MyDouyin/nas-home/mydouyin-settings.json",
 		"/dav/MyDouyin/nas-home/mydouyin-tvbox-state.json",
-		"/dav/MyDouyin/nas-home/mydouyin-fanqie-shelf.json",
-		"/dav/MyDouyin/nas-home/mydouyin-fanqie-sources.json",
 		"/dav/MyDouyin/nas-home/mydouyin-live-follows.json",
-		"/dav/MyDouyin/nas-home/mydouyin-ximalaya-subs.json",
 	}
 	for _, remotePath := range wantRemoteFiles {
 		if len(files[remotePath]) == 0 {
@@ -510,10 +442,6 @@ func TestAdminWebDAVConfigTestPushAndPull(t *testing.T) {
 	}
 	if len(srvB.tvbox.store.LoadState().Subscriptions) != 2 {
 		t.Fatalf("Server B TVBox subs after WebDAV pull: %+v", srvB.tvbox.store.LoadState().Subscriptions)
-	}
-	fqStore, _ := fq.NewStore(srvB.fanqieDir(), nil)
-	if len(fqStore.ListShelf()) != 2 {
-		t.Fatalf("Server B fanqie shelf after WebDAV pull: %+v", fqStore.ListShelf())
 	}
 	liveStore, _ := livepkg.NewFollowStore(srvB.liveFollowsPath())
 	if len(liveStore.List()) != 2 {

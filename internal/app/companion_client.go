@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -24,8 +23,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/companion"
-	"douyin/internal/fq"
-	"douyin/internal/fq/tts"
 	"douyin/internal/hub"
 	"douyin/internal/tvbox"
 )
@@ -99,19 +96,9 @@ type companionClientActivateResult struct {
 	LastSyncAt      time.Time
 }
 
-type pcCompanionRemoteTTS struct {
-	Provider string `json:"provider,omitempty"`
-	APIURL   string `json:"apiUrl,omitempty"`
-	APIKey   string `json:"apiKey,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Voice    string `json:"voice,omitempty"`
-}
-
 type pcCompanionSettings struct {
-	HasSettings  bool                  `json:"hasSettings,omitempty"`
-	DanmakuBlock []string              `json:"danmakuBlock,omitempty"`
-	TTS          *pcCompanionRemoteTTS `json:"tts,omitempty"`
-	FQTTS        *fqTTSSettingsJSON    `json:"fqTTS,omitempty"`
+	HasSettings  bool     `json:"hasSettings,omitempty"`
+	DanmakuBlock []string `json:"danmakuBlock,omitempty"`
 }
 
 type pcCompanionSnapshot struct {
@@ -126,7 +113,6 @@ type pcCompanionSnapshot struct {
 type pcAppliedCompanionManifest struct {
 	PeerID       string   `json:"peerId,omitempty"`
 	ManagedFiles []string `json:"managedFiles,omitempty"`
-	ManagedTTS   bool     `json:"managedTTS,omitempty"`
 }
 
 func (a *app) companionProfileDir() string {
@@ -978,7 +964,8 @@ func pcCompanionImportPath(p string) (string, bool) {
 	if !strings.HasPrefix(clean, "Douyin/") {
 		return "", false
 	}
-	if strings.HasPrefix(clean, "Douyin/youtube") || strings.HasPrefix(clean, "Douyin/tiktok") {
+	if strings.HasPrefix(clean, "Douyin/youtube") || strings.HasPrefix(clean, "Douyin/tiktok") ||
+		strings.HasPrefix(clean, "Douyin/fanqie") || strings.HasPrefix(clean, "Douyin/ximalaya") {
 		return "", false
 	}
 	switch clean {
@@ -999,9 +986,6 @@ func isPCAdditiveOrSettingsPath(rel string) bool {
 	switch rel {
 	case "Douyin/settings.json",
 		"Douyin/live-follows.json",
-		"Douyin/fanqie/fanqie-shelf.json",
-		"Douyin/fanqie/fanqie-sources.json",
-		"Douyin/ximalaya-subs.json",
 		companionTVBoxStatePath:
 		return true
 	}
@@ -1010,29 +994,14 @@ func isPCAdditiveOrSettingsPath(rel string) bool {
 
 func parsePCRemoteSettings(raw []byte) (pcCompanionSettings, error) {
 	var d struct {
-		DanmakuBlock []string              `json:"danmakuBlock"`
-		TTS          *pcCompanionRemoteTTS `json:"tts"`
-		FQTTS        *fqTTSSettingsJSON    `json:"fqTTS"`
+		DanmakuBlock []string `json:"danmakuBlock"`
 	}
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return pcCompanionSettings{}, errors.New("伴侣设置读不出来")
 	}
-	var ttsCfg *pcCompanionRemoteTTS
-	if d.TTS != nil && (strings.TrimSpace(d.TTS.APIURL) != "" || strings.TrimSpace(d.TTS.APIKey) != "" ||
-		strings.TrimSpace(d.TTS.Model) != "" || strings.TrimSpace(d.TTS.Voice) != "" || strings.TrimSpace(d.TTS.Provider) != "") {
-		copyTTS := *d.TTS
-		ttsCfg = &copyTTS
-	}
-	var fqTTSCfg *fqTTSSettingsJSON
-	if d.FQTTS != nil {
-		copyFQ := *d.FQTTS
-		fqTTSCfg = &copyFQ
-	}
 	return pcCompanionSettings{
 		HasSettings:  true,
 		DanmakuBlock: d.DanmakuBlock,
-		TTS:          ttsCfg,
-		FQTTS:        fqTTSCfg,
 	}, nil
 }
 
@@ -1075,25 +1044,23 @@ func (a *app) applyPCCompanionFiles(peerID string, files []companion.File, ds pc
 			stale = append(stale, rel)
 		}
 	}
-	n, managed, setTTS, err := a.importPCCompanionFilesWithCleanup(files, ds, stale, prev.ManagedTTS)
+	n, managed, err := a.importPCCompanionFilesWithCleanup(files, ds, stale)
 	if err != nil {
 		return n, err
 	}
 	_ = a.savePCAppliedManifest(pcAppliedCompanionManifest{
 		PeerID:       peerID,
 		ManagedFiles: managed,
-		ManagedTTS:   setTTS,
 	})
 	return n, nil
 }
 
 type pcTouchedModes struct {
-	bili    bool
-	rr      bool
-	hg      bool
-	xm      bool
-	live    bool
-	tv      bool
+	bili bool
+	rr   bool
+	hg   bool
+	live bool
+	tv   bool
 }
 
 func classifyPCTouchedPath(rel string, tm *pcTouchedModes) {
@@ -1104,8 +1071,6 @@ func classifyPCTouchedPath(rel string, tm *pcTouchedModes) {
 		tm.rr = true
 	case strings.HasPrefix(rel, "Douyin/hongguo"), rel == "Douyin/hongguo-session.json", rel == "Douyin/hongguo-device.json":
 		tm.hg = true
-	case strings.HasPrefix(rel, "Douyin/ximalaya"), rel == "Douyin/ximalaya-session.json":
-		tm.xm = true
 	case rel == "Douyin/huya-cookies.json", rel == "Douyin/douyu-cookies.json":
 		tm.live = true
 	case strings.HasPrefix(rel, "Douyin/tvbox/"):
@@ -1115,10 +1080,10 @@ func classifyPCTouchedPath(rel string, tm *pcTouchedModes) {
 	}
 }
 
-func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCompanionSettings, staleManaged []string, clearManagedTTS bool) (int, []string, bool, error) {
+func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCompanionSettings, staleManaged []string) (int, []string, error) {
 	profileDir := a.companionProfileDir()
 	if profileDir == "" {
-		return 0, nil, false, errors.New("找不到设置文件夹")
+		return 0, nil, errors.New("找不到设置文件夹")
 	}
 	valid := make([]companion.File, 0, len(files))
 	var touched pcTouchedModes
@@ -1133,8 +1098,8 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 			classifyPCTouchedPath(clean, &touched)
 		}
 	}
-	if len(valid) == 0 && len(staleManaged) == 0 && !ds.HasSettings && !clearManagedTTS {
-		return 0, nil, false, nil
+	if len(valid) == 0 && len(staleManaged) == 0 && !ds.HasSettings {
+		return 0, nil, nil
 	}
 
 	// Close affected initialized modes BEFORE mutating files on disk so their
@@ -1148,9 +1113,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 	}
 	if touched.hg && a.hg != nil {
 		a.hgClose()
-	}
-	if touched.xm && a.xm != nil {
-		a.xmClose()
 	}
 	if touched.live && a.ml != nil {
 		a.liveClose()
@@ -1166,8 +1128,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 			continue
 		}
 		switch clean {
-		case companionFanqieSessionPath:
-			a.clearPCFanqieSession()
 		case "Douyin/cookies.json":
 			_ = os.Remove(filepath.Join(profileDir, "cookies.json"))
 			if a.c != nil {
@@ -1184,7 +1144,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 	n := 0
 	var managed []string
 	sawSettings := false
-	setTTS := false
 
 	for _, f := range valid {
 		rel := f.Path
@@ -1192,45 +1151,23 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 		case "Douyin/settings.json":
 			parsed, err := parsePCRemoteSettings(f.Data)
 			if err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
-			st, err := a.applyPCRemoteSettings(parsed, clearManagedTTS)
+			err = a.applyPCRemoteSettings(parsed)
 			if err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
-			setTTS = st
 			sawSettings = true
 			n++
 		case "Douyin/live-follows.json":
 			if err := a.restoreLiveBackup(f.Data); err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
-			n++
-		case "Douyin/fanqie/fanqie-shelf.json":
-			if err := a.restoreFQBackup(f.Data, nil); err != nil {
-				return n, managed, setTTS, err
-			}
-			n++
-		case "Douyin/fanqie/fanqie-sources.json":
-			if err := a.restoreFQBackup(nil, f.Data); err != nil {
-				return n, managed, setTTS, err
-			}
-			n++
-		case "Douyin/ximalaya-subs.json":
-			if err := a.restoreXMBackup(f.Data); err != nil {
-				return n, managed, setTTS, err
-			}
-			n++
-		case companionFanqieSessionPath:
-			if err := a.importPCFanqieSession(f.Data); err != nil {
-				return n, managed, setTTS, err
-			}
-			managed = append(managed, rel)
 			n++
 		case "Douyin/cookies.json":
 			dest := filepath.Join(profileDir, "cookies.json")
 			if err := writeCompanionFileAtomic(dest, f.Data); err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
 			if a.c != nil {
 				if err := a.c.ReloadCookies(); err != nil {
@@ -1244,7 +1181,7 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 		case companionTVBoxStatePath:
 			dest := filepath.Join(profileDir, "tvbox", "tvbox-state.json")
 			if err := writePCSyncedTVBoxState(dest, f.Data); err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
 			managed = append(managed, rel)
 			n++
@@ -1252,7 +1189,7 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 			if rest, ok := strings.CutPrefix(rel, "Douyin/"); ok {
 				dest := filepath.Join(profileDir, filepath.FromSlash(rest))
 				if err := writeCompanionFileAtomic(dest, f.Data); err != nil {
-					return n, managed, setTTS, err
+					return n, managed, err
 				}
 				managed = append(managed, rel)
 				n++
@@ -1260,23 +1197,21 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 		}
 	}
 
-	if !sawSettings && (ds.HasSettings || clearManagedTTS) {
-		st, err := a.applyPCRemoteSettings(ds, clearManagedTTS)
+	if !sawSettings && ds.HasSettings {
+		err := a.applyPCRemoteSettings(ds)
 		if err != nil {
-			return n, managed, setTTS, err
+			return n, managed, err
 		}
-		setTTS = st
 	}
 
 	if touched.tv && (tvWasOpen || a.mode == modeTVBox) {
 		a.ensureTV()
 	}
 	a.tvSyncCompanionEngine()
-	return n, managed, setTTS, nil
+	return n, managed, nil
 }
 
-func (a *app) applyPCRemoteSettings(ds pcCompanionSettings, clearManagedTTS bool) (bool, error) {
-	setTTS := false
+func (a *app) applyPCRemoteSettings(ds pcCompanionSettings) error {
 
 	if ds.HasSettings {
 		if len(ds.DanmakuBlock) > 0 {
@@ -1284,138 +1219,13 @@ func (a *app) applyPCRemoteSettings(ds pcCompanionSettings, clearManagedTTS bool
 		}
 	}
 
-	hasRemoteTTS := ds.HasSettings && (ds.TTS != nil || ds.FQTTS != nil)
-	if hasRemoteTTS {
-		if ds.FQTTS != nil {
-			if p := strings.TrimSpace(ds.FQTTS.Provider); p != "" {
-				a.fqTTS.provider = tts.NormalizeProvider(p)
-			}
-			if ds.FQTTS.FanqieToneID > 0 {
-				a.fqTTS.fanqieToneID = ds.FQTTS.FanqieToneID
-			}
-			a.fqTTS.fanqieStreamTTS = ds.FQTTS.FanqieStreamTTS
-			if u := strings.TrimSpace(ds.FQTTS.OpenAIBaseURL); u != "" {
-				a.fqTTS.openAIBaseURL = u
-			}
-			if m := strings.TrimSpace(ds.FQTTS.OpenAIModel); m != "" {
-				a.fqTTS.openAIModel = m
-			}
-			if v := strings.TrimSpace(ds.FQTTS.OpenAIVoice); v != "" {
-				a.fqTTS.openAIVoice = v
-			}
-			if f := strings.TrimSpace(ds.FQTTS.OpenAIFormat); f != "" {
-				a.fqTTS.openAIFormat = tts.NormalizeFormat(f)
-			}
-			if ds.FQTTS.Speed > 0 {
-				a.fqTTS.speed = tts.ClampSpeed(ds.FQTTS.Speed)
-			}
-		}
-		if ds.TTS != nil {
-			if p := strings.TrimSpace(ds.TTS.Provider); p != "" {
-				a.fqTTS.provider = tts.NormalizeProvider(p)
-			}
-			if u := strings.TrimSpace(ds.TTS.APIURL); u != "" {
-				a.fqTTS.openAIBaseURL = u
-			}
-			if m := strings.TrimSpace(ds.TTS.Model); m != "" {
-				a.fqTTS.openAIModel = m
-			}
-			if v := strings.TrimSpace(ds.TTS.Voice); v != "" {
-				a.fqTTS.openAIVoice = v
-			}
-			if k := strings.TrimSpace(ds.TTS.APIKey); k != "" {
-				store := a.fqTTSSecretStore()
-				if err := store.Set(fqTTSOpenAIKeyName, k); err != nil {
-					log.Printf("companion-client: save tts api key: %v", err)
-				} else {
-					a.fqTTS.hasKey = true
-					a.fqTTS.keyValue = k
-					a.fqTTS.keyLoaded = true
-					a.fqTTS.keyErr = ""
-				}
-			}
-		}
-		a.fqTTSReconfigureIfReady()
-		setTTS = true
-	} else if clearManagedTTS {
-		a.fqTTS.provider = tts.ProviderSystem
-		a.fqTTS.fanqieToneID = fq.DefaultAudioToneID
-		a.fqTTS.fanqieStreamTTS = false
-		a.fqTTS.openAIBaseURL = ""
-		a.fqTTS.openAIModel = ""
-		a.fqTTS.openAIVoice = ""
-		store := a.fqTTSSecretStore()
-		_ = store.Delete(fqTTSOpenAIKeyName)
-		a.fqTTS.hasKey = false
-		a.fqTTS.keyValue = ""
-		a.fqTTS.keyLoaded = true
-		a.fqTTSReconfigureIfReady()
-	}
-
 	if a.settingsFile != "" {
 		a.saveSettings()
 		if err := a.flushSettings(); err != nil {
-			return setTTS, err
-		}
-	}
-	return setTTS, nil
-}
-
-func decodeCompanionFanqieSession(raw []byte) (string, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return "", errors.New("empty fanqie session")
-	}
-	// Primary format: FileSecretStore map[string]string{fq.AuthSecretKey: sessionJSON}.
-	var secretMap map[string]string
-	if err := json.Unmarshal(trimmed, &secretMap); err == nil {
-		if v := strings.TrimSpace(secretMap[fq.AuthSecretKey]); v != "" {
-			return v, nil
-		}
-	}
-	// Fallback: raw persistedSession JSON with a "cookies" object.
-	var plain struct {
-		Cookies map[string]string `json:"cookies"`
-	}
-	if err := json.Unmarshal(trimmed, &plain); err == nil && len(plain.Cookies) > 0 {
-		return string(trimmed), nil
-	}
-	return "", errors.New("无法解析番茄会话数据")
-}
-
-func (a *app) importPCFanqieSession(raw []byte) error {
-	sessionJSON, err := decodeCompanionFanqieSession(raw)
-	if err != nil {
-		return err
-	}
-	store := a.fqTTSSecretStore()
-	if err := store.Set(fq.AuthSecretKey, sessionJSON); err != nil {
-		return err
-	}
-	if a.fq != nil && a.fq.svc != nil {
-		var parsed struct {
-			Cookies map[string]string `json:"cookies"`
-		}
-		if json.Unmarshal([]byte(sessionJSON), &parsed) == nil && len(parsed.Cookies) > 0 {
-			if _, err := a.fq.svc.SetAuthCookies(parsed.Cookies); err == nil {
-				// Re-write the full sessionJSON so metadata like user_id/nickname stays intact.
-				_ = store.Set(fq.AuthSecretKey, sessionJSON)
-			}
+			return err
 		}
 	}
 	return nil
-}
-
-func (a *app) clearPCFanqieSession() {
-	store := a.fqTTSSecretStore()
-	_ = store.Delete(fq.AuthSecretKey)
-	if a.fq != nil && a.fq.svc != nil {
-		_ = a.fq.svc.ClearAuth()
-		a.fq.reloadLocal()
-		if a.hg != nil {
-			a.hg.trackRev++
-		}
-	}
 }
 
 // writePCSyncedTVBoxState writes a companion's TVBox state over dest, keeping

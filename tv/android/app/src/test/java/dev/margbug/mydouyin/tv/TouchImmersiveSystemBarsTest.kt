@@ -9,7 +9,6 @@ import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.LongPhase
 import dev.margbug.mydouyin.tv.remote.ModalKind
 import dev.margbug.mydouyin.tv.remote.OpenAction
-import dev.margbug.mydouyin.tv.remote.ReaderOverlay
 import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.remote.RemoteMachine
 import dev.margbug.mydouyin.tv.remote.RemoteState
@@ -52,9 +51,6 @@ class TouchImmersiveSystemBarsTest {
         add(RemoteState.ModePicker(RemoteState.BrowseRail))
         add(RemoteState.DetailSheet)
         add(RemoteState.CreatorSheet)
-        ReaderOverlay.entries.forEach { overlay ->
-            add(RemoteState.Reader(returnTo = RemoteState.BrowseContent, overlay = overlay))
-        }
         ModalKind.entries.forEach { kind ->
             add(RemoteState.Modal(kind, RemoteState.BrowseContent))
             add(RemoteState.Modal(kind, RemoteState.DetailSheet))

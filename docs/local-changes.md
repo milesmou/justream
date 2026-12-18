@@ -47,9 +47,13 @@ JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最�
 
 ### 内容模式和代理取舍
 
-JuStream 固定保留 8 个频道：红果、B 站、人人、MyTV/TVBox、抖音、番茄小说、聚合直播与喜马拉雅。桌面端、共享核心、伴侣服务与 Android TV 不再提供动态频道、站点插件市场、插件安装/卸载、远程插件图标、AI 找片或插件管理入口；旧配置与旧事件中的已下线频道只做最小解析，打开时拒绝并回退到首个可见频道。`internal/plugin/`、`internal/app/plugin_*.go`、`internal/core/mode_plugin.go`、`internal/core/plugin_market.go`、`internal/companiond/plugins.go`、`internal/tvbox/plugin_site.go` 以及 Android 的插件市场与 AI 搜索页面均已删除。通用 JS 运行时已随 `moejs`、`moego` 依赖一并移除，`go.mod`、`go.sum` 与 `NOTICE` 不再包含相关条目。
+2026-12-18 起，桌面、Android 手机、平板、TV 和伴侣服务移除番茄小说与喜马拉雅。旧书架、订阅和登录文件保留在原位置，不再参与同步。核对桌面频道菜单、聚合搜索、手机资料库、TV 频道选择器及伴侣账号列表，确认旧频道无法打开。
 
-Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/Panes.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
+桌面和伴侣服务通过 `internal/settingscompat` 过滤旧阅读器、朗读服务（含密钥）、章节服务、快捷键及频道偏好。读取旧设置、恢复备份或直接导出伴侣配置时即过滤，下次保存时从设置文件移除，保留无关扩展字段。WebDAV 忽略旧书架同步开关。Android 沿用原通知频道 ID，以保留“后台播放”的通知偏好。运行 `go test -short ./internal/app ./internal/core ./internal/companiond ./internal/settingscompat -run "TestRetiredSettings|TestClean"` 核对旧文件导出和备份恢复。
+
+JuStream 固定保留 6 个频道：红果、B 站、人人、MyTV/TVBox、抖音与聚合直播。桌面端、共享核心、伴侣服务与 Android TV 不再提供动态频道、站点插件市场、插件安装/卸载、远程插件图标、AI 找片或插件管理入口；旧配置与旧事件中的已下线频道只做最小解析，打开时拒绝并回退到首个可见频道。`internal/plugin/`、`internal/app/plugin_*.go`、`internal/core/mode_plugin.go`、`internal/core/plugin_market.go`、`internal/companiond/plugins.go`、`internal/tvbox/plugin_site.go` 以及 Android 的插件市场与 AI 搜索页面均已删除。通用 JS 运行时已随 `moejs`、`moego` 依赖一并移除，`go.mod`、`go.sum` 与 `NOTICE` 不再包含相关条目。
+
+Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 6 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/Panes.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
@@ -62,7 +66,7 @@ Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 8 个频道
 
 ### Windows 导航栏与频道切换
 
-左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。B 站侧栏的显隐、排序与恢复默认使用 `BiliDockOrder` / `HiddenBiliDock`，在 `internal/app/bili_ui.go` 核对「稍后再看」下方仍显示「下载」，点击可打开下载列表。抖音精选页签的显隐与恢复默认使用「精选分类管理」（`HiddenDouyinPickTabs`）；红果、抖音移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。首页、搜索页和播放页均不启用左缘频道浮窗。核对 `internal/app/mode.go` 和 `internal/app/ui.go`，鼠标停在左缘不会弹出跨频道菜单。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、TV、抖音、番茄、聚合直播、喜马拉雅（懂片帝作为 MyTV 内置站点，不再单独占频道）。
+左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。B 站侧栏的显隐、排序与恢复默认使用 `BiliDockOrder` / `HiddenBiliDock`，在 `internal/app/bili_ui.go` 核对「稍后再看」下方仍显示「下载」，点击可打开下载列表。抖音精选页签的显隐与恢复默认使用「精选分类管理」（`HiddenDouyinPickTabs`）；红果、抖音移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。首页、搜索页和播放页均不启用左缘频道浮窗。核对 `internal/app/mode.go` 和 `internal/app/ui.go`，鼠标停在左缘不会弹出跨频道菜单。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、TV、抖音、聚合直播（懂片帝作为 MyTV 内置站点，不再单独占频道）。
 
 主要文件有 `internal/app/ui.go`、`internal/app/mode.go`、`internal/app/dy_dock.go`、`internal/app/dock_back_to_top_test.go`、`internal/app/dock_away_test.go`、`internal/app/hub_ui.go`、`internal/app/hub_providers.go`、`internal/app/mode_test.go`。
 
@@ -134,9 +138,9 @@ MyTV 在 `internal/tvbox/merge.go` 将「第4季」与「第四季」归为同�
 
 TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go` 恢复旧版已初始化但订阅为空的 CineFlow 配置。原选中项失效时优先选回已有的 CineFlow，保留有效的自选源。旧版无法区分主动删除与配置丢失，升级时可能恢复一次。新版通过 `builtinRemoved` 记录主动删除。运行 `go test -short ./internal/core -run CineFlow` 核对。
 
-懂片帝已改为纯 Go 原生 MyTV 内置站点，由 `internal/dongpian` 提供签名、会话、首页、分类、搜索、详情、选集与线路解析，再通过 `internal/tvbox/builtin_site.go` 的 `BuiltinSiteBackend` 与 `builtin://dongpian` 协议注入所有 MyTV 订阅（含无订阅状态，兼容旧 `plugin://dongpian` 配置）。同时 MyTV 首次启动默认启用内置 `CineFlow 内置源`（桌面端 `Store.EnsureDefaultBuiltinSubscription`，TV 端 `Store.EnsureTVBuiltinSubscription`）。桌面端和 Android TV 共用 Go 层的线路选择、剧集网格与综艺归并逻辑；`internal/dongpian/lines.go` 按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。关闭「允许含水印广告的源」时隐藏水印线路，开启时水印线路按最低优先级排在普通线路之后。
+懂片帝已改为纯 Go 原生 MyTV 内置站点，由 `internal/dongpian` 提供签名、会话、首页、分类、搜索、详情、选集与线路解析，再通过 `internal/tvbox/builtin_site.go` 的 `BuiltinSiteBackend` 与 `builtin://dongpian` 协议注入所有 MyTV 订阅（含无订阅状态，兼容旧 `plugin://dongpian` 配置）。懂片帝 API 默认走普通直连传输；当系统 DNS 将该域名解析为 `198.18.0.0/15` 的 TUN fake-IP，或普通直连请求失败时，`internal/dongpian/direct.go` 通过 DoH 获取真实 IPv4 并绑定物理网卡直连重试，普通网络仍使用原有直连。同时 MyTV 首次启动默认启用内置 `CineFlow 内置源`（桌面端 `Store.EnsureDefaultBuiltinSubscription`，TV 端 `Store.EnsureTVBuiltinSubscription`）。片库没有已选站点或旧版只保存了自动选中的懂片帝时，优先打开订阅自身的首个可见站点（CineFlow 为非凡资源）；切换订阅会清除上一订阅的站点选择，懂片帝仍保留在站点列表与同片归并搜索中。桌面端和 Android TV 共用 Go 层的线路选择、剧集网格与综艺归并逻辑；`internal/dongpian/lines.go` 按来源 ID 识别并移除同地址别名，命中屏蔽名单时改选可用直连，缺少可用直连时返回错误。关闭「允许含水印广告的源」时隐藏水印线路，开启时水印线路按最低优先级排在普通线路之后。
 
-核对时运行 `go test -short ./internal/dongpian ./internal/tvbox ./internal/core ./internal/app -run 'TestDongpian|TestHMAC|TestCatalog|TestTVBoxBackend|TestJuStreamPolicy'`。`internal/dongpian/client_test.go` 核对签名、会话、目录、播放与 TVBox 桥接；`internal/tvbox/episode_grid_test.go`、`collection_test.go` 与 `internal/app/tv_*_test.go` 核对线路合并、选集与切换。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
+核对时运行 `go test -short ./internal/dongpian ./internal/tvbox ./internal/core ./internal/app -run 'TestDongpian|TestHMAC|TestCatalog|TestTVBoxBackend|TestJuStreamPolicy'`。`internal/dongpian/client_test.go` 核对签名、会话、目录、播放与 TVBox 桥接；`internal/dongpian/direct_test.go` 核对懂片帝直连兜底；`internal/tvbox/episode_grid_test.go`、`collection_test.go` 与 `internal/app/tv_*_test.go` 核对线路合并、选集与切换。重新打开剧集，确认关闭开关后菜单中没有「新浪资源」，开启后该源排在普通线路之后。
 
 主要文件有 `internal/dongpian/`、`internal/tvbox/builtin_site.go`、`internal/tvbox/merge.go`、`internal/tvbox/collection.go`、`internal/tvbox/episode_grid.go`、`internal/app/tv_player.go`、`internal/app/settings.go`、`internal/core/settings.go`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/core/Models.kt`、`tv/android/app/src/main/java/dev/margbug/mydouyin/tv/ui/Panes.kt`。
 
@@ -208,7 +212,7 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 在 `internal/core/mode_tvbox_select.go` 核对选站逻辑，用 `TestTVBoxAutoSite` 检查慢站取消、空站跳过、偏好保留和切订阅后的缓存隔离。真机核对默认站超时时两个页面可从同一备用站加载，片库站点选中状态与影片来源一致。
 
-Android TV 会清理旧伴侣同步遗留的本机回环家庭影视源 `http://127.0.0.1:5049/config.json`（兼容 `localhost` 与末尾斜杠），只按地址匹配，不删除同名但地址不同的自定义订阅。打开 MyTV 时由 `internal/tvbox/store.go` 的 `DropRetiredSubscriptions` 持久化清理旧 `tvbox-state.json`；伴侣同步导入时由 `internal/core/companion.go` 剔除该源。其余订阅、激活状态（被删源原本激活时回退到首个剩余源）、网盘库与 CineFlow 内置源保持不变，桌面端导出和备份不做此过滤。用 `go test -short ./internal/tvbox -run Retired` 和 `go test -short ./internal/core -run 'Retired|TVBox'` 核对，真机重启后确认列表中不再出现该源。
+桌面端与 Android TV 打开 MyTV 时会清理旧伴侣同步遗留的本机回环家庭影视源 `http://127.0.0.1:5049/config.json`（兼容 `localhost` 与末尾斜杠），只按地址匹配，不删除同名但地址不同的自定义订阅。由 `internal/tvbox/store.go` 的 `DropRetiredSubscriptions` 持久化清理旧 `tvbox-state.json`；伴侣同步导入时由 `internal/core/companion.go` 剔除该源。其余订阅、激活状态（被删源原本激活时回退到首个剩余源）、网盘库与 CineFlow 内置源保持不变，桌面端导出和备份不做此过滤。用 `go test -short ./internal/tvbox -run Retired` 和 `go test -short ./internal/core -run 'Retired|TVBox'` 核对，真机重启后确认列表中不再出现该源。
 
 ### 播放恢复与诊断
 
@@ -290,6 +294,7 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗下工具栏与订阅栏开关按钮重叠。
 - `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
 - `internal/app/companion_test.go` 的导出测试统一经 `useConfigHome(t)` 隔离 `HOME`、`AppData` 与 `XDG_CONFIG_HOME`；Windows 上只设 `HOME`/`XDG_CONFIG_HOME` 仍会读到真实的 `AppData` 配置，账号导出会误触发 WebView 读取。
+- `internal/core` 的 `Start` 在 Windows 上同时把 `APPDATA` 与 `LOCALAPPDATA` 指向传入的 `dataDir` 与 `cacheDir`，避免核心与配对端到端测试通过 `os.UserConfigDir` 写入真实用户配置；用 `TestStartRedirectsWindowsUserDirs` 核对。
 - `internal/app/bili_dock_test.go` 按本地短标签点击「显示 下载」；`internal/app/dy_pick_tabs_test.go` 在两次 `loadSettings` 后显式切到 `modeDouyin`，避免默认首个可见频道为红果导致精选分类断言失败；`internal/app/skip_live_test.go` 用 `clickScrolled` 点击「跳过广告带货开关」，适应新增精选分类管理后变长的抖音设置页。
 - `internal/core/mode_tvbox_local_test.go` 的配对电脑离线回退用例关闭 `enableTVBoxBuiltinDefaults`，避免本地默认 CineFlow 订阅掩盖无本机引擎场景。
 - `internal/media/wininet_windows_test.go` 用 `InternetQueryOptionA` 读取代理并验证清除进程覆盖后恢复系统值，适配 Windows 11 26H2 的 WinINet 行为；对应实现在 `internal/media/wininet_windows.go` 恢复系统代理选项。

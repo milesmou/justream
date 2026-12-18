@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"douyin/internal/fq"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	"douyin/internal/media"
@@ -314,88 +312,6 @@ type hgMergedFav struct {
 	shelfIndex  int
 	contentType int
 	inHG        bool
-	inFQ        bool
-}
-
-func (h *hongguoMode) hydrateFanqieVideoFavorites(ctx context.Context, fqSvc *fq.Service, favs []fq.CloudVideoFavorite) []fq.CloudVideoFavorite {
-	if len(favs) == 0 || fqSvc == nil || h.svc == nil {
-		return favs
-	}
-	var missing []string
-	for _, vf := range favs {
-		if vf.SeriesID != "" && (vf.Title == "" || vf.CoverURL == "" || vf.EpisodeCount == 0) {
-			missing = append(missing, vf.SeriesID)
-		}
-	}
-	if len(missing) == 0 {
-		return favs
-	}
-	const batchSize = 20
-	var patches []fq.CloudVideoFavorite
-	for i := 0; i < len(missing); i += batchSize {
-		end := min(i+batchSize, len(missing))
-		seriesList, err := h.svc.GetSeriesBatch(ctx, missing[i:end])
-		if err != nil {
-			continue
-		}
-		for _, s := range seriesList {
-			if s.ID == "" {
-				continue
-			}
-			patches = append(patches, fq.CloudVideoFavorite{
-				SeriesID:     s.ID,
-				Title:        s.Title,
-				CoverURL:     s.CoverURL,
-				Abstract:     s.Abstract,
-				EpisodeCount: s.EpisodeCount,
-				ContentType:  s.ContentType,
-			})
-		}
-	}
-	if len(patches) == 0 {
-		return favs
-	}
-	if fqSvc.HydrateVideoFavorites(patches) > 0 {
-		return fqSvc.ListVideoFavorites()
-	}
-	return favs
-}
-
-func (h *hongguoMode) fanqiePeer() *fanqieMode {
-	if a := h.e.loadedPeerMode(ModeFanqie); a != nil {
-		fm, _ := a.(*fanqieMode)
-		return fm
-	}
-	if h.e.profileDir == "" {
-		return nil
-	}
-	fqDir := filepath.Join(h.e.profileDir, "fanqie")
-	if !hgPathExists(filepath.Join(fqDir, "fanqie-shelf.json")) && !hgPathExists(filepath.Join(fqDir, "fanqie-session.json")) {
-		return nil
-	}
-	a, err := h.e.peerMode(ModeFanqie)
-	if err != nil {
-		return nil
-	}
-	fm, _ := a.(*fanqieMode)
-	return fm
-}
-
-func hgPathExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
-}
-
-func (h *hongguoMode) loadFanqieVideoFavorites(ctx context.Context) []fq.CloudVideoFavorite {
-	fm := h.fanqiePeer()
-	if fm == nil {
-		return nil
-	}
-	favs := fm.videoFavoritesForMerge(ctx)
-	if len(favs) == 0 {
-		return nil
-	}
-	return h.hydrateFanqieVideoFavorites(ctx, fm.svc, favs)
 }
 
 func (h *hongguoMode) track(ctx context.Context, filter url.Values) (FeedPage, error) {
@@ -425,7 +341,7 @@ func (h *hongguoMode) track(ctx context.Context, filter url.Values) (FeedPage, e
 	return out, hgError(err)
 }
 
-func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, sourceFilter string) ([]MediaCard, []FilterGroup, error) {
+func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, _ string) ([]MediaCard, []FilterGroup, error) {
 	local := h.hist.Favorites()
 	records := make(map[string]hgMergedFav, len(local))
 	for i, e := range local {
@@ -488,93 +404,22 @@ func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, sourceF
 		rec.entry = latest
 		records[latest.SeriesID] = rec
 	}
-	fqFavs := h.loadFanqieVideoFavorites(ctx)
-	if cloudErr != nil && len(local) == 0 && len(fqFavs) == 0 {
+	if cloudErr != nil && len(local) == 0 {
 		return nil, nil, cloudErr
-	}
-	for _, vf := range fqFavs {
-		if vf.SeriesID == "" {
-			continue
-		}
-		rec, exists := records[vf.SeriesID]
-		if !exists {
-			rec.shelfIndex = len(local)
-			rec.entry, _ = h.hist.Get(vf.SeriesID)
-		}
-		vfTime := vf.UpdatedAt
-		if vf.CollectedAt.After(vfTime) {
-			vfTime = vf.CollectedAt
-		}
-		if vfTime.After(rec.entry.UpdatedAt) {
-			rec.entry.UpdatedAt = vfTime
-		}
-		rec.entry = hgTrackMetadata(rec.entry, hg.Series{
-			ID:           vf.SeriesID,
-			Title:        firstNonEmptyString(vf.Title, "剧集 "+vf.SeriesID),
-			CoverURL:     vf.CoverURL,
-			EpisodeCount: vf.EpisodeCount,
-		})
-		rec.contentType = cmp.Or(rec.contentType, vf.ContentType)
-		rec.inFQ = true
-		records[vf.SeriesID] = rec
 	}
 
 	ordered := slices.Collect(maps.Values(records))
 	slices.SortFunc(ordered, func(a, b hgMergedFav) int {
-		if sourceFilter != "fanqie" && a.shelfIndex != b.shelfIndex {
+		if a.shelfIndex != b.shelfIndex {
 			return cmp.Compare(a.shelfIndex, b.shelfIndex)
 		}
 		return cmp.Or(b.entry.UpdatedAt.Compare(a.entry.UpdatedAt), strings.Compare(a.entry.SeriesID, b.entry.SeriesID))
 	})
-	hasFQ := slices.ContainsFunc(ordered, func(r hgMergedFav) bool { return r.inFQ })
-	if !hasFQ {
-		out := make([]MediaCard, 0, len(ordered))
-		for _, r := range ordered {
-			out = append(out, h.entryCard(r.entry))
-		}
-		return out, nil, nil
-	}
-
-	extraFilters := []FilterGroup{{
-		Key:   "source",
-		Label: "来源",
-		Options: []FilterOption{
-			{Value: "all", Label: "全部"},
-			{Value: "hongguo", Label: "红果"},
-			{Value: "fanqie", Label: "番茄"},
-		},
-	}}
 	out := make([]MediaCard, 0, len(ordered))
 	for _, r := range ordered {
-		switch sourceFilter {
-		case "hongguo":
-			if !r.inHG {
-				continue
-			}
-		case "fanqie":
-			if !r.inFQ {
-				continue
-			}
-		}
-		card := h.entryCard(r.entry)
-		if r.contentType > 0 {
-			card.Extra["contentType"] = r.contentType
-		}
-		switch {
-		case r.inHG && r.inFQ:
-			card.Badge = "两端"
-			card.Extra["favSource"] = "both"
-		case r.inFQ:
-			card.Badge = "番茄"
-			card.Extra["favSource"] = "fanqie"
-			card.Extra["fanqieOnly"] = true
-		default:
-			card.Badge = "红果"
-			card.Extra["favSource"] = "hongguo"
-		}
-		out = append(out, card)
+		out = append(out, h.entryCard(r.entry))
 	}
-	return out, extraFilters, nil
+	return out, nil, nil
 }
 
 func (h *hongguoMode) trackRecent(ctx context.Context, signedIn bool) ([]MediaCard, error) {
@@ -683,9 +528,6 @@ func (h *hongguoMode) SyncNow(ctx context.Context) error {
 		h.flushPendingUploads(ctx)
 		histErr = h.syncCloudHistory(ctx, true)
 		favErr = h.syncCloudFavorites(ctx)
-	}
-	if fm := h.fanqiePeer(); fm != nil && fm.Auth(ctx).SignedIn {
-		fm.syncCloudShelf(ctx, true)
 	}
 	if histErr != nil {
 		return hgError(histErr)

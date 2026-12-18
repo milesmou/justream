@@ -65,8 +65,6 @@ func (n *nowPlayingShown) hostOrDefault() nowPlayingHost {
 }
 
 // syncNowPlaying tells the system what mediaSession finds, if it changed.
-// view runs it each frame; what changes playback while no frame comes, as
-// Ximalaya in the tray, runs it too.
 func (a *app) syncNowPlaying() {
 	n := &a.nowPlaying
 	host := n.hostOrDefault()
@@ -166,24 +164,11 @@ func (a *app) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 }
 
 // mediaSession is the player the media keys go to, false while none is.
-// A video playing in the main pane comes first, then 番茄听书 read in
-// MyFanqie, then Ximalaya, which plays on from other modes, then a paused
-// video. 老板键 and 隐身 hide the app, from the system's controls too.
 func (a *app) mediaSession() (mediaSession, bool) {
 	if a.quitting || a.bossHidden || a.stealth.hidMain {
 		return mediaSession{}, false
 	}
-	video, ok := a.videoSession()
-	if ok && video.playing {
-		return video, true
-	}
-	if s, ok := a.fqTTSMediaSession(); ok {
-		return s, true
-	}
-	if s, ok := a.xmMediaSession(); ok {
-		return s, true
-	}
-	return video, ok
+	return a.videoSession()
 }
 
 // videoSession is the main pane's video player, false while it shows none.

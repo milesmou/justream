@@ -19,11 +19,10 @@ import (
 
 	"douyin/internal/companion"
 	"douyin/internal/davsync"
-	"douyin/internal/fq"
 	livepkg "douyin/internal/live"
 	"douyin/internal/netproxy"
+	"douyin/internal/settingscompat"
 	"douyin/internal/tvbox"
-	"douyin/internal/xm"
 )
 
 // A settings backup (#189) is settings.json in an envelope that says what it
@@ -33,10 +32,7 @@ const (
 	settingsBackupFormat  = "mydouyin-settings"
 	settingsBackupVersion = 1
 	webdavBackupName      = "mydouyin-settings.json"
-	webdavFQShelfName     = "mydouyin-fanqie-shelf.json"
-	webdavFQSourcesName   = "mydouyin-fanqie-sources.json"
 	webdavLiveFollowsName = "mydouyin-live-follows.json"
-	webdavXMSubsName      = "mydouyin-ximalaya-subs.json"
 	webdavTVBoxStateName  = "mydouyin-tvbox-state.json"
 	webdavProbeName       = "mydouyin-test.json" // 测试连接 puts it and takes it away
 	webdavTimeout         = 30 * time.Second
@@ -62,26 +58,9 @@ func (s *settings) keepLocal(from settings) {
 	s.Mode = from.Mode
 	s.HGSignerToken = from.HGSignerToken
 	s.HGSourceReader = from.HGSourceReader
-	s.FQSidecarURL = from.FQSidecarURL
-	s.FQSidecarAllowRemote = from.FQSidecarAllowRemote
-	s.FQSidecarChapterPath = from.FQSidecarChapterPath
 	s.DownloadDir = from.DownloadDir
 	s.Companion = from.Companion
 	s.CompanionMode = from.CompanionMode
-	var ttsCfg fqTTSSettingsJSON
-	if s.FQTTS != nil {
-		ttsCfg = *s.FQTTS
-	}
-	if from.FQTTS != nil {
-		ttsCfg.CacheDir = from.FQTTS.CacheDir
-	} else {
-		ttsCfg.CacheDir = ""
-	}
-	if ttsCfg == (fqTTSSettingsJSON{}) {
-		s.FQTTS = nil
-	} else {
-		s.FQTTS = &ttsCfg
-	}
 }
 
 // settingsBackupJSON is the settings as they are now, as a backup.
@@ -113,7 +92,8 @@ func parseSettingsBackup(b []byte) (backupFile, settings, error) {
 		return bk, settings{}, errors.New("备份来自更新版本的 JuStream，请先更新再恢复")
 	}
 	s := defaultSettings
-	if len(bk.Settings) == 0 || string(bk.Settings) == "null" || json.Unmarshal(bk.Settings, &s) != nil {
+	clean, err := settingscompat.Clean(bk.Settings)
+	if err != nil || json.Unmarshal(clean, &s) != nil {
 		return bk, settings{}, errors.New("备份里的设置读不出来，文件可能损坏了")
 	}
 	return bk, s, nil
@@ -150,10 +130,9 @@ type webdavConfig struct {
 	URL string `json:"url"` // the folder, as https://dav.jianguoyun.com/dav/MyDouyin/
 	// Dir is a folder under URL, as home or mydouyin/office, so each
 	// computer can keep its own backup (#292); "" backs up into URL itself.
-	Dir           string `json:"dir,omitempty"`
-	User          string `json:"user"`
-	Password      string `json:"password"`
-	SyncFanqieOff bool   `json:"syncFanqieOff,omitempty"` // default false: include MyFanqie shelf & sources siblings
+	Dir      string `json:"dir,omitempty"`
+	User     string `json:"user"`
+	Password string `json:"password"`
 	// Passphrase seals the logins into davsync.AccountsName (#779); ""
 	// keeps them off the server.
 	Passphrase string `json:"passphrase,omitempty"`
@@ -210,10 +189,7 @@ type davBackupBundle struct {
 	logins       []davsync.File // opened from davsync.AccountsName
 	loginsLocked bool           // the folder has sealed logins, and no passphrase was given
 	settings     []byte
-	fqShelf      []byte
-	fqSources    []byte
 	liveFollows  []byte
-	xmSubs       []byte
 	tvboxState   []byte
 }
 
@@ -230,23 +206,8 @@ func (d davClient) uploadBundle(ctx context.Context, bundle davBackupBundle) err
 	if err := dav.Put(ctx, dir.JoinPath(webdavBackupName), bundle.settings); err != nil {
 		return err
 	}
-	if len(bundle.fqShelf) > 0 {
-		if err := dav.Put(ctx, dir.JoinPath(webdavFQShelfName), bundle.fqShelf); err != nil {
-			return err
-		}
-	}
-	if len(bundle.fqSources) > 0 {
-		if err := dav.Put(ctx, dir.JoinPath(webdavFQSourcesName), bundle.fqSources); err != nil {
-			return err
-		}
-	}
 	if len(bundle.liveFollows) > 0 {
 		if err := dav.Put(ctx, dir.JoinPath(webdavLiveFollowsName), bundle.liveFollows); err != nil {
-			return err
-		}
-	}
-	if len(bundle.xmSubs) > 0 {
-		if err := dav.Put(ctx, dir.JoinPath(webdavXMSubsName), bundle.xmSubs); err != nil {
 			return err
 		}
 	}
@@ -266,7 +227,7 @@ func (d davClient) download(ctx context.Context) ([]byte, error) {
 	return bundle.settings, nil
 }
 
-func (d davClient) downloadBundle(ctx context.Context, includeFQ bool) (davBackupBundle, error) {
+func (d davClient) downloadBundle(ctx context.Context, includeExtras bool) (davBackupBundle, error) {
 	dav := d.dav()
 	dir, err := dav.Collection(ctx, false)
 	if err != nil {
@@ -280,27 +241,12 @@ func (d davClient) downloadBundle(ctx context.Context, includeFQ bool) (davBacku
 		return davBackupBundle{}, davsync.ErrNoBackup
 	}
 	bundle := davBackupBundle{settings: settingsData}
-	if includeFQ {
+	if includeExtras {
 		// Sibling files are optional: remote 404 is treated as absent for older backups.
-		if shelf, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavFQShelfName), fqMaxShelfFileBytes); err != nil {
-			return davBackupBundle{}, err
-		} else if exists {
-			bundle.fqShelf = shelf
-		}
-		if sources, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavFQSourcesName), fqMaxSourcesFileBytes); err != nil {
-			return davBackupBundle{}, err
-		} else if exists {
-			bundle.fqSources = sources
-		}
 		if follows, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavLiveFollowsName), liveMaxFollowsBytes); err != nil {
 			return davBackupBundle{}, err
 		} else if exists {
 			bundle.liveFollows = follows
-		}
-		if xmSubs, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavXMSubsName), xmMaxSubsBytes); err != nil {
-			return davBackupBundle{}, err
-		} else if exists {
-			bundle.xmSubs = xmSubs
 		}
 		if tvState, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavTVBoxStateName), tvboxMaxStateBytes); err != nil {
 			return davBackupBundle{}, err
@@ -314,8 +260,8 @@ func (d davClient) downloadBundle(ctx context.Context, includeFQ bool) (davBacku
 // downloadAll is 从云端恢复's download: the settings bundle, and the
 // logins pass opens. Either alone is a backup to restore, as the logins a
 // phone or TV uploaded (#779).
-func (d davClient) downloadAll(ctx context.Context, includeFQ bool, pass string) (davBackupBundle, error) {
-	bundle, err := d.downloadBundle(ctx, includeFQ)
+func (d davClient) downloadAll(ctx context.Context, includeExtras bool, pass string) (davBackupBundle, error) {
+	bundle, err := d.downloadBundle(ctx, includeExtras)
 	if err != nil && !errors.Is(err, davsync.ErrNoBackup) {
 		return davBackupBundle{}, err
 	}
@@ -340,101 +286,6 @@ func localFileExists(path string) bool {
 	}
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
-}
-
-// fqBackupPayloads exports optional MyFanqie shelf and custom sources JSON
-// without calling ensureFQ, so WebDAV sync never touches OS Keychain passively.
-func (a *app) fqBackupPayloads() (shelf, sources []byte, err error) {
-	dir := a.fqDir()
-	if a.fq != nil && a.fq.svc != nil {
-		hasShelf := len(a.fq.svc.ListShelf()) > 0 || len(a.fq.svc.ListRecent(1)) > 0 || len(a.fq.svc.ListBookmarks("", "")) > 0
-		if !hasShelf && dir != "" {
-			hasShelf = localFileExists(filepath.Join(dir, "fanqie-shelf.json"))
-		}
-		if hasShelf {
-			if shelf, err = a.fq.svc.ExportShelfJSON(); err != nil {
-				return nil, nil, err
-			}
-		}
-		hasSources := len(a.fq.svc.ListSources()) > 0
-		if !hasSources && dir != "" {
-			hasSources = localFileExists(filepath.Join(dir, "fanqie-sources.json"))
-		}
-		if hasSources {
-			if sources, err = a.fq.svc.ExportSourcesJSON(); err != nil {
-				return nil, nil, err
-			}
-		}
-		return shelf, sources, nil
-	}
-	if dir == "" {
-		return nil, nil, nil
-	}
-	if localFileExists(filepath.Join(dir, "fanqie-shelf.json")) {
-		st, err := fq.NewStore(dir, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		if shelf, err = st.ExportJSON(); err != nil {
-			return nil, nil, err
-		}
-	}
-	if localFileExists(filepath.Join(dir, "fanqie-sources.json")) {
-		ss, err := fq.NewSourceStore(dir)
-		if err != nil {
-			return nil, nil, err
-		}
-		if sources, err = ss.ExportJSON(); err != nil {
-			return nil, nil, err
-		}
-	}
-	return shelf, sources, nil
-}
-
-// restoreFQBackup merges optional MyFanqie shelf and custom source backups
-// without wiping existing local records or lazily initializing ensureFQ.
-func (a *app) restoreFQBackup(shelf, sources []byte) error {
-	if len(shelf) == 0 && len(sources) == 0 {
-		return nil
-	}
-	if a.fq != nil && a.fq.svc != nil {
-		var firstErr error
-		if len(shelf) > 0 {
-			if _, _, err := a.fq.svc.ImportShelfJSON(shelf); err != nil {
-				firstErr = err
-			}
-		}
-		if firstErr == nil && len(sources) > 0 {
-			if _, err := a.fq.svc.ImportSourcesJSON(sources); err != nil {
-				firstErr = err
-			}
-		}
-		a.fq.reloadLocal()
-		return firstErr
-	}
-	dir := a.fqDir()
-	if dir == "" {
-		return errors.New("找不到设置文件夹")
-	}
-	if len(shelf) > 0 {
-		st, err := fq.NewStore(dir, nil)
-		if err != nil {
-			return err
-		}
-		if _, _, err := st.ImportJSON(shelf); err != nil {
-			return err
-		}
-	}
-	if len(sources) > 0 {
-		ss, err := fq.NewSourceStore(dir)
-		if err != nil {
-			return err
-		}
-		if _, err := ss.ImportJSON(sources); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (a *app) liveBackupPayload() ([]byte, error) {
@@ -477,105 +328,6 @@ func (a *app) restoreLiveBackup(payload []byte) error {
 	}
 	_, err = st.ImportBackup(payload)
 	return err
-}
-
-func (a *app) xmSubsPath() string {
-	if dir := strings.TrimSpace(a.hgDir()); dir != "" {
-		return filepath.Join(dir, "ximalaya-subs.json")
-	}
-	return ""
-}
-
-func (a *app) xmSessionPath() string {
-	if dir := strings.TrimSpace(a.hgDir()); dir != "" {
-		return filepath.Join(dir, "ximalaya-session.json")
-	}
-	return ""
-}
-
-func (a *app) xmHistoryPath() string {
-	if dir := strings.TrimSpace(a.hgDir()); dir != "" {
-		return filepath.Join(dir, "ximalaya-history.json")
-	}
-	return ""
-}
-
-func (a *app) xmBackupPayload() ([]byte, error) {
-	path := a.xmSubsPath()
-	if path == "" || !localFileExists(path) {
-		return nil, nil
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var list []xm.Album
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, err
-	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	return json.MarshalIndent(list, "", "  ")
-}
-
-func (a *app) restoreXMBackup(payload []byte) error {
-	if len(payload) == 0 {
-		return nil
-	}
-	var incoming []xm.Album
-	if err := json.Unmarshal(payload, &incoming); err != nil {
-		return err
-	}
-	if a.xm != nil && a.xm.svc != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		for i := len(incoming) - 1; i >= 0; i-- {
-			al := incoming[i]
-			if strings.TrimSpace(al.ID) == "" {
-				continue
-			}
-			_ = a.xm.svc.SetSubscribed(ctx, al, true)
-		}
-		a.xm.subsLoaded = false
-		return nil
-	}
-	path := a.xmSubsPath()
-	if path == "" {
-		return errors.New("找不到设置文件夹")
-	}
-	var existing []xm.Album
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, &existing)
-	}
-	seen := make(map[string]int, len(existing)+len(incoming))
-	merged := make([]xm.Album, 0, len(existing)+len(incoming))
-	for _, al := range append(existing, incoming...) {
-		id := strings.TrimSpace(al.ID)
-		if id == "" {
-			continue
-		}
-		al.ID = id
-		al.CoverURL = xm.NormalizeImageURL(al.CoverURL)
-		if idx, ok := seen[id]; ok {
-			merged[idx] = xmMergeUIAlbum(merged[idx], al)
-			continue
-		}
-		seen[id] = len(merged)
-		merged = append(merged, al)
-	}
-	raw, err := json.MarshalIndent(merged, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }
 
 func (a *app) tvboxStateBackupPayload() ([]byte, error) {
@@ -754,29 +506,16 @@ func (a *app) webdavBackupBundle(now time.Time) (davBackupBundle, error) {
 		return davBackupBundle{}, err
 	}
 	bundle := davBackupBundle{settings: data}
-	if !a.backup.dav.SyncFanqieOff {
-		shelf, sources, err := a.fqBackupPayloads()
-		if err != nil {
-			return davBackupBundle{}, err
-		}
-		bundle.fqShelf = shelf
-		bundle.fqSources = sources
-		liveFollows, err := a.liveBackupPayload()
-		if err != nil {
-			return davBackupBundle{}, err
-		}
-		bundle.liveFollows = liveFollows
-		xmSubs, err := a.xmBackupPayload()
-		if err != nil {
-			return davBackupBundle{}, err
-		}
-		bundle.xmSubs = xmSubs
-		tvState, err := a.tvboxStateBackupPayload()
-		if err != nil {
-			return davBackupBundle{}, err
-		}
-		bundle.tvboxState = tvState
+	liveFollows, err := a.liveBackupPayload()
+	if err != nil {
+		return davBackupBundle{}, err
 	}
+	bundle.liveFollows = liveFollows
+	tvState, err := a.tvboxStateBackupPayload()
+	if err != nil {
+		return davBackupBundle{}, err
+	}
+	bundle.tvboxState = tvState
 	return bundle, nil
 }
 
@@ -792,13 +531,7 @@ func (a *app) restoreWebDAVBundle(bundle davBackupBundle) (backupFile, bool, err
 		}
 	}
 	if len(bundle.logins) > 0 {
-		if _, _, _, err := a.importPCCompanionFilesWithCleanup(bundle.logins, pcCompanionSettings{}, nil, false); err != nil {
-			return bk, false, err
-		}
-	}
-	hasFQ := len(bundle.fqShelf) > 0 || len(bundle.fqSources) > 0
-	if hasFQ {
-		if err := a.restoreFQBackup(bundle.fqShelf, bundle.fqSources); err != nil {
+		if _, _, err := a.importPCCompanionFilesWithCleanup(bundle.logins, pcCompanionSettings{}, nil); err != nil {
 			return bk, false, err
 		}
 	}
@@ -808,19 +541,13 @@ func (a *app) restoreWebDAVBundle(bundle davBackupBundle) (backupFile, bool, err
 			return bk, false, err
 		}
 	}
-	hasXM := len(bundle.xmSubs) > 0
-	if hasXM {
-		if err := a.restoreXMBackup(bundle.xmSubs); err != nil {
-			return bk, false, err
-		}
-	}
 	hasTVBox := len(bundle.tvboxState) > 0
 	if hasTVBox {
 		if err := a.restoreTVBoxStateBackup(bundle.tvboxState); err != nil {
 			return bk, false, err
 		}
 	}
-	return bk, hasFQ || hasLive || hasXM || hasTVBox, nil
+	return bk, hasLive || hasTVBox, nil
 }
 
 // backupState is the settings' 备份 page: the WebDAV fields being edited,
@@ -941,7 +668,6 @@ func (a *app) webdavUpload() {
 		a.backup.busy, a.toast = "", "上传失败："+err.Error()
 		return
 	}
-	hasFQ := len(bundle.fqShelf) > 0 || len(bundle.fqSources) > 0
 	pass := a.backup.dav.Passphrase
 	if pass != "" && len([]rune(pass)) < davsync.MinPassphrase {
 		a.backup.busy, a.toast = "", fmt.Sprintf("上传失败：账号口令至少 %d 个字符", davsync.MinPassphrase)
@@ -963,24 +689,19 @@ func (a *app) webdavUpload() {
 		case err != nil:
 			a.toast = "上传失败：" + err.Error()
 		case logins > 0:
-			a.toast = onOff(hasFQ, "已上传设置与番茄数据备份，登录账号已加密上传", "已上传设置备份，登录账号已加密上传")
+			a.toast = "已上传设置备份，登录账号已加密上传"
 		default:
-			a.toast = onOff(hasFQ, "已上传设置与番茄数据备份到 WebDAV", "已上传设置备份到 WebDAV")
+			a.toast = "已上传设置备份到 WebDAV"
 		}
 	})
 }
 
 func (a *app) webdavRestore() {
 	win := a.win
-	includeFQ := !a.backup.dav.SyncFanqieOff
 	pass := a.backup.dav.Passphrase
-	detail := onOff(includeFQ,
-		"登录信息、密钥和这台电脑专属的设置不会变；番茄书架与自定义书源会按合并方式恢复，不会清空本地记录。",
-		"登录信息、密钥和这台电脑专属的设置不会变。")
+	detail := "登录信息、密钥和这台电脑专属的设置不会变。"
 	if pass != "" {
-		detail = onOff(includeFQ,
-			"云端加密备份里的登录账号会按平台替换这里的，备份里没有的平台保持不变；密钥和这台电脑专属的设置不会变；番茄书架与自定义书源按合并方式恢复。",
-			"云端加密备份里的登录账号会按平台替换这里的，备份里没有的平台保持不变；密钥和这台电脑专属的设置不会变。")
+		detail = ("云端加密备份里的登录账号会按平台替换这里的，备份里没有的平台保持不变；密钥和这台电脑专属的设置不会变。")
 	}
 	go func() {
 		r, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -997,14 +718,14 @@ func (a *app) webdavRestore() {
 				return
 			}
 			a.webdavRun(func(ctx context.Context, d davClient) (davBackupBundle, error) {
-				return d.downloadAll(ctx, includeFQ, pass)
+				return d.downloadAll(ctx, true, pass)
 			}, func(b davBackupBundle, err error) {
 				var (
-					bk    backupFile
-					hasFQ bool
+					bk        backupFile
+					hasExtras bool
 				)
 				if err == nil {
-					bk, hasFQ, err = a.restoreWebDAVBundle(b)
+					bk, hasExtras, err = a.restoreWebDAVBundle(b)
 				}
 				if err != nil {
 					a.toast = "恢复失败：" + err.Error()
@@ -1017,8 +738,8 @@ func (a *app) webdavRestore() {
 					a.toast = "已从云端恢复设置和登录账号" + restoredNote(bk)
 				case b.loginsLocked:
 					a.toast = "已从云端恢复设置；云端还有加密的登录账号，填上账号口令再恢复一次即可"
-				case hasFQ:
-					a.toast = "已从云端恢复设置并合并番茄数据" + restoredNote(bk)
+				case hasExtras:
+					a.toast = "已从云端恢复设置与同步数据" + restoredNote(bk)
 				default:
 					a.toast = "已从云端恢复设置" + restoredNote(bk)
 				}
@@ -1072,11 +793,6 @@ func (a *app) backupInlineRows(c *ui.Context, row func(string, string, func()), 
 		})
 		row("账号口令", "填了才会把登录账号加密（AES-256-GCM）后一起上传和恢复，手机和电视填同一个口令就能互相恢复；只存在这台电脑上，不进备份，忘了就解不开", func() {
 			input("davPassphrase", &b.phraseBox, &b.dav.Passphrase, "留空不同步账号", "账号口令", true)
-		})
-		syncFQ := !b.dav.SyncFanqieOff
-		row("同步范围", "勾选后会附带同步 mydouyin-fanqie-shelf.json（合并恢复，不清空本地）与 mydouyin-fanqie-sources.json", func() {
-			ui.Checkbox(c.Key("davSyncFQ"), &syncFQ, tl("包含番茄小说书架与自定义书源"))
-			b.dav.SyncFanqieOff = !syncFQ
 		})
 		row("备份", strings.Join(append(segs, webdavBackupName), "/"), func() {
 			ui.Row(c).Gap(8).Children(func() {

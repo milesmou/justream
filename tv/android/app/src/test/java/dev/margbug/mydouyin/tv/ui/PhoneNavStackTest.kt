@@ -113,8 +113,6 @@ class PhoneNavStackTest {
         val routes = mapOf(
             MediaCard(Mode.BILI, "BV9", totalEpisodes = 12) to PhoneCardRoute.LONG_PLAYER,
             MediaCard(Mode.TVBOX, "v1") to PhoneCardRoute.LONG_PLAYER,
-            MediaCard(Mode.XIMALAYA, "album") to PhoneCardRoute.LONG_PLAYER,
-            MediaCard(Mode.FANQIE, "book") to PhoneCardRoute.READER,
             MediaCard(Mode.DOUYIN, "7001") to PhoneCardRoute.SHORT_FEED,
             MediaCard(Mode.HONGGUO, "drama") to PhoneCardRoute.SHORT_FEED,
             MediaCard(Mode.DOUYIN, "mix:1") to PhoneCardRoute.DETAIL,

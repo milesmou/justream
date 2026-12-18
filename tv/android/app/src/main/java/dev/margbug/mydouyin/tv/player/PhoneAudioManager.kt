@@ -29,7 +29,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the phone's audio lane plays: a Ximalaya album's episodes, or a short feed's videos as sound (听抖音). */
+/** What the phone's audio lane plays: an album's episodes, or a short feed's videos as sound (听抖音). */
 internal enum class AudioLaneKind { ALBUM, FEED }
 
 /** One thing the lane can play, with what the lock screen shows for it. */
@@ -58,7 +58,7 @@ internal data class AudioLaneHandBack(val queue: AudioLaneQueue, val positionMs:
 
 /**
  * The phone's audio lane (iOS `AudioPlaybackManager`): its own audio-only ExoPlayer next to the
- * video [PlaybackController], so a Ximalaya album left playing in the background, or a short feed
+ * video [PlaybackController], so an album left playing in the background, or a short feed
  * being listened to (听抖音 / 听音频), survives while videos play, tabs change and the screen locks.
  * It resolves every track through the core and closes its sessions itself, steps to the next track
  * at the end, holds audio focus, and publishes a [Player] for [AudioPlaybackService]'s MediaSession
@@ -421,7 +421,7 @@ internal fun AudioTrack.metadata(s: PlaySession): MediaMetadata = MediaMetadata.
     .apply { artworkUrl.takeIf { it.isNotBlank() }?.let { setArtworkUri(Uri.parse(it)) } }
     .build()
 
-/** Ximalaya album episodes as lane tracks, from the session that is playing one of them. */
+/** Album episodes as lane tracks, from the session that is playing one of them. */
 internal fun albumQueue(session: PlaySession, request: PlayRequest, origin: MediaCard?, artworkUrl: String): AudioLaneQueue {
     val album = session.title.ifBlank { origin?.title.orEmpty() }
     val artist = session.author.ifBlank { origin?.author.orEmpty() }

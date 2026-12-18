@@ -315,7 +315,6 @@ func newMyLiveTestEnv(t *testing.T) *myLiveTestEnv {
 		posted:         make(chan func(), 256),
 		volume:         1.0,
 		newBiliService: func(bili.Config) bili.Service { return &stubBiliService{} },
-		newFQService:   newOfflineFQService,
 		newLiveService: func(_ livehub.Config, _ *livehub.Hub) liveService {
 			return backend
 		},
@@ -399,7 +398,7 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 	}`
 	a := settingsApp(t, legacyJSON)
 	ordered := a.modes.ordered()
-	if want := []appMode{modeBili, modeDouyin, modeHongguo, modeRenren, modeTVBox, modeFanqie, modeLive, modeXimalaya}; !slices.Equal(ordered, want) {
+	if want := []appMode{modeBili, modeDouyin, modeHongguo, modeRenren, modeTVBox, modeLive}; !slices.Equal(ordered, want) {
 		t.Fatalf("legacy mode order = %v, want %v", ordered, want)
 	}
 	shown := a.modes.shown()
@@ -416,11 +415,11 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 	if modeLive.String() != "live" || modeTitle(modeLive) != "聚合直播" || modeLogo(modeLive) != liveLogo {
 		t.Fatalf("modeLive identity mismatch: str=%q title=%q", modeLive.String(), modeTitle(modeLive))
 	}
-	if !strings.HasSuffix(modeKeyName(modeLive), "6") {
-		t.Fatalf("modeKeyName(modeLive) = %q, want Cmd/Ctrl+6", modeKeyName(modeLive))
+	if !strings.HasSuffix(modeKeyName(modeLive), "5") {
+		t.Fatalf("modeKeyName(modeLive) = %q, want Cmd/Ctrl+5", modeKeyName(modeLive))
 	}
-	if what, ok := reservedKey(keyCombo{ui.Cmd, ui.Key6}); !ok || what != "窗口快捷键" {
-		t.Fatalf("Cmd+6 reserved = (%q, %v), want window shortcut", what, ok)
+	if what, ok := reservedKey(keyCombo{ui.Cmd, ui.Key5}); !ok || what != "窗口快捷键" {
+		t.Fatalf("Cmd+5 reserved = (%q, %v), want window shortcut", what, ok)
 	}
 	if paletteFor(true, modeLive).accent != liveAccent || paletteFor(false, modeLive).accent != liveAccent {
 		t.Fatal("paletteFor(modeLive) did not apply liveAccent")
@@ -430,10 +429,10 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 	if env.a.ml != nil {
 		t.Fatal("MyLive must stay lazily nil before entering modeLive")
 	}
-	env.tt.Key(ui.Cmd, ui.Key6)
+	env.tt.Key(ui.Cmd, ui.Key5)
 	env.settle()
 	if env.a.mode != modeLive || env.a.ml == nil || env.a.ml.hub == nil {
-		t.Fatalf("Cmd+6 did not switch to modeLive and initialize liveApp: mode=%v ml=%v", env.a.mode, env.a.ml)
+		t.Fatalf("Cmd+5 did not switch to modeLive and initialize liveApp: mode=%v ml=%v", env.a.mode, env.a.ml)
 	}
 }
 

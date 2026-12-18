@@ -15,18 +15,16 @@ import (
 type Mode string
 
 const (
-	ModeTVBox    Mode = "tvbox"
-	ModeBili     Mode = "bili"
-	ModeHongguo  Mode = "hongguo"
-	ModeRenren   Mode = "renren"
-	ModeDouyin   Mode = "douyin"
-	ModeLive     Mode = "live"
-	ModeFanqie   Mode = "fanqie"
-	ModeXimalaya Mode = "ximalaya"
+	ModeTVBox   Mode = "tvbox"
+	ModeBili    Mode = "bili"
+	ModeHongguo Mode = "hongguo"
+	ModeRenren  Mode = "renren"
+	ModeDouyin  Mode = "douyin"
+	ModeLive    Mode = "live"
 )
 
 // AllModes is the fixed set of built-in channels.
-var AllModes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeDouyin, ModeLive, ModeFanqie, ModeXimalaya}
+var AllModes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeDouyin, ModeLive}
 
 func parseModeIn(s string, list []Mode) (Mode, bool) {
 	for _, m := range list {

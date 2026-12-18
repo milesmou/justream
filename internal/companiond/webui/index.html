@@ -934,7 +934,7 @@ dialog[open] {
       <button type="button" data-tab="status" class="on">伴侣配对</button>
       <button type="button" data-tab="tvbox">片源与扩展</button>
       <button type="button" data-tab="accounts">平台账号</button>
-      <button type="button" data-tab="settings">网络与 TTS</button>
+      <button type="button" data-tab="settings">通用</button>
     </nav>
   </div>
 
@@ -1219,7 +1219,7 @@ dialog[open] {
       </div>
     </section>
 
-    <!-- Tab 4: 网络与 TTS -->
+    <!-- Tab 4: 通用 -->
     <section id="tab-settings" class="tab-panel">
       <form id="settingsForm">
         <div class="grid-2">
@@ -1237,41 +1237,11 @@ dialog[open] {
             <textarea id="setDanmakuBlock" placeholder="剧透&#10;打卡&#10;第一"></textarea>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">OpenAI 兼容语音合成 (TTS)</h2>
-                <p class="card-desc">用于番茄小说听书等云端自然语音朗读同步</p>
-              </div>
-              <span id="ttsKeyPill" class="pill">未设置密钥</span>
-            </div>
-
-            <label for="setTtsProvider">接口协议 (Provider)</label>
-            <select id="setTtsProvider">
-              <option value="openai">openai（OpenAI 兼容接口）</option>
-            </select>
-
-            <label for="setTtsApiUrl">API 基础地址 (apiUrl)</label>
-            <input id="setTtsApiUrl" type="text" class="mono" placeholder="https://api.openai.com/v1">
-
-            <label for="setTtsApiKey">API 密钥 (apiKey)</label>
-            <input id="setTtsApiKey" type="password" class="mono" autocomplete="new-password" placeholder="留空则保持现有密钥不变">
-            <div class="btn-row" id="ttsClearRow" hidden>
-              <button type="button" class="btn danger sm" id="btnClearTtsKey">清除已保存的 TTS 密钥</button>
-            </div>
-
-            <label for="setTtsModel">模型名称 (model)</label>
-            <input id="setTtsModel" type="text" class="mono" placeholder="tts-1 或 gpt-4o-mini-tts">
-
-            <label for="setTtsVoice">朗读音色 (voice)</label>
-            <input id="setTtsVoice" type="text" class="mono" placeholder="alloy / nova / shimmer">
-            <div class="alert tip">支持接入自建开源 OpenAI 兼容 TTS 服务（如 NAS / Docker 部署的 <code>edge-tts</code> OpenAI 代理、<code>kokoro-fastapi</code> 等）：将 API 基础地址填写为 <code>http://&lt;NAS-IP&gt;:&lt;端口&gt;/v1</code>，若本地服务未开启鉴权可将密钥留空或填任意占位值。</div>
-          </div>
         </div>
 
         <div class="card">
           <div class="btn-row" style="margin-top:0;justify-content:flex-end">
-            <button type="submit" class="btn" id="btnSaveSettings">保存网络与 TTS 设置</button>
+            <button type="submit" class="btn" id="btnSaveSettings">保存通用 设置</button>
           </div>
         </div>
       </form>
@@ -1408,7 +1378,6 @@ dialog[open] {
     qrPollSeq: 0,
     qrInFlight: false,
     cookiePlatform: '',
-    ttsKeySet: false,
     davPassSet: false,
     confirmAction: null
   };
@@ -2725,7 +2694,7 @@ dialog[open] {
     });
   });
 
-  // Tab 4: Network & TTS Settings
+  // Tab 4: General Settings
   function parseDanmakuBlock(text) {
     if (!text) return [];
     var seen = Object.create(null);
@@ -2747,18 +2716,6 @@ dialog[open] {
     var block = Array.isArray(data.danmakuBlock) ? data.danmakuBlock : [];
     $('setDanmakuBlock').value = block.join('\n');
 
-    var tts = data.tts || {};
-    $('setTtsProvider').value = tts.provider || 'openai';
-    $('setTtsApiUrl').value = tts.apiUrl || '';
-    $('setTtsApiKey').value = '';
-    $('setTtsModel').value = tts.model || '';
-    $('setTtsVoice').value = tts.voice || '';
-
-    state.ttsKeySet = Boolean(tts.apiKeySet);
-    $('ttsKeyPill').className = state.ttsKeySet ? 'pill ok' : 'pill';
-    $('ttsKeyPill').textContent = state.ttsKeySet ? '已保存密钥' : '未设置密钥';
-    $('setTtsApiKey').placeholder = state.ttsKeySet ? '已保存密钥（留空保持不变，输入新值则覆盖）' : '输入 OpenAI 兼容 API Key（可选）';
-    $('ttsClearRow').hidden = !state.ttsKeySet;
   }
 
   function loadSettings() {
@@ -2767,21 +2724,10 @@ dialog[open] {
     });
   }
 
-  function buildSettingsPayload(apiKeyOverride) {
-    var tts = {
-      provider: $('setTtsProvider').value || 'openai',
-      apiUrl: $('setTtsApiUrl').value.trim(),
-      model: $('setTtsModel').value.trim(),
-      voice: $('setTtsVoice').value.trim()
-    };
-    var keyVal = apiKeyOverride !== undefined ? apiKeyOverride : $('setTtsApiKey').value.trim();
-    if (keyVal !== '') {
-      tts.apiKey = keyVal;
-    }
+  function buildSettingsPayload() {
     return {
       serverName: $('setServerName').value.trim(),
       danmakuBlock: parseDanmakuBlock($('setDanmakuBlock').value),
-      tts: tts
     };
   }
 
@@ -2791,9 +2737,9 @@ dialog[open] {
     btn.disabled = true;
     var payload = buildSettingsPayload();
     api('PUT', '/admin/api/settings', payload).then(function(res) {
-      toast('网络与 TTS 设置已保存');
+      toast('通用 设置已保存');
       if (payload.serverName) setHeaderMeta(payload.serverName);
-      if (res && (res.tts || res.serverName !== undefined)) renderSettings(res);
+      if (res && (res.serverName !== undefined)) renderSettings(res);
       else loadSettings();
     }).catch(function(err) {
       toast(err.message || '保存设置失败', true);
@@ -2802,21 +2748,6 @@ dialog[open] {
     });
   });
 
-  $('btnClearTtsKey').addEventListener('click', function() {
-    var btn = $('btnClearTtsKey');
-    btn.disabled = true;
-    var payload = buildSettingsPayload('__clear__');
-    api('PUT', '/admin/api/settings', payload).then(function(res) {
-      $('setTtsApiKey').value = '';
-      toast('已清除保存的 TTS API 密钥');
-      if (res && (res.tts || res.serverName !== undefined)) renderSettings(res);
-      else loadSettings();
-    }).catch(function(err) {
-      toast(err.message || '清除密钥失败', true);
-    }).finally(function() {
-      btn.disabled = false;
-    });
-  });
 
   // Tab 4B: Local Backup Export/Import & WebDAV Cloud Sync
   function showBackupResult(msg, isErr) {
@@ -2912,7 +2843,7 @@ dialog[open] {
       }
       openConfirm(
         '导入还原备份',
-        '确定从「' + file.name + '」合并还原配置吗？书架、关注、订阅源与登录状态将按合并方式恢复，不会清空本地记录，也不会更改本机管理口令与端口。',
+        '确定从「' + file.name + '」合并还原配置吗？关注、订阅源与登录状态将按合并方式恢复，不会清空本地记录，也不会更改本机管理口令与端口。',
         '确认导入',
         function() {
           var btn = $('btnImportBackup');

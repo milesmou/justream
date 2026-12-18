@@ -57,8 +57,6 @@ class PhoneLibraryUiTest {
                     PhoneTestCore.json("""{"error":{"code":"need_login","message":"请先登录","action":"login"}}""", 401)
                 } else feed()
                 "/api/v1/modes/renren/feed" -> feed(MediaCard(Mode.RENREN, "rr1", "漫长的季节"))
-                "/api/v1/modes/fanqie/feed" -> feed(MediaCard(Mode.FANQIE, "fq1", "诡秘之主", author = "爱潜水的乌贼"))
-                "/api/v1/modes/ximalaya/feed" -> feed(MediaCard(Mode.XIMALAYA, "xm1", "三国演义评书", totalEpisodes = 120))
                 "/api/v1/downloads" -> PhoneTestCore.json(
                     CoreJson.encodeToString(
                         DownloadsResponse(
@@ -103,10 +101,10 @@ class PhoneLibraryUiTest {
     @Test
     fun librarySearchLoadsTheShelvesNotOpenedYet() {
         openLibrary()
-        compose.onNode(hasSetTextAction()).performTextInput("诡秘")
-        core.await { "/api/v1/modes/fanqie/feed" in core.paths() }
-        core.await { compose.onAllNodes(hasText("诡秘之主")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("诡秘之主").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("重生")
+        core.await { "/api/v1/modes/hongguo/feed" in core.paths() }
+        core.await { compose.onAllNodes(hasText("重生之我在红果追剧")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("重生之我在红果追剧").assertIsDisplayed()
     }
 
     @Test

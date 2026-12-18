@@ -126,7 +126,6 @@ internal fun PhoneShell(
 ) {
     val tokens = MyDouyinColors.current
     val immersive = vm.immersiveBrowseChrome && vm.page == Page.FEED
-    var audioMenuOpen by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -191,7 +190,6 @@ internal fun PhoneShell(
                 )
                 PhoneFloatingDock(
                     vm = vm,
-                    onAudioMenu = { audioMenuOpen = true },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -200,9 +198,6 @@ internal fun PhoneShell(
             }
         }
 
-        if (audioMenuOpen && vm.backgroundAudio.session != null) {
-            AudioMenuSheet(vm) { audioMenuOpen = false }
-        }
 
         vm.dm?.let { PhoneDmScreen(vm, it) }
     }
@@ -413,7 +408,6 @@ internal fun PhoneModePill(
 @Composable
 private fun PhoneFloatingDock(
     vm: AppViewModel,
-    onAudioMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = MyDouyinColors.current
@@ -421,7 +415,6 @@ private fun PhoneFloatingDock(
     val haptics = rememberPhoneHaptics()
     val dockShape = RoundedCornerShape(MyDouyinRadius.dock)
     val shadowTint = if (tokens.isDark) Color(0xA6000000) else tokens.cardShadow
-    val audioSession = vm.backgroundAudio.session
     val active = vm.activeShellTab()
 
     Box(
@@ -484,24 +477,6 @@ private fun PhoneFloatingDock(
                 }
             }
 
-            if (audioSession != null && vm.hasMinimizedAudio) {
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(26.dp)
-                        .background(tokens.hairlineStrong),
-                )
-                Spacer(Modifier.width(8.dp))
-                DockAudioControls(
-                    vm = vm,
-                    session = audioSession,
-                    onLongPress = {
-                        haptics.longPress()
-                        onAudioMenu()
-                    },
-                )
-            }
         }
     }
 }
@@ -551,135 +526,5 @@ private fun DockTabItem(
             color = contentColor,
             maxLines = 1,
         )
-    }
-}
-
-/** Samples the background audio position once a second while it plays, as a 0–1 fraction. */
-@Composable
-internal fun rememberAudioProgress(vm: AppViewModel, session: PlaySession): Float {
-    val audio = vm.backgroundAudio
-    val playing = audio.isPlaying
-    var progress by remember(session.sessionId) { mutableFloatStateOf(0.04f) }
-    LaunchedEffect(session.sessionId, playing) {
-        fun sample(): Float {
-            val dur = audio.durationMs()
-            val pos = audio.positionMs()
-            return if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0.04f, 1f) else 0.04f
-        }
-        progress = sample()
-        while (isActive && playing) {
-            delay(1_000)
-            progress = sample()
-        }
-    }
-    return progress
-}
-
-@Composable
-private fun DockAudioControls(
-    vm: AppViewModel,
-    session: PlaySession,
-    onLongPress: () -> Unit,
-) {
-    val tokens = MyDouyinColors.current
-    val audioAccent = modeAccentFor(Mode.XIMALAYA, null, tokens.isDark)
-    val playing = vm.backgroundAudio.isPlaying
-    val progress = rememberAudioProgress(vm, session)
-    val trackColor = if (tokens.isDark) Color(0x29FFFFFF) else Color(0x1A000000)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.padding(end = 2.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .semantics {
-                    contentDescription = "展开播放器：${session.title.ifBlank { "后台听书" }}，长按更多"
-                }
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = vm::reopenAudioPlayer,
-                    onLongClick = onLongPress,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 2.2.dp.toPx()
-                val inset = strokePx / 2f
-                val arcSize = Size(size.width - strokePx, size.height - strokePx)
-                val topLeft = Offset(inset, inset)
-                val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
-                drawArc(trackColor, -90f, 360f, false, topLeft, arcSize, style = stroke)
-                drawArc(audioAccent, -90f, 360f * progress, false, topLeft, arcSize, style = stroke)
-            }
-            MediaArtworkView(
-                url = sessionCover(vm, session),
-                seed = session.id,
-                title = session.title,
-                shape = CircleShape,
-                modifier = Modifier.size(32.dp),
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(audioAccent.copy(alpha = if (tokens.isDark) 0.22f else 0.14f))
-                .semantics { contentDescription = if (playing) "暂停播放" else "继续播放" }
-                .clickable(role = Role.Button) { vm.backgroundAudio.toggle() },
-            contentAlignment = Alignment.Center,
-        ) {
-            PhoneIcon(
-                icon = if (playing) PhoneIcons.Pause else PhoneIcons.Play,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = audioAccent,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun sessionCover(vm: AppViewModel, session: PlaySession): String =
-    LocalCoverUrl.current(MediaCard(source = session.source, id = session.id, title = session.title, cover = session.cover))
-        .ifBlank { vm.sessionCoverUrl(session) }
-
-/** Long-press menu of the background-audio orb or mini bar: open the player, play or pause, or stop. */
-@Composable
-internal fun AudioMenuSheet(vm: AppViewModel, onDismiss: () -> Unit) {
-    val tokens = MyDouyinColors.current
-    val audio = vm.backgroundAudio
-    val session = audio.session
-    PhoneBottomSheet(onDismiss = onDismiss) {
-        PhoneText(
-            text = session?.title?.ifBlank { null } ?: "后台听书",
-            style = PhoneTypography.sectionTitle.copy(fontSize = 16.sp),
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-        )
-        listOf(
-            Triple("打开播放器", PhoneIcons.Maximize) { vm.reopenAudioPlayer() },
-            Triple(if (audio.isPlaying) "暂停" else "播放", if (audio.isPlaying) PhoneIcons.Pause else PhoneIcons.Play) { audio.toggle() },
-            Triple("关闭音频", PhoneIcons.Close) { vm.stopBackgroundAudio() },
-        ).forEach { (label, icon, action) ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clickable(role = Role.Button) { dismiss(action) }
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                val tint = if (label == "关闭音频") tokens.danger else tokens.textPrimary
-                PhoneIcon(icon, null, Modifier.size(20.dp), tint = tint)
-                PhoneText(label, style = PhoneTypography.label.copy(fontSize = 15.sp), color = tint)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
     }
 }

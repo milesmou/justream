@@ -1969,9 +1969,11 @@ func TestTVSubDialogOverOnboarding(t *testing.T) {
 	}
 }
 
+// TestTVOneClickCineFlowSources: adding the built-in pack opens one of its
+// own sources, not the Dongpian site injected into every config.
 func TestTVOneClickCineFlowSources(t *testing.T) {
 	t.Parallel()
-	svc := newFakeTVService()
+	svc := &dongpianTVService{fakeTVService: newFakeTVService()}
 	a, tt, _ := newTVTestApp(t, svc)
 	a.switchMode(modeTVBox)
 	tt.Frame()
@@ -1983,12 +1985,26 @@ func TestTVOneClickCineFlowSources(t *testing.T) {
 		t.Fatalf("click builtin CineFlow button: %v", err)
 	}
 	waitTV(t, a, tt, "cineflow builtin loaded", func() bool {
-		return a.tv.loaded != nil && len(a.tv.sites()) == len(tvbox.BuiltinCineFlowSites()) && a.tv.homeLoaded
+		return a.tv.loaded != nil && len(a.tv.sites()) == len(tvbox.BuiltinCineFlowSites())+1 && a.tv.homeLoaded
 	})
 	st := tvbox.NewStore(a.tvDir()).LoadState()
 	if len(st.Subscriptions) != 1 || st.Subscriptions[0].URL != tvbox.BuiltinCineFlowURL || !a.tv.hasBuiltinCineFlow() {
 		t.Fatalf("builtin subscription = %+v", st.Subscriptions)
 	}
+	if got, want := a.tv.activeSiteKey, tvbox.BuiltinCineFlowSites()[0].Key; got != want {
+		t.Fatalf("default CineFlow site = %q, want %q", got, want)
+	}
+}
+
+// dongpianTVService injects BuiltinDongpianSite as the real client does.
+type dongpianTVService struct{ *fakeTVService }
+
+func (s *dongpianTVService) LoadConfig(ctx context.Context, subURL, depot string) (*tvbox.LoadedConfig, error) {
+	cfg, err := s.fakeTVService.LoadConfig(ctx, subURL, depot)
+	if err == nil {
+		tvbox.EnsureBuiltinDongpianSite(cfg)
+	}
+	return cfg, err
 }
 
 // tvFrames runs n frames, applying what background work posted.

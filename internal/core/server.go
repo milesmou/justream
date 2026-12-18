@@ -90,11 +90,6 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/tvbox/sources/{id}/activate", c.tvActivate)
 	mode("GET /api/v1/tvbox/disk/list", c.tvDiskList)
 	mode("GET /api/v1/tvbox/live/groups", c.tvLiveGroups)
-	mode("GET /api/v1/fanqie/chapter", c.fqChapter)
-	mode("POST /api/v1/fanqie/progress", c.fqProgress)
-	mode("GET /api/v1/fanqie/audio/tones", c.fqAudioTones)
-	mode("GET /api/v1/fanqie/audio/play", c.fqAudioPlay)
-	mode("POST /api/v1/fanqie/audio/stream", c.fqAudioStream)
 	mode("DELETE /api/v1/hongguo/reservations", c.hgDeleteReservation)
 	mode("POST /api/v1/hongguo/sync", c.hgSync)
 	mode("GET /api/v1/douyin/dms", c.dyDMInbox)
@@ -837,9 +832,8 @@ func (c *Core) mergedHistory(ctx context.Context) []hub.Item {
 	server, _ := hub.RecentAll(ctx, ps)
 	items := c.hidden.filter(c.env.hub.Visible(hub.Merge(c.env.hub.Recent(0), server)))
 	return slices.DeleteFunc(items, func(it hub.Item) bool {
-		m, ok := parseModeIn(string(it.Source), all)
-		// The desktop's custom book sources (src:<source>:<book>) have no TV reader.
-		return !ok || m == ModeFanqie && strings.HasPrefix(it.ID, "src:")
+		_, ok := parseModeIn(string(it.Source), all)
+		return !ok
 	})
 }
 
@@ -871,16 +865,6 @@ func (c *Core) itemCard(it hub.Item) MediaCard {
 	switch m {
 	case ModeHongguo:
 		card.CoverFormat, card.Aspect = "heic", Aspect3x4
-	case ModeFanqie:
-		card.Aspect = Aspect3x4
-		if it.Episode > 0 {
-			card.Subtitle = "读到第 " + strconv.Itoa(it.Episode) + " 章"
-		}
-	case ModeXimalaya:
-		card.Aspect = Aspect3x4
-		if it.Episode > 0 {
-			card.Subtitle = "听到第 " + strconv.Itoa(it.Episode) + " 集"
-		}
 	}
 	if !it.WatchedAt.IsZero() {
 		at := it.WatchedAt.UTC()

@@ -77,7 +77,6 @@ import kotlinx.coroutines.launch
 internal enum class PhoneLibraryTab(val label: String) {
     HISTORY("继续观看"),
     COLLECTIONS("收藏追剧"),
-    BOOKSHELF("书架订阅"),
     SOURCES("影视源"),
     DOWNLOADS("离线下载"),
 }
@@ -91,12 +90,6 @@ internal enum class LibraryShelfGroup(val shelves: List<LibraryShelfSpec>) {
             LibraryShelfSpec(Mode.HONGGUO, "track", "红果 · 我的追剧", PhoneCardStyle.DRAMA_POSTER),
             LibraryShelfSpec(Mode.BILI, "mine", "B 站 · 我的收藏", PhoneCardStyle.LANDSCAPE),
             LibraryShelfSpec(Mode.RENREN, "mine", "人人视频 · 追剧", PhoneCardStyle.DRAMA_POSTER),
-        ),
-    ),
-    BOOKSHELF(
-        listOf(
-            LibraryShelfSpec(Mode.FANQIE, "shelf", "番茄小说 · 云书架", PhoneCardStyle.BOOK_ROW),
-            LibraryShelfSpec(Mode.XIMALAYA, "mine", "喜马拉雅 · 订阅", PhoneCardStyle.AUDIO_ROW),
         ),
     ),
 }
@@ -152,7 +145,7 @@ private class LibraryShelves(private val vm: AppViewModel, private val scope: Co
 }
 
 private fun LibraryShelfGroup.forTab(tab: PhoneLibraryTab): Boolean =
-    (this == LibraryShelfGroup.COLLECTIONS && tab == PhoneLibraryTab.COLLECTIONS) || (this == LibraryShelfGroup.BOOKSHELF && tab == PhoneLibraryTab.BOOKSHELF)
+    (this == LibraryShelfGroup.COLLECTIONS && tab == PhoneLibraryTab.COLLECTIONS)
 
 private fun MediaCard.matches(q: String) =
     title.contains(q, ignoreCase = true) || subtitle.contains(q, ignoreCase = true) || author.contains(q, ignoreCase = true)
@@ -175,7 +168,6 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
     fun refresh(tab: PhoneLibraryTab) = when (tab) {
         PhoneLibraryTab.HISTORY -> vm.refreshHistory()
         PhoneLibraryTab.COLLECTIONS -> shelves.load(LibraryShelfGroup.COLLECTIONS)
-        PhoneLibraryTab.BOOKSHELF -> shelves.load(LibraryShelfGroup.BOOKSHELF)
         PhoneLibraryTab.SOURCES -> vm.refreshSources()
         PhoneLibraryTab.DOWNLOADS -> vm.downloads.refresh()
     }
@@ -211,7 +203,6 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
             trimmed.isNotEmpty() -> shelves.loading.values.any { it }
             selectedTab == PhoneLibraryTab.HISTORY -> vm.history is Load.Loading
             selectedTab == PhoneLibraryTab.COLLECTIONS -> shelves.loading[LibraryShelfGroup.COLLECTIONS] == true
-            selectedTab == PhoneLibraryTab.BOOKSHELF -> shelves.loading[LibraryShelfGroup.BOOKSHELF] == true
             selectedTab == PhoneLibraryTab.SOURCES -> vm.sources is Load.Loading
             else -> vm.downloads.loading
         }
@@ -314,11 +305,7 @@ private fun LazyListScope.libraryShelfItems(
             }
         }
         !any && showEmpty -> item(key = "shelf-empty:${group.name}") {
-            if (group == LibraryShelfGroup.COLLECTIONS) {
                 LibraryEmpty("暂无收藏追剧", "在红果、B 站、人人视频里追剧或收藏后，会集中显示在这里")
-            } else {
-                LibraryEmpty("书架与订阅为空", "在番茄小说加入书架、在喜马拉雅订阅节目后，会显示在这里")
-            }
         }
     }
 }
@@ -381,7 +368,7 @@ private fun LibrarySearchResults(
         }
         if (history.isEmpty() && downloads.isEmpty() && !shelfHits && !loading) {
             item(key = "q-empty") {
-                LibraryEmpty("片库里没有「$query」", "搜的是继续观看、收藏追剧、书架订阅和离线下载；想找新内容请用「搜索」页")
+                LibraryEmpty("片库里没有「$query」", "搜的是继续观看、收藏追剧和离线下载；想找新内容请用「搜索」页")
             }
         }
     }
@@ -414,8 +401,6 @@ private fun LibraryHistoryRow(
     val progressLabel = buildString {
         if (card.progressSec > 0) {
             val verb = when (card.source) {
-                Mode.XIMALAYA -> "听到"
-                Mode.FANQIE -> "读到"
                 else -> "看到"
             }
             append("$verb ${formatTime(card.progressSec.toLong())}")

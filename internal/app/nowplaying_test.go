@@ -7,9 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/bili"
 	"douyin/internal/hg"
 )
 
@@ -175,71 +173,5 @@ func TestNowPlayingHongguoEpisodes(t *testing.T) {
 	host.press(t, mygo.MediaNext, 0) // no episode after the last
 	if hp.epIdx != 1 {
 		t.Fatalf("next at the last episode moved to %d", hp.epIdx)
-	}
-}
-
-// A Bili live room takes the media keys from Ximalaya playing on beside it,
-// gives them back once paused, and leaving it gives them to nobody: one
-// command handler throughout, none once nothing shows.
-func TestNowPlayingBiliLiveHandsOffWithXimalaya(t *testing.T) {
-	a, tt, svc, tracker := newXMTestApp(t, nil)
-	host := newFakeNowPlaying()
-	a.nowPlaying.host = host
-
-	a.switchMode(modeXimalaya)
-	waitXM(t, a, tt, "recommend feed", func() bool { return a.xm != nil && a.xm.feedLoaded })
-	a.xmOpenAlbum(svc.albums["1001"])
-	waitXM(t, a, tt, "album detail & tracks", func() bool {
-		top := a.xm.top()
-		return top != nil && top.detail != nil && top.detail.detailLoaded && top.detail.tracksLoaded
-	})
-	a.xmPlayFromDetail(a.xm.top().detail, 199, 0)
-	waitXM(t, a, tt, "track 90200 playing", func() bool {
-		return a.xm.player.audio != nil && !a.xm.player.loading && a.xm.player.track.ID == "90200"
-	})
-	if info := host.last(t); info.Title != "第200集 宇宙闪烁" || !hasCommands(info.Commands, mygo.MediaStop|mygo.MediaSeek) {
-		t.Fatalf("Ximalaya shown %+v", info)
-	}
-	clears := host.clears // the feed the test app opened on went as Ximalaya came
-
-	a.switchMode(modeBili)
-	if !a.xmActivelyPlaying() || host.last(t).Title != "第200集 宇宙闪烁" {
-		t.Fatalf("browsing Bili: xm playing=%v shown=%+v", a.xmActivelyPlaying(), host.last(t))
-	}
-	vp, err := ui.NewVideoPlayer(still{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.bili.stack = []*biliPage{{kind: biliPageLive}}
-	a.bili.live = &biliLivePlayer{room: bili.LiveRoom{Title: "深夜电台", UName: "主播小王"}, pl: players{vp: vp}}
-	a.syncNowPlaying()
-	info := host.last(t)
-	if info.Title != "深夜电台" || info.Artist != "主播小王" || info.Duration != 0 || info.State != mygo.PlaybackPlaying {
-		t.Fatalf("live room shown %+v", info)
-	}
-	if info.Commands&(mygo.MediaSeek|mygo.MediaNext|mygo.MediaPrevious|mygo.MediaStop) != 0 {
-		t.Fatalf("live room commands = %b", info.Commands)
-	}
-
-	host.press(t, mygo.MediaPause, 0)
-	if !a.bili.live.paused {
-		t.Fatal("pause key did not pause the live room")
-	}
-	if host.last(t).Title != "第200集 宇宙闪烁" {
-		t.Fatalf("paused room kept the keys from Ximalaya: %+v", host.last(t))
-	}
-
-	host.press(t, mygo.MediaStop, 0)
-	if a.xm.player.active || tracker.last().Playing() {
-		t.Fatal("stop key did not stop Ximalaya")
-	}
-	if info := host.last(t); info.Title != "深夜电台" || info.State != mygo.PlaybackPaused {
-		t.Fatalf("after Ximalaya stopped: %+v", info)
-	}
-
-	a.bili.stack, a.bili.live = nil, nil
-	tt.Frame()
-	if host.clears != clears+1 || len(host.handlers) != 0 { // handing over never cleared in between
-		t.Fatalf("leaving the room: clears=%d (from %d) handlers=%d", host.clears, clears, len(host.handlers))
 	}
 }

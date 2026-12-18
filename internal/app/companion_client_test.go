@@ -12,8 +12,7 @@ import (
 	"time"
 
 	"douyin/internal/companion"
-	"douyin/internal/fq"
-	"douyin/internal/fq/tts"
+
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
 	"douyin/internal/tvbox"
@@ -64,9 +63,7 @@ func newCompanionClientTestApp(t *testing.T, settingsJSON string) (*app, string)
 	t.Cleanup(func() {
 		a.stopCompanion()
 		a.tvClose()
-		a.fqClose()
 		a.liveClose()
-		a.xmClose()
 		a.biliClose()
 		a.rrClose()
 		a.hgClose()
@@ -136,12 +133,6 @@ func TestCompanionRoleModeBackwardCompatAndSwitching(t *testing.T) {
 }
 
 func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
-	// Prepare encoded Fanqie session payload (matching desktop & companiond export).
-	wantFQSession := `{"cookies":{"sessionid":"nas_fq_sess","uid_tt":"9001"},"user_id":"9001","nickname":"NAS番茄"}`
-	encodedFQSession, err := fq.EncodeFileSecret(fq.AuthSecretKey, wantFQSession)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// Companion Server A (e.g., NAS headless companion with full bundle + history).
 	hubA, err := hub.OpenLog(filepath.Join(t.TempDir(), "hub-a.json"))
@@ -177,16 +168,12 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 					}`),
 				},
 				{Path: "Douyin/cookies.json", Data: []byte(`[{"name":"sessionid","value":"dy_nas_sess","domain":".douyin.com","path":"/"}]`)},
-				{Path: "Douyin/fanqie/fanqie-session.json", Data: encodedFQSession},
 				{Path: "Douyin/bilibili-session.json", Data: []byte(`{"SESSDATA":"bili-nas-a"}`)},
 				{Path: "Douyin/renren-session.json", Data: []byte(`{"token":"rr-nas-a"}`)},
 				{Path: "Douyin/hongguo-session.json", Data: []byte(`{"token":"hg-nas-a"}`)},
-				{Path: "Douyin/ximalaya-session.json", Data: []byte(`{"cookie":"xm-nas-a"}`)},
 				{Path: "Douyin/dongpian-session.json", Data: []byte(`{"cookie":"dp_nas_sess"}`)},
 				{Path: "Douyin/tvbox/tvbox-state.json", Data: []byte(`{"activeSubId":"sub-nas-a","subscriptions":[{"id":"sub-nas-a","name":"NAS影视源","url":"https://nas-a.example/sub.json"}],"companionDir":"/nas/linux-engine"}`)},
 				{Path: "Douyin/live-follows.json", Data: []byte(`{"channels":[{"platform":"huya","roomId":"200","url":"https://www.huya.com/200","name":"NAS主播"}]}`)},
-				{Path: "Douyin/fanqie/fanqie-shelf.json", Data: []byte(`{"version":1,"items":[{"book_id":"8001","source_id":"fanqie","title":"NAS书架书","in_shelf":true}]}`)},
-				{Path: "Douyin/ximalaya-subs.json", Data: []byte(`[{"id":"xm-nas-1","title":"NAS喜马专辑"}]`)},
 			}}, nil
 		},
 	})
@@ -228,16 +215,6 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if _, _, err := localFollows.Add(livepkg.Channel{Platform: livepkg.PlatformHuya, RoomID: "100", URL: "https://www.huya.com/100", Name: "PC本地主播"}); err != nil {
 		t.Fatal(err)
 	}
-	localShelf, err := fq.NewStore(a.fqDir(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := localShelf.AddToShelf(fq.ShelfItem{BookID: "1001", Title: "PC本地书"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeCompanionFileAtomic(filepath.Join(profileDir, "ximalaya-subs.json"), []byte(`[{"id":"xm-local-1","title":"PC本地喜马"}]`)); err != nil {
-		t.Fatal(err)
-	}
 	localTVStore := tvbox.NewStore(a.tvDir())
 	if _, err := localTVStore.SetCompanionConfig("/pc/local-engine", "/pc/local-java", ""); err != nil {
 		t.Fatal(err)
@@ -261,7 +238,7 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pair NAS-A: %v", err)
 	}
-	if resA.Files < 10 || resA.History < 2 {
+	if resA.Files != 8 || resA.History < 2 {
 		t.Fatalf("unexpected sync result from NAS-A: %+v", resA)
 	}
 
@@ -279,24 +256,10 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 		cur.CompanionMode != companionModeClient || cur.Companion || cur.KeyBindings["speedUp"] != "Shift+Period" {
 		t.Fatalf("PC-local settings clobbered: %+v", cur)
 	}
-	if cur.FQTTS == nil || cur.FQTTS.CacheDir != "/pc/tts-cache" {
-		t.Fatalf("PC-local fqTTS.cacheDir clobbered: %+v", cur.FQTTS)
-	}
 
 	// Verify shared settings (danmakuBlock, TTS + API key) landed accurately.
 	if !slices.Equal(cur.DanmakuBlock, []string{"剧透", "广告"}) {
 		t.Fatalf("shared settings not synced: block=%v", cur.DanmakuBlock)
-	}
-	if a.fqTTS.provider != tts.ProviderOpenAI || a.fqTTS.openAIBaseURL != "https://tts.nas.local/v1" || a.fqTTS.openAIModel != "tts-1" || a.fqTTS.openAIVoice != "nova" {
-		t.Fatalf("TTS settings not synced: %+v", a.fqTTS)
-	}
-	if gotKey, err := a.fqTTSSecretStore().Get(fqTTSOpenAIKeyName); err != nil || gotKey != "sk-nas-tts-key" {
-		t.Fatalf("TTS API key in secret store = %q, %v; want sk-nas-tts-key", gotKey, err)
-	}
-
-	// Verify Fanqie session in secret store.
-	if gotFQ, err := a.fqTTSSecretStore().Get(fq.AuthSecretKey); err != nil || gotFQ != wantFQSession {
-		t.Fatalf("Fanqie secret store = %q, %v; want %q", gotFQ, err, wantFQSession)
 	}
 
 	// Verify platform sessions, including native Dongpian, written under profileDir.
@@ -305,7 +268,6 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 		"bilibili-session.json": "bili-nas-a",
 		"renren-session.json":   "rr-nas-a",
 		"hongguo-session.json":  "hg-nas-a",
-		"ximalaya-session.json": "xm-nas-a",
 		"dongpian-session.json": "dp_nas_sess",
 	} {
 		got, err := os.ReadFile(filepath.Join(profileDir, filepath.FromSlash(rel)))
@@ -331,20 +293,6 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(profileDir, "live-follows.json")); err != nil ||
 		!strings.Contains(string(raw), "PC本地主播") || !strings.Contains(string(raw), "NAS主播") {
 		t.Fatalf("live-follows not merged additively: %s, %v", raw, err)
-	}
-	mergedShelf, err := fq.NewStore(a.fqDir(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := mergedShelf.GetShelfItem("", "1001"); !ok {
-		t.Fatal("local Fanqie shelf book 1001 lost during sync")
-	}
-	if _, ok := mergedShelf.GetShelfItem("", "8001"); !ok {
-		t.Fatal("remote Fanqie shelf book 8001 missing after sync")
-	}
-	if raw, err := os.ReadFile(filepath.Join(profileDir, "ximalaya-subs.json")); err != nil ||
-		!strings.Contains(string(raw), "xm-local-1") || !strings.Contains(string(raw), "xm-nas-1") {
-		t.Fatalf("ximalaya-subs not merged additively: %s, %v", raw, err)
 	}
 
 	// Verify bidirectional watch history sync.
@@ -372,9 +320,6 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(profileDir, "bilibili-session.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale bilibili-session.json not cleaned when switching to Desk-B: %v", err)
 	}
-	if _, err := a.fqTTSSecretStore().Get(fq.AuthSecretKey); !errors.Is(err, fq.ErrSecretNotFound) {
-		t.Fatalf("stale Fanqie session not cleared when switching to Desk-B: err=%v", err)
-	}
 	if a.tv == nil || a.tv.state.ActiveSubID != "sub-desk-b" {
 		t.Fatalf("TVBox did not switch to Desk-B: %+v", a.tv)
 	}
@@ -388,14 +333,11 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if !actA.AppliedSnapshot || actA.LastSyncAt.IsZero() {
 		t.Fatalf("expected offline snapshot applied: %+v", actA)
 	}
-	if !slices.Equal(a.current().DanmakuBlock, []string{"剧透", "广告"}) || a.fqTTS.openAIVoice != "nova" {
-		t.Fatalf("NAS-A settings not restored offline: block=%v voice=%q", a.current().DanmakuBlock, a.fqTTS.openAIVoice)
+	if !slices.Equal(a.current().DanmakuBlock, []string{"剧透", "广告"}) {
+		t.Fatalf("NAS-A settings not restored offline: block=%v", a.current().DanmakuBlock)
 	}
 	if got, err := os.ReadFile(filepath.Join(profileDir, "bilibili-session.json")); err != nil || !strings.Contains(string(got), "bili-nas-a") {
 		t.Fatalf("NAS-A bilibili-session.json not restored offline: %q, %v", got, err)
-	}
-	if gotFQ, err := a.fqTTSSecretStore().Get(fq.AuthSecretKey); err != nil || gotFQ != wantFQSession {
-		t.Fatalf("NAS-A Fanqie session not restored offline: %q, %v", gotFQ, err)
 	}
 	if a.tv == nil || a.tv.state.ActiveSubID != "sub-nas-a" {
 		t.Fatalf("NAS-A TVBox state not restored offline: %+v", a.tv)
@@ -499,5 +441,13 @@ func TestCompanionSettingsUIModeSelectorAndClientRows(t *testing.T) {
 	tt.Frame()
 	if a.comp.cli.addrDraft != "192.168.1.88:43220" {
 		t.Fatalf("clicking 去配对 set addrDraft = %q, want 192.168.1.88:43220", a.comp.cli.addrDraft)
+	}
+}
+
+func TestRejectRetiredCompanionFiles(t *testing.T) {
+	for _, path := range []string{"Douyin/fanqie/fanqie-shelf.json", "Douyin/fanqie/fanqie-session.json", "Douyin/ximalaya-session.json", "Douyin/ximalaya-subs.json"} {
+		if _, ok := pcCompanionImportPath(path); ok {
+			t.Errorf("accepted retired file %s", path)
+		}
 	}
 }

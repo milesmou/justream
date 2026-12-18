@@ -122,7 +122,7 @@ class CompactTouchLayoutAndGridTest {
                     "/api/v1/modes/hongguo/feed" -> {
                         val filters = if (url.queryParameter("channel") == "track") listOf(
                             FilterGroup("track", "追剧", listOf(FilterOption("favorites", "我的追剧"), FilterOption("recent", "最近观看"))),
-                            FilterGroup("source", "来源", listOf(FilterOption("all", "全部"), FilterOption("hongguo", "红果"), FilterOption("fanqie", "番茄"))),
+                            FilterGroup("source", "来源", listOf(FilterOption("all", "全部"), FilterOption("hongguo", "红果"), FilterOption("local", "本地"))),
                         ) else emptyList()
                         CoreJson.encodeToString(FeedPage.serializer(), FeedPage(items = dramas, filters = filters))
                     }

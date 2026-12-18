@@ -90,9 +90,7 @@ internal fun cardSupportsDetailMenu(card: MediaCard): Boolean =
             card.source == Mode.HONGGUO ||
             card.source == Mode.BILI ||
             card.source == Mode.TVBOX ||
-            card.source == Mode.RENREN ||
-            card.source == Mode.FANQIE ||
-            card.source == Mode.XIMALAYA
+            card.source == Mode.RENREN
         )
 
 internal fun cardSupportsCreatorMenu(card: MediaCard): Boolean =
@@ -219,12 +217,11 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 val route = det.routes.firstOrNull { it.id == detailUi.routeId } ?: det.routes.firstOrNull()
                 val episodes = route?.episodes.orEmpty()
                 val resumeEp = episodes.firstOrNull { it.index == det.resumeEpisodeIndex }
-                val book = card.source == Mode.FANQIE
-                val canResume = resumeEp != null && if (book) det.resumeRouteId.isNotEmpty() else det.resumePositionSec > 0
+                val canResume = resumeEp != null && det.resumePositionSec > 0
                 add(
                     ContextMenuAction(
                         id = "play",
-                        label = if (book) "立即阅读" else "立即播放",
+                        label = "立即播放",
                         leading = "▶",
                         primary = true,
                     ) {
@@ -234,8 +231,6 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 )
                 if (det.canCollect) {
                     val label = when {
-                        book -> if (det.collected) "移出书架" else "加入书架"
-                        card.source == Mode.XIMALAYA -> if (det.collected) "取消订阅" else "订阅"
                         else -> if (det.collected) "取消收藏" else "收藏"
                     }
                     add(
@@ -310,7 +305,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 add(
                     ContextMenuAction(
                         id = "play",
-                        label = if (card.source == Mode.FANQIE) "立即阅读" else "立即播放",
+                        label = "立即播放",
                         leading = "▶",
                         primary = true,
                     ) {

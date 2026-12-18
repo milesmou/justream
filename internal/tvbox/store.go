@@ -76,6 +76,38 @@ func (s *Store) EnsureTVBuiltinSubscription() State {
 	return s.ensureBuiltin(true)
 }
 
+// currentSiteDefaultVersion is the latest default-site migration. Version 1
+// could leave the injected Dongpian site saved, so version 2 clears it once
+// more; explicit choices made after that are kept.
+const currentSiteDefaultVersion = 2
+
+// EnsureDefaultSite migrates the site saved by older versions as the automatic
+// CineFlow default (the injected Dongpian site). Site choices made afterwards
+// are kept.
+func (s *Store) EnsureDefaultSite() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.SiteDefaultVersion >= currentSiteDefaultVersion {
+		return cloneState(s.state)
+	}
+	s.state.SiteDefaultVersion = currentSiteDefaultVersion
+	active := ""
+	for _, sub := range s.state.Subscriptions {
+		if sub.ID == s.state.ActiveSubID {
+			active = sub.URL
+			break
+		}
+	}
+	if active == "" && len(s.state.Subscriptions) > 0 {
+		active = s.state.Subscriptions[0].URL
+	}
+	if IsBuiltinCineFlowURL(active) && s.state.ActiveSiteKey == BuiltinDongpianKey {
+		s.state.ActiveSiteKey = ""
+	}
+	_ = s.write(stateFile, s.state)
+	return cloneState(s.state)
+}
+
 func (s *Store) ensureBuiltin(repairTV bool) State {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -715,7 +715,6 @@ func TestSettingsSmartContextEntryAndQuickJump(t *testing.T) {
 		{"douyin", modeDouyin, modeGroupShort, "抖音", ""},
 		{"bili", modeBili, modeGroupVideo, "哔哩哔哩（MyBili）", ""},
 		{"tvbox", modeTVBox, modeGroupVOD, "MyTV 影视（TVBox 订阅与网盘）", "人人视频（MyRenren）"},
-		{"fanqie", modeFanqie, modeGroupRead, "番茄小说（MyFanqie）", "喜马拉雅（MyXimalaya）"},
 		{"hongguo", modeHongguo, modeGroupHongguo, "红果短剧 · 播放与浏览", ""},
 	}
 	for _, tc := range cases {
@@ -819,7 +818,6 @@ func TestSettingsSingleRowModeGroupCapsules(t *testing.T) {
 		{"视频社区", modeGroupVideo, "B 站空降助手"},
 		{"影视剧集", modeGroupVOD, "MyTV 片源"},
 		{"聚合直播", modeGroupLive, "四平台直播状态"},
-		{"阅读听书", modeGroupRead, "番茄小说（MyFanqie）"},
 	}
 
 	var baseY float32
@@ -956,7 +954,7 @@ func TestSettingsKeysScopeFilterPills(t *testing.T) {
 	a.openSettings(settingsKeys)
 	tt.Frame()
 
-	for _, pill := range []string{"全部", "全局与切模式", "通用播放", "抖音", "红果短剧", "哔哩哔哩", "番茄阅读"} {
+	for _, pill := range []string{"全部", "全局与切模式", "通用播放", "抖音", "红果短剧", "哔哩哔哩"} {
 		if !tt.HasText(pill) {
 			t.Fatalf("shortcuts page missing scope pill %q: %q", pill, tt.Texts())
 		}
@@ -968,14 +966,6 @@ func TestSettingsKeysScopeFilterPills(t *testing.T) {
 	tt.Frame()
 	if a.settingsKeyScope != "bili" || !tt.HasText("三连") || tt.HasText("老板键") {
 		t.Fatalf("bili scope filter failed: scope=%q texts=%q", a.settingsKeyScope, tt.Texts())
-	}
-
-	if err := tt.Click("番茄阅读"); err != nil {
-		t.Fatalf("click 番茄阅读 pill: %v", err)
-	}
-	tt.Frame()
-	if a.settingsKeyScope != "fanqie" || !tt.HasText("下一章") || tt.HasText("三连") {
-		t.Fatalf("fanqie scope filter failed: scope=%q texts=%q", a.settingsKeyScope, tt.Texts())
 	}
 
 	if err := tt.Click("全部"); err != nil {

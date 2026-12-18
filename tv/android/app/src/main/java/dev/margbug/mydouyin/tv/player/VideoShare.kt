@@ -54,7 +54,6 @@ internal fun shareIntent(title: String, url: String): Intent {
 /** Why [s] cannot be saved as one file, or null when it can: one progressive stream holding both picture and sound. */
 internal fun videoDownloadRefusal(s: PlaySession): String? = when {
     s.isLive -> "直播不能下载"
-    s.source == Mode.XIMALAYA -> "音频节目不能下载"
     s.streamKind != StreamType.PROGRESSIVE || s.audioUrl.isNotEmpty() -> "这个视频是分段或音画分离的流，暂不支持下载"
     s.streamUrl.isBlank() -> "播放地址暂不可用，请稍后重试"
     else -> null

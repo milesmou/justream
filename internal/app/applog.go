@@ -336,12 +336,8 @@ func feedbackModeLabel(m appMode) string {
 		return "人人视频（MyRenren）"
 	case modeTVBox:
 		return "影视（MyTV / TVBox）"
-	case modeFanqie:
-		return "番茄小说（MyFanqie）"
 	case modeLive:
 		return "聚合直播（MyLive）"
-	case modeXimalaya:
-		return "喜马拉雅（MyXimalaya）"
 	default:
 		return "不分模式（窗口、设置、更新、快捷键等）"
 	}

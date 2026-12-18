@@ -27,12 +27,10 @@ import (
 
 	"douyin/internal/bili"
 	"douyin/internal/dy"
-	"douyin/internal/fq"
 	"douyin/internal/hg"
 	"douyin/internal/live"
 	"douyin/internal/live/huya"
 	"douyin/internal/rr"
-	"douyin/internal/xm"
 )
 
 const (
@@ -87,11 +85,9 @@ type platformSpec struct {
 
 var allPlatforms = []platformSpec{
 	{id: "bili", label: "哔哩哔哩", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/bilibili-session.json"},
-	{id: "ximalaya", label: "喜马拉雅", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/ximalaya-session.json"},
 	{id: "huya", label: "虎牙直播", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/huya-cookies.json"},
 	{id: "douyu", label: "斗鱼直播", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/douyu-cookies.json"},
 	{id: "douyin", label: "抖音", supportsQR: false, supportsCookie: true, relSessionPath: "Douyin/cookies.json"},
-	{id: "fanqie", label: "番茄小说", supportsQR: false, supportsCookie: true, relSessionPath: "Douyin/fanqie/fanqie-session.json"},
 	{id: "hongguo", label: "红果短剧", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/hongguo-session.json"},
 	{id: "renren", label: "人人视频", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/renren-session.json"},
 }
@@ -113,7 +109,6 @@ type activeQR struct {
 	expiresAt time.Time
 
 	biliKey    string
-	xmID       string
 	huyaLogin  *huya.QRLogin
 	douyuLogin *douyuQRSession
 	hgAttempt  string
@@ -124,7 +119,6 @@ type accountEndpoints struct {
 	biliBaseURL     string
 	biliPassportURL string
 	biliWebURL      string
-	xmBaseURLs      map[string]string
 	huyaUDBURL      string
 	douyuPassport   string
 	rrAPIBase       string
@@ -137,7 +131,6 @@ type accountManager struct {
 
 	mu     sync.Mutex
 	bili   *bili.Client
-	xm     *xm.Client
 	hgCli  *hg.Client
 	hgAcct *hg.AccountService
 	rr     *rr.Client
@@ -194,19 +187,6 @@ func (m *accountManager) ensureBiliLocked() *bili.Client {
 		})
 	}
 	return m.bili
-}
-
-func (m *accountManager) ensureXMLocked() *xm.Client {
-	if m.xm == nil {
-		_ = os.MkdirAll(m.douyinDir(), 0o700)
-		m.xm = xm.New(xm.Config{
-			ProfileDir: m.douyinDir(),
-			Client:     m.httpClient,
-			BaseURLs:   m.endpoints.xmBaseURLs,
-			Direct:     true,
-		})
-	}
-	return m.xm
 }
 
 func (m *accountManager) ensureHGLocked() (*hg.AccountService, error) {
@@ -279,16 +259,6 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 			view.VIP = s.Account.IsVIP()
 			view.UpdatedAt = modTime
 		}
-	case "ximalaya":
-		var s xm.Session
-		if json.Unmarshal(raw, &s) == nil {
-			if uid, tok, ok := xm.NormalizeToken(s.Token); ok {
-				view.LoggedIn = true
-				view.Username = firstNonEmpty(s.Nickname, "用户"+uid, tok[:min(len(tok), 8)])
-				view.VIP = s.IsVIP
-				view.UpdatedAt = modTime
-			}
-		}
 	case "huya":
 		var cs []dy.Cookie
 		if json.Unmarshal(raw, &cs) == nil && hasLivePlatformAuth("huya", cs) {
@@ -317,30 +287,6 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 			view.LoggedIn = true
 			view.Username = firstNonEmpty(cookieVal(cs, "uid_tt"), "已导入 Cookie")
 			view.UpdatedAt = modTime
-		}
-	case "fanqie":
-		var outer map[string]string
-		if json.Unmarshal(raw, &outer) == nil {
-			if inner, ok := outer[fq.AuthSecretKey]; ok && strings.TrimSpace(inner) != "" {
-				var sess struct {
-					Cookies   map[string]string `json:"cookies"`
-					Expired   bool              `json:"expired"`
-					UserID    string            `json:"user_id"`
-					Nickname  string            `json:"nickname"`
-					IsVIP     bool              `json:"is_vip"`
-					UpdatedAt time.Time         `json:"updated_at"`
-				}
-				if json.Unmarshal([]byte(inner), &sess) == nil && !sess.Expired && len(sess.Cookies) > 0 {
-					view.LoggedIn = true
-					view.Username = firstNonEmpty(sess.Nickname, sess.UserID, "已导入 Cookie")
-					view.VIP = sess.IsVIP
-					if !sess.UpdatedAt.IsZero() {
-						view.UpdatedAt = sess.UpdatedAt.UTC().Format(time.RFC3339)
-					} else {
-						view.UpdatedAt = modTime
-					}
-				}
-			}
 		}
 	case "hongguo":
 		var sess struct {
@@ -464,29 +410,6 @@ func (m *accountManager) StartQR(ctx context.Context, platform string) (QRStartV
 		})
 		return QRStartView{QRID: qrID, QRURL: qr.URL, QRImageDataURL: dataURL, ExpiresIn: exp}, nil
 
-	case "ximalaya":
-		m.mu.Lock()
-		cli := m.ensureXMLocked()
-		m.mu.Unlock()
-		qr, err := cli.QRStart(ctx)
-		if err != nil {
-			return QRStartView{}, err
-		}
-		exp := qr.ExpiresIn
-		if exp <= 0 {
-			exp = 120
-		}
-		dataURL := qr.DataURL
-		if !strings.HasPrefix(dataURL, "data:image/") && len(qr.ImagePNG) > 0 {
-			dataURL = pngBytesToDataURL(qr.ImagePNG)
-		}
-		m.putQR(&activeQR{
-			id: qrID, platform: spec.id, createdAt: now,
-			expiresAt: now.Add(time.Duration(exp) * time.Second),
-			xmID:      qr.ID,
-		})
-		return QRStartView{QRID: qrID, QRURL: "", QRImageDataURL: dataURL, ExpiresIn: exp}, nil
-
 	case "huya":
 		login := huya.NewQRLogin(m.endpoints.huyaUDBURL)
 		pngBytes, err := login.Start(ctx)
@@ -608,29 +531,6 @@ func (m *accountManager) PollQR(ctx context.Context, platform, qrID string) (QRP
 			return QRPollView{State: "confirmed", Message: "登录成功", Account: m.inspectAccount(spec)}, nil
 		default:
 			return QRPollView{State: "waiting", Message: firstNonEmpty(res.Message, "请打开哔哩哔哩 App 扫码"), Account: m.inspectAccount(spec)}, nil
-		}
-
-	case "ximalaya":
-		m.mu.Lock()
-		cli := m.ensureXMLocked()
-		m.mu.Unlock()
-		res, err := cli.QRPoll(ctx, att.xmID)
-		if errors.Is(err, xm.ErrQRExpired) {
-			m.deleteQR(qrID)
-			return QRPollView{State: "expired", Message: "二维码已过期", Account: m.inspectAccount(spec)}, nil
-		}
-		if err != nil {
-			return QRPollView{}, err
-		}
-		switch res.Status {
-		case xm.QROK:
-			m.deleteQR(qrID)
-			return QRPollView{State: "confirmed", Message: "登录成功", Account: m.inspectAccount(spec)}, nil
-		case xm.QRExpired:
-			m.deleteQR(qrID)
-			return QRPollView{State: "expired", Message: firstNonEmpty(res.Message, "二维码已过期"), Account: m.inspectAccount(spec)}, nil
-		default:
-			return QRPollView{State: "waiting", Message: firstNonEmpty(res.Message, "请打开喜马拉雅 App 扫码"), Account: m.inspectAccount(spec)}, nil
 		}
 
 	case "huya":
@@ -778,15 +678,6 @@ func (m *accountManager) ImportCookie(ctx context.Context, platform, rawInput st
 		}
 		return m.inspectAccount(spec), nil
 
-	case "ximalaya":
-		m.mu.Lock()
-		cli := m.ensureXMLocked()
-		m.mu.Unlock()
-		if _, err := cli.ImportCookie(ctx, trimmed); err != nil {
-			return AccountView{}, errBadInput("喜马拉雅 Cookie 导入失败（需包含 1&_token）：" + err.Error())
-		}
-		return m.inspectAccount(spec), nil
-
 	case "huya":
 		cs, err := parseDomainCookies(trimmed, "huya.com", ".huya.com")
 		if err != nil {
@@ -839,12 +730,6 @@ func (m *accountManager) ImportCookie(ctx context.Context, platform, rawInput st
 		}
 		return m.inspectAccount(spec), nil
 
-	case "fanqie":
-		if err := m.importFanqieCookie(trimmed, m.sessionAbsPath(spec)); err != nil {
-			return AccountView{}, err
-		}
-		return m.inspectAccount(spec), nil
-
 	case "hongguo":
 		if err := m.importHongguoSession(trimmed, m.sessionAbsPath(spec)); err != nil {
 			return AccountView{}, err
@@ -876,15 +761,12 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 	}
 	var (
 		biliCli = m.bili
-		xmCli   = m.xm
 		hgAcct  = m.hgAcct
 		rrCli   = m.rr
 	)
 	switch spec.id {
 	case "bili":
 		m.bili = nil
-	case "ximalaya":
-		m.xm = nil
 	case "hongguo":
 		m.hgAcct = nil
 		m.hgCli = nil
@@ -899,10 +781,6 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 			_ = biliCli.Logout(ctx)
 		}
 		_ = os.Remove(filepath.Join(m.douyinDir(), "bilibili-accounts.json"))
-	case "ximalaya":
-		if xmCli != nil {
-			_ = xmCli.Logout(ctx)
-		}
 	case "hongguo":
 		if hgAcct != nil {
 			_ = hgAcct.Logout()
@@ -915,46 +793,6 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 
 	if err := os.Remove(m.sessionAbsPath(spec)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
-	}
-	return nil
-}
-
-func (m *accountManager) importFanqieCookie(trimmed, sessionPath string) error {
-	if strings.HasPrefix(trimmed, "{") {
-		var encoded map[string]string
-		if json.Unmarshal([]byte(trimmed), &encoded) == nil {
-			if inner, ok := encoded[fq.AuthSecretKey]; ok && strings.TrimSpace(inner) != "" {
-				out, err := fq.EncodeFileSecret(fq.AuthSecretKey, inner)
-				if err != nil {
-					return err
-				}
-				return writeAtomic0600(sessionPath, out)
-			}
-		}
-	}
-	cookies, err := parseFanqieCookies(trimmed)
-	if err != nil {
-		return errBadInput(err.Error())
-	}
-	dir := filepath.Dir(sessionPath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	cfg := fq.DefaultConfig(dir)
-	cfg.Secrets = fq.NewFileSecretStore(sessionPath)
-	svc, err := fq.NewService(cfg)
-	if err != nil {
-		return err
-	}
-	defer svc.Close()
-	st, err := svc.SetAuthCookies(cookies)
-	if err != nil {
-		return errBadInput("番茄小说 Cookie 格式错误：" + err.Error())
-	}
-	if !st.Authenticated {
-		_ = svc.ClearAuth()
-		_ = os.Remove(sessionPath)
-		return errBadInput("未检测到有效的番茄小说登录 Cookie（需包含 sessionid / sid_tt / uid_tt）")
 	}
 	return nil
 }
@@ -1128,37 +966,6 @@ func normalizeBiliImportInput(trimmed string) (string, bili.Session, bool) {
 		}
 	}
 	return trimmed, bili.Session{}, false
-}
-
-func parseFanqieCookies(trimmed string) (map[string]string, error) {
-	cs, err := parseDomainCookies(trimmed, "", "")
-	if err == nil && len(cs) > 0 {
-		out := make(map[string]string, len(cs))
-		for _, ck := range cs {
-			if ck.Name != "" && ck.Value != "" {
-				out[ck.Name] = ck.Value
-			}
-		}
-		if len(out) > 0 {
-			return out, nil
-		}
-	}
-	if strings.HasPrefix(trimmed, "{") {
-		var flat map[string]string
-		if json.Unmarshal([]byte(trimmed), &flat) == nil && len(flat) > 0 {
-			out := make(map[string]string, len(flat))
-			for k, v := range flat {
-				k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-				if k != "" && v != "" {
-					out[k] = v
-				}
-			}
-			if len(out) > 0 {
-				return out, nil
-			}
-		}
-	}
-	return fq.ParseCookieString(trimmed)
 }
 
 // parseDomainCookies parses Cookie-Editor JSON arrays, {"cookies":[...]} or

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
 )
 
 // The players' keys are Douyin's web player's, as its list under ? has them
@@ -32,8 +31,7 @@ const (
 	scopeDouyinOnly                 // 抖音 only
 	scopeHG                         // 红果短剧's episodes
 	scopeBili                       // MyBili's videos and live rooms
-	scopeFanqie                     // 番茄小说阅读
-	scopeSearch                     // the window outside the Fanqie reader
+	scopeSearch                     // window search shortcuts
 	scopeWindow                     // the window, whatever it shows: 循环切换模式
 	scopeGlobal                     // system wide, the app focused or not: 老板键
 )
@@ -41,9 +39,6 @@ const (
 func (s keyScope) overlaps(o keyScope) bool {
 	if s == o || s == scopeGlobal || o == scopeGlobal || s == scopeWindow || o == scopeWindow {
 		return true
-	}
-	if s == scopeFanqie || o == scopeFanqie {
-		return false
 	}
 	return s == scopeSearch || o == scopeSearch || s == scopePlayer || o == scopePlayer ||
 		s == scopeDouyin && o == scopeDouyinOnly || s == scopeDouyinOnly && o == scopeDouyin
@@ -101,16 +96,6 @@ const (
 	actBiliPrev
 	actBiliNext
 	actBiliBack
-	actFQPrevChapter
-	actFQNextChapter
-	actFQPrevPage
-	actFQNextPage
-	actFQTOC
-	actFQBookmark
-	actFQTTSToggle
-	actFQFind
-	actFQComments
-	actFQParaBubbles
 	actStealth
 	actGlobalPlay
 	actFocusSearch
@@ -240,17 +225,6 @@ var keyActions = [actCount]keyAction{
 	actBiliNext:       {"biliNext", scopeBili, "下一集 / 播放列表下一条", []keyCombo{{0, ui.KeyN}, {0, ui.KeyPageDown}}, func(a *app, _ *slot) { a.biliStepPart(1) }},
 	actBiliBack:       {"biliBack", scopeBili, "返回上一页", biliDefaultBackKeys(), nil},
 
-	actFQPrevChapter: {"fq_prev_chapter", scopeFanqie, "上一章", key1(ui.KeyBracketLeft), nil},
-	actFQNextChapter: {"fq_next_chapter", scopeFanqie, "下一章", key1(ui.KeyBracketRight), nil},
-	actFQPrevPage:    {"fq_prev_page", scopeFanqie, "上一页", key1(ui.KeyPageUp), nil},
-	actFQNextPage:    {"fq_next_page", scopeFanqie, "下一页", key1(ui.KeyPageDown), nil},
-	actFQTOC:         {"fq_toc", scopeFanqie, "打开/收起目录", key1(ui.KeyG), nil},
-	actFQBookmark:    {"fq_bookmark", scopeFanqie, "添加/移除快速书签", key1(ui.KeyB), nil},
-	actFQTTSToggle:   {"fq_tts_toggle", scopeFanqie, "听书播放/暂停", key1(ui.KeyR), nil},
-	actFQFind:        {"fq_find", scopeFanqie, "书内查找", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
-	actFQComments:    {"fq_comments", scopeFanqie, "打开/收起评论面板", key1(ui.KeyC), nil},
-	actFQParaBubbles: {"fq_para_bubbles", scopeFanqie, "开启/关闭段评气泡", []keyCombo{{ui.Shift, ui.KeyC}}, nil},
-
 	actFocusSearch: {"focusSearch", scopeSearch, "聚焦搜索栏", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
 	actCycleMode:   {"cycleMode", scopeWindow, "循环切换模式", key1(ui.KeyM), nil},
 
@@ -315,7 +289,7 @@ var keyGroups = []struct {
 		{"?", "快捷键列表"},
 	}, []keyActionID{actPlayPause, actSeekBack, actSeekForward, actSeekStart, actClear, actFullscreen, actTheater, actVolumeUp, actVolumeDown, actSpeedUp, actSpeedDown, actSpeedReset, actRotateVideo, actResetRotation}},
 	{"窗口", []fixedKey{
-		{onOff(runtime.GOOS == "darwin", "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘6", "Ctrl + 1 / 2 / 3 / 4 / 5 / 6"), "切换红果短剧 / 视频社区 / 影视剧集 / 短视频 / 阅读听书 / 聚合直播（同组再按切换子频道）"},
+		{onOff(runtime.GOOS == "darwin", "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5", "Ctrl + 1 / 2 / 3 / 4 / 5"), "切换红果短剧 / 视频社区 / 影视剧集 / 短视频 / 聚合直播（同组再按切换子频道）"},
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
@@ -329,7 +303,6 @@ var keyGroups = []struct {
 		actBiliDanmaku, actBiliMute, actBiliLater, actBiliFollow,
 		actBiliPrev, actBiliNext, actBiliBack,
 	}},
-	{"番茄小说阅读", nil, []keyActionID{actFQPrevChapter, actFQNextChapter, actFQPrevPage, actFQNextPage, actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles}},
 	{"聚合直播", []fixedKey{
 		{"1 / 2 / 3 / 4", "独听对应画面（其他画面静音，再按恢复）"},
 		{"M", "当前选中画面静音 / 恢复声音"},
@@ -338,8 +311,7 @@ var keyGroups = []struct {
 		{"F5", "立即刷新全部关注主播开播状态"},
 	}, nil},
 	{"窗口", []fixedKey{
-		{onOff(runtime.GOOS == "darwin", "⌘1 / ⌘2 / ⌘4 / ⌘6 / ⌘7 / ⌘8 / ⌘9", "Ctrl + 1 / 2 / 4 / 6 / 7 / 8 / 9"), "切换抖音 / 红果短剧 / 哔哩哔哩 / 人人视频 / MyTV / 番茄小说 / 聚合直播"},
-		{onOff(runtime.GOOS == "darwin", "⌘⇧0", "Ctrl + Shift + 0"), "切换喜马拉雅"},
+		{onOff(runtime.GOOS == "darwin", "⌘1 / ⌘2 / ⌘4 / ⌘7 / ⌘9", "Ctrl + 1 / 2 / 4 / 6 / 7 / 9"), "切换抖音 / 红果短剧 / 哔哩哔哩 / 人人视频 / MyTV / 聚合直播"},
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
@@ -520,8 +492,6 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 		actBiliFullscreen, actBiliTheater, actBiliLike, actBiliTriple,
 		actBiliCoin, actBiliFav, actBiliDanmaku, actBiliMute,
 		actBiliLater, actBiliFollow, actBiliPrev, actBiliNext, actBiliBack,
-		actFQPrevChapter, actFQNextChapter, actFQPrevPage, actFQNextPage,
-		actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles,
 	} {
 		act := keyActions[id]
 		if _, configured := overrides[act.id]; !configured {
@@ -546,10 +516,7 @@ func (a *app) bound(id keyActionID) *boundKeys {
 	return &a.keys[id]
 }
 
-var fqKeyActionIDs = []keyActionID{
-	actFQPrevChapter, actFQNextChapter, actFQPrevPage, actFQNextPage,
-	actFQTOC, actFQBookmark, actFQTTSToggle, actFQFind, actFQComments, actFQParaBubbles,
-}
+var fqKeyActionIDs = []keyActionID{}
 
 func (a *app) fqShortcutBound(k keyCombo) bool {
 	for _, id := range fqKeyActionIDs {
@@ -688,11 +655,6 @@ func (a *app) searchKeys(c *ui.Context, textFocused bool) {
 	if mode == modeNone {
 		return
 	}
-	if mode == modeFanqie {
-		if top := a.fq.top(); top != nil && top.kind == fqPageReader {
-			return // The reader owns actFQFind.
-		}
-	}
 	for _, k := range a.bound(actFocusSearch).combos {
 		if textFocused && k.mods&(ui.Ctrl|ui.Alt|ui.Super) == 0 {
 			continue
@@ -719,13 +681,9 @@ func (a *app) focusSearch(c *ui.Context, mode appMode) {
 		box = &a.rr.searchBox
 	case modeTVBox:
 		box = &a.tv.searchBox
-	case modeFanqie:
-		box = &a.fq.searchBox
 	case modeLive:
 		a.ml.sidebarCollapsed = false
 		box = &a.ml.inputBox
-	case modeXimalaya:
-		box = &a.xm.searchBox
 	}
 	if a.theater || a.fullScreen() {
 		if mode == modeLive {
@@ -860,11 +818,6 @@ func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 			tp := a.tv.player
 			return a.tvSeekRelative, tp.paused && tp.pl.vp != nil, tp.finished
 		}
-	case modeXimalaya:
-		if a.xmPlaying() {
-			xp := &a.xm.player
-			return a.xmSeekRelative, xp.paused && xp.audio != nil, xp.ended
-		}
 	}
 	return nil, false, false
 }
@@ -899,8 +852,6 @@ func (a *app) seekStart(c *ui.Context, pip bool) {
 			return
 		}
 		a.tvSeek(a.tv.player, 0)
-	case modeXimalaya:
-		a.xmSeek(0)
 	}
 	a.indicate("回到开头", "00:00")
 	if pip { // The minimized main stage cannot draw the indicator.
@@ -922,10 +873,6 @@ var pipActs = map[keyActionID]bool{
 var liveOwnActs = map[keyActionID]bool{
 	actVolumeUp: true, actVolumeDown: true, actSpeedUp: true, actSpeedDown: true, actSpeedReset: true,
 	actRotateVideo: true, actResetRotation: true,
-}
-
-var xmVideoOnlyActs = map[keyActionID]bool{
-	actClear: true, actFullscreen: true, actTheater: true, actRotateVideo: true, actResetRotation: true,
 }
 
 // playerKeys registers the keys of the player showing unless blocked, as by
@@ -996,7 +943,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	scope := scopePlayer // the players without keys of their own
 	s := a.shownVideo()
 	live := false // MyLive: its cells' sound and R (刷新) are its own keys'
-	xmAudio := false
 	switch {
 	case a.hgPlaying() && a.hg.player != nil:
 		scope = scopeHG
@@ -1008,8 +954,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 		scope = scopeDouyin
 	case a.mode == modeLive && a.livePlaying():
 		live = true
-	case a.mode == modeXimalaya && a.xmPlaying():
-		xmAudio = true
 	default:
 		return
 	}
@@ -1039,7 +983,7 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 		if s != nil && isLocalVideo(s.v) && (in == scopeDouyin || in == scopeDouyinOnly) {
 			active = localKeys[id]
 		}
-		if run == nil || !active || pip && !pipActs[id] || live && liveOwnActs[id] || xmAudio && xmVideoOnlyActs[id] {
+		if run == nil || !active || pip && !pipActs[id] || live && liveOwnActs[id] {
 			continue
 		}
 		for _, k := range a.bound(id).combos {
@@ -1104,8 +1048,6 @@ func (a *app) playPause(blocked, shortVideoBlocked bool) func() {
 		return a.tvTogglePlay
 	case a.mode == modeLive && a.livePlaying():
 		return a.liveToggleFocusedPlay
-	case a.mode == modeXimalaya && a.xmPlaying():
-		return a.xmTogglePlay
 	}
 	return nil
 }

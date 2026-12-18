@@ -31,12 +31,12 @@ import (
 
 // Config is startCore's configJson.
 type Config struct {
-	DeviceID        string           `json:"deviceId"`
-	DeviceName      string           `json:"deviceName"`
-	AppVersion      string           `json:"appVersion"`
-	EnableRemoteWeb bool             `json:"enableRemoteWeb"`
-	APIPort         int              `json:"apiPort"`
-	RemotePort      int              `json:"remotePort"`
+	DeviceID        string `json:"deviceId"`
+	DeviceName      string `json:"deviceName"`
+	AppVersion      string `json:"appVersion"`
+	EnableRemoteWeb bool   `json:"enableRemoteWeb"`
+	APIPort         int    `json:"apiPort"`
+	RemotePort      int    `json:"remotePort"`
 	ConfigDir       string `json:"-"`
 }
 
@@ -51,8 +51,8 @@ type Info struct {
 
 // Core is one running core.
 type Core struct {
-	cfg         Config
-	env         *env
+	cfg Config
+	env *env
 
 	modesMu  sync.Mutex
 	modes    map[Mode]*lazyMode
@@ -121,7 +121,14 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 			return nil, err
 		}
 	} else {
-		for k, v := range map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir} {
+		env := map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir}
+		if runtime.GOOS == "windows" {
+			// os.UserConfigDir and os.UserCacheDir read APPDATA and
+			// LOCALAPPDATA there, so redirect them too.
+			env["APPDATA"] = dataDir
+			env["LOCALAPPDATA"] = cacheDir
+		}
+		for k, v := range env {
 			os.Setenv(k, v)
 		}
 	}

@@ -422,9 +422,6 @@ func (a *app) dockAway() bool {
 	if a.mode == modeLive {
 		return false
 	}
-	if a.mode == modeFanqie && a.fq != nil && a.fq.top() != nil && a.fq.top().kind == fqPageReader {
-		return false
-	}
 	return a.dockAwayMode == dockAwayAlways || a.dockAwayMode == dockAwayPlaying && a.showsPlayer()
 }
 
@@ -1122,12 +1119,8 @@ func (a *app) topRight(c *ui.Context) {
 			if btn.Clicked() {
 				a.tvOpenSubDialog()
 			}
-		} else if a.mode == modeFanqie && a.fq != nil {
-			a.fqTopRight(c)
 		} else if a.mode == modeLive && a.ml != nil {
 			a.liveTopRight(c)
-		} else if a.mode == modeXimalaya && a.xm != nil {
-			a.xmTopRight(c, nameW)
 		}
 		ui.Box(c.Key("settings-wrap")).Children(func() {
 			if iconButton(c.Key("settings"), iconSettings, 16, onOff(a.settingsOpen, pal.strong, pal.muted), "设置").Clicked() {

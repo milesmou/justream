@@ -19,16 +19,13 @@ import (
 )
 
 const (
-	webdavSettingsName     = "mydouyin-settings.json"
-	webdavTVBoxStateName   = "mydouyin-tvbox-state.json"
-	webdavFQShelfName      = "mydouyin-fanqie-shelf.json"
-	webdavFQSourcesName    = "mydouyin-fanqie-sources.json"
-	webdavLiveFollowsName  = "mydouyin-live-follows.json"
-	webdavXMSubsName       = "mydouyin-ximalaya-subs.json"
-	webdavProbeName        = "mydouyin-test.json"
-	webdavTimeout          = 30 * time.Second
-	webdavMaxFileBytes     = 8 << 20
-	webdavPropfindBody     = `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>`
+	webdavSettingsName    = "mydouyin-settings.json"
+	webdavTVBoxStateName  = "mydouyin-tvbox-state.json"
+	webdavLiveFollowsName = "mydouyin-live-follows.json"
+	webdavProbeName       = "mydouyin-test.json"
+	webdavTimeout         = 30 * time.Second
+	webdavMaxFileBytes    = 8 << 20
+	webdavPropfindBody    = `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>`
 )
 
 var errWebDAVNoBackup = errors.New("云端还没有备份，请先在一台设备上点击「上传到云端」")
@@ -194,17 +191,7 @@ func (s *Server) handleWebDAVPush(w http.ResponseWriter, r *http.Request) {
 		writeAdminErr(w, err)
 		return
 	}
-	fqShelf, fqSources, err := s.fanqieBackupPayloads()
-	if err != nil {
-		writeAdminErr(w, err)
-		return
-	}
 	liveFollows, err := s.liveFollowsBackupPayload()
-	if err != nil {
-		writeAdminErr(w, err)
-		return
-	}
-	xmSubs, err := s.ximalayaBackupPayload()
 	if err != nil {
 		writeAdminErr(w, err)
 		return
@@ -238,19 +225,7 @@ func (s *Server) handleWebDAVPush(w http.ResponseWriter, r *http.Request) {
 		writeAdminErr(w, err)
 		return
 	}
-	if err := putFile(webdavFQShelfName, fqShelf); err != nil {
-		writeAdminErr(w, err)
-		return
-	}
-	if err := putFile(webdavFQSourcesName, fqSources); err != nil {
-		writeAdminErr(w, err)
-		return
-	}
 	if err := putFile(webdavLiveFollowsName, liveFollows); err != nil {
-		writeAdminErr(w, err)
-		return
-	}
-	if err := putFile(webdavXMSubsName, xmSubs); err != nil {
 		writeAdminErr(w, err)
 		return
 	}
@@ -306,29 +281,11 @@ func (s *Server) handleWebDAVPull(w http.ResponseWriter, r *http.Request) {
 	} else if ok {
 		ar.TVBoxState = json.RawMessage(b)
 	}
-	if b, ok, err := client.getOptional(ctx, dir.JoinPath(webdavFQShelfName), webdavMaxFileBytes); err != nil {
-		writeAdminErr(w, err)
-		return
-	} else if ok {
-		ar.FanqieShelf = json.RawMessage(b)
-	}
-	if b, ok, err := client.getOptional(ctx, dir.JoinPath(webdavFQSourcesName), webdavMaxFileBytes); err != nil {
-		writeAdminErr(w, err)
-		return
-	} else if ok {
-		ar.FanqieSources = json.RawMessage(b)
-	}
 	if b, ok, err := client.getOptional(ctx, dir.JoinPath(webdavLiveFollowsName), webdavMaxFileBytes); err != nil {
 		writeAdminErr(w, err)
 		return
 	} else if ok {
 		ar.LiveFollows = json.RawMessage(b)
-	}
-	if b, ok, err := client.getOptional(ctx, dir.JoinPath(webdavXMSubsName), webdavMaxFileBytes); err != nil {
-		writeAdminErr(w, err)
-		return
-	} else if ok {
-		ar.XimalayaSubs = json.RawMessage(b)
 	}
 
 	restored, err := s.applyBackupArchive(ar)

@@ -50,25 +50,7 @@ internal enum class WebLoginSite(
     private val sessionCookies: Set<String>,
     val cookieUrl: String = "https://www.$domain/",
 ) {
-    DOUYIN(Mode.DOUYIN, "douyin.com", "https://www.douyin.com/user/self", setOf("sessionid")),
-    FANQIE(
-        Mode.FANQIE,
-        "fanqienovel.com",
-        "https://fanqienovel.com/main/writer/login",
-        setOf(
-            "sessionid",
-            "sessionid_ss",
-            "sid_tt",
-            "sid_guard",
-            "sid_ucp_v1",
-            "ssid_ucp_v1",
-            "tt_sessionid",
-            "uid_tt",
-            "uid_tt_ss",
-        ),
-        cookieUrl = "https://fanqienovel.com/",
-    ),
-    XIMALAYA(Mode.XIMALAYA, "ximalaya.com", "https://passport.ximalaya.com/page/web/login", setOf("1&_token", "1%26_token", "_token"));
+    DOUYIN(Mode.DOUYIN, "douyin.com", "https://www.douyin.com/user/self", setOf("sessionid"));
 
     // Douyin normally requires desktop Chrome 70+ for its volume-balancing AudioWorklet.
     // Advertising 131 on WebView 66 bypasses that check even without media playback (#846).

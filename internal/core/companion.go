@@ -20,7 +20,6 @@ import (
 
 	"douyin/internal/companion"
 	"douyin/internal/dy"
-	"douyin/internal/fq"
 	"douyin/internal/hub"
 	"douyin/internal/live"
 	"douyin/internal/tvbox"
@@ -526,10 +525,8 @@ func (r syncResult) summary() string {
 }
 
 type companionDesktopSettings struct {
-	HasSettings  bool            `json:"hasSettings,omitempty"`
-	DanmakuBlock []string        `json:"danmakuBlock,omitempty"`
-	TTS          json.RawMessage `json:"tts,omitempty"`
-	FQTTS        json.RawMessage `json:"fqTTS,omitempty"`
+	HasSettings  bool     `json:"hasSettings,omitempty"`
+	DanmakuBlock []string `json:"danmakuBlock,omitempty"`
 }
 
 type companionSnapshot struct {
@@ -544,7 +541,6 @@ type companionSnapshot struct {
 type appliedCompanionManifest struct {
 	PeerID       string   `json:"peerId,omitempty"`
 	ManagedFiles []string `json:"managedFiles,omitempty"`
-	ManagedTTS   bool     `json:"managedTTS,omitempty"`
 }
 
 func safeSnapshotName(peerID string) string {
@@ -696,7 +692,7 @@ func (c *Core) updateCompanionSnapshotCaps(peerID string, caps []string) {
 }
 
 func isAdditiveOrSettingsPath(rel string) bool {
-	return rel == "Douyin/settings.json" || rel == "Douyin/live-follows.json" || rel == "Douyin/fanqie/fanqie-shelf.json" ||
+	return rel == "Douyin/settings.json" || rel == "Douyin/live-follows.json" ||
 		rel == douyinLoginsPath || rel == tvboxStatePath
 }
 
@@ -796,24 +792,23 @@ func (c *Core) applyCompanionFilesLocked(peerID string, files []companion.File, 
 			stale = append(stale, rel)
 		}
 	}
-	n, managed, setTTS, err := c.importFilesWithCleanup(files, ds, stale, prev.ManagedTTS)
+	n, managed, err := c.importFilesWithCleanup(files, ds, stale)
 	if err != nil {
 		return n, err
 	}
 	_ = c.saveAppliedManifest(appliedCompanionManifest{
 		PeerID:       peerID,
 		ManagedFiles: managed,
-		ManagedTTS:   setTTS,
 	})
 	return n, nil
 }
 
 func (c *Core) importFiles(files []companion.File) (int, error) {
-	n, _, _, err := c.importFilesWithCleanup(files, companionDesktopSettings{}, nil, false)
+	n, _, err := c.importFilesWithCleanup(files, companionDesktopSettings{}, nil)
 	return n, err
 }
 
-func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDesktopSettings, staleManaged []string, clearManagedTTS bool) (int, []string, bool, error) {
+func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDesktopSettings, staleManaged []string) (int, []string, error) {
 	root := filepath.Dir(c.env.profileDir) // the TV's os.UserConfigDir()
 	valid := make([]companion.File, 0, len(files))
 	for _, f := range files {
@@ -821,8 +816,8 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 			valid = append(valid, companion.File{Path: rel, Data: f.Data})
 		}
 	}
-	if len(valid) == 0 && len(staleManaged) == 0 && !ds.HasSettings && !clearManagedTTS {
-		return 0, nil, false, nil
+	if len(valid) == 0 && len(staleManaged) == 0 && !ds.HasSettings {
+		return 0, nil, nil
 	}
 
 	// Close may flush local state. Do it before mutating any profile file.
@@ -843,47 +838,38 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 	n := 0
 	var managed []string
 	sawSettings := false
-	setTTS := false
 	for _, f := range valid {
 		rel := f.Path
 		if rel == "Douyin/settings.json" {
 			parsed, err := parseDesktopSettings(f.Data)
 			if err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
-			st, err := c.applyDesktopSettings(parsed, clearManagedTTS)
+			err = c.applyDesktopSettings(parsed)
 			if err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
-			setTTS = st
 			sawSettings = true
 			n++
 			continue
 		}
 		if rel == "Douyin/live-follows.json" {
 			if err := c.importLiveFollows(filepath.Join(root, filepath.FromSlash(rel)), f.Data); err != nil {
-				return n, managed, setTTS, err
-			}
-			n++
-			continue
-		}
-		if rel == "Douyin/fanqie/fanqie-shelf.json" {
-			if err := c.importFanqieShelf(filepath.Join(root, filepath.FromSlash(rel)), f.Data); err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
 			n++
 			continue
 		}
 		if rel == tvboxStatePath {
 			if err := importTVBoxState(filepath.Join(root, filepath.FromSlash(rel)), f.Data); err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
 			n++
 			continue
 		}
 		if rel == douyinLoginsPath {
 			if err := mergeDouyinLogins(root, dy.ParseLogins(f.Data)); err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
 			n++
 			continue
@@ -891,23 +877,22 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 		if rel == "Douyin/cookies.json" {
 			// The login in use here stays one tap away once another replaces it.
 			if err := keepDouyinLogin(root, f.Data); err != nil {
-				return n, managed, setTTS, err
+				return n, managed, err
 			}
 		}
 		if err := writeFileAtomic(filepath.Join(root, filepath.FromSlash(rel)), f.Data); err != nil {
-			return n, managed, setTTS, err
+			return n, managed, err
 		}
 		managed = append(managed, rel)
 		n++
 	}
-	if !sawSettings && (ds.HasSettings || clearManagedTTS) {
-		st, err := c.applyDesktopSettings(ds, clearManagedTTS)
+	if !sawSettings && ds.HasSettings {
+		err := c.applyDesktopSettings(ds)
 		if err != nil {
-			return n, managed, setTTS, err
+			return n, managed, err
 		}
-		setTTS = st
 	}
-	return n, managed, setTTS, nil
+	return n, managed, nil
 }
 
 // mergeDouyinLogins merges the accounts another device keeps into this
@@ -991,25 +976,16 @@ func importPath(p string) (string, bool) {
 	if !strings.HasPrefix(clean, "Douyin/") {
 		return "", false
 	}
-	if strings.HasPrefix(clean, "Douyin/youtube") || strings.HasPrefix(clean, "Douyin/tiktok") {
+	if strings.HasPrefix(clean, "Douyin/youtube") || strings.HasPrefix(clean, "Douyin/tiktok") ||
+		strings.HasPrefix(clean, "Douyin/fanqie") || strings.HasPrefix(clean, "Douyin/ximalaya") {
 		return "", false
 	}
 	return clean, true
 }
 
-func nonNullRawJSON(raw json.RawMessage) json.RawMessage {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return nil
-	}
-	return append(json.RawMessage(nil), []byte(trimmed)...)
-}
-
 func parseDesktopSettings(raw []byte) (companionDesktopSettings, error) {
 	var d struct {
-		DanmakuBlock []string        `json:"danmakuBlock"`
-		TTS          json.RawMessage `json:"tts"`
-		FQTTS        json.RawMessage `json:"fqTTS"`
+		DanmakuBlock []string `json:"danmakuBlock"`
 	}
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return companionDesktopSettings{}, errors.New("电脑设置读不出来")
@@ -1017,15 +993,12 @@ func parseDesktopSettings(raw []byte) (companionDesktopSettings, error) {
 	return companionDesktopSettings{
 		HasSettings:  true,
 		DanmakuBlock: d.DanmakuBlock,
-		TTS:          nonNullRawJSON(d.TTS),
-		FQTTS:        nonNullRawJSON(d.FQTTS),
 	}, nil
 }
 
 // applyDesktopSettings takes from the desktop's settings what the TV shares
-// with it, clearing a previously companion-managed TTS config when
-// switching to a companion without one.
-func (c *Core) applyDesktopSettings(ds companionDesktopSettings, clearManagedTTS bool) (bool, error) {
+// with it.
+func (c *Core) applyDesktopSettings(ds companionDesktopSettings) error {
 	patch := map[string]any{}
 	if ds.HasSettings {
 		if len(ds.DanmakuBlock) > 0 {
@@ -1035,60 +1008,10 @@ func (c *Core) applyDesktopSettings(ds companionDesktopSettings, clearManagedTTS
 	if len(patch) > 0 {
 		b, _ := json.Marshal(patch)
 		if _, err := c.applySettings(b); err != nil {
-			return false, err
+			return err
 		}
 	}
-	setTTS, err := c.applyDesktopTTSSettings(ds, clearManagedTTS)
-	return setTTS, err
-}
-
-// applyDesktopTTSSettings persists companion-provided tts/fqTTS sections into
-// <profileDir>/settings.json so core readers (e.g. Fanqie TTS) see them on disk
-// while keeping any unrelated keys intact.
-func (c *Core) applyDesktopTTSSettings(ds companionDesktopSettings, clearManagedTTS bool) (bool, error) {
-	ttsRaw := nonNullRawJSON(ds.TTS)
-	fqTTSRaw := nonNullRawJSON(ds.FQTTS)
-	hasTTS := len(ttsRaw) > 0 || len(fqTTSRaw) > 0
-	if !hasTTS && !clearManagedTTS {
-		return false, nil
-	}
-	if c.env == nil || c.env.profileDir == "" {
-		return hasTTS, nil
-	}
-	settingsPath := filepath.Join(c.env.profileDir, "settings.json")
-	doc := map[string]json.RawMessage{}
-	if existing, err := os.ReadFile(settingsPath); err == nil {
-		_ = json.Unmarshal(existing, &doc)
-	}
-	if len(ttsRaw) > 0 {
-		doc["tts"] = ttsRaw
-	} else if clearManagedTTS {
-		delete(doc, "tts")
-	}
-	if len(fqTTSRaw) > 0 {
-		doc["fqTTS"] = fqTTSRaw
-	} else if clearManagedTTS {
-		delete(doc, "fqTTS")
-	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return hasTTS, err
-	}
-	if err := writeFileAtomic(settingsPath, raw); err != nil {
-		return hasTTS, err
-	}
-	return hasTTS, nil
-}
-
-// importFanqieShelf merges desktop Fanqie shelf and reading progress into the
-// TV's fanqie-shelf.json without discarding newer TV-local reading progress.
-func (c *Core) importFanqieShelf(shelfPath string, raw []byte) error {
-	st, err := fq.NewStore(filepath.Dir(shelfPath), nil)
-	if err != nil {
-		return err
-	}
-	_, _, err = st.ImportJSON(raw)
-	return err
+	return nil
 }
 
 // importLiveFollows merges desktop live subscriptions additively into the TV's

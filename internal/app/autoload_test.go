@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/dy"
-	"douyin/internal/fq"
+
 	"douyin/internal/hg"
 )
 
@@ -58,41 +58,6 @@ func TestAutoLoadFillsShortList(t *testing.T) {
 // Pages that bring no new comments stop the list after autoLoadStalls of
 // them, and a failed page waits for 重试: neither is asked for again and
 // again. 加载更多 and 重试 still load at a press.
-func TestAutoLoadStopsOnEmptyPagesAndFailure(t *testing.T) {
-	a := &app{fq: &fqApp{}}
-	th := &fqCommentThread{loaded: true, hasMore: true, items: []fq.Comment{{ID: "1", Text: "一"}, {ID: "2", Text: "二"}}}
-	calls := 0
-	more := func() { calls++; th.loading = true }
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.fqCommentThreadView(c, a.fq, th, fqReaderPalette{}, "book", "", nil, nil, more, nil)
-	}, 420, 640)
-	answer := func(err string) {
-		t.Helper()
-		th.loading, th.err = false, err
-		tt.Frame()
-	}
-	for range autoLoadStalls + 2 {
-		tt.Advance(time.Second)
-		if th.loading {
-			answer("") // a page with nothing new, and more said to come
-		}
-	}
-	if calls != autoLoadStalls {
-		t.Fatalf("asked %d times for empty pages, want %d", calls, autoLoadStalls)
-	}
-	if err := tt.Click("加载更多"); err != nil || calls != autoLoadStalls+1 {
-		t.Fatalf("加载更多 after the stall: %v, %d calls", err, calls)
-	}
-	answer("failed")
-	tt.Advance(time.Second)
-	tt.Advance(time.Second)
-	if th.loading || calls != autoLoadStalls+1 {
-		t.Fatal("retried a failed page by itself")
-	}
-	if err := tt.Click("重试"); err != nil || calls != autoLoadStalls+2 {
-		t.Fatalf("重试: %v, %d calls", err, calls)
-	}
-}
 
 // 更多通知 is gone from the press: the notifications load on as their end
 // shows. A failed page says why and offers 重试, and is not asked again by

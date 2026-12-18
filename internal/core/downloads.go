@@ -169,14 +169,10 @@ func (d *downloads) add(req DownloadRequest) (DownloadItem, error) {
 		}
 	}
 	now := nowRFC3339()
-	media := "video"
-	if req.Source == ModeXimalaya {
-		media = "audio"
-	}
 	j := &dlJob{Req: req, Item: DownloadItem{
 		JobID: "dl-" + randHex(8), Source: req.Source, ID: req.ID, Title: req.Title, Subtitle: req.Subtitle,
 		Author: req.Author, Cover: req.Cover, Aspect: req.Aspect, EpisodeIndex: req.EpisodeIndex,
-		EpisodeID: req.EpisodeID, Quality: req.Quality, MediaType: media, Status: DownloadQueued, CreatedAt: now,
+		EpisodeID: req.EpisodeID, Quality: req.Quality, MediaType: "video", Status: DownloadQueued, CreatedAt: now,
 	}}
 	d.jobs = append(d.jobs, j)
 	d.startLocked(j)
@@ -468,7 +464,7 @@ func (r *dlRun) progressive(resp *http.Response, ct string) (dlResult, error) {
 	}
 	media, ext := "video", ".mp4"
 	low := strings.ToLower(resp.Request.URL.Path)
-	if r.j.Req.Source == ModeXimalaya || strings.HasPrefix(ct, "audio/") {
+	if strings.HasPrefix(ct, "audio/") {
 		media, ext = "audio", ".m4a"
 		if strings.Contains(ct, "mpeg") || strings.HasSuffix(low, ".mp3") {
 			ext = ".mp3"

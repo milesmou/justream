@@ -334,6 +334,8 @@ type State struct {
 	BuiltinInitialized bool `json:"builtinInitialized,omitempty"`
 	// BuiltinRemoved distinguishes explicit removal from an empty legacy state.
 	BuiltinRemoved bool `json:"builtinRemoved,omitempty"`
+	// SiteDefaultVersion records the default-site migration already applied.
+	SiteDefaultVersion int `json:"siteDefaultVersion,omitempty"`
 
 	// SiteProbes and HiddenSiteKeys keep the latest 片源体检 results so failed
 	// sites stay hidden from search across restarts until they recover or the

@@ -91,12 +91,10 @@ class Mode private constructor(
         val RENREN: Mode = builtin("renren", "MyRenren", "人人视频", 0xFF0A84FF, false, R.drawable.mode_renren)
         val DOUYIN: Mode = builtin("douyin", "MyDouyin", "抖音", 0xFFFE2C55, true, R.drawable.mode_douyin)
         val LIVE: Mode = builtin("live", "MyLive", "聚合直播", 0xFF10B981, false, R.drawable.mode_live)
-        val FANQIE: Mode = builtin("fanqie", "MyFanqie", "番茄小说", 0xFFFA541C, false, R.drawable.mode_fanqie)
-        val XIMALAYA: Mode = builtin("ximalaya", "MyXimalaya", "喜马拉雅", 0xFFF86442, false, R.drawable.mode_ximalaya)
 
         /** Canonical built-in mode list in default order. */
         val entries: List<Mode> = listOf(
-            TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE, FANQIE, XIMALAYA,
+            TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE,
         )
 
         /** Channels offered by JuStream. */
@@ -123,7 +121,7 @@ class Mode private constructor(
         fun fromId(id: String): Mode? {
             val key = id.trim().lowercase()
             if (key.isEmpty() || key == "all" || !validIdRegex.matches(key)) return null
-            return interned[key]
+            return available.firstOrNull { it.id == key }
         }
     }
 }
@@ -880,106 +878,6 @@ data class LiveGroup(val name: String, val channels: List<LiveChannel> = emptyLi
 
 @Serializable
 data class LiveGroups(val groups: List<LiveGroup> = emptyList())
-
-/** GET /api/v1/fanqie/chapter: one chapter as paragraphs; [paragraph] is where to resume in it. */
-@Serializable
-data class ReadChapter(
-    val bookId: String,
-    val bookTitle: String = "",
-    val itemId: String,
-    val title: String = "",
-    val index: Int = 0,
-    val total: Int = 0,
-    val prevId: String = "",
-    val nextId: String = "",
-    val paragraphs: List<String> = emptyList(),
-    val paragraph: Int = 0,
-    val locked: Boolean = false,
-    val notice: String = "",
-)
-
-@Serializable
-data class ReadProgress(val bookId: String, val itemId: String, val paragraph: Int)
-
-@Serializable
-data class FanqieAudioTone(
-    val id: Long = 0L,
-    val title: String = "",
-    val displayName: String = "",
-    val description: String = "",
-    val badge: String = "",
-    val multiTone: Boolean = false,
-    val gender: Int = 0,
-) {
-    val label: String get() = displayName.ifBlank { title }.ifBlank { "音色 $id" }
-}
-
-@Serializable
-data class FanqieAudioTones(
-    val bookId: String = "",
-    val defaultToneId: Long = 0L,
-    val ttsStatus: String = "",
-    val tones: List<FanqieAudioTone> = emptyList(),
-)
-
-@Serializable
-data class FanqieAudioPlay(
-    val sessionId: String = "",
-    val bookId: String = "",
-    val itemId: String = "",
-    val toneId: Long = 0L,
-    val toneTitle: String = "",
-    val streamUrl: String = "",
-    val durationMs: Long = 0L,
-    val codec: String = "",
-    val bitrate: Int = 0,
-    val size: Long = 0L,
-    val expiresAt: String? = null,
-)
-
-@OptIn(ExperimentalSerializationApi::class)
-@Serializable
-data class FanqieAudioStreamRequest(
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val sessionId: String = "",
-    val bookId: String = "",
-    val itemId: String = "",
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val toneId: Long = 0L,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val taskId: String = "",
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val isLocalBook: Boolean = false,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val blockReaderSentencePart: Boolean = false,
-)
-
-@Serializable
-data class FanqieAudioStreamSegment(
-    val partNo: Int = 0,
-    val sentenceIndex: Int = 0,
-    val durationMs: Long = 0L,
-    val predictDurationMs: Long = 0L,
-    val streamUrl: String = "",
-    val paraIndex: Int = 0,
-    val hasParaIndex: Boolean = false,
-    val startOffset: Int = 0,
-    val endOffset: Int = 0,
-    val text: String = "",
-)
-
-@Serializable
-data class FanqieAudioStream(
-    val sessionId: String = "",
-    val bookId: String = "",
-    val itemId: String = "",
-    val toneId: Long = 0L,
-    val toneTitle: String = "",
-    val offAudio: FanqieAudioPlay? = null,
-    val taskId: String = "",
-    val segments: List<FanqieAudioStreamSegment> = emptyList(),
-    val isEnd: Boolean = false,
-    val status: Int = 0,
-    val reqGapMs: Int = 0,
-    val predictDurationMs: Long = 0L,
-    val startSentenceIndex: Int = 0,
-    val notSupportAudioSync: Boolean = false,
-)
 
 @Serializable
 data class AuthModeStatus(

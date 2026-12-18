@@ -14,22 +14,20 @@ import (
 type Source string
 
 const (
-	Douyin   Source = "douyin"
-	Hongguo  Source = "hongguo"
-	Bili     Source = "bili"
-	Renren   Source = "renren"
-	TVBox    Source = "tvbox"
-	Fanqie   Source = "fanqie"
-	Live     Source = "live"
-	Ximalaya Source = "ximalaya"
+	Douyin  Source = "douyin"
+	Hongguo Source = "hongguo"
+	Bili    Source = "bili"
+	Renren  Source = "renren"
+	TVBox   Source = "tvbox"
+	Live    Source = "live"
 )
 
-var builtinSources = []Source{Douyin, Hongguo, Bili, Renren, TVBox, Fanqie, Live, Ximalaya}
+var builtinSources = []Source{Douyin, Hongguo, Bili, Renren, TVBox, Live}
 
 // retiredSources were removed from the app. Their rows stay in old logs as
 // plain JSON data so an upgrade never loses the file; opening the log drops
 // them before the next save and callers never offer them.
-var retiredSources = map[Source]bool{"youtube": true, "tiktok": true}
+var retiredSources = map[Source]bool{"youtube": true, "tiktok": true, "fanqie": true, "ximalaya": true}
 
 // Sources is every fixed channel the hub can list, in UI order.
 func Sources() []Source {
@@ -49,12 +47,8 @@ func (s Source) Label() string {
 		return "人人视频"
 	case TVBox:
 		return "影视"
-	case Fanqie:
-		return "番茄"
 	case Live:
 		return "直播"
-	case Ximalaya:
-		return "喜马拉雅"
 	default:
 		return string(s)
 	}

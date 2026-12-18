@@ -382,3 +382,17 @@ func TestPhonePlaybackSettingsDefaultsPersistenceAndValidation(t *testing.T) {
 		t.Fatalf("unknown persisted tapToPause = %q, want double", got)
 	}
 }
+
+func TestRetiredSettingsAndroid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tv-settings.json")
+	for _, id := range []string{"fanqie", "ximalaya"} {
+		raw := `{"defaultMode":"` + id + `","hiddenModes":["fanqie","ximalaya"],"knownModes":["bili","fanqie","ximalaya"]}`
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got := openSettings(path).Get()
+		if !slices.Contains(AllModes, got.DefaultMode) || len(got.HiddenModes) != 0 || slices.Contains(got.KnownModes, Mode(id)) {
+			t.Fatalf("unexpected mode migration for %s: default=%s hidden=%v known=%v", id, got.DefaultMode, got.HiddenModes, got.KnownModes)
+		}
+	}
+}

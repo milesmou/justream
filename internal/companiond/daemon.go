@@ -20,6 +20,7 @@ import (
 	"douyin/internal/hub"
 	"douyin/internal/listener"
 	"douyin/internal/netproxy"
+	"douyin/internal/settingscompat"
 	"douyin/internal/tvbox"
 )
 
@@ -43,8 +44,6 @@ var exportFilesByPart = map[string][]string{
 	companion.PartConfig: {
 		"Douyin/settings.json",
 		"Douyin/live-follows.json",
-		"Douyin/ximalaya-subs.json",
-		"Douyin/fanqie/fanqie-shelf.json",
 		"Douyin/tvbox/tvbox-state.json",
 		"Douyin/tvbox/tvbox-favorites.json",
 		"Douyin/tvbox/tvbox-history.json",
@@ -55,12 +54,10 @@ var exportFilesByPart = map[string][]string{
 		"Douyin/renren-session.json",
 		"Douyin/hongguo-session.json",
 		"Douyin/hongguo-device.json",
-		"Douyin/ximalaya-session.json",
 		"Douyin/dongpian-session.json",
 		"Douyin/huya-cookies.json",
 		"Douyin/douyu-cookies.json",
 		"Douyin/cookies.json",
-		"Douyin/fanqie/fanqie-session.json",
 	},
 }
 
@@ -116,12 +113,12 @@ type Server struct {
 	tokenGenerated bool
 	log            *log.Logger
 
-	httpClient  *http.Client
-	settings    *settingsStore
-	hubLog      *hub.Log
-	tvbox       *tvboxManager
-	accounts    *accountManager
-	comp        *companion.Server
+	httpClient *http.Client
+	settings   *settingsStore
+	hubLog     *hub.Log
+	tvbox      *tvboxManager
+	accounts   *accountManager
+	comp       *companion.Server
 
 	television *iptv
 	adminLn    net.Listener
@@ -201,11 +198,11 @@ func New(cfg Config) (*Server, error) {
 		tokenGenerated: generated,
 		log:            logger,
 
-		httpClient:  outboundHTTP,
-		settings:    settings,
-		hubLog:      hubLog,
-		tvbox:       tvb,
-		accounts:    accts,
+		httpClient: outboundHTTP,
+		settings:   settings,
+		hubLog:     hubLog,
+		tvbox:      tvb,
+		accounts:   accts,
 	}
 	return s, nil
 }
@@ -476,6 +473,12 @@ func (s *Server) exportCompanionFiles(_ context.Context, parts []string) (compan
 		raw, err := os.ReadFile(filepath.Join(s.dataDir, filepath.FromSlash(rel)))
 		if err != nil || len(raw) == 0 {
 			return
+		}
+		if rel == "Douyin/settings.json" {
+			raw, err = settingscompat.Clean(raw)
+			if err != nil {
+				return
+			}
 		}
 		if rel == "Douyin/tvbox/tvbox-state.json" {
 			state, extra, err := tvbox.PortableState(filepath.Join(s.dataDir, "Douyin", "tvbox"), raw)

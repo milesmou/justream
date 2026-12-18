@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"douyin/internal/hub"
 	"douyin/internal/dongpian"
+	"douyin/internal/hub"
 	"douyin/internal/tvbox"
 )
 
@@ -123,6 +123,9 @@ func newTVBoxMode(e *env) (adapter, error) {
 	}
 	if enableTVBoxBuiltinDefaults && e.profileDir != "" {
 		store.EnsureTVBuiltinSubscription()
+	}
+	if e.profileDir != "" {
+		store.EnsureDefaultSite()
 	}
 	t := &tvboxMode{
 		e:           e,
@@ -359,6 +362,13 @@ func (t *tvboxMode) activeSite(cfg *tvbox.LoadedConfig) (tvbox.Site, bool) {
 	t.mu.Unlock()
 	for _, s := range sites {
 		if s.Key == key {
+			return s, true
+		}
+	}
+	// Prefer the subscription's own first visible site; Dongpian is injected
+	// into every config and stays available in the site picker and search.
+	for _, s := range sites {
+		if s.Hide == 0 && !tvbox.IsBuiltinDongpianSite(s) {
 			return s, true
 		}
 	}

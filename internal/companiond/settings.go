@@ -7,65 +7,29 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"douyin/internal/settingscompat"
 )
 
 const (
-	defaultTTSProvider  = "openai"
 	clearSecretSentinel = "__clear__"
 )
 
-// TTSSettingsView is the public JSON view of OpenAI-compatible TTS settings.
-// The raw API key is never returned by GET /admin/api/settings.
-type TTSSettingsView struct {
-	Provider  string `json:"provider"`
-	APIURL    string `json:"apiUrl"`
-	APIKeySet bool   `json:"apiKeySet"`
-	Model     string `json:"model"`
-	Voice     string `json:"voice"`
-}
-
 // SettingsView is the JSON payload returned by GET and PUT /admin/api/settings.
 type SettingsView struct {
-	ServerName   string          `json:"serverName"`
-	DanmakuBlock []string        `json:"danmakuBlock"`
-	TTS          TTSSettingsView `json:"tts"`
-}
-
-// TTSSettingsPatch is the optional TTS patch inside PUT /admin/api/settings.
-type TTSSettingsPatch struct {
-	Provider *string `json:"provider"`
-	APIURL   *string `json:"apiUrl"`
-	APIKey   *string `json:"apiKey"`
-	Model    *string `json:"model"`
-	Voice    *string `json:"voice"`
+	ServerName   string   `json:"serverName"`
+	DanmakuBlock []string `json:"danmakuBlock"`
 }
 
 // SettingsPatch is the JSON request body accepted by PUT /admin/api/settings.
 type SettingsPatch struct {
-	ServerName   *string           `json:"serverName"`
-	DanmakuBlock *[]string         `json:"danmakuBlock"`
-	TTS          *TTSSettingsPatch `json:"tts"`
-}
-
-type persistedTTS struct {
-	Provider string `json:"provider"`
-	APIURL   string `json:"apiUrl"`
-	APIKey   string `json:"apiKey,omitempty"`
-	Model    string `json:"model"`
-	Voice    string `json:"voice"`
-}
-
-type persistedFQTTSMirror struct {
-	Provider      string `json:"provider,omitempty"`
-	OpenAIBaseURL string `json:"openAIBaseURL,omitempty"`
-	OpenAIModel   string `json:"openAIModel,omitempty"`
-	OpenAIVoice   string `json:"openAIVoice,omitempty"`
+	ServerName   *string   `json:"serverName"`
+	DanmakuBlock *[]string `json:"danmakuBlock"`
 }
 
 type settingsState struct {
 	ServerName   string
 	DanmakuBlock []string
-	TTS          persistedTTS
 }
 
 type settingsStore struct {
@@ -83,7 +47,6 @@ func openSettingsStore(path, defaultServerName string) (*settingsStore, error) {
 		cur: settingsState{
 			ServerName:   strings.TrimSpace(defaultServerName),
 			DanmakuBlock: []string{},
-			TTS:          persistedTTS{Provider: defaultTTSProvider},
 		},
 		extra: map[string]json.RawMessage{},
 	}
@@ -102,10 +65,8 @@ func openSettingsStore(path, defaultServerName string) (*settingsStore, error) {
 		return st, nil
 	}
 	var disk struct {
-		ServerName   string                `json:"serverName"`
-		DanmakuBlock []string              `json:"danmakuBlock"`
-		TTS          *persistedTTS         `json:"tts"`
-		FQTTS        *persistedFQTTSMirror `json:"fqTTS"`
+		ServerName   string   `json:"serverName"`
+		DanmakuBlock []string `json:"danmakuBlock"`
 	}
 	_ = json.Unmarshal(raw, &disk)
 
@@ -113,38 +74,13 @@ func openSettingsStore(path, defaultServerName string) (*settingsStore, error) {
 		st.cur.ServerName = v
 	}
 	st.cur.DanmakuBlock = cleanStringList(disk.DanmakuBlock)
-	if disk.TTS != nil {
-		st.cur.TTS = normalizePersistedTTS(*disk.TTS)
-	} else if disk.FQTTS != nil {
-		st.cur.TTS = normalizePersistedTTS(persistedTTS{
-			Provider: disk.FQTTS.Provider,
-			APIURL:   disk.FQTTS.OpenAIBaseURL,
-			Model:    disk.FQTTS.OpenAIModel,
-			Voice:    disk.FQTTS.OpenAIVoice,
-		})
-	}
 	delete(all, "serverName")
 	delete(all, "proxyUrl")
 	delete(all, "tiktokRegion")
 	delete(all, "danmakuBlock")
-	delete(all, "tts")
-	delete(all, "fqTTS")
+	settingscompat.RemoveRetired(all)
 	st.extra = all
 	return st, nil
-}
-
-func normalizePersistedTTS(in persistedTTS) persistedTTS {
-	p := strings.ToLower(strings.TrimSpace(in.Provider))
-	if p == "" {
-		p = defaultTTSProvider
-	}
-	return persistedTTS{
-		Provider: p,
-		APIURL:   strings.TrimSpace(in.APIURL),
-		APIKey:   strings.TrimSpace(in.APIKey),
-		Model:    strings.TrimSpace(in.Model),
-		Voice:    strings.TrimSpace(in.Voice),
-	}
 }
 
 func cleanStringList(in []string) []string {
@@ -181,20 +117,9 @@ func stateToView(s settingsState) SettingsView {
 	if blocks == nil {
 		blocks = []string{}
 	}
-	prov := s.TTS.Provider
-	if prov == "" {
-		prov = defaultTTSProvider
-	}
 	return SettingsView{
 		ServerName:   s.ServerName,
 		DanmakuBlock: blocks,
-		TTS: TTSSettingsView{
-			Provider:  prov,
-			APIURL:    s.TTS.APIURL,
-			APIKeySet: s.TTS.APIKey != "",
-			Model:     s.TTS.Model,
-			Voice:     s.TTS.Voice,
-		},
 	}
 }
 
@@ -215,34 +140,6 @@ func (st *settingsStore) Apply(patch SettingsPatch) (SettingsView, error) {
 	if patch.DanmakuBlock != nil {
 		next.DanmakuBlock = cleanStringList(*patch.DanmakuBlock)
 	}
-	if patch.TTS != nil {
-		if patch.TTS.Provider != nil {
-			p := strings.ToLower(strings.TrimSpace(*patch.TTS.Provider))
-			if p == "" {
-				p = defaultTTSProvider
-			}
-			next.TTS.Provider = p
-		}
-		if patch.TTS.APIURL != nil {
-			next.TTS.APIURL = strings.TrimSpace(*patch.TTS.APIURL)
-		}
-		if patch.TTS.Model != nil {
-			next.TTS.Model = strings.TrimSpace(*patch.TTS.Model)
-		}
-		if patch.TTS.Voice != nil {
-			next.TTS.Voice = strings.TrimSpace(*patch.TTS.Voice)
-		}
-		if patch.TTS.APIKey != nil {
-			k := strings.TrimSpace(*patch.TTS.APIKey)
-			switch {
-			case k == clearSecretSentinel:
-				next.TTS.APIKey = ""
-			case k != "":
-				next.TTS.APIKey = k
-			}
-		}
-	}
-	next.TTS = normalizePersistedTTS(next.TTS)
 
 	if err := st.writeLocked(next); err != nil {
 		return SettingsView{}, err
@@ -265,15 +162,6 @@ func (st *settingsStore) writeLocked(s settingsState) error {
 	}
 	doc["serverName"] = s.ServerName
 	doc["danmakuBlock"] = blocks
-	doc["tts"] = s.TTS
-	if s.TTS.APIURL != "" || s.TTS.Model != "" || s.TTS.Voice != "" {
-		doc["fqTTS"] = persistedFQTTSMirror{
-			Provider:      s.TTS.Provider,
-			OpenAIBaseURL: s.TTS.APIURL,
-			OpenAIModel:   s.TTS.Model,
-			OpenAIVoice:   s.TTS.Voice,
-		}
-	}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
@@ -291,9 +179,6 @@ var machineLocalSettingsKeys = []string{
 	"companion",
 	"mode",
 	"downloadDir",
-	"fqSidecarUrl",
-	"fqSidecarAllowRemote",
-	"fqSidecarChapterPath",
 	"hgSignerToken",
 	"hgSourceReader",
 }
@@ -314,18 +199,6 @@ func (st *settingsStore) ExportBackupSettings() (json.RawMessage, error) {
 	}
 	doc["serverName"] = st.cur.ServerName
 	doc["danmakuBlock"] = blocks
-	// Strip TTS API key in portable settings backups to match desktop keepLocal.
-	safeTTS := st.cur.TTS
-	safeTTS.APIKey = ""
-	doc["tts"] = safeTTS
-	if safeTTS.APIURL != "" || safeTTS.Model != "" || safeTTS.Voice != "" {
-		doc["fqTTS"] = persistedFQTTSMirror{
-			Provider:      safeTTS.Provider,
-			OpenAIBaseURL: safeTTS.APIURL,
-			OpenAIModel:   safeTTS.Model,
-			OpenAIVoice:   safeTTS.Voice,
-		}
-	}
 	for _, k := range machineLocalSettingsKeys {
 		delete(doc, k)
 	}
@@ -352,10 +225,8 @@ func (st *settingsStore) MergeBackupSettings(raw json.RawMessage) error {
 	}
 
 	var incoming struct {
-		ServerName   string                `json:"serverName"`
-		DanmakuBlock []string              `json:"danmakuBlock"`
-		TTS          *persistedTTS         `json:"tts"`
-		FQTTS        *persistedFQTTSMirror `json:"fqTTS"`
+		ServerName   string   `json:"serverName"`
+		DanmakuBlock []string `json:"danmakuBlock"`
 	}
 	_ = json.Unmarshal(raw, &incoming)
 
@@ -367,43 +238,11 @@ func (st *settingsStore) MergeBackupSettings(raw json.RawMessage) error {
 	if v := strings.TrimSpace(incoming.ServerName); v != "" {
 		next.ServerName = v
 	}
-	if incoming.TTS != nil {
-		if p := strings.ToLower(strings.TrimSpace(incoming.TTS.Provider)); p != "" {
-			next.TTS.Provider = p
-		}
-		if u := strings.TrimSpace(incoming.TTS.APIURL); u != "" {
-			next.TTS.APIURL = u
-		}
-		if m := strings.TrimSpace(incoming.TTS.Model); m != "" {
-			next.TTS.Model = m
-		}
-		if v := strings.TrimSpace(incoming.TTS.Voice); v != "" {
-			next.TTS.Voice = v
-		}
-		if k := strings.TrimSpace(incoming.TTS.APIKey); k != "" && k != clearSecretSentinel {
-			next.TTS.APIKey = k
-		}
-	} else if incoming.FQTTS != nil {
-		if p := strings.ToLower(strings.TrimSpace(incoming.FQTTS.Provider)); p != "" {
-			next.TTS.Provider = p
-		}
-		if u := strings.TrimSpace(incoming.FQTTS.OpenAIBaseURL); u != "" {
-			next.TTS.APIURL = u
-		}
-		if m := strings.TrimSpace(incoming.FQTTS.OpenAIModel); m != "" {
-			next.TTS.Model = m
-		}
-		if v := strings.TrimSpace(incoming.FQTTS.OpenAIVoice); v != "" {
-			next.TTS.Voice = v
-		}
-	}
-	next.TTS = normalizePersistedTTS(next.TTS)
 
 	delete(all, "serverName")
 	delete(all, "tiktokRegion")
 	delete(all, "danmakuBlock")
-	delete(all, "tts")
-	delete(all, "fqTTS")
+	settingscompat.RemoveRetired(all)
 
 	nextExtra := make(map[string]json.RawMessage, len(st.extra)+len(all))
 	for k, v := range st.extra {

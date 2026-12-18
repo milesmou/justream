@@ -9,7 +9,6 @@ import (
 
 	"douyin/internal/bili"
 	"douyin/internal/dy"
-	"douyin/internal/fq"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
@@ -27,12 +26,8 @@ func (a *app) hubEnsure(src hub.Source) {
 		a.ensureRR()
 	case hub.TVBox:
 		a.ensureTV()
-	case hub.Fanqie:
-		a.ensureFQ()
 	case hub.Live:
 		a.ensureLive()
-	case hub.Ximalaya:
-		a.ensureXM()
 	}
 }
 
@@ -57,14 +52,8 @@ func (a *app) hubProviders() []hub.Provider {
 	if a.tv != nil && a.tv.svc != nil {
 		ps = append(ps, newTVHubProvider(a, a.tv))
 	}
-	if a.fq != nil && a.fq.svc != nil {
-		ps = append(ps, fqHubProvider{svc: a.fq.svc})
-	}
 	if a.ml != nil && a.ml.service() != nil {
 		ps = append(ps, liveHubProvider{a: a, l: a.ml})
-	}
-	if a.xm != nil && a.xm.svc != nil {
-		ps = append(ps, xmHubProvider{x: a.xm})
 	}
 	return ps
 }
@@ -207,6 +196,7 @@ func (p hgHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 	}
 	return out, nil
 }
+
 // biliHubProvider serves MyBili: its search, and its history when signed in.
 // A Bangumi episode goes on the timeline as its season, with the episode in
 // Ref, so the card reopens it in the Bangumi player.
@@ -361,48 +351,6 @@ func rrNonEmpty(vals ...string) []string {
 	return out
 }
 
-// fqHubProvider serves MyFanqie's built-in novel search. Reading history is
-// recorded into hub.Log directly via fqRecordHubProgress when enabled, so
-// Recent avoids extra work or network requests.
-type fqHubProvider struct {
-	svc *fq.Service
-}
-
-func (p fqHubProvider) Source() hub.Source { return hub.Fanqie }
-
-func (p fqHubProvider) Recent(context.Context) ([]hub.Item, error) { return nil, nil }
-
-func (p fqHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error) {
-	if p.svc == nil {
-		return nil, nil
-	}
-	res, err := p.svc.Search(ctx, q, 0, hubSearchPerSource)
-	if err != nil {
-		return nil, err
-	}
-	if res == nil {
-		return nil, nil
-	}
-	out := make([]hub.Item, 0, len(res.Items))
-	for _, b := range res.Items {
-		id := fqHubEncodeID(b.SourceID, b.BookID)
-		if id == "" {
-			continue
-		}
-		out = append(out, hub.Item{
-			Source: hub.Fanqie,
-			ID:     id,
-			Title:  b.Title,
-			Author: b.Author,
-			Cover:  b.CoverURL,
-		})
-	}
-	return out, nil
-}
-
-// liveHubProvider integrates MyLive (hub.Live) with cross-mode history and search:
-// Recent returns watch log entries for hub.Live, while Search resolves direct live
-// links/commands via livehub.ResolveInput and matches subscribed channels.
 type liveHubProvider struct {
 	a *app
 	l *liveApp
@@ -485,66 +433,6 @@ func (p liveHubProvider) Search(ctx context.Context, q string) ([]hub.Item, erro
 				Live:   true,
 			})
 		}
-	}
-	return out, nil
-}
-
-type xmHubProvider struct {
-	x *xmApp
-}
-
-func (p xmHubProvider) Source() hub.Source { return hub.Ximalaya }
-
-func (p xmHubProvider) Recent(ctx context.Context) ([]hub.Item, error) {
-	if p.x == nil || p.x.svc == nil {
-		return nil, nil
-	}
-	entries, err := p.x.svc.History(ctx, 1, 50)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]hub.Item, 0, len(entries))
-	for _, e := range entries {
-		if e.AlbumID == "" {
-			continue
-		}
-		ref, _ := strconv.ParseInt(strings.TrimSpace(e.TrackID), 10, 64)
-		out = append(out, hub.Item{
-			Source:    hub.Ximalaya,
-			ID:        e.AlbumID,
-			Episode:   e.OrderNo,
-			Ref:       ref,
-			Title:     xmFirstNonEmpty(e.AlbumTitle, e.TrackTitle),
-			Author:    e.Author,
-			Cover:     e.CoverURL,
-			Duration:  time.Duration(e.DurationSec) * time.Second,
-			Progress:  time.Duration(e.PositionSec) * time.Second,
-			WatchedAt: e.UpdatedAt,
-		})
-	}
-	return out, nil
-}
-
-func (p xmHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error) {
-	if p.x == nil || p.x.svc == nil {
-		return nil, nil
-	}
-	res, err := p.x.svc.SearchAlbums(ctx, q, 1, hubSearchPerSource)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]hub.Item, 0, len(res.Items))
-	for _, al := range res.Items {
-		if al.ID == "" {
-			continue
-		}
-		out = append(out, hub.Item{
-			Source: hub.Ximalaya,
-			ID:     al.ID,
-			Title:  al.Title,
-			Author: al.Author,
-			Cover:  al.CoverURL,
-		})
 	}
 	return out, nil
 }

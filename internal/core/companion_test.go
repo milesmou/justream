@@ -569,7 +569,7 @@ func TestCompanionMultiHistoryOfflineSnapshotSwitchAndRemove(t *testing.T) {
 	}
 }
 
-func TestCompanionSyncPreservesTTSConfigOnDisk(t *testing.T) {
+func TestCompanionSyncIgnoresRetiredTTS(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
 	srvTTS := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "NAS-TTS"}, companion.Handlers{
@@ -637,16 +637,10 @@ func TestCompanionSyncPreservesTTSConfigOnDisk(t *testing.T) {
 	if doc["customLocal"] != "keep-me" {
 		t.Fatalf("unrelated key lost: %+v", doc)
 	}
-	ttsObj, _ := doc["tts"].(map[string]any)
-	fqTTSObj, _ := doc["fqTTS"].(map[string]any)
-	if ttsObj["apiUrl"] != "https://tts.nas.local/v1" || ttsObj["apiKey"] != "sk-nas-tts" || ttsObj["voice"] != "nova" {
-		t.Fatalf("synced tts = %+v", ttsObj)
-	}
-	if fqTTSObj["openAIBaseURL"] != "https://tts.nas.local/v1" || fqTTSObj["openAIModel"] != "tts-1" || fqTTSObj["openAIVoice"] != "nova" {
-		t.Fatalf("synced fqTTS = %+v", fqTTSObj)
-	}
 
-	// Switch to companion without TTS -> clears companion-managed tts/fqTTS while keeping customLocal.
+	if doc["tts"] != nil || doc["fqTTS"] != nil {
+		t.Fatal("imported retired reader settings")
+	}
 	codeB, _ := srvNoTTS.NewCode()
 	if st := call(t, c, "POST", "/api/v1/companion/pair", map[string]any{"host": "127.0.0.1", "port": srvNoTTS.Port(), "code": codeB}, nil); st != http.StatusOK {
 		t.Fatalf("pair B: %d", st)
@@ -664,14 +658,21 @@ func TestCompanionSyncPreservesTTSConfigOnDisk(t *testing.T) {
 		t.Fatalf("stale fqTTS remained after switching to no-TTS companion: %+v", doc)
 	}
 
-	// Shut down srvTTS and switch back offline via cached snapshot -> TTS restored!
+	// Shut down srvTTS and switch back offline via cached snapshot without reviving TTS.
 	srvTTS.Close()
 	if st := call(t, c, "POST", "/api/v1/companion/activate", map[string]any{"peerId": pairA.PeerID}, nil); st != http.StatusOK {
 		t.Fatalf("offline activate A: %d", st)
 	}
 	doc = readSettingsDoc()
-	ttsObj, _ = doc["tts"].(map[string]any)
-	if ttsObj["apiUrl"] != "https://tts.nas.local/v1" || ttsObj["voice"] != "nova" {
-		t.Fatalf("tts not restored on offline snapshot switch: %+v", doc)
+	if doc["tts"] != nil || doc["fqTTS"] != nil {
+		t.Fatalf("retired tts restored on offline snapshot switch: %+v", doc)
+	}
+}
+
+func TestRejectRetiredCompanionFiles(t *testing.T) {
+	for _, path := range []string{"Douyin/fanqie/fanqie-shelf.json", "Douyin/fanqie/fanqie-session.json", "Douyin/ximalaya-session.json", "Douyin/ximalaya-subs.json"} {
+		if _, ok := importPath(path); ok {
+			t.Errorf("accepted retired file %s", path)
+		}
 	}
 }

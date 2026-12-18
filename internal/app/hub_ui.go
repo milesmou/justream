@@ -71,12 +71,8 @@ func modeHubSource(m appMode) hub.Source {
 		return hub.Renren
 	case modeTVBox:
 		return hub.TVBox
-	case modeFanqie:
-		return hub.Fanqie
 	case modeLive:
 		return hub.Live
-	case modeXimalaya:
-		return hub.Ximalaya
 	}
 	return hub.Douyin
 }
@@ -91,9 +87,7 @@ var builtinHubSources = []hub.Source{
 	hub.Bili,
 	hub.Renren,
 	hub.TVBox,
-	hub.Fanqie,
 	hub.Live,
-	hub.Ximalaya,
 }
 
 func (a *app) allHubSources() []hub.Source {
@@ -162,8 +156,6 @@ func hubRecentChipStyle(source hub.Source, src ui.Color, hovered bool) (bg, bord
 		src = ui.Hex("#b471ff")
 	case hub.Hongguo:
 		src = ui.Hex("#ed609e")
-	case hub.Ximalaya:
-		src = ui.Hex("#f59e0b")
 	}
 	base := onOff(pal.dark, ui.Hex("#242630"), ui.Hex("#f3f4f8"))
 	tint := onOff(pal.dark, float32(0.21), 0.14)
@@ -364,14 +356,6 @@ func (a *app) hubCheckpointActive() {
 		if a.tv != nil && a.tv.player != nil && !a.tv.player.paused {
 			a.tvCheckpoint(true)
 		}
-	case modeFanqie:
-		if top := a.fq.top(); top != nil && top.kind == fqPageReader {
-			a.fqReaderCheckpoint()
-		}
-	case modeXimalaya:
-		if a.xm != nil && a.xmActivelyPlaying() {
-			a.xmCheckpoint(true)
-		}
 	}
 }
 
@@ -452,11 +436,6 @@ func (a *app) hubEnsureWatched() {
 			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 				seen[hub.Hongguo] = true
 				break
-			}
-		}
-		if hp := a.xmHistoryPath(); hp != "" {
-			if _, err := os.Stat(hp); err == nil {
-				seen[hub.Ximalaya] = true
 			}
 		}
 	}
@@ -558,17 +537,9 @@ func (a *app) hubImages(src hub.Source) *images {
 		if a.tv != nil {
 			return a.tv.img
 		}
-	case hub.Fanqie:
-		if a.fq != nil {
-			return a.fq.img
-		}
 	case hub.Live:
 		if a.ml != nil {
 			return a.ml.img
-		}
-	case hub.Ximalaya:
-		if a.xm != nil {
-			return a.xm.img
 		}
 	}
 	return a.img
@@ -622,12 +593,8 @@ func (a *app) hubOpenItem(it hub.Item) {
 		a.switchMode(modeRenren)
 	case hub.TVBox:
 		a.switchMode(modeTVBox)
-	case hub.Fanqie:
-		a.switchMode(modeFanqie)
 	case hub.Live:
 		a.switchMode(modeLive)
-	case hub.Ximalaya:
-		a.switchMode(modeXimalaya)
 	default:
 		a.switchMode(modeDouyin)
 		if it.Live {
@@ -719,12 +686,8 @@ func (a *app) hubResume(it hub.Item) {
 		a.rrOpenDramaAt(rr.Drama{ID: it.ID, Title: it.Title, CoverURL: it.Cover}, epSID, it.Episode, it.Progress)
 	case hub.TVBox:
 		a.tvHubOpen(it)
-	case hub.Fanqie:
-		a.fqHubOpen(it)
 	case hub.Live:
 		a.liveHubOpen(it)
-	case hub.Ximalaya:
-		a.xmHubOpen(it)
 	}
 }
 
@@ -772,15 +735,9 @@ func (a *app) hubOpenNative(src hub.Source, q string) {
 	case hub.TVBox:
 		a.switchMode(modeTVBox)
 		a.tvSearch(q)
-	case hub.Fanqie:
-		a.switchMode(modeFanqie)
-		a.fqSearch(q)
 	case hub.Live:
 		a.switchMode(modeLive)
 		a.liveHubSearchNative(q)
-	case hub.Ximalaya:
-		a.switchMode(modeXimalaya)
-		a.xmSearch(q)
 	default:
 		a.switchMode(modeDouyin)
 		a.query = q
@@ -1226,7 +1183,7 @@ const (
 )
 
 func hubPortrait(src hub.Source) bool {
-	return src == hub.Douyin || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox || src == hub.Fanqie || src == hub.Ximalaya
+	return src == hub.Douyin || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox
 }
 
 func (a *app) hubPortrait(src hub.Source) bool { return hubPortrait(src) }
@@ -1241,12 +1198,8 @@ func hubSourceColor(src hub.Source) ui.Color {
 		return renrenAccent
 	case hub.TVBox:
 		return tvboxAccent
-	case hub.Fanqie:
-		return fanqieAccent
 	case hub.Live:
 		return liveAccent
-	case hub.Ximalaya:
-		return ximalayaAccent
 	}
 	return douyinAccent
 }
@@ -1333,7 +1286,7 @@ func (a *app) hubThumb(c *ui.Context, it hub.Item) {
 				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
 			}
 		}
-		if it.Source != hub.Fanqie {
+		{
 			if it.Live {
 				liveBadge(c)
 			} else if it.Duration > 0 {
@@ -1371,20 +1324,13 @@ func hubItemSub(it hub.Item) string {
 		parts = append(parts, s)
 	}
 	if it.Episode > 0 {
-		if it.Source == hub.Fanqie {
-			parts = append(parts, fmt.Sprintf("第 %d 章", it.Episode))
-		} else {
-			parts = append(parts, fmt.Sprintf("第 %d 集", it.Episode))
-		}
+		parts = append(parts, fmt.Sprintf("第 %d 集", it.Episode))
 	}
 	return strings.Join(parts, " · ")
 }
 
 // hubProgressText says how far an entry was watched, as B站's history does.
 func hubProgressText(it hub.Item) string {
-	if it.Source == hub.Fanqie {
-		return ""
-	}
 	switch {
 	case it.Live:
 		return "直播"

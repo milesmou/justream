@@ -43,12 +43,12 @@ const (
 
 // CLICommand is the validated domain command parsed from os.Args[1:].
 type CLICommand struct {
-	Kind         cliKind
-	Mode         appMode
-	Query        string
-	SearchOnly   bool // hg: -s / --search opens results without auto-playing
-	Episode      int  // hg: -e / --ep N (1-based); 0 uses history resume or episode 1
-	Control      cliControl
+	Kind       cliKind
+	Mode       appMode
+	Query      string
+	SearchOnly bool // hg: -s / --search opens results without auto-playing
+	Episode    int  // hg: -e / --ep N (1-based); 0 uses history resume or episode 1
+	Control    cliControl
 }
 
 // cliState holds per-app runtime state for CLI dispatch.
@@ -118,9 +118,7 @@ func CLIUsage() string {
   JuStream bili [关键词|BV号|链接]    切到 B 站搜索或直开视频/链接（支持别名 bilibili、/bili）
   JuStream rr [关键词...]            切到人人视频并搜索（支持别名 renren、/rr）
   JuStream tv [关键词...]            切到 MyTV 并搜索（支持别名 mytv、tvbox、/tv）
-  JuStream fq [关键词...]            切到番茄小说并搜索（支持别名 fanqie、/fq）
   JuStream live [关键词|直播间链接]   切到直播搜索或直开直播间（支持别名 mylive、/live）
-  JuStream xm [关键词...]            切到喜马拉雅并搜索（支持别名 ximalaya、xmly、/xm）
   JuStream --mode <频道> [词...]      按频道 ID / 别名打开并搜索
   JuStream search <关键词...>        打开引力场跨平台全局搜索（别名 hub）
 
@@ -279,12 +277,8 @@ func parseCLIMode(token string) (appMode, bool) {
 		return modeRenren, true
 	case "tv", "mytv", "tvbox":
 		return modeTVBox, true
-	case "fq", "fanqie", "novel", "myfanqie", "番茄":
-		return modeFanqie, true
 	case "live", "mylive", "livehub", "直播":
 		return modeLive, true
-	case "xm", "xmly", "ximalaya", "myximalaya", "喜马拉雅":
-		return modeXimalaya, true
 	}
 	return modeDouyin, false
 }
@@ -529,10 +523,6 @@ func (a *app) cliRunMode(cmd CLICommand) {
 		if cmd.Query != "" {
 			a.tvSearch(cmd.Query)
 		}
-	case modeFanqie:
-		if cmd.Query != "" {
-			a.fqSearch(cmd.Query)
-		}
 	case modeLive:
 		if cmd.Query != "" {
 			if parsed := livepkg.ParseInput(cmd.Query, ""); parsed.OK || parsed.NeedsShortResolve {
@@ -540,10 +530,6 @@ func (a *app) cliRunMode(cmd CLICommand) {
 			} else {
 				a.liveRunSearch(cmd.Query)
 			}
-		}
-	case modeXimalaya:
-		if cmd.Query != "" {
-			a.xmSearch(cmd.Query)
 		}
 	}
 }
@@ -678,8 +664,6 @@ func (a *app) cliStep(delta int) {
 		a.tvStepEpisode(delta)
 	case a.mode == modeLive && a.livePlaying():
 		a.liveStepPip(delta)
-	case a.mode == modeXimalaya && a.xmPlaying():
-		a.xmStepTrack(delta)
 	}
 }
 

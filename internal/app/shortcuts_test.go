@@ -1,14 +1,9 @@
 package app
 
 import (
-	"fmt"
 	"math"
-	"net/http"
-	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/dy"
-	"douyin/internal/fq"
+
 	"douyin/internal/media"
 	"douyin/internal/tvbox"
 )
@@ -443,26 +438,20 @@ func TestShortcutSeekStartPlayers(t *testing.T) {
 		video[mode] = &fakeHGVideoPlayer{dur: time.Minute, pos: mid}
 		return players{vp: video[mode]}
 	}
-	audio := newFakeXMAudioPlayer("audio", time.Minute)
-	audio.Seek(mid)
 	a := withRoots(&app{
 		pages: []*page{stub("推荐", 1)},
 		hg:    &hgApp{player: &hgPlayer{pl: player(modeHongguo)}, stack: []*hgPage{{kind: hgPagePlayer}}},
 		bili:  &biliApp{player: &biliPlayer{pl: player(modeBili)}, stack: []*biliPage{{kind: biliPagePlayer}}},
 		rr:    &rrApp{player: &rrPlayer{pl: player(modeRenren)}, stack: []*rrPage{{kind: rrPagePlayer}}},
 		tv:    &tvApp{player: &tvPlayer{pl: player(modeTVBox)}, stack: []*tvPage{{kind: tvPagePlayer}}},
-		xm:    &xmApp{player: xmPlayerState{active: true, audio: audio}},
 	})
 	tt := ui.NewTester(func(c *ui.Context) { a.playerKeys(c, false, false) }, 800, 450)
-	for _, mode := range []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeXimalaya} {
+	for _, mode := range []appMode{modeHongguo, modeBili, modeRenren, modeTVBox} {
 		a.mode, a.indicator = mode, indicator{}
 		tt.Frame()
 		tt.Key(0, ui.Key0)
 		tt.Frame()
-		pos := audio.Position()
-		if mode != modeXimalaya {
-			pos = video[mode].Position()
-		}
+		pos := video[mode].Position()
 		if pos != 0 || a.indicator.label != "回到开头" || a.indicator.value != "00:00" {
 			t.Errorf("mode %v: pos=%v indicator=%+v", mode, pos, a.indicator)
 		}
@@ -951,137 +940,5 @@ func TestSpaceNonShortVideoInstantToggle(t *testing.T) {
 	tt.Frame()
 	if a.tv.player.paused || a.likeHeart.slot != nil {
 		t.Fatalf("MyTV second Space: paused=%v likeHeart=%+v", a.tv.player.paused, a.likeHeart)
-	}
-}
-
-func TestFQCommentAndParaBubbleShortcuts(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	const (
-		bookID = "7400000000000000487"
-		ch1ID  = "7400000000000001487"
-	)
-	var summaryHits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/reader/" + ch1ID:
-			fmt.Fprint(w, fqReaderHTMLChapter(bookID, ch1ID, "段评测试书", "作者甲", "第一章 测试", "", "", []string{"第一段内容。"}, nil))
-		case "/novel/commentapi/idea/list/" + ch1ID + "/v1/":
-			summaryHits.Add(1)
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"code":0,"data":{"data":{"0":{"count":42,"is_author_comment":false}}}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	settingsPath := filepath.Join(t.TempDir(), "settings.json")
-	a, tt := newFQTestApp(t, srv)
-	a.loadSettings(settingsPath)
-	tt.SetSize(1080, 720)
-	a.switchMode(modeFanqie)
-
-	// Start with paragraph bubbles OFF so chapter load skips summary fetch until Shift+C enables it.
-	a.fqSetParaBubblesOff(true)
-	a.fqOpenChapter(fq.BuiltinSourceID, bookID, ch1ID, 1)
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.chapter != nil && a.fq.reader.itemID == ch1ID }, "chapter load")
-	tt.Frame()
-	if summaryHits.Load() != 0 {
-		t.Fatalf("expected 0 summary requests while bubbles off, got %d", summaryHits.Load())
-	}
-
-	// Shift+C turns paragraph bubbles ON, shows toast, lazy-loads summary, and persists setting.
-	tt.Key(ui.Shift, ui.KeyC)
-	tt.Frame()
-	if a.fq.paraBubblesOff {
-		t.Fatal("Shift+C did not turn paragraph bubbles on")
-	}
-	if !tt.HasText("已开启段评气泡") {
-		t.Fatalf("expected toast 已开启段评气泡, texts=%q", tt.Texts())
-	}
-	waitFQ(t, a, tt, func() bool { return a.fq.reader.comments.summary != nil }, "lazy comment summary load")
-	tt.Frame()
-	if _, ok := tt.Find("段评 42"); !ok {
-		t.Fatalf("expected 段评 42 bubble after Shift+C enable, texts=%q", tt.Texts())
-	}
-
-	// Second Shift+C turns paragraph bubbles OFF, shows toast, hides bubble, and saves fqParaBubbles=false.
-	tt.Key(ui.Shift, ui.KeyC)
-	tt.Frame()
-	if !a.fq.paraBubblesOff || !tt.HasText("已关闭段评气泡") {
-		t.Fatalf("after second Shift+C: off=%v texts=%q", a.fq.paraBubblesOff, tt.Texts())
-	}
-	if _, ok := tt.Find("段评 42"); ok {
-		t.Fatal("expected 段评 42 bubble hidden after Shift+C disable")
-	}
-	flushTestSettings(t, a)
-	raw, err := os.ReadFile(settingsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"fqParaBubbles": false`) {
-		t.Fatalf("expected fqParaBubbles=false persisted in settings.json:\n%s", raw)
-	}
-
-	// Default C toggles comments panel open and closed.
-	tt.Key(0, ui.KeyC)
-	tt.Frame()
-	if !a.fq.reader.comments.open {
-		t.Fatal("default C did not open comments panel")
-	}
-	tt.Key(0, ui.KeyC)
-	tt.Frame()
-	if a.fq.reader.comments.open {
-		t.Fatal("second C did not close comments panel")
-	}
-
-	// Custom rebinding in Settings works for both actFQComments and actFQParaBubbles.
-	a.bindKey(actFQComments, keyCombo{0, ui.KeyU})
-	a.bindKey(actFQParaBubbles, keyCombo{ui.Shift, ui.KeyU})
-	tt.Frame()
-
-	// Old defaults no longer trigger.
-	tt.Key(0, ui.KeyC)
-	tt.Key(ui.Shift, ui.KeyC)
-	tt.Frame()
-	if a.fq.reader.comments.open || !a.fq.paraBubblesOff {
-		t.Fatalf("old defaults still fired after rebinding: open=%v bubblesOff=%v", a.fq.reader.comments.open, a.fq.paraBubblesOff)
-	}
-
-	// New custom keys trigger both actions.
-	tt.Key(0, ui.KeyU)
-	tt.Frame()
-	if !a.fq.reader.comments.open {
-		t.Fatal("rebound U did not open comments panel")
-	}
-	tt.Key(0, ui.KeyU)
-	tt.Frame()
-	if a.fq.reader.comments.open {
-		t.Fatal("rebound U did not close comments panel")
-	}
-	tt.Key(ui.Shift, ui.KeyU)
-	tt.Frame()
-	if a.fq.paraBubblesOff || !tt.HasText("已开启段评气泡") {
-		t.Fatalf("rebound Shift+U did not toggle bubbles on: off=%v texts=%q", a.fq.paraBubblesOff, tt.Texts())
-	}
-
-	// Persist and verify reload of custom bindings.
-	flushTestSettings(t, a)
-	reloaded := &app{}
-	reloaded.loadSettings(settingsPath)
-	if reloaded.bound(actFQComments).name != "U" || reloaded.bound(actFQParaBubbles).name != "Shift + U" {
-		t.Fatalf("reloaded bindings mismatch: comments=%q bubbles=%q",
-			reloaded.bound(actFQComments).name, reloaded.bound(actFQParaBubbles).name)
-	}
-
-	// Verify 设置 → 快捷键 → 番茄小说阅读 displays both actions.
-	a.openSettings(settingsKeys)
-	tt.Frame()
-	if err := tt.Click("番茄阅读"); err != nil {
-		t.Fatalf("click 番茄阅读 scope filter in settings: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("番茄小说阅读") || !tt.HasText("打开/收起评论面板") || !tt.HasText("开启/关闭段评气泡") {
-		t.Fatalf("settings shortcut group missing new Fanqie comment actions: %q", tt.Texts())
 	}
 }

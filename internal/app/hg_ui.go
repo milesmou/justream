@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/fq"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 )
@@ -756,12 +755,9 @@ func (a *app) hgNewView(c *ui.Context, h *hgApp) {
 }
 
 type hgTrackVersion struct {
-	local, cloud   uint64
-	account        int
-	signedIn       bool
-	fqRev          uint64
-	fqSourceFilter int
-	fqSignedIn     bool
+	local, cloud uint64
+	account      int
+	signedIn     bool
 }
 
 // hgTrackCache holds 追剧's merged lists, each split under its pills and folded
@@ -773,8 +769,7 @@ type hgTrackCache struct {
 	recent              [3][]hgTrackEntry
 	favGroups           [4][]hgSeasonGroup[hgTrackEntry]
 	recentGroups        [3][]hgSeasonGroup[hgTrackEntry]
-	favHasFanqie        bool
-	favSourceCounts     [3]int
+	favTotal            int
 	resv                [3][]hgReservation
 	resvGroups          [3][]hgSeasonGroup[hgReservation]
 	unread              int
@@ -792,51 +787,24 @@ func hgSplitPills[T any](a *app, c *ui.Context, key string, names []string, spli
 
 func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 	cache, auth := &h.trackCache, &h.auth
-	fqFavs := a.hgFanqieVideoFavorites()
-	var fqRev uint64
-	var fqSignedIn, fqSyncing bool
-	if a.fq != nil {
-		fqRev = a.fq.videoRev
-		fqSignedIn = a.fq.authStatus.Authenticated && !a.fq.authStatus.Expired
-		fqSyncing = a.fq.shelfSync.syncing
-	}
 	watch := hgTrackVersion{
-		local:          h.trackRev,
-		cloud:          auth.trackRev,
-		account:        auth.gen,
-		signedIn:       auth.signedIn,
-		fqRev:          fqRev,
-		fqSourceFilter: h.trackSourceFilter,
-		fqSignedIn:     fqSignedIn,
+		local:    h.trackRev,
+		cloud:    auth.trackRev,
+		account:  auth.gen,
+		signedIn: auth.signedIn,
 	}
 	if !cache.initialized || cache.watch != watch {
-		allFavs := hgMergedFavoritesWithFanqie(h, fqFavs)
+		allFavs := hgMergedFavorites(h)
 		for i, e := range allFavs {
 			s := h.updates.byID[e.SeriesID]
 			allFavs[i].EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
 			allFavs[i].update = s.badge()
 		}
-		var counts [3]int
-		counts[hgFavSourceAll] = len(allFavs)
-		for _, e := range allFavs {
-			if e.InHongguo() {
-				counts[hgFavSourceHongguo]++
-			}
-			if e.InFanqie {
-				counts[hgFavSourceFanqie]++
-			}
-		}
-		cache.favSourceCounts = counts
-		cache.favHasFanqie = counts[hgFavSourceFanqie] > 0
-		if !cache.favHasFanqie {
-			h.trackSourceFilter = hgFavSourceAll
-			watch.fqSourceFilter = hgFavSourceAll
-		}
-		filteredFavs := hgFilterFavoritesBySource(allFavs, h.trackSourceFilter)
-		watched := hgSplitWatched(filteredFavs)
+		cache.favTotal = len(allFavs)
+		watched := hgSplitWatched(allFavs)
 		copy(cache.favs[:], watched[:])
 		var updated []hgTrackEntry
-		for _, e := range filteredFavs {
+		for _, e := range allFavs {
 			if e.update != "" {
 				updated = append(updated, e)
 			}
@@ -864,7 +832,7 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		cache.reservations = reservations
 	}
 	cache.initialized = true
-	favTotal := cache.favSourceCounts[hgFavSourceAll]
+	favTotal := cache.favTotal
 	recent := cache.recent[0]
 	label := func(name string, n int) string {
 		if n > 0 {
@@ -903,17 +871,13 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			h.resWaterfallList = ui.ListState{}
 		}
 		hgSignedIn := au.api != nil && au.signedIn
-		if !hgSignedIn && !fqSignedIn {
+		if !hgSignedIn {
 			return
 		}
 		ui.Spacer(c)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			busy := (hgSignedIn && (au.histLoading || au.favLoading || au.resvLoading)) || fqSyncing
-			fqErr := ""
-			if a.fq != nil {
-				fqErr = a.fq.shelfSync.err
-			}
-			if msg := hgFirstNonEmpty(au.histErr, au.favErr, au.resvErr, fqErr); msg != "" && !busy {
+			busy := (hgSignedIn && (au.histLoading || au.favLoading || au.resvLoading))
+			if msg := hgFirstNonEmpty(au.histErr, au.favErr, au.resvErr); msg != "" && !busy {
 				ui.Text(c, tl("同步失败："+msg)).FontSize(12).TextColor(ui.Hex("#ff9f43")).SingleLine().MaxWidth(260)
 			}
 			if busy {
@@ -925,9 +889,6 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 					if h.res != nil && len(h.res.Upcoming()) > 0 {
 						a.hgCheckReleases(false)
 					}
-				}
-				if fqSignedIn {
-					a.fqSyncCloudShelf(true)
 				}
 			}
 		})
@@ -948,7 +909,6 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		groupSplit = cache.recentGroups[:]
 		emptyText = "暂无观看历史"
 	}
-	showSource := tab == 0 && cache.favHasFanqie
 	ui.Row(c.Key("hg-track-filter")).Height(36).Padding(2, 24+barGutter, 2, 24).Gap(8).AlignItems(ui.Center).Children(func() {
 		if len(split[0]) > 0 {
 			if f := hgSplitPills(a, c, "hg-track-filter", hgWatchPills, split, h.trackFilter); f != h.trackFilter {
@@ -965,29 +925,12 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		}
 		a.hgTrackLayoutToggle(c, h)
 	})
-	if showSource {
-		ui.Row(c.Key("hg-track-source-filter")).Height(34).Padding(0, 24+barGutter, 4, 24).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tl("来源")).FontSize(12).TextColor(pal.muted).SingleLine()
-			for i, name := range hgFavSourcePills {
-				pillLabel := fmt.Sprintf("%s (%d)", name, cache.favSourceCounts[i])
-				if a.hgPill(c, fmt.Sprintf("hg-track-source:%d", i), pillLabel, i == h.trackSourceFilter) {
-					if h.trackSourceFilter != i {
-						h.trackSourceFilter = i
-						h.trackList = ui.ListState{}
-						h.trackWaterfallList = ui.ListState{}
-					}
-				}
-			}
-		})
-	}
 	if h.trackFilter == hgTrackUpdated && len(split[0]) > 0 {
 		emptyText = "暂无追剧更新"
 	} else if len(split[0]) > 0 {
 		emptyText = onOff(h.trackFilter == 1, "没有未看完的剧集", "还没有看完的剧集")
 	} else if au.signedIn && (au.favLoading || au.histLoading) {
 		emptyText = "正在同步红果账号…"
-	} else if tab == 0 && fqSyncing {
-		emptyText = "正在同步番茄漫剧收藏…"
 	}
 	groups := groupSplit[h.trackFilter]
 	if len(groups) == 0 {
@@ -999,7 +942,7 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 	}
 
 	if a.hgTrackWaterfallValue() {
-		a.hgTrackWaterfallView(c, h, tab, groups, showSource)
+		a.hgTrackWaterfallView(c, h, tab, groups)
 		return
 	}
 
@@ -1014,10 +957,10 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		return row
 	}
 	a.registerBackToTopList(&h.trackList)
-	ui.List(c.Key(fmt.Sprintf("hg-track-list:%d:%d:%d", tab, h.trackSourceFilter, h.trackFilter)), &h.trackList, len(groups), func(row int) {
+	ui.List(c.Key(fmt.Sprintf("hg-track-list:%d:%d", tab, h.trackFilter)), &h.trackList, len(groups), func(row int) {
 		g := groups[row]
 		if g.MultiSeason() {
-			a.hgTrackGroupListCard(c, h, tab, g, showSource)
+			a.hgTrackGroupListCard(c, h, tab, g)
 			return
 		}
 		e := g.Primary.Item
@@ -1025,11 +968,6 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		onlyHere := au.signedIn && e.InLocal && !e.InCloud
 		meta := func() {
 			hgUpdateBadge(c, e)
-			if tab == 0 {
-				if badge, tone := hgFavSourceBadge(e, showSource); badge != "" {
-					hgTag(c, badge, tone)
-				}
-			}
 			hgTag(c, hgTrackProgressText(tab, e), pal.accent)
 			if e.EpisodeCount > 0 {
 				ui.Text(c, tl(fmt.Sprintf("共%d集", e.EpisodeCount))).FontSize(12).TextColor(pal.muted).SingleLine()
@@ -1048,17 +986,11 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			}
 			switch {
 			case tab == 0:
-				if e.FanqieOnly() {
-					if ui.Button(c.Key("track-add-hg:"+s.ID), tl("加入红果追剧")).Clicked() {
-						a.hgSetFavorite(s, true)
-					}
-				} else {
-					if onlyHere && ui.Button(c.Key("track-sync:"+s.ID), tl("同步到账号")).Clicked() {
-						a.hgSyncFavorite(s, true)
-					}
-					if ui.Button(c.Key("track-unfav:"+s.ID), tl("取消追剧")).Clicked() {
-						a.hgSetFavorite(s, false)
-					}
+				if onlyHere && ui.Button(c.Key("track-sync:"+s.ID), tl("同步到账号")).Clicked() {
+					a.hgSyncFavorite(s, true)
+				}
+				if ui.Button(c.Key("track-unfav:"+s.ID), tl("取消追剧")).Clicked() {
+					a.hgSetFavorite(s, false)
 				}
 			default:
 				if onlyHere && e.EpisodeIndex > 0 && ui.Button(c.Key("track-sync-hist:"+s.ID), tl("同步到账号")).Disabled(au.histSyncBusy[s.ID]).Clicked() {
@@ -1351,29 +1283,6 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 						a.hgDetailDownloadButtons(c, p)
 					}
 
-					if rn := hgEffectiveRelatedNovel(p); rn != nil && strings.TrimSpace(rn.BookID) != "" {
-						bookID := strings.TrimSpace(rn.BookID)
-						fullTitle := hgFirstNonEmpty(rn.Title, rn.ShortTitle)
-						displayTitle := hgFirstNonEmpty(rn.ShortTitle, rn.Title)
-						openTitle := hgFirstNonEmpty(fullTitle, s.Title)
-						novelBtn := ui.ButtonBase(c.Key("hg-detail-novel")).Height(38).PaddingX(16).Gap(6).Radius(10).
-							AlignItems(ui.Center).FocusRing(false).Label(tl("阅读原著"))
-						if fullTitle != "" {
-							novelBtn.Tooltip(rawStr(fullTitle))
-						}
-						novelBtn.Background(onOff(novelBtn.Hovered(), pal.pillHoverBg, pal.pillBg)).Border(1, pal.pillBorder)
-						novelBtn.Children(func() {
-							ui.Icon(c, fqIconBookOpen).Size(15, 15).TextColor(fanqieAccent)
-							ui.Text(c, tl("阅读原著")).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine()
-							if displayTitle != "" {
-								ui.Text(c, "·").FontSize(12).TextColor(pal.faint).SingleLine()
-								rawText(c, displayTitle).FontSize(12.5).TextColor(pal.muted).SingleLine().MaxWidth(180)
-							}
-						})
-						if novelBtn.Clicked() {
-							a.fqOpenBookByID(fq.BuiltinSourceID, bookID, openTitle, rn.CoverURL)
-						}
-					}
 				})
 			})
 		})

@@ -366,7 +366,7 @@ internal fun PhoneSearchScreen(vm: AppViewModel) {
 }
 
 /** Built-in platforms whose core adapter has a hot-search list (`Hot` in internal/core). */
-private val HotSearchModes = listOf(Mode.DOUYIN, Mode.BILI, Mode.HONGGUO, Mode.RENREN, Mode.XIMALAYA)
+private val HotSearchModes = listOf(Mode.DOUYIN, Mode.BILI, Mode.HONGGUO, Mode.RENREN)
 
 @Composable
 private fun RecentSearchSection(

@@ -925,7 +925,6 @@ private fun StandardWorkTile(card: MediaCard, landscape: Boolean, onClick: () ->
             seed = "${card.source.id}/${card.id}",
             title = card.title,
             modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 16f / 9f else 3f / 4f),
-            showBookSpine = card.source == Mode.FANQIE,
             progress = progress,
             topStart = badge?.let { b -> { ArtworkBadge(b, fill = if (card.isLive) tokens.positive else Color(0xAD0F0F10)) } },
             bottomEnd = card.durationSec.takeIf { it > 0 && !card.isLive }?.let { d -> { ArtworkBadge(formatTime(d.toLong())) } },

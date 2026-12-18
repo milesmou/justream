@@ -114,7 +114,7 @@ func TestAPIRequiresTheTokenAndAnswersTheEnvelope(t *testing.T) {
 	}
 	var ms struct{ Modes []ModeInfo }
 	call(t, c, "GET", "/api/v1/modes", nil, &ms)
-	if len(ms.Modes) != 8 || ms.Modes[0].ID != ModeTVBox || ms.Modes[0].AccentColor != "#0EA5E9" || ms.Modes[5].ID != ModeLive || ms.Modes[6].ID != ModeFanqie || ms.Modes[7].ID != ModeXimalaya {
+	if len(ms.Modes) != 6 || ms.Modes[0].ID != ModeTVBox || ms.Modes[0].AccentColor != "#0EA5E9" || ms.Modes[5].ID != ModeLive {
 		t.Fatalf("modes = %+v", ms.Modes)
 	}
 	for _, mode := range []string{"nope", "youtube", "tiktok", "dongpian"} {
@@ -362,6 +362,7 @@ func TestParseOpen(t *testing.T) {
 		"https://youtu.be/dQw4w9WgXcQ",
 		"https://www.tiktok.com/@user/video/1234567890",
 		"https://vm.tiktok.com/ZM123456/",
+		"https://fanqienovel.com/page/123", "https://www.ximalaya.com/album/123", "https://xmly.com/123",
 	} {
 		if got, ok := parseOpen(retired); ok {
 			t.Errorf("parseOpen(%q) = %+v, want retired platform rejected", retired, got)
@@ -502,7 +503,7 @@ func TestHistoryFiltersUnknownHubSources(t *testing.T) {
 	now := time.Now()
 	c.env.hub.RecordBatch([]hub.Item{
 		{Source: hub.Source("manga"), ID: "9001", Title: "漫画", WatchedAt: now},
-		{Source: hub.Fanqie, ID: "src:mysrc:7001", Title: "自定义书源", WatchedAt: now},
+		{Source: hub.Source("fanqie"), ID: "src:mysrc:7001", Title: "自定义书源", WatchedAt: now},
 		{Source: hub.Douyin, ID: "7300000000000000001", Title: "抖音视频", WatchedAt: now.Add(-time.Minute)},
 	})
 	for _, path := range []string{"/api/v1/hub/history", "/api/v1/hub/history?limit=1"} {
@@ -703,5 +704,24 @@ func TestIOSDataDirMustBeApplicationSupport(t *testing.T) {
 	}
 	if err := checkIOSDataDir(other); err == nil {
 		t.Fatal("dataDir outside Application Support accepted")
+	}
+}
+
+func TestStartRedirectsWindowsUserDirs(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("APPDATA and LOCALAPPDATA are Windows user directories")
+	}
+	t.Setenv("APPDATA", t.TempDir())
+	data, cache := t.TempDir(), t.TempDir()
+	c, err := Start(data, cache, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop()
+	if got := os.Getenv("APPDATA"); got != data {
+		t.Fatalf("APPDATA = %q, want %q", got, data)
+	}
+	if got := os.Getenv("LOCALAPPDATA"); got != cache {
+		t.Fatalf("LOCALAPPDATA = %q, want %q", got, cache)
 	}
 }

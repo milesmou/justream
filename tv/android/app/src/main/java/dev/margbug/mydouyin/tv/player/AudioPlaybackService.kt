@@ -22,11 +22,7 @@ import dev.margbug.mydouyin.tv.R
 import java.lang.ref.WeakReference
 
 /**
- * Foreground service keeping pure-audio Ximalaya playback (#463), or a phone video under
- * 后台播放 (#752), alive when the screen turns off or the user switches away from [MainActivity].
- * When the phone hands it a [Player] ([sessionPlayer]: the audio lane, or Ximalaya on the video
- * player) it also hosts a media3 [MediaSession] on it, so the lock screen, the media notification
- * and headset / Bluetooth buttons reach play/pause, seek, ±15/30s and previous/next with the
+ * Hosts background playback and routes lock-screen and headset controls with the
  * track's title, artist, album and artwork.
  */
 @OptIn(UnstableApi::class)
@@ -147,7 +143,7 @@ class AudioPlaybackService : Service() {
         val smallIcon = when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.N -> R.mipmap.ic_launcher
             canSkip -> android.R.drawable.ic_media_play
-            else -> R.drawable.mode_ximalaya
+            else -> R.mipmap.ic_launcher
         }
         val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         val playPauseLabel = if (isPlaying) "暂停" else "播放"
@@ -224,7 +220,7 @@ class AudioPlaybackService : Service() {
         const val EXTRA_IS_PLAYING = "extra_is_playing"
         const val EXTRA_CAN_SKIP = "extra_can_skip"
 
-        private const val DEFAULT_TITLE = "喜马拉雅"
+        private const val DEFAULT_TITLE = "后台播放"
         private const val DEFAULT_SUBTITLE = "正在后台播放"
         private const val REQ_CONTENT = 1
         private const val REQ_TOGGLE = 2

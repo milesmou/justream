@@ -32,10 +32,6 @@ func (a *app) arrowTimeline() arrowTimeline {
 	if s := a.shownVideo(); s != nil && !s.v.IsAlbum() && s.v.Live == nil {
 		return arrowTimeline{s, s.at(), slotDuration(s)}
 	}
-	if a.mode == modeXimalaya && a.xmPlaying() {
-		p := &a.xm.player
-		return arrowTimeline{p.audio, p.position(), p.duration()}
-	}
 	sp, ok := a.playback(a.mode)
 	if !ok || sp.live || sp.seek == nil {
 		return arrowTimeline{}

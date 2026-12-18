@@ -74,11 +74,6 @@ class PhoneAuthSheetsTest {
             listOf(LoginMethod.QR, LoginMethod.WEB, LoginMethod.COOKIE, LoginMethod.COMPANION),
             loginMethodsFor(Mode.DOUYIN, ModeInfo(Mode.DOUYIN), AuthModeStatus(canQr = true, canImport = true)),
         )
-        // Fanqie has no QR login: web and cookie paste only.
-        assertEquals(
-            listOf(LoginMethod.WEB, LoginMethod.COOKIE, LoginMethod.COMPANION),
-            loginMethodsFor(Mode.FANQIE, ModeInfo(Mode.FANQIE), AuthModeStatus(canImport = true)),
-        )
     }
 
     private fun touchRoot(): AppViewModel {

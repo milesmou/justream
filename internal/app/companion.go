@@ -17,7 +17,7 @@ import (
 
 	"douyin/internal/companion"
 	"douyin/internal/dy"
-	"douyin/internal/fq"
+	"douyin/internal/settingscompat"
 	"douyin/internal/tvbox"
 )
 
@@ -235,8 +235,6 @@ var companionFiles = map[string][]string{
 	companion.PartConfig: {
 		"Douyin/settings.json",
 		"Douyin/live-follows.json",
-		"Douyin/ximalaya-subs.json",
-		"Douyin/fanqie/fanqie-shelf.json",
 		"Douyin/tvbox/tvbox-state.json",
 		"Douyin/tvbox/tvbox-favorites.json",
 		"Douyin/tvbox/tvbox-history.json",
@@ -247,7 +245,6 @@ var companionFiles = map[string][]string{
 		"Douyin/renren-session.json",
 		"Douyin/hongguo-session.json",
 		"Douyin/hongguo-device.json",
-		"Douyin/ximalaya-session.json",
 		"Douyin/dongpian-session.json",
 		"Douyin/huya-cookies.json",
 		"Douyin/douyu-cookies.json",
@@ -255,22 +252,7 @@ var companionFiles = map[string][]string{
 	},
 }
 
-const (
-	companionTVBoxStatePath    = "Douyin/tvbox/tvbox-state.json"
-	companionFanqieSessionPath = "Douyin/fanqie/fanqie-session.json"
-)
-
-// companionFanqieSessionFn reads the desktop's persisted Fanqie web session
-// JSON for companion export. Swapped in tests so unit tests never trigger OS
-// keychain prompts.
-var companionFanqieSessionFn = readDesktopFanqieSession
-
-func readDesktopFanqieSession() (string, error) {
-	if testing.Testing() {
-		return "", fq.ErrSecretNotFound
-	}
-	return fqSystemSecrets.Get(fq.AuthSecretKey)
-}
+const companionTVBoxStatePath = "Douyin/tvbox/tvbox-state.json"
 
 func companionExport(ctx context.Context, parts []string) (companion.Export, error) {
 	return companionExportFiles(ctx, parts)
@@ -295,6 +277,12 @@ func companionExportFiles(_ context.Context, parts []string) (companion.Export, 
 		if err != nil {
 			return // not signed in there, or never set up
 		}
+		if rel == "Douyin/settings.json" {
+			b, err = settingscompat.Clean(b)
+			if err != nil {
+				return
+			}
+		}
 		if rel == companionTVBoxStatePath {
 			state, extra, err := tvbox.PortableState(filepath.Join(root, "Douyin", "tvbox"), b)
 			if err != nil {
@@ -314,13 +302,6 @@ func companionExportFiles(_ context.Context, parts []string) (companion.Export, 
 		}
 		switch part {
 		case companion.PartSessions:
-			if companionFanqieSessionFn != nil {
-				if raw, err := companionFanqieSessionFn(); err == nil && strings.TrimSpace(raw) != "" {
-					if encoded, err := fq.EncodeFileSecret(fq.AuthSecretKey, raw); err == nil {
-						out.Files = append(out.Files, companion.File{Path: companionFanqieSessionPath, Data: encoded})
-					}
-				}
-			}
 			if raw := douyinLoginsExport(root); raw != nil {
 				out.Files = append(out.Files, companion.File{Path: "Douyin/" + dy.LoginsFile, Data: raw})
 			}
