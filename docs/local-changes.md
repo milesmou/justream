@@ -96,7 +96,7 @@ TVBox 订阅只在 HTTPS 下加载并拒绝重定向到非 HTTPS，错误返回�
 
 ### 桌面播放布局与选季
 
-桌面点播短按左右方向键跳转 5 秒。按住 300 毫秒后显示目标时间和进度，每 200 毫秒更新一次，步长与电视端一致，按 5、30、60 秒逐级加速。松开才执行一次跳转，切换播放对象后取消预览。主窗口、小窗和 B 站独立窗口共用 `internal/app/arrow_seek.go`。默认长按 D 仍为临时倍速。Windows 上按住音量或倍速快捷键会持续步进，临时倍速上限为 3×；分片 MP4 仅在 `moov` 于 32 MiB 内可读时启用拆分优化。用 `TestArrowSeekTiers`、`TestArrowSeekRelease`、`TestArrowSeekCancelledOnPlayerChange`、`TestBiliMultiWindowSideBySideOpenCloseAndIsolation`、`TestShortcutRepeat1042HeldVolumeAndSpeed`、`TestSpeed1043FastestPerPlatform` 和 `TestMP4SplitSkipsMoovTheLinkCannotBringInTime` 核对。
+桌面点播短按左右方向键跳转 10 秒。按住 300 毫秒后显示目标时间和进度，每 200 毫秒更新一次，步长与电视端一致，按 10、30、60 秒逐级加速。松开才执行一次跳转，切换播放对象后取消预览。主窗口、小窗和 B 站独立窗口共用 `internal/app/arrow_seek.go`，A/D 等单次前进、后退快捷键同样每次 10 秒。默认长按 D 仍为临时倍速。Windows 上按住音量或倍速快捷键会持续步进，临时倍速上限为 3×；分片 MP4 仅在 `moov` 于 32 MiB 内可读时启用拆分优化。用 `TestArrowSeekTiers`、`TestArrowSeekRelease`、`TestArrowSeekCancelledOnPlayerChange`、`TestBiliMultiWindowSideBySideOpenCloseAndIsolation`、`TestShortcutRepeat1042HeldVolumeAndSpeed`、`TestSpeed1043FastestPerPlatform` 和 `TestMP4SplitSkipsMoovTheLinkCannotBringInTime` 核对。
 
 全屏和网页全屏时，进度条与右上角本地时间随操作显示，正常播放静置 2.5 秒后淡出，底部不留迷你进度条。窗口播放仍保留迷你进度条。全屏短视频自动连播不唤起控件，即使勾选了「切换视频时显示文案」。核对 `internal/app/shortcuts.go`、`internal/app/seek_preview.go`、`internal/app/app.go` 和各播放器顶部控件，运行 `TestFullscreenControlsFollowSeek`、`TestBiliMiniProgressWhenControlsHide` 和 `TestImmersiveVideoSwitchKeepsHUDHidden`。
 
@@ -198,6 +198,10 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 手机、平板与 TV 统一使用固定深色 App 外观。`ui/theme/TvTheme.kt` 的 `MyDouyinTvTheme` 不再提供浅色切换，`MainActivity.kt` 固定黑色窗口背景和浅色系统栏图标，`ui/AppRoot.kt`、`ui/AppViewModel.kt`、`ui/Panes.kt` 与 `PhoneLongPlayerScreen.kt` 移除外观主题状态、持久化和设置入口，旧的 `themeMode` 偏好不再生效。阅读器的纸张主题仍由 `readerPaperTheme` 独立选择。用 `ThemeModeTest` 和 `PhoneRedesignUiTest` 核对设置页不再出现「外观主题」「浅色」「跟随系统」，系统切换浅色后 App 仍保持深色。
 
+### 界面模式与模拟器调试
+
+Android 设置「外观 → 界面模式」提供「自动 / 电视 / 移动端」，选择只写入本机 `browsing` SharedPreferences，不同步到核心、伴侣或账号。自动模式保留系统特征、触摸与遥控输入共同决定的现有 TV/触屏切换；电视模式固定使用横屏、电视安全边距、遥控焦点和全屏窗口；移动端固定使用触控布局并按屏幕方向偏好旋转。显式模式生效时，触摸和方向键不会改写选择；切回自动后沿用自动判定状态。`MainActivity.kt` 的方向、全屏与系统栏、画中画资格和 `LocalIsTv` 均读取同一解析结果，`ui/Panes.kt` 中的选择在设置页即时生效。主要文件有 `MainActivity.kt`、`ui/AppViewModel.kt` 和 `ui/Panes.kt`；用 `DeviceUiModeTest` 核对触屏模拟器强制电视时触摸不会退出电视布局、电视环境强制移动端时方向键不会切回电视，用 `PhoneSettingsPickersTest` 核对设置页切换与本地持久化。
+
 ### 模拟器原生 x86_64 内核
 
 `tv/android/app/go-core.gradle.kts` 分别构建并校验 `arm64-v8a` 与 `x86_64` Go 核心的 ELF、16 KB 对齐和 JNI 导出；`tv/android/app/build.gradle.kts` 只在调试包中同时打包两套 ABI，发布包和预编译核心仍只保留 `arm64-v8a`。`scripts/build-tv-debug.ps1` 校验两套 `libmydouyin_core.so` 的存在与构建输出哈希，并输出 `arm64-v8a-x86_64` 调试包。x86_64 模拟器改用原生 Go 核心，不再经 Houdini 转译 ARM64 内核，避免持续高 CPU 与旋转后 `BLASTSyncEngine`、`AsyncRotation` 超时黑屏。用 `./scripts/build-tv-debug.ps1 -Test` 构建，并在模拟器冷启动后反复切换横竖屏，确认进程不重启、窗口保持 `HAS_DRAWN` 且无旋转超时。
@@ -218,7 +222,7 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ### 短视频播放菜单
 
-电视短视频播放信息只在操作菜单展开且未清屏时显示。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签、验证弹窗与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态与抖音精选分类过滤。
+电视短视频播放信息只在操作菜单展开且未清屏时显示。操作菜单顶部保留进度文字与进度条，操作项保持胶囊按钮样式，不再提供快退、快进、下载封面、定时和切换平台按钮；`shortFeedButtons` 不再生成这些菜单项，下载封面、定时与切换平台能力分别保留在详情页、长视频抽屉、设置和平台选择器等既有入口。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签、验证弹窗与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态与抖音精选分类过滤。
 
 主要文件有 `internal/core/model.go`、`internal/core/mode_hongguo.go`、`core/Models.kt`、`ui/AppViewModel.kt`、`ui/DetailScreen.kt`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt`、`player/ShortProgressUiTest.kt` 和 `player/TvPortraitDanmakuWidth1017Test.kt`。
 
@@ -248,7 +252,7 @@ Android 后台音频服务在系统拒绝后台启动时改用前台启动，并
 
 长视频、短视频、短剧和直播在播放画面短按确定暂停或继续，长按确定或按菜单打开功能面板。播放报错时确定键重试。上下键、频道键和上一首或下一首键按内容切集、切视频或换台。返回键先关闭面板，在播放画面才退出。
 
-点播左右键和短视频面板快退、快进按钮共用 5 秒步长。长按方向键时按遥控器重复次数加速预览，第 10 次重复起每步 30 秒，第 30 次重复起每步 60 秒。松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 30 秒。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
+点播左右键基础步长为 10 秒。长按方向键时按遥控器重复次数加速预览，第 10 次重复起每步 30 秒，第 30 次重复起每步 60 秒。松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 10 秒。触屏长视频双击两侧快退、快进保持 10 秒。短视频操作菜单顶部保留进度显示与进度条，不再提供快退、快进、下载封面、定时和切换平台按钮。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
 
 正常播放静置 4 秒后隐藏进度条和右上角时钟。短视频与短剧自动切集、缓冲或恢复播放不重新显示已隐藏的控件，遥控器或指针操作可以唤起。播放时间显示可选「随操作显示」或「不显示」，旧版「始终显示」回退到「随操作显示」。用 `PlayerClockAndOrientationTest` 和 `ShortProgressUiTest` 核对时钟设置、自动连播和按键唤起。
 

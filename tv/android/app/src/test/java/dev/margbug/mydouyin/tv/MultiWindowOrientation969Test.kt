@@ -1,5 +1,6 @@
 package dev.margbug.mydouyin.tv
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,6 +32,7 @@ import dev.margbug.mydouyin.tv.ui.CoreUi
 import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
 import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
+import dev.margbug.mydouyin.tv.ui.PREF_DEVICE_UI_MODE
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
 import dev.margbug.mydouyin.tv.ui.phone.OVERVIEW_TAG
 import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
@@ -66,6 +68,11 @@ class MultiWindowOrientation969Test {
     private val vms = mutableListOf<AppViewModel>()
 
     @Before fun setUp() {
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("browsing", Context.MODE_PRIVATE)
+            .edit()
+            .remove(PREF_DEVICE_UI_MODE)
+            .commit()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setBody("{}")
         }

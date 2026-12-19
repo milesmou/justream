@@ -1,5 +1,6 @@
 package dev.margbug.mydouyin.tv
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -32,12 +33,14 @@ import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.ShortPhase
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.PREF_DEVICE_UI_MODE
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
 import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
 import dev.margbug.mydouyin.tv.ui.theme.accentOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +58,15 @@ class TouchImmersiveSystemBarsRobolectricTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun resetDeviceUiMode() {
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("browsing", Context.MODE_PRIVATE)
+            .edit()
+            .remove(PREF_DEVICE_UI_MODE)
+            .commit()
+    }
 
     @Test
     fun applyTouchSystemBarsHidesAndRestoresStatusAndNavigationBars() {
@@ -196,7 +208,7 @@ class TouchImmersiveSystemBarsRobolectricTest {
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, activity.requestedOrientation)
             vm.intent(UiIntent.PlayShort)
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
-            assertEquals(-5, (vm.remote as RemoteState.ShortFeed).preview?.offsetSec)
+            assertEquals(-10, (vm.remote as RemoteState.ShortFeed).preview?.offsetSec)
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT))
             assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as RemoteState.ShortFeed).phase)
             activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU))

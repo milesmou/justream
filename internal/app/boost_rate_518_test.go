@@ -186,7 +186,7 @@ func TestBiliPausedForwardResumes(t *testing.T) {
 	tt.Key(0, ui.KeyRight)
 	tt.Frame()
 	tt.Frame()
-	if bp.paused || !bp.pl.vp.Playing() || bp.currentPos() != start+5*time.Second || !tt.HasText("+5秒") {
+	if bp.paused || !bp.pl.vp.Playing() || bp.currentPos() != start+10*time.Second || !tt.HasText("+10秒") {
 		t.Fatalf("tap: playing=%v position=%v", bp.pl.vp.Playing(), bp.currentPos())
 	}
 }

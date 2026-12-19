@@ -1194,7 +1194,7 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 						}
 						dashSrc.Duration = cur.Duration
 						// SplitAudio: on Windows, play DASH audio via mygo/audio so
-						// hold-boost speed changes and +5s seeks do not stall Media Foundation (#475).
+						// hold-boost speed changes and +10s seeks do not stall Media Foundation (#475).
 						opts := media.StreamOptions{
 							Headers:    cur.MediaHeaders,
 							Client:     svc.MediaClient(),

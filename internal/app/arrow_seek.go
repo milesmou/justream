@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The desktop drives the same 5/30/60 second steps as RemoteMachine.seekStep
+// The desktop drives the same 10/30/60 second steps as RemoteMachine.seekStep
 // from elapsed time, independent of the OS key-repeat preference.
 const (
 	arrowHoldDelay = 300 * time.Millisecond
@@ -19,7 +19,7 @@ func arrowOffset(elapsed time.Duration) time.Duration {
 	if elapsed >= arrowHoldDelay {
 		n += 1 + int((elapsed-arrowHoldDelay)/arrowInterval)
 	}
-	seconds := min(n, 10)*5 + min(max(n-10, 0), 20)*30 + max(n-30, 0)*60
+	seconds := min(n, 10)*10 + min(max(n-10, 0), 20)*30 + max(n-30, 0)*60
 	return time.Duration(seconds) * time.Second
 }
 

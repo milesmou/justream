@@ -66,6 +66,11 @@ class PhoneSettingsPickersTest {
 
     @After
     fun tearDown() {
+        compose.activity.application
+            .getSharedPreferences("browsing", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
         server.shutdown()
     }
 
@@ -113,6 +118,23 @@ class PhoneSettingsPickersTest {
         val background = vm.settings.backgroundPlayback
         tapRow("后台播放")
         awaitCondition { vm.settings.backgroundPlayback != background }
+    }
+
+    @Test
+    fun appearanceChoosesAndPersistsTheLocalUiMode() {
+        val vm = openSettings()
+        val preferences = compose.activity.getSharedPreferences("browsing", Context.MODE_PRIVATE)
+        assertEquals(DeviceUiMode.AUTO, vm.deviceUiMode)
+
+        tapRow("界面模式")
+        awaitCondition { vm.deviceUiMode == DeviceUiMode.TV }
+        assertEquals(DeviceUiMode.TV.id, preferences.getString(PREF_DEVICE_UI_MODE, null))
+
+        tapRow("界面模式")
+        awaitCondition { vm.deviceUiMode == DeviceUiMode.MOBILE }
+        assertEquals(DeviceUiMode.MOBILE.id, preferences.getString(PREF_DEVICE_UI_MODE, null))
+
+        compose.runOnIdle { vm.chooseDeviceUiMode(DeviceUiMode.AUTO) }
     }
 
     @Test

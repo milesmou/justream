@@ -90,20 +90,20 @@ class RemoteMachineTest {
     }
 
     @Test
-    fun tapSeeksFiveSecondsAndHoldingAccelerates() {
+    fun tapSeeksTenSecondsAndHoldingAccelerates() {
         val d = Driver(RemoteState.LongPlayer(false, RemoteState.BrowseContent)).tap(RIGHT)
-        assertEquals(listOf(Effect.SeekBy(5)), d.effects)
+        assertEquals(listOf(Effect.SeekBy(10)), d.effects)
         assertEquals(LongPhase.Playing, (d.state as RemoteState.LongPlayer).phase)
 
         d.effects.clear()
         d.down(LEFT)
         (1..12).forEach { d.down(LEFT, repeat = it) }
         val preview = (d.state as RemoteState.LongPlayer).phase as LongPhase.SeekPreview
-        // 5 s for the first DOWN and repeats 1..9, then 30 s for repeats 10..12.
-        assertEquals(-(10 * 5 + 3 * 30), preview.offsetSec)
+        // 10 s for the first DOWN and repeats 1..9, then 30 s for repeats 10..12.
+        assertEquals(-(10 * 10 + 3 * 30), preview.offsetSec)
         assertTrue(d.effects.isEmpty())
         d.up(LEFT)
-        assertEquals(listOf(Effect.SeekBy(-140)), d.effects)
+        assertEquals(listOf(Effect.SeekBy(-190)), d.effects)
     }
 
     @Test
@@ -115,11 +115,11 @@ class RemoteMachineTest {
                 long.down(key, repeat)
                 short.down(key, repeat)
                 val seconds = when (repeat) {
-                    0 -> 5
-                    9 -> 50
-                    10 -> 80
-                    29 -> 650
-                    30 -> 710
+                    0 -> 10
+                    9 -> 100
+                    10 -> 130
+                    29 -> 700
+                    30 -> 760
                     else -> continue
                 }
                 val expected = LongPhase.SeekPreview(sign * seconds, key)
@@ -129,7 +129,7 @@ class RemoteMachineTest {
             for (player in listOf(long, short)) {
                 assertTrue(player.effects.isEmpty())
                 player.up(key)
-                assertEquals(listOf(Effect.SeekBy(sign * 710)), player.effects)
+                assertEquals(listOf(Effect.SeekBy(sign * 760)), player.effects)
             }
         }
     }
@@ -222,16 +222,16 @@ class RemoteMachineTest {
 
         d.effects.clear()
         d.down(RIGHT).down(RIGHT, repeat = 1).down(RIGHT, repeat = 2)
-        assertEquals(15, (d.state as RemoteState.ShortFeed).preview?.offsetSec)
+        assertEquals(30, (d.state as RemoteState.ShortFeed).preview?.offsetSec)
         assertTrue(d.effects.isEmpty())
         d.up(RIGHT)
         assertEquals(ShortPhase.FEED_PLAYING, (d.state as RemoteState.ShortFeed).phase)
-        assertEquals(listOf(Effect.SeekBy(15)), d.effects)
+        assertEquals(listOf(Effect.SeekBy(30)), d.effects)
         d.down(LEFT).down(BACK).up(LEFT)
         assertEquals(1, d.effects.size)
         assertNull((d.state as RemoteState.ShortFeed).preview)
         d.tap(LEFT)
-        assertEquals(Effect.SeekBy(-5), d.effects.last())
+        assertEquals(Effect.SeekBy(-10), d.effects.last())
     }
 
     @Test
@@ -292,7 +292,7 @@ class RemoteMachineTest {
             d.effects.clear()
             d.tap(RemoteKey.FAST_FORWARD).tap(RemoteKey.REWIND)
             if (player is RemoteState.LongPlayer && player.live) assertTrue(d.effects.isEmpty())
-            else assertEquals(listOf(Effect.SeekBy(30), Effect.SeekBy(-30)), d.effects)
+            else assertEquals(listOf(Effect.SeekBy(10), Effect.SeekBy(-10)), d.effects)
         }
     }
 

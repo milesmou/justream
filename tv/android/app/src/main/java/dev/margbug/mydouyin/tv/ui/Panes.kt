@@ -797,6 +797,7 @@ private fun LazyListScope.generalSettingsItems(
         }
     }
     item { SettingsHeader("外观") }
+    item { SettingRow("界面模式", vm.deviceUiMode.label) { vm.cycleDeviceUiMode() } }
     item {
         if (isTv) {
             SettingRow("播放时间显示", vm.tvPlayerClockMode.label) { vm.cycleTvPlayerClockMode() }

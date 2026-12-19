@@ -16,7 +16,7 @@ import (
 	"douyin/internal/tvbox"
 )
 
-// The player's keys are Douyin's web player's: → or D tapped goes on 5 s;
+// The player's keys are Douyin's web player's: → or D tapped goes on 10 s;
 // D held past boostHoldDelay plays at 2x until let go of, and the
 // speed chosen stays as it was; Z likes.
 func TestPlayerKeys(t *testing.T) {
@@ -29,8 +29,8 @@ func TestPlayerKeys(t *testing.T) {
 		tt.Key(0, key)
 		tt.Frame()
 		tt.Frame()
-		if !s.seeking || s.seekTarget != 5*time.Second || a.rate() != 1.5 {
-			t.Fatalf("%v tapped: seeking %v to %v at %gx; want to 5s at 1.5x", key, s.seeking, s.seekTarget, a.rate())
+		if !s.seeking || s.seekTarget != 10*time.Second || a.rate() != 1.5 {
+			t.Fatalf("%v tapped: seeking %v to %v at %gx; want to 10s at 1.5x", key, s.seeking, s.seekTarget, a.rate())
 		}
 
 		s.seeking, s.seekTarget = false, 0
@@ -146,7 +146,7 @@ func TestReboundPlayerKeys(t *testing.T) {
 	tt.Key(0, ui.KeyPeriod)
 	tt.Frame()
 	tt.Frame()
-	if !s.seeking || s.seekTarget != 5*time.Second {
+	if !s.seeking || s.seekTarget != 10*time.Second {
 		t.Fatalf(". tapped: seeking %v to %v", s.seeking, s.seekTarget)
 	}
 	s.seeking, s.seekTarget = false, 0
@@ -533,7 +533,7 @@ func TestShortVideoPausedForward(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyRight)
 	tt.Frame()
-	if a.paused || s.seekTarget != 5*time.Second {
+	if a.paused || s.seekTarget != 10*time.Second {
 		t.Fatalf("tap: paused=%v target=%v", a.paused, s.seekTarget)
 	}
 }
@@ -542,33 +542,33 @@ func TestSeekKeysIndicator(t *testing.T) {
 	t.Parallel()
 	a, tt, s := newPlayingShortVideo(t)
 
-	// Short tap → seeks +5s and shows 快进 +5秒 indicator.
+	// Short tap → seeks +10s and shows 快进 +10秒 indicator.
 	s.seeking, s.seekTarget = false, 0
 	tt.Key(0, ui.KeyRight)
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
-	if !s.seeking || s.seekTarget != 5*time.Second {
-		t.Fatalf("→ tapped: seeking %v to %v; want 5s", s.seeking, s.seekTarget)
+	if !s.seeking || s.seekTarget != 10*time.Second {
+		t.Fatalf("→ tapped: seeking %v to %v; want 10s", s.seeking, s.seekTarget)
 	}
-	if !tt.HasText("快进") || !tt.HasText("+5秒") {
-		t.Fatalf("→ tapped: expected 快进 +5秒 indicator, texts %q", tt.Texts())
+	if !tt.HasText("快进") || !tt.HasText("+10秒") {
+		t.Fatalf("→ tapped: expected 快进 +10秒 indicator, texts %q", tt.Texts())
 	}
 
-	// Short tap ← seeks -5s and shows 快退 -5秒 indicator.
+	// Short tap ← seeks -10s and shows 快退 -10秒 indicator.
 	beforeGen := s.dmGen
-	s.seeking, s.seekTarget = false, time.Second
+	s.seeking, s.seekTarget = false, 10*time.Second
 	tt.Key(0, ui.KeyLeft)
 	tt.Frame()
 	if s.dmGen <= beforeGen || s.seekTarget != 0 {
 		t.Fatalf("← tapped: dmGen %d (want > %d), seekTarget %v (want 0)", s.dmGen, beforeGen, s.seekTarget)
 	}
 	tt.Frame()
-	if !tt.HasText("快退") || !tt.HasText("-5秒") {
-		t.Fatalf("← tapped: expected 快退 -5秒 indicator, texts %q", tt.Texts())
+	if !tt.HasText("快退") || !tt.HasText("-10秒") {
+		t.Fatalf("← tapped: expected 快退 -10秒 indicator, texts %q", tt.Texts())
 	}
 
-	// Holding D for 2x boost and releasing should not trigger 快进 +5秒 indicator.
+	// Holding D for 2x boost and releasing should not trigger 快进 +10秒 indicator.
 	a.indicator = indicator{}
 	s.seeking, s.seekTarget = false, 0
 	tt.KeyDown(ui.KeyD)
@@ -584,7 +584,7 @@ func TestSeekKeysIndicator(t *testing.T) {
 
 // #475: holding D uses the player-owned boostHoldDelay (300ms), independent of
 // OS key repeat: 350ms hold with zero repeat events enters 2x without seeking;
-// <300ms hold seeks +5s on release even if an early OS repeat arrives; release
+// <300ms hold seeks +10s on release even if an early OS repeat arrives; release
 // from 2x restores the prior speed with zero seek.
 func TestForwardHoldTimerIndependentOfOSRepeat(t *testing.T) {
 	t.Parallel()
@@ -611,7 +611,7 @@ func TestForwardHoldTimerIndependentOfOSRepeat(t *testing.T) {
 		t.Fatalf("release from 2x: boosted=%v held=%v rate=%gx seeking=%v indicator=%+v", a.fwd.boosted, a.fwd.held, a.rate(), s.seeking, a.indicator)
 	}
 
-	// (b) <300ms tap seeks +5s on release, even if an early OS KeyRepeat arrives at 150ms.
+	// (b) <300ms tap seeks +10s on release, even if an early OS KeyRepeat arrives at 150ms.
 	s.seeking, s.seekTarget = false, 0
 	a.indicator = indicator{}
 	tt.KeyDown(ui.KeyD)
@@ -625,8 +625,8 @@ func TestForwardHoldTimerIndependentOfOSRepeat(t *testing.T) {
 	tt.Advance(80 * time.Millisecond) // 230ms total (< 300ms)
 	tt.KeyUp(ui.KeyD)
 	tt.Frame()
-	if a.fwd.boosted || !s.seeking || s.seekTarget != 5*time.Second || a.rate() != 1.5 {
-		t.Fatalf("<300ms release: boosted=%v seeking=%v target=%v rate=%gx; want +5s seek at 1.5x", a.fwd.boosted, s.seeking, s.seekTarget, a.rate())
+	if a.fwd.boosted || !s.seeking || s.seekTarget != 10*time.Second || a.rate() != 1.5 {
+		t.Fatalf("<300ms release: boosted=%v seeking=%v target=%v rate=%gx; want +10s seek at 1.5x", a.fwd.boosted, s.seeking, s.seekTarget, a.rate())
 	}
 }
 

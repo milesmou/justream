@@ -125,8 +125,8 @@ func biliDefaultBackKeys() []keyCombo {
 
 var keyActions = [actCount]keyAction{
 	actPlayPause:   {"playPause", scopePlayer, "播放/暂停", key1(ui.KeySpace), nil},
-	actSeekBack:    {"seekBack", scopePlayer, "后退 5 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyLeft}, {0, ui.KeyA}}, nil},
-	actSeekForward: {"seekForward", scopePlayer, "前进 5 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyRight}, {0, ui.KeyD}}, nil},
+	actSeekBack:    {"seekBack", scopePlayer, "后退 10 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyLeft}, {0, ui.KeyA}}, nil},
+	actSeekForward: {"seekForward", scopePlayer, "前进 10 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyRight}, {0, ui.KeyD}}, nil},
 	actSeekStart:   {"seekStart", scopePlayer, "回到开头", key1(ui.Key0), nil},
 	actClear: {"clear", scopePlayer, "清屏", key1(ui.KeyJ), func(a *app, _ *slot) {
 		a.setClear(!a.clear)
@@ -937,11 +937,11 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 				a.redraw()
 			case seek != nil && !finished:
 				// Seek while paused so a tap near the end won't trigger auto-next.
-				seek(5 * time.Second)
+				seek(10 * time.Second)
 				if resume != nil {
 					resume()
 				}
-				a.indicate("快进", "+5秒")
+				a.indicate("快进", "+10秒")
 			}
 			a.fwd.held = false
 			a.fwd.downAt = time.Time{}
@@ -1033,8 +1033,8 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	back := func() {
 		if now := time.Now(); !c.ShortcutRepeated() || now.Sub(a.fwd.backAt) >= backEvery {
 			a.fwd.backAt = now
-			seek(-5 * time.Second)
-			a.indicate("快退", "-5秒")
+			seek(-10 * time.Second)
+			a.indicate("快退", "-10秒")
 		}
 	}
 	for _, k := range a.bound(actSeekBack).combos {

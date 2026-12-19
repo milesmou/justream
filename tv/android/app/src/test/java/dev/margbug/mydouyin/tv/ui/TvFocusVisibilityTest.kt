@@ -1,5 +1,6 @@
 package dev.margbug.mydouyin.tv.ui
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -28,6 +29,7 @@ import dev.margbug.mydouyin.tv.ui.theme.accentOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +47,15 @@ class TvFocusVisibilityTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun resetDeviceUiMode() {
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("browsing", Context.MODE_PRIVATE)
+            .edit()
+            .remove(PREF_DEVICE_UI_MODE)
+            .commit()
+    }
 
     @Test
     fun nonTvFallbackSurfaceDrawsFocusBorderAndFiresOnFocusUnderDpad() {

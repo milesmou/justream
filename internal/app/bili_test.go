@@ -1159,7 +1159,7 @@ func TestBiliPlayerMultiPartDanmakuCommentsAndRelated(t *testing.T) {
 		t.Fatalf("expected PlayURL opened with Bilibili Referer header, got %d", opened.len())
 	}
 
-	// Space pauses, Right seeks +5s.
+	// Space pauses, Right seeks +10s.
 	tt.Key(0, ui.KeySpace)
 	tt.Frame()
 	if !a.bili.player.paused {
@@ -1171,8 +1171,8 @@ func TestBiliPlayerMultiPartDanmakuCommentsAndRelated(t *testing.T) {
 	p0.mu.Lock()
 	seeks0 := append([]time.Duration(nil), p0.seeks...)
 	p0.mu.Unlock()
-	if len(seeks0) == 0 || seeks0[0] != 5*time.Second {
-		t.Fatalf("expected Right arrow to seek +5s, got seeks=%v", seeks0)
+	if len(seeks0) == 0 || seeks0[0] != 10*time.Second {
+		t.Fatalf("expected Right arrow to seek +10s, got seeks=%v", seeks0)
 	}
 
 	// Switch to part 2 via 选集 tab.

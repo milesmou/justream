@@ -65,7 +65,7 @@ class PlayerClockAndOrientationTest {
         compose.onNodeWithText("播放时间显示").assertDoesNotExist()
         for (pref in listOf(TouchScreenOrientation.PORTRAIT, TouchScreenOrientation.LANDSCAPE, TouchScreenOrientation.AUTO)) {
             compose.onNodeWithText("屏幕方向").assertIsDisplayed().performClick()
-            compose.onNodeWithText(pref.label).assertIsDisplayed()
+            compose.onNode(hasText("屏幕方向") and hasText(pref.label)).assertIsDisplayed()
             assertEquals(pref, loadTouchOrientation(prefs))
         }
         compose.runOnIdle { tv = true }

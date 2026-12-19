@@ -437,7 +437,7 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 	w1T.Frame()
 	w1T.Key(0, ui.KeyRight)
 	w1T.Frame()
-	if w1.player.paused || !fp1.Playing() || fp1.Position() != start+5*time.Second {
+	if w1.player.paused || !fp1.Playing() || fp1.Position() != start+10*time.Second {
 		t.Fatal("paused tap in w1 did not seek and resume")
 	}
 
@@ -466,23 +466,23 @@ func TestBiliMultiWindowSideBySideOpenCloseAndIsolation(t *testing.T) {
 		t.Fatalf("2%% step: w1=%g w2=%g main=%g", w1.volume, w2.volume, a.volume)
 	}
 
-	// Quick tap on Right seeks only w1 (+5s), and holding Right previews only in w1.
+	// Quick tap on Right seeks only w1 (+10s), and holding Right previews only in w1.
 	w1T.Key(0, ui.KeyRight)
 	w1T.Frame()
 	w1T.Frame()
-	if fp1.Position() != start+10*time.Second || len(fp2.seekLog()) != 0 {
+	if fp1.Position() != start+20*time.Second || len(fp2.seekLog()) != 0 {
 		t.Fatalf("Right seek in w1: fp1 seeks=%v fp2 seeks=%v", fp1.seekLog(), fp2.seekLog())
 	}
 	w1T.KeyDown(ui.KeyRight)
 	w1T.Frame()
 	w1T.Advance(boostHoldDelay)
 	w1T.Frame()
-	if w1.rate() != 1 || w2.rate() != 1 || fp1.Position() != start+10*time.Second || w1.fwd.arrows.offset != 10*time.Second {
+	if w1.rate() != 1 || w2.rate() != 1 || fp1.Position() != start+20*time.Second || w1.fwd.arrows.offset != 20*time.Second {
 		t.Fatalf("Right hold in w1: rates=%g/%g pos=%v preview=%v", w1.rate(), w2.rate(), fp1.Position(), w1.fwd.arrows.offset)
 	}
 	w1T.KeyUp(ui.KeyRight)
 	w1T.Frame()
-	if w1.rate() != 1 || fp1.Position() != start+20*time.Second || len(fp2.seekLog()) != 0 {
+	if w1.rate() != 1 || fp1.Position() != start+40*time.Second || len(fp2.seekLog()) != 0 {
 		t.Fatalf("Right release in w1: rate=%g seeks=%v sibling=%v", w1.rate(), fp1.seekLog(), fp2.seekLog())
 	}
 

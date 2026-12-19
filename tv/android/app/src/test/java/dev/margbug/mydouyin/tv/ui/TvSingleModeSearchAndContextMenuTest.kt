@@ -443,7 +443,7 @@ class TvSingleModeSearchAndContextMenuTest {
         }
         pumpFrames()
 
-        // 1. ShortFeed player MENU opens ActionDock with like/collect/creator/danmaku/sleep/switch-mode.
+        // 1. ShortFeed player MENU opens ActionDock without seek/download-cover/sleep/switch-mode entries.
         val shortSession = PlaySession(
             sessionId = "s-short-466",
             source = Mode.DOUYIN,
@@ -467,21 +467,16 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("★ 收藏") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("👤 作者主页") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("弹幕：关") and hasClickAction()).assertExists()
-        composeRule.onNode(hasText("定时") and hasClickAction()).assertExists()
-        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertExists()
+        composeRule.onNode(hasText("快进", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("快退", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("下载封面") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("定时") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
 
         // Pressing Back dismisses ActionDock without exiting player.
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
-
-        // Pressing MENU and clicking "切换平台" opens ModePickerOverlay cleanly.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
-        pumpFrames()
-        composeRule.onNode(hasText("切换平台") and hasClickAction()).performClick()
-        pumpFrames()
-        assertTrue(vm.remote is RemoteState.ModePicker)
-        composeRule.onAllNodes(hasText("抖音", substring = true) and hasClickAction())[0].assertExists()
 
         // 2. LongPlayer MENU opens BottomDrawer with danmaku/interact/sleep/switch-mode.
         val longSession = PlaySession(

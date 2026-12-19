@@ -17,8 +17,6 @@ import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.QualityOption
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
-import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
-import dev.margbug.mydouyin.tv.ui.SleepTimerState
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
 import dev.margbug.mydouyin.tv.ui.phone.phoneLongExitRotation
 import dev.margbug.mydouyin.tv.ui.TvPlayerClockMode
@@ -282,23 +280,27 @@ class TouchPlaybackTest {
     }
 
     @Test
-    fun cleanScreenAndSleepTimerControlsAreAlwaysThere() {
-        assertEquals(listOf("定时", "清屏"), shortFeedButtons(null, clean = false).map { it.label })
-        assertEquals(listOf("定时", "显示信息"), shortFeedButtons(null, clean = true).map { it.label })
-        val countdown = shortFeedButtons(
-            null,
+    fun tvDockKeepsCleanScreenAndOmitsRemovedShortcuts() {
+        assertEquals(listOf("清屏"), shortFeedButtons(null, clean = false).map { it.label })
+        assertEquals(listOf("显示信息"), shortFeedButtons(null, clean = true).map { it.label })
+        val buttons = shortFeedButtons(
+            session(
+                actions = PlayActions(canFollow = true, canLike = true, canCollect = true),
+                qualities = listOf(QualityOption("1080p", active = true)),
+            ).copy(cover = "https://example.org/cover.jpg"),
             clean = false,
-            sleepState = SleepTimerState.Countdown(SleepTimerPreset.MIN_30, 1799),
-        ).single { it.action == DockAction.SleepTimer }
-        assertEquals("定时 · 29:59", countdown.text)
-        assertEquals(true, countdown.selected)
-        val endOfEp = shortFeedButtons(
-            null,
-            clean = false,
-            sleepState = SleepTimerState.EndOfEpisode,
-        ).single { it.action == DockAction.SleepTimer }
-        assertEquals("定时 · 播完本集", endOfEp.text)
-        assertEquals(true, endOfEp.selected)
+            relatedCount = 3,
+            canOpenCreator = true,
+            canOpenDetail = true,
+            includeSwitchMode = true,
+            includeDrawer = true,
+        )
+        val labels = buttons.map { it.label }
+        assertTrue(labels.containsAll(listOf("评论", "关注", "点赞", "收藏", "主页", "剧集详情", "相关作品", "画质倍速", "清屏")))
+        assertFalse(labels.any { it.contains("快退") || it.contains("快进") })
+        assertFalse("下载封面" in labels)
+        assertFalse("定时" in labels)
+        assertFalse("切换平台" in labels)
     }
 
     @Test
@@ -326,7 +328,7 @@ class TouchPlaybackTest {
         assertEquals("画质 1080p · 倍速 1.5×", picker.text)
         assertEquals("倍速 1.0×", playbackOptionsText(session(), 1f))
         assertEquals("live has no speed", "画质 1080p", playbackOptionsText(session(qualities = qualities, live = true), 1f))
-        assertEquals(listOf("定时", "清屏"), shortFeedButtons(session(live = true), clean = false).map { it.label })
+        assertEquals(listOf("清屏"), shortFeedButtons(session(live = true), clean = false).map { it.label })
 
         // Touch mode includes video scale and keeps the picker available even on live streams without qualities.
         assertEquals(

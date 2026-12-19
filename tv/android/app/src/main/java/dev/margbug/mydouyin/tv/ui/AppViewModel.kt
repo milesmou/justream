@@ -319,6 +319,25 @@ private const val PREF_SHORT_COVERS_LARGE = "shortCoversLarge"
 
 internal const val PREF_TOUCH_ORIENTATION = "touchOrientation"
 internal const val PREF_TV_PLAYER_CLOCK = "tvPlayerClock"
+internal const val PREF_DEVICE_UI_MODE = "deviceUiMode"
+
+/** Local presentation mode; [AUTO] keeps the existing device and input based TV detection. */
+enum class DeviceUiMode(val id: String, val label: String) {
+    AUTO("auto", "自动"),
+    TV("tv", "电视"),
+    MOBILE("mobile", "移动端");
+
+    fun isTv(detectedTv: Boolean): Boolean = when (this) {
+        AUTO -> detectedTv
+        TV -> true
+        MOBILE -> false
+    }
+
+    companion object {
+        fun fromId(id: String?): DeviceUiMode = entries.firstOrNull { it.id == id } ?: AUTO
+        fun next(current: DeviceUiMode): DeviceUiMode = entries[(current.ordinal + 1) % entries.size]
+    }
+}
 
 enum class TouchScreenOrientation(val id: String, val label: String) {
     AUTO("auto", "自动"),
@@ -353,7 +372,8 @@ internal fun loadTouchOrientation(prefs: SharedPreferences): TouchScreenOrientat
 internal fun loadTvPlayerClockMode(prefs: SharedPreferences): TvPlayerClockMode =
     TvPlayerClockMode.fromId(prefs.getString(PREF_TV_PLAYER_CLOCK, null))
 
-internal fun isTvDevice(context: Context): Boolean = detectIsTvDevice(context)
+internal fun loadDeviceUiMode(prefs: SharedPreferences): DeviceUiMode =
+    DeviceUiMode.fromId(prefs.getString(PREF_DEVICE_UI_MODE, null))
 
 internal fun MediaCard.reservationOnly() = extra["reservationOnly"] == JsonPrimitive(true)
 
@@ -617,8 +637,9 @@ class AppViewModel internal constructor(
     private var lastBackAt = 0L
 
     // --- browsing ---
-    private val isTv: Boolean = isTvDevice(app)
     private val modePreferences = app.getSharedPreferences("browsing", Context.MODE_PRIVATE)
+    internal var deviceUiMode by mutableStateOf(loadDeviceUiMode(modePreferences))
+        private set
     var diagnosticsEnabled by mutableStateOf(modePreferences.getBoolean("diagnostics", false))
         private set
     var diagnostics by mutableStateOf("")
@@ -721,6 +742,13 @@ class AppViewModel internal constructor(
     }
 
     fun cycleTouchOrientation() = chooseTouchOrientation(TouchScreenOrientation.next(touchOrientation))
+
+    internal fun chooseDeviceUiMode(mode: DeviceUiMode) {
+        modePreferences.edit().putString(PREF_DEVICE_UI_MODE, mode.id).apply()
+        deviceUiMode = mode
+    }
+
+    internal fun cycleDeviceUiMode() = chooseDeviceUiMode(DeviceUiMode.next(deviceUiMode))
 
     /** The most lines a video starts in on mobile data, 0 for no cap (#875); this phone's own choice. */
     var mobileDataMaxHeight by mutableStateOf(modePreferences.getInt(PREF_MOBILE_DATA_MAX_HEIGHT, 0))

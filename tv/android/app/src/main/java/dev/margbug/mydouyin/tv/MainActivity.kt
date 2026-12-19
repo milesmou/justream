@@ -43,6 +43,7 @@ import dev.margbug.mydouyin.tv.remote.ShortPhase
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.AppRoot
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.DeviceUiMode
 import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
 import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
@@ -55,6 +56,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
     private val touchscreen by lazy { hasTouchscreen() }
+    /** Automatic TV result. An explicit UI mode overrides it without discarding this state. */
     private var isTv by mutableStateOf(false)
     private var orientation by mutableIntStateOf(Configuration.ORIENTATION_UNDEFINED)
     private var inMultiWindow by mutableStateOf(false)
@@ -88,12 +90,14 @@ class MainActivity : ComponentActivity() {
         syncMultiWindow()
         if (savedInstanceState == null) openDeepLink(intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (isTv) {
+        if (effectiveIsTv()) {
+            configureTvWindow()
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         } else {
             configureTouchEdgeToEdge()
         }
         setContent {
+            val tvUi = vm.deviceUiMode.isTv(isTv)
             val keepScreenOn = shouldKeepScreenOn(vm.sleepTimer.state)
             LaunchedEffect(keepScreenOn) {
                 if (keepScreenOn) {
@@ -102,22 +106,26 @@ class MainActivity : ComponentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
+            LaunchedEffect(tvUi) {
+                if (tvUi) configureTvWindow() else configureTouchEdgeToEdge()
+                syncTouchSystemBars()
+            }
             val inDarkPlayer = isPlayerRemoteState(vm.remote)
-            LaunchedEffect(isTv, vm.touchOrientation, inDarkPlayer, inMultiWindow) {
+            LaunchedEffect(tvUi, vm.touchOrientation, inDarkPlayer, inMultiWindow) {
                 val target = when {
-                    isTv -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    tvUi -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                     // TouchPlayerHeader owns per-video rotation, except in a shared window (#969).
                     inDarkPlayer && !inMultiWindow -> return@LaunchedEffect
                     else -> vm.touchOrientation.baseActivityOrientation()
                 }
                 if (requestedOrientation != target) requestedOrientation = target
             }
-            val hideSystemBars = shouldHideTouchSystemBars(isTv, orientation, vm.remote, fillsScreen.value)
-            LaunchedEffect(isTv, hideSystemBars) {
+            val hideSystemBars = shouldHideTouchSystemBars(tvUi, orientation, vm.remote, fillsScreen.value)
+            LaunchedEffect(tvUi, hideSystemBars) {
                 applyWindowAppearance(hideSystemBars)
             }
             val session = vm.playback.session
-            val eligible = pip.supported && isPipEligibleLongPlayer(isTv, vm.remote, session?.source, vm.playback.isPlaying, pip.blocked)
+            val eligible = pip.supported && isPipEligibleLongPlayer(tvUi, vm.remote, session?.source, vm.playback.isPlaying, pip.blocked)
             val aspect = vm.playback.videoAspect
             LaunchedEffect(eligible, aspect) {
                 pipEligible = eligible
@@ -126,7 +134,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CompositionLocalProvider(
-                LocalIsTv provides isTv, LocalFillsScreen provides fillsScreen, LocalPipController provides pip,
+                LocalIsTv provides tvUi, LocalFillsScreen provides fillsScreen, LocalPipController provides pip,
                 LocalInMultiWindow provides inMultiWindow,
             ) {
                 BackHandler {
@@ -149,6 +157,16 @@ class MainActivity : ComponentActivity() {
                 dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
             }
         }
+    }
+
+    private fun effectiveIsTv(): Boolean = vm.deviceUiMode.isTv(isTv)
+
+    @Suppress("DEPRECATION")
+    private fun configureTvWindow() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.decorView.setBackgroundColor(Color.BLACK)
     }
 
     @Suppress("DEPRECATION")
@@ -177,7 +195,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyWindowAppearance(hideSystemBars: Boolean) {
         window.decorView.setBackgroundColor(Color.BLACK)
-        if (!isTv) {
+        if (!effectiveIsTv()) {
             applyTouchSystemBars(
                 controller = WindowCompat.getInsetsController(window, window.decorView),
                 hideSystemBars = hideSystemBars,
@@ -188,7 +206,7 @@ class MainActivity : ComponentActivity() {
 
     private fun syncTouchSystemBars(config: Configuration = resources.configuration) {
         if (orientation != config.orientation) orientation = config.orientation
-        val hideSystemBars = shouldHideTouchSystemBars(isTv, config.orientation, vm.remote, fillsScreen.value)
+        val hideSystemBars = shouldHideTouchSystemBars(effectiveIsTv(), config.orientation, vm.remote, fillsScreen.value)
         applyWindowAppearance(hideSystemBars)
     }
 
@@ -225,7 +243,10 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val dockOpen = (vm.remote as? RemoteState.ShortFeed)?.phase == ShortPhase.ACTION_DOCK
-        if ((isTv || dockOpen) && shouldRestoreTouchMode(touchscreen, ev.actionMasked, ev.source, ev.getToolType(0))) {
+        if (vm.deviceUiMode == DeviceUiMode.AUTO &&
+            (isTv || dockOpen) &&
+            shouldRestoreTouchMode(touchscreen, ev.actionMasked, ev.source, ev.getToolType(0))
+        ) {
             isTv = false
             // The remote action dock pins the short feed and intercepts vertical steps.
             if (dockOpen) {
@@ -241,12 +262,16 @@ class MainActivity : ComponentActivity() {
     /** Every key passes the remote state machine first; what it does not consume goes to Compose focus. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
-        if (!isTv && event.action == KeyEvent.ACTION_DOWN && isTvPromotionKey(code, touchscreen)) {
+        var tvUi = effectiveIsTv()
+        if (!tvUi && vm.deviceUiMode == DeviceUiMode.AUTO &&
+            event.action == KeyEvent.ACTION_DOWN && isTvPromotionKey(code, touchscreen)
+        ) {
             isTv = true
+            tvUi = true
         }
         // Let Compose handle field editing, focus traversal and activation on touch devices.
         // Player keys still use the shared seek/transport state machine.
-        if (!isTv && (code == KeyEvent.KEYCODE_BACK ||
+        if (!tvUi && (code == KeyEvent.KEYCODE_BACK ||
                 vm.remote !is RemoteState.LongPlayer && vm.remote !is RemoteState.ShortFeed &&
                 (event.isPrintingKey || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                     code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER))) {
@@ -291,7 +316,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterPip(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !pip.supported || isTv) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !pip.supported || effectiveIsTv()) return false
         return runCatching { enterPictureInPictureMode(pipParams(autoEnter = pipEligible)) }.getOrDefault(false)
     }
 

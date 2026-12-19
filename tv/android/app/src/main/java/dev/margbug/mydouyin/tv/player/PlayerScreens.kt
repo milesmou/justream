@@ -160,7 +160,6 @@ import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.LongPhase
 import dev.margbug.mydouyin.tv.remote.ModalKind
 import dev.margbug.mydouyin.tv.remote.RemoteKey
-import dev.margbug.mydouyin.tv.remote.RemoteMachine.SEEK_STEP_SEC
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.ShortPhase
 import dev.margbug.mydouyin.tv.remote.UiIntent
@@ -183,7 +182,6 @@ import dev.margbug.mydouyin.tv.ui.WATCHED_LABEL
 import dev.margbug.mydouyin.tv.ui.replyThreadKey
 import dev.margbug.mydouyin.tv.ui.ShortDrawerTab
 import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
-import dev.margbug.mydouyin.tv.ui.SleepTimerState
 import dev.margbug.mydouyin.tv.ui.StatusMessage
 import dev.margbug.mydouyin.tv.ui.TvPlayerClockMode
 import dev.margbug.mydouyin.tv.ui.TvSurface
@@ -1133,18 +1131,16 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
             val scale = vm.settings.shortVideoScale
             val layout = shortStageLayout(maxWidth, maxHeight, pb.videoAspect, scale)
             val relatedCount = vm.shortDetail?.valueOrNull?.related?.size ?: 0
-            val sleepState = vm.sleepTimer.state
             val canOpenCreator = canOpenCreatorPage(session, card)
             val canOpenDetail = canOpenPlayerDetail(session, card)
             val danmakuEnabled = vm.settings.danmakuEnabled
             val clean = cleanScreen.takeIf { canCleanScreen }
-            val buttons = remember(session, clean, pb.speed, relatedCount, sleepState, canOpenCreator, canOpenDetail, danmakuEnabled, scale) {
+            val buttons = remember(session, clean, pb.speed, relatedCount, canOpenCreator, canOpenDetail, danmakuEnabled, scale) {
                 shortFeedButtons(
                     session = session,
                     clean = clean,
                     speed = pb.speed,
                     relatedCount = relatedCount,
-                    sleepState = sleepState,
                     canOpenCreator = canOpenCreator,
                     canOpenDetail = canOpenDetail,
                     danmakuEnabled = danmakuEnabled,
@@ -1216,7 +1212,6 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                         maxWidth = layout.dockMaxWidth,
                         positionMs = displayPositionMs,
                         durationMs = if (hasProgress) durationMs else 0L,
-                        onSeek = if (hasProgress) ::seekToPosition else null,
                     ) { cleanScreen = !cleanScreen }
                 }
             }
@@ -2212,7 +2207,6 @@ private fun CommentRow(c: Comment, modifier: Modifier, onFocus: ((Boolean) -> Un
 internal sealed interface DockAction {
     data class Drawer(val tab: ShortDrawerTab) : DockAction
     data class Interact(val action: InteractAction) : DockAction
-    data object DownloadCover : DockAction
     data object ShareVideo : DockAction
     data object DownloadVideo : DockAction
     data object RefreshDouyin : DockAction
@@ -2222,9 +2216,7 @@ internal sealed interface DockAction {
     data object RelatedWorks : DockAction
     data object ToggleDanmaku : DockAction
     data object PlaybackOptions : DockAction
-    data object SleepTimer : DockAction
     data object ToggleClean : DockAction
-    data object SwitchMode : DockAction
 }
 
 internal data class DockButton(
@@ -2258,7 +2250,6 @@ internal fun shortFeedButtons(
     clean: Boolean?,
     speed: Float = 1f,
     relatedCount: Int = 0,
-    sleepState: SleepTimerState = SleepTimerState.Off,
     canOpenCreator: Boolean = canOpenCreatorPage(session, null),
     canOpenDetail: Boolean = false,
     danmakuEnabled: Boolean? = null,
@@ -2303,7 +2294,6 @@ internal fun shortFeedButtons(
         add(DockButton("刷新推荐", DockAction.RefreshDouyin, "↻"))
         add(DockButton("不感兴趣", DockAction.DislikeDouyin, "✕"))
     }
-    if (!session?.cover.isNullOrBlank()) add(DockButton("下载封面", DockAction.DownloadCover, "↓"))
     if (touch && session != null) {
         if (sessionShareUrl(session) != null) add(DockButton("分享", DockAction.ShareVideo, "↗"))
         if (!session.isLive) {
@@ -2320,22 +2310,12 @@ internal fun shortFeedButtons(
         add(DockButton("弹幕", DockAction.ToggleDanmaku, selected = danmakuEnabled, text = if (danmakuEnabled) "弹幕：开" else "弹幕：关"))
     }
     session?.let { playbackOptionsText(it, speed, videoScale) }?.let { add(DockButton("画质倍速", DockAction.PlaybackOptions, text = it)) }
-    add(
-        DockButton(
-            label = "定时",
-            action = DockAction.SleepTimer,
-            selected = sleepState.isActive,
-            text = sleepTimerButtonLabel(sleepState),
-        ),
-    )
     if (clean != null) add(DockButton(if (clean) "显示信息" else "清屏", DockAction.ToggleClean))
-    if (includeSwitchMode) add(DockButton("切换平台", DockAction.SwitchMode, text = "切换平台"))
 }
 
 private fun AppViewModel.pressDock(action: DockAction, toggleClean: () -> Unit) = when (action) {
     is DockAction.Drawer -> openShortDrawer(action.tab)
     is DockAction.Interact -> interact(action.action)
-    DockAction.DownloadCover -> downloadCover(sessionCoverUrl(playback.session))
     DockAction.ShareVideo -> shareCurrentVideo()
     DockAction.DownloadVideo -> toggleVideoDownload()
     DockAction.RefreshDouyin, DockAction.DislikeDouyin -> {
@@ -2347,9 +2327,7 @@ private fun AppViewModel.pressDock(action: DockAction, toggleClean: () -> Unit) 
     DockAction.RelatedWorks -> openRelatedWorksDrawer()
     DockAction.ToggleDanmaku -> updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) }
     DockAction.PlaybackOptions -> intent(UiIntent.OpenPlaybackOptions)
-    DockAction.SleepTimer -> openSleepTimerModal()
     DockAction.ToggleClean -> toggleClean()
-    DockAction.SwitchMode -> openModePickerFromContextMenu()
 }
 
 /** The vertical feed's quality, speed, and video scale picker: a pick applies at once and closes it. */
@@ -2434,12 +2412,11 @@ private fun ActionDock(
     maxWidth: Dp,
     positionMs: Long = 0L,
     durationMs: Long = 0L,
-    onSeek: ((Long) -> Unit)? = null,
     toggleClean: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     var hasFocus by remember { mutableStateOf(false) }
-    val canSeek = durationMs > 0L && onSeek != null
+    val hasProgress = durationMs > 0L
     val accent = LocalAccent.current
     BackHandler { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
     // As wide as its widest button, capped to the available width so 「画质 1080P · 倍速 1.25×」 is never cut.
@@ -2454,7 +2431,7 @@ private fun ActionDock(
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (canSeek) {
+        if (hasProgress) {
             val fraction = (positionMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -2472,31 +2449,19 @@ private fun ActionDock(
                     drawRoundRect(accent, Offset.Zero, Size(size.width * fraction, size.height), corner)
                 }
             }
-            PillButton(
-                "快退 ${SEEK_STEP_SEC}s",
-                { onSeek(shortSeekTarget(positionMs, durationMs, -SEEK_STEP_SEC)) },
-                Modifier.fillMaxWidth().focusRequester(first),
-                leading = "«",
-            )
-            PillButton(
-                "快进 ${SEEK_STEP_SEC}s",
-                { onSeek(shortSeekTarget(positionMs, durationMs, SEEK_STEP_SEC)) },
-                Modifier.fillMaxWidth(),
-                leading = "»",
-            )
         }
         buttons.forEachIndexed { index, button ->
             PillButton(
                 button.text,
                 { vm.pressDock(button.action, toggleClean) },
-                if (!canSeek && index == 0) Modifier.fillMaxWidth().focusRequester(first) else Modifier.fillMaxWidth(),
+                if (index == 0) Modifier.fillMaxWidth().focusRequester(first) else Modifier.fillMaxWidth(),
                 leading = button.icon,
                 selected = button.selected,
             )
         }
     }
-    LaunchedEffect(buttons.size, canSeek) {
-        if ((buttons.isEmpty() && !canSeek) || hasFocus) return@LaunchedEffect
+    LaunchedEffect(buttons.size) {
+        if (buttons.isEmpty() || hasFocus) return@LaunchedEffect
         repeat(3) {
             withFrameNanos { }
             if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect

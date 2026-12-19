@@ -20,7 +20,6 @@ import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
-import dev.margbug.mydouyin.tv.player.DockAction
 import dev.margbug.mydouyin.tv.player.DrawerTab
 import dev.margbug.mydouyin.tv.player.drawerTabs
 import dev.margbug.mydouyin.tv.player.shortFeedButtons
@@ -257,12 +256,12 @@ class CoverDownloadTest {
     }
 
     @Test
-    fun coverAloneEnablesLongAndShortPlayerActions() {
+    fun coverAloneEnablesLongPlayerActionsButNotTheShortDock() {
         val video = PlaySession("session", Mode.DOUYIN, "1", streamUrl = "", cover = path)
         assertTrue(DrawerTab.INTERACT in drawerTabs(video))
-        assertTrue(shortFeedButtons(video, false).any { it.action == DockAction.DownloadCover })
+        assertFalse(shortFeedButtons(video, false).any { it.label == "下载封面" })
         val blank = video.copy(cover = " ")
         assertFalse(DrawerTab.INTERACT in drawerTabs(blank))
-        assertFalse(shortFeedButtons(blank, false).any { it.action == DockAction.DownloadCover })
+        assertFalse(shortFeedButtons(blank, false).any { it.label == "下载封面" })
     }
 }

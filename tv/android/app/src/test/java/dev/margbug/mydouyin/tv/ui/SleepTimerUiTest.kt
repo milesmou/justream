@@ -413,7 +413,7 @@ class SleepTimerUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("剩余 45:00").assertExists()
 
-        // 2. TV ShortFeed ActionDock entry point.
+        // 2. TV ShortFeed ActionDock no longer offers the sleep timer.
         composeRule.runOnIdle {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(hgSession, PlayRequest(Mode.HONGGUO, "7701"), startAtSec = 0)
@@ -421,13 +421,23 @@ class SleepTimerUiTest {
         }
         composeRule.waitForIdle()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
-        composeRule.onNode(hasText("定时 · 45:00") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("定时", substring = true) and hasClickAction()).assertDoesNotExist()
+
+        // 3. TV LongPlayer BottomDrawer keeps the sleep timer entry point.
+        composeRule.runOnIdle {
+            vm.intent(UiIntent.ClosePlayer)
+            vm.intent(UiIntent.PlayLong(live = false))
+            vm.playback.applyOpenedState(vod, PlayRequest(Mode.TVBOX, "movie-1"), startAtSec = 0)
+            vm.onKey(KeyInput(RemoteKey.MENU))
+        }
         composeRule.waitForIdle()
-        assertEquals(ModalKind.SLEEP_TIMER, (vm.remote as? RemoteState.Modal)?.kind)
+        assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
+        composeRule.onNode(hasText("定时", substring = true) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("播完本集").performClick()
         composeRule.waitForIdle()
         assertEquals(SleepTimerState.EndOfEpisode, vm.sleepTimer.state)
-        assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
+        assertEquals(LongPhase.Playing, (vm.remote as? RemoteState.LongPlayer)?.phase)
 
         // Expire via episode end; TV BACK key dismisses overlay without leaving player.
         composeRule.runOnIdle { vm.onPlaybackEnded() }
@@ -436,15 +446,10 @@ class SleepTimerUiTest {
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK)) }
         composeRule.waitForIdle()
         assertEquals(SleepTimerState.Off, vm.sleepTimer.state)
-        assertTrue(vm.remote is RemoteState.ShortFeed)
+        assertTrue(vm.remote is RemoteState.LongPlayer)
 
-        // 3. TV LongPlayer BottomDrawer entry point.
-        composeRule.runOnIdle {
-            vm.intent(UiIntent.ClosePlayer)
-            vm.intent(UiIntent.PlayLong(live = false))
-            vm.playback.applyOpenedState(vod, PlayRequest(Mode.TVBOX, "movie-1"), startAtSec = 0)
-            vm.onKey(KeyInput(RemoteKey.MENU))
-        }
+        // 4. TV LongPlayer BottomDrawer can still pick a countdown preset.
+        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU)) }
         composeRule.waitForIdle()
         assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
         composeRule.onNodeWithText("定时").performClick()

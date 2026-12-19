@@ -8,7 +8,7 @@ import (
 )
 
 func TestArrowSeekTiers(t *testing.T) {
-	for ms, seconds := range map[int]int{0: 5, 299: 5, 300: 10, 1900: 50, 2100: 80, 2500: 140, 5900: 650, 6100: 710} {
+	for ms, seconds := range map[int]int{0: 10, 299: 10, 300: 20, 1900: 100, 2100: 130, 2500: 190, 5900: 700, 6100: 760} {
 		if got := arrowOffset(time.Duration(ms) * time.Millisecond); got != time.Duration(seconds)*time.Second {
 			t.Errorf("%dms: got %v, want %ds", ms, got, seconds)
 		}
@@ -28,8 +28,8 @@ func TestArrowSeekRelease(t *testing.T) {
 		preview string
 		target  time.Duration
 	}{
-		{ui.KeyRight, "+10s → 00:40", 40 * time.Second},
-		{ui.KeyLeft, "-10s → 00:30", 30 * time.Second},
+		{ui.KeyRight, "+20s → 00:50", 50 * time.Second},
+		{ui.KeyLeft, "-20s → 00:30", 30 * time.Second},
 	} {
 		n := len(fp.seekLog())
 		tt.KeyDown(tc.key)
@@ -61,12 +61,12 @@ func TestArrowSeekPip(t *testing.T) {
 	pip.Advance(350 * time.Millisecond)
 	main.Frame()
 	pip.Frame()
-	if len(fp.seekLog()) != n || !pip.HasText("+10s → 00:20") {
+	if len(fp.seekLog()) != n || !pip.HasText("+20s → 00:30") {
 		t.Fatalf("PiP preview: seeks=%v texts=%q", fp.seekLog(), pip.Texts())
 	}
 	pip.KeyUp(ui.KeyRight)
 	pip.Frame()
-	if len(fp.seekLog()) != n+1 || fp.Position() != 20*time.Second {
+	if len(fp.seekLog()) != n+1 || fp.Position() != 30*time.Second {
 		t.Fatalf("PiP release: seeks=%v", fp.seekLog())
 	}
 }

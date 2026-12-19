@@ -754,10 +754,10 @@ class ShortProgressUiTest {
         }
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
         clock.assertExists()
-        composeRule.onNodeWithText("+5s → 01:05").assertExists()
+        composeRule.onNodeWithText("+10s → 01:10").assertExists()
         composeRule.runOnIdle {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
-            assertEquals(65_000L, fakePlayer.seeks.last())
+            assertEquals(70_000L, fakePlayer.seeks.last())
             vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.DOWN))
             vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.UP))
             assertEquals(60_000L, fakePlayer.seeks.last())
@@ -781,19 +781,11 @@ class ShortProgressUiTest {
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.onNodeWithText("进度 01:00 / 05:00").assertExists()
         composeRule.onNodeWithText("01:00 / 05:00").assertExists()
-        composeRule.onNode(hasText("» 快进 5s") and hasClickAction()).performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
-        assertEquals(65_000L, fakePlayer.seeks.last())
-        composeRule.onNodeWithText("01:05 / 05:00").assertExists()
-        composeRule.onNodeWithText("进度 01:05 / 05:00").assertExists()
-
-        composeRule.onNode(hasText("« 快退 5s") and hasClickAction()).performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(60_000L, fakePlayer.seeks.last())
-        composeRule.onNodeWithText("01:00 / 05:00").assertExists()
+        composeRule.onNode(hasText("快进", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("快退", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("下载封面") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("定时") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
 
         // RIGHT release still closes ActionDock back to FEED_PLAYING.
         composeRule.runOnIdle {
@@ -805,7 +797,7 @@ class ShortProgressUiTest {
 
         composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
 
-        // 2. Hongguo short drama on TV shows progress and supports dock seeking.
+        // 2. Hongguo short drama on TV shows progress in the action dock.
         composeRule.runOnIdle {
             fakePlayer.positionMs = 150_000L
             fakePlayer.durationMs = 600_000L
@@ -821,10 +813,9 @@ class ShortProgressUiTest {
         composeRule.onNodeWithText("02:30 / 10:00").assertExists()
         composeRule.onNodeWithText("清屏").assertDoesNotExist()
         composeRule.onNodeWithText("显示信息").assertDoesNotExist()
-        composeRule.onNode(hasText("» 快进 5s") and hasClickAction()).performClick()
-        composeRule.waitForIdle()
-        assertEquals(155_000L, fakePlayer.seeks.last())
-        composeRule.onNodeWithText("02:35 / 10:00").assertExists()
+        composeRule.onNode(hasText("快进", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("快退", substring = true) and hasClickAction()).assertDoesNotExist()
+        assertEquals(60_000L, fakePlayer.seeks.last())
 
         composeRule.onNode(hasText("倍速 1.0×", substring = true) and hasClickAction()).performClick()
         composeRule.onNodeWithText("1.75×").performClick()
@@ -847,7 +838,7 @@ class ShortProgressUiTest {
         assertEquals(ShortPhase.SIDE_DRAWER, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
 
-        // 3. Live session hides stage progress bar and dock seek controls.
+        // 3. Live session hides stage progress bar; removed options stay absent.
         composeRule.runOnIdle {
             fakePlayer.positionMs = 0L
             fakePlayer.durationMs = 300_000L
@@ -857,7 +848,10 @@ class ShortProgressUiTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
-        composeRule.onNode(hasText("» 快进 5s") and hasClickAction()).assertDoesNotExist()
-        composeRule.onNode(hasText("« 快退 5s") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("快进", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("快退", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("下载封面") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("定时") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
     }
 }

@@ -51,7 +51,7 @@ func TestBiliDASHOpensFastAndReopensAbove2x(t *testing.T) {
 
 // #475: Bilibili VOD streams enable Windows split audio (SplitAudio for DASH,
 // SplitMP4Audio for single-file durl) across primary opens and runtime
-// fallbacks, matching Douyin/Hongguo/TVBox so +5s seeks and hold-boost speed
+// fallbacks, matching Douyin/Hongguo/TVBox so +10s seeks and hold-boost speed
 // changes do not stall Media Foundation.
 func TestBiliStreamOptionsEnableSplitAudio(t *testing.T) {
 	t.Parallel()
