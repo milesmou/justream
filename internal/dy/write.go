@@ -732,6 +732,25 @@ func (c *Client) PrepareShare(v Video) error {
 	return c.web.Load(ctx, pageURL, false)
 }
 
+// ErrShareUnconfirmed is a share whose friend's 分享 may have been pressed in
+// the page without Douyin's receipt coming back in time: it may have gone,
+// so it is no failure to send again (#993).
+var ErrShareUnconfirmed = errors.New("分享结果没确认，可能已经发出，请先到私信里看看再决定是否重发")
+
+// A share loads the video's page, then its script looks for the friend's row
+// until shareReceiptWait before its deadline, and presses 分享 only with that
+// long left to read Douyin's receipt. The script reads the wall clock: a page
+// WebView2 does not show runs its timers late, which stretched waits counted
+// in 50 ms steps past the Go deadline, and one deadline shared with the load
+// then cut the script after its click, reporting a delivered share as failed
+// (#993).
+const (
+	shareLoadTimeout   = 40 * time.Second
+	shareScriptTimeout = 45 * time.Second
+	shareReceiptWait   = 20 * time.Second
+	shareEvalMargin    = 3 * time.Second // for the script's own answer to come back
+)
+
 // ShareTo sends the video or live room to one of ShareFriends in a direct
 // message, as the web page's share panel does. With dry it goes as far as
 // the message leaving and stops it there, which tests the way without
@@ -747,9 +766,10 @@ func (c *Client) ShareTo(v Video, to Sharee, dry bool) error {
 	if pageURL == "" {
 		return errors.New("直播间信息还没准备好")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	if err := c.web.Load(ctx, pageURL, true); err != nil {
+	loadCtx, cancelLoad := context.WithTimeout(context.Background(), shareLoadTimeout)
+	err := c.web.Load(loadCtx, pageURL, true)
+	cancelLoad()
+	if err != nil {
 		return err
 	}
 	defer c.web.Load(context.Background(), "", false) // hidden again, where it is
@@ -757,13 +777,21 @@ func (c *Client) ShareTo(v Video, to Sharee, dry bool) error {
 	if to.Group {
 		groupID = to.ID
 	}
+	deadline := time.Now().Add(shareScriptTimeout)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(shareEvalMargin))
+	defer cancel()
 	args, _ := json.Marshal([]any{to.Name, to.Avatar, dry, v.Live != nil, groupID})
-	b, err := c.web.Eval(ctx, "const [name, avatar, dry, live, groupID] = "+string(args)+";\n"+shareJS)
-	if err != nil {
+	clock := fmt.Sprintf("const deadline = %d, receiptWait = %d;\n", deadline.UnixMilli(), shareReceiptWait.Milliseconds())
+	b, err := c.web.Eval(ctx, "const [name, avatar, dry, live, groupID] = "+string(args)+";\n"+clock+shareJS)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) && !dry:
+		return ErrShareUnconfirmed // the script ran out of time, maybe past its click
+	case err != nil:
 		return err
 	}
 	var r struct {
 		Dry     bool
+		Clicked bool
 		Reply   string
 		Receipt *imSendReply
 	}
@@ -777,6 +805,8 @@ func (c *Client) ShareTo(v Video, to Sharee, dry bool) error {
 		if err := r.Receipt.outcome(); err != nil {
 			return err
 		}
+	case r.Clicked && !dry:
+		return ErrShareUnconfirmed
 	case !dry || !r.Dry:
 		return fmt.Errorf("没分享出去：%.200s", r.Reply)
 	}
@@ -915,8 +945,11 @@ const findShareIcon = () => {
   }
   return document.querySelector('[data-e2e*="share"]');
 };
+// Looking stops receiptWait before the deadline, by the clock: timers run
+// late in a page not shown, and a share pressed then had no time left (#993).
+const lookBy = deadline - receiptWait;
 let icon = findShareIcon();
-for (let i = 0; i < 200 && !icon; i++) { await sleep(100); icon = findShareIcon(); }
+for (let i = 0; i < 200 && !icon && Date.now() < lookBy; i++) { await sleep(100); icon = findShareIcon(); }
 if (!icon) return { reply: live ? "直播间页没载入分享按钮" : "视频页没载入分享按钮" };
 document.querySelectorAll("video").forEach(v => { v.muted = true; v.pause(); });
 const hover = (e) => { for (const t of ["pointerover", "pointerenter", "mouseover", "mouseenter", "mousemove"]) e.dispatchEvent(new MouseEvent(t, { bubbles: t !== "mouseenter" && t !== "pointerenter", cancelable: true, view: window })); };
@@ -934,6 +967,7 @@ let btn = "", seen = false, clicked = false, searched = false, noSearch = false,
 const t0 = performance.now();
 for (let i = 0; i < 400 && !(btn instanceof Element); i++) {
   if (i > 0) await sleep(50);
+  if (Date.now() >= lookBy) break;
   btn = rowButton();
   if (btn === "ambiguous") break;
   seen = seen || btn !== "no panel";
@@ -964,12 +998,13 @@ if (!(btn instanceof Element)) {
   if (btn === "ambiguous") return {reply: "抖音分享面板中有多个同名对象，无法确认收件人"};
   const how = ["面板列出 " + rowsSeen + " 行可分享", searched ? "已按名字搜索" : noSearch ? "没有可用的搜索框" : "没来得及搜索"];
   if (namesSeen) how.push(namesSeen + " 处同名但没对上可分享的行");
+  if (Date.now() >= lookBy) how.push("网页太慢，到时间没找到，没有发出");
   return {reply: "抖音网页分享面板未找到可分享的" + (groupID ? "群聊" : "好友") + "「" + name + "」（" + how.join("，") + "）"};
 }
 btn.click();
-for (let i = 0; i < 200 && window.__mdShare === undefined; i++) await sleep(100);
+for (let i = 0; i < 200 && window.__mdShare === undefined && Date.now() < deadline; i++) await sleep(100);
 if (searched) filterPanel('');
-return window.__mdShare || { reply: "等了 20 秒没见到发送" };
+return window.__mdShare || { clicked: true, reply: "点了分享，没等到发送的回执" };
 `
 
 // DeleteDanmaku takes back a bullet comment of the user's own, by its ID,

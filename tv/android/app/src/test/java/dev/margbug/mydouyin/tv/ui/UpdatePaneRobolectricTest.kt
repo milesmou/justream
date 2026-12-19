@@ -38,6 +38,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -62,6 +63,7 @@ class UpdatePaneRobolectricTest {
     private val holdUpdateLatch = AtomicReference<CountDownLatch?>(null)
     private val requestedDownloadAssets = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val createdVms = mutableListOf<AppViewModel>()
+    private val failUpdateCheck = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val notes031 = """
 - 无头 Linux / Docker 独立客厅伴侣服务端与响应式 WebUI（感谢 @wmdny，#416）：
@@ -99,6 +101,10 @@ class UpdatePaneRobolectricTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 return when (request.requestUrl?.encodedPath) {
                     "/api/v1/update" -> {
+                        if (failUpdateCheck.get()) {
+                            return MockResponse().setResponseCode(502)
+                                .setBody("""{"error":{"code":"upstream","message":"连不上更新服务器：SHA256SUMS：HTTP 502","action":"retry"}}""")
+                        }
                         holdUpdateLatch.get()?.await(5, TimeUnit.SECONDS)
                         MockResponse().setResponseCode(200)
                             .setBody(CoreJson.encodeToString(TvUpdate.serializer(), updatePayload.get()))
@@ -309,6 +315,34 @@ class UpdatePaneRobolectricTest {
         }
         // Dummy bytes fail archive parsing inside ApkInstall.start, proving installUpdate bypassed the false permission block.
         assertTrue("expected ApkInstall.start to run, got ${vm.update}", vm.update is UpdateUi.Failed)
+    }
+
+    /** #945: the check failed and succeeded by turns; the re-check before a download turned 发现新版本 into 检查失败. */
+    @Test
+    @Config(sdk = [23, 26])
+    fun aFailedReCheckStillDownloadsTheReleaseAlreadyFound() {
+        downloadPayload.set(TvDownload("downloading", "mydouyin-tv-0.3.1-armeabi-v7a.apk", 512L, 4096L))
+        val vm = createReadyVm()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalIsTv provides false) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    AppRoot(vm)
+                }
+            }
+        }
+        composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            (vm.update as? UpdateUi.Found)?.update?.latest == "0.3.1"
+        }
+
+        failUpdateCheck.set(true)
+        composeRule.runOnIdle { vm.downloadUpdate() }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            (vm.update as? UpdateUi.Downloading)?.done == 512L
+        }
+        assertEquals(listOf("mydouyin-tv-0.3.1-armeabi-v7a.apk"), requestedDownloadAssets.toList())
     }
 
     @Test

@@ -738,11 +738,12 @@ func TestBuiltinCineFlowConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig builtin: %v", err)
 	}
-	if cfg.SourceURL != BuiltinCineFlowURL || len(cfg.Sites) != 8 || cfg.Diag.SupportedSites != 8 {
+	if cfg.SourceURL != BuiltinCineFlowURL || len(cfg.Sites) != 9 || cfg.Diag.SupportedSites != 9 {
 		t.Fatalf("builtin cfg = %+v", cfg)
 	}
 	keys := map[string]bool{}
 	apis := map[string]bool{}
+	foundLzzy := false
 	for _, s := range cfg.Sites {
 		if s.Type != SiteCMSJSON || !s.CanSearch() || s.Key == "" || s.Name == "" || s.API == "" {
 			t.Fatalf("invalid builtin site: %+v", s)
@@ -751,6 +752,12 @@ func TestBuiltinCineFlowConfig(t *testing.T) {
 			t.Fatalf("duplicate builtin site: %+v", s)
 		}
 		keys[s.Key], apis[s.API] = true, true
+		if s.Key == "lzzy" && s.Name == "量子资源" && s.API == "https://cj.lziapi.com/api.php/provide/vod/" {
+			foundLzzy = true
+		}
+	}
+	if !foundLzzy {
+		t.Fatal("builtin CineFlow is missing 量子资源")
 	}
 }
 

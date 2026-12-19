@@ -87,6 +87,55 @@ func TestBuiltinCineFlowOverrideValidation(t *testing.T) {
 	}
 }
 
+func TestSaveBuiltinCineFlowOverridePersistsAndAdvancesRevision(t *testing.T) {
+	t.Setenv(BuiltinCineFlowSourcesEnv, "")
+	dir := t.TempDir()
+	first, err := SaveBuiltinCineFlowOverride(dir, BuiltinCineFlowList{
+		Sites: []BuiltinCineFlowSite{
+			{Key: "first", Name: "第一源", API: "https://first.example/api"},
+			{Key: "second", Name: "第二源", API: "https://second.example/api"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.SchemaVersion != 1 || first.Revision != 1 || first.UpdatedAt == "" {
+		t.Fatalf("first saved document = %+v", first)
+	}
+	cfg, err := New(Config{ProfileDir: dir}).LoadConfig(context.Background(), BuiltinCineFlowURL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Sites) != 2 || cfg.Sites[0].Key != "first" || cfg.Sites[1].API != "https://second.example/api" {
+		t.Fatalf("loaded override = %+v", cfg.Sites)
+	}
+
+	second, err := SaveBuiltinCineFlowOverride(dir, BuiltinCineFlowList{
+		Sites: []BuiltinCineFlowSite{{Key: "only", Name: "唯一源", API: "https://only.example/api"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Revision != 2 || len(second.Sites) != 1 {
+		t.Fatalf("second saved document = %+v", second)
+	}
+	if _, err := SaveBuiltinCineFlowOverride(dir, BuiltinCineFlowList{
+		Sites: []BuiltinCineFlowSite{
+			{Key: "only", Name: "重复一", API: "https://duplicate-one.example/api"},
+			{Key: "only", Name: "重复二", API: "https://duplicate-two.example/api"},
+		},
+	}); err == nil {
+		t.Fatal("duplicate site validation was accepted")
+	}
+	cfg, err = New(Config{ProfileDir: dir}).LoadConfig(context.Background(), BuiltinCineFlowURL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Sites) != 1 || cfg.Sites[0].Key != "only" {
+		t.Fatalf("failed write changed existing override: %+v", cfg.Sites)
+	}
+}
+
 func TestProbeAdMetadataHint(t *testing.T) {
 	t.Parallel()
 	home := &HomeResult{

@@ -81,6 +81,8 @@ func providerKey(name string) string {
 		return "zy360"
 	case "1080", "1080zy", "1080zyk":
 		return "1080zyk"
+	case "量子", "liangzi", "lzzy", "lz":
+		return "liangzi"
 	case "mg", "mgzy":
 		return "mgzy"
 	}

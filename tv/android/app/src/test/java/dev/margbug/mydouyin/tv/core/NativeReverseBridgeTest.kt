@@ -1,12 +1,20 @@
 package dev.margbug.mydouyin.tv.core
 
 import android.content.MutableContextWrapper
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebView
+import dev.margbug.mydouyin.tv.ui.toastDurationMs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Cookie
@@ -198,6 +206,25 @@ class NativeReverseBridgeTest {
     }
 
     @Test
+    @Config(sdk = [28], shadows = [CountingWebView::class])
+    fun aPassedVerificationLoadsTheDouyinPageAfreshInTheSameView() = runBlocking {
+        CountingWebView.loads.clear()
+        val bridge = NativeReverseBridge(RuntimeEnvironment.getApplication(), CoreClient(CoreEndpoint("http://localhost/", "")), this)
+        val feed = "https://www.douyin.com/?recommend=1"
+        val first = bridge.loadedPage(feed)
+        assertSame(first, bridge.loadedPage(feed))
+        assertEquals("a read runs again in the page already open", listOf(feed), CountingWebView.loads.toList())
+
+        bridge.reloadDouyinPage()
+        assertSame(first, bridge.loadedPage(feed))
+        assertEquals(listOf(feed, feed), CountingWebView.loads.toList())
+        assertSame(first, bridge.loadedPage(feed))
+        assertEquals(listOf(feed, feed), CountingWebView.loads.toList())
+        bridge.stop()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
     @Config(sdk = [23], shadows = [LoadingWebView::class])
     fun douyinDoesNotAdvertiseAudioWorkletToOldWebViews() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
@@ -221,6 +248,20 @@ class NativeReverseBridgeTest {
             bridge.stop()
             shadowOf(Looper.getMainLooper()).idle()
         }
+    }
+
+    @Test
+    @Config(sdk = [28], shadows = [CountingWebView::class])
+    fun reloadingLeavesOtherSitesPagesAlone() = runBlocking {
+        CountingWebView.loads.clear()
+        val bridge = NativeReverseBridge(RuntimeEnvironment.getApplication(), CoreClient(CoreEndpoint("http://localhost/", "")), this)
+        val other = "https://example.org/robots.txt"
+        bridge.loadedPage(other)
+        bridge.reloadDouyinPage()
+        bridge.loadedPage(other)
+        assertEquals(listOf(other), CountingWebView.loads.toList())
+        bridge.stop()
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
@@ -278,5 +319,67 @@ class NativeReverseBridgeTest {
 
         assertTrue("CookieManager.flush() should be invoked", recorder.flushCalls >= 1)
         assertEquals(listOf("ttwid=t2", "passport_csrf_token=csrf1", "sessionid=sid-main"), cookies)
+    }
+
+    /** A webview.eval call whose scripts need Chrome 66 (#221). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun webViewEvalReply(): BridgeResponse {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = NativeReverseBridge(RuntimeEnvironment.getApplication(), CoreClient(CoreEndpoint("http://localhost/", "")), scope)
+        val frame = """{"id":"eval-1","method":"webview.eval","params":{"url":"https://example.com/robots.txt","js":"(async () => { return 1\n})()","timeoutMs":45000,"blank":true}}"""
+        val reply = scope.async { bridge.handle(frame) }
+        val deadline = System.currentTimeMillis() + 2_000
+        while (!reply.isCompleted && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        scope.cancel()
+        assertTrue("answered at once, not after the 45 s signing timeout", reply.isCompleted)
+        return CoreJson.decodeFromString(BridgeResponse.serializer(), reply.getCompleted())
+    }
+
+    private val chrome39Guide = NativeReverseBridge.oldWebViewMessage(39)!!
+
+    // Android 5.1 and 6.0 read the WebView alike; the standard build's minSdk 23 keeps Robolectric at 23.
+    @Test
+    @Config(sdk = [23])
+    fun preOreoStockChrome39WebViewGetsTheUpgradeGuide() {
+        ShadowWebSettings.setDefaultUserAgent(
+            "Mozilla/5.0 (Linux; Android 5.1.1; HisenseTV Build/LMY47V; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/39.0.0.0 Safari/537.36",
+        )
+        assertEquals(chrome39Guide, webViewEvalReply().error)
+        assertTrue(chrome39Guide.contains("Android System WebView"))
+        assertTrue(chrome39Guide.contains("客厅伴侣"))
+    }
+
+    /** A ROM whose user agent names no Chrome went on to a script Chrome 39 cannot parse, and waited. */
+    @Test
+    @Config(sdk = [23])
+    fun preOreoWebViewPackageNamesTheVersionWhenTheUserAgentDoesNot() {
+        ShadowWebSettings.setDefaultUserAgent("Mozilla/5.0 (Linux; U; Android 5.1.1; zh-cn; HisenseTV Build/LMY47V) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Safari/537.36")
+        val webView = "com.google.android.webview"
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).installPackage(
+            PackageInfo().apply {
+                packageName = webView
+                versionName = "39.0.2171.59"
+                applicationInfo = ApplicationInfo().apply { packageName = webView }
+            },
+        )
+        assertEquals(chrome39Guide, webViewEvalReply().error)
+    }
+
+    @Test
+    fun currentWebViewPackageNamesTheVersionWhenTheUserAgentDoesNot() {
+        ShadowWebSettings.setDefaultUserAgent("Mozilla/5.0 (Linux; Android 9; TV) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36")
+        ShadowWebView.setCurrentWebViewPackage(PackageInfo().apply { packageName = "com.google.android.webview"; versionName = "39.0.2171.59" })
+        assertEquals(chrome39Guide, webViewEvalReply().error)
+    }
+
+    /** The play fails with the guide as a toast: it stays long enough to read, a short one does not linger. */
+    @Test
+    fun theGuideToastStaysUpLongEnoughToRead() {
+        val asPlayFails = "生成播放凭据失败：$chrome39Guide"
+        assertTrue(toastDurationMs(asPlayFails) >= 8_000L)
+        assertEquals(3_000L, toastDurationMs("已切换片源"))
     }
 }

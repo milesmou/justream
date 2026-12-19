@@ -103,6 +103,13 @@ func probeAdHint(res *HomeResult) string {
 	return ""
 }
 
+// ProbeAdHint reports an explicit gambling promotion found in public metadata.
+// It is only a hint; callers should keep the human decision when admitting a
+// source to a curated list.
+func ProbeAdHint(res *HomeResult) string {
+	return probeAdHint(res)
+}
+
 func adMarkerIn(text string) string {
 	text = strings.ToLower(strings.TrimSpace(text))
 	if text == "" {

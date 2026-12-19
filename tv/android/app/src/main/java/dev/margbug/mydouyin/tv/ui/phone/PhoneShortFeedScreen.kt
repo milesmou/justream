@@ -420,9 +420,6 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
         if (userPaused && !listening) {
             PhoneIcon(PhoneIcons.Play, "已暂停", Modifier.align(Alignment.Center).size(64.dp), tint = Color(0xCCFFFFFF))
         }
-        if (pb.boosted) {
-            TopPill("2.0x 倍速播放中", Modifier.align(Alignment.TopCenter).padding(top = topChrome + 4.dp))
-        }
         scrubMs?.let { target ->
             ScrubClockPill(scrubClockText(target, durationMs, scrubStartMs), Modifier.align(Alignment.Center))
         }
@@ -491,6 +488,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                 Modifier.align(Alignment.TopCenter),
                 autoLandscape = session?.isDouyinShortVideo != true,
                 orientationPref = vm.touchOrientation,
+                onFullScreen = { setClean(true) },
             ) { host.back?.invoke() }
         }
 

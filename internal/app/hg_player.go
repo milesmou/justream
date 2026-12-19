@@ -35,6 +35,10 @@ const (
 	// before the stall fallback ends the episode (#398).
 	hgEndStallTimeout     = 1500 * time.Millisecond
 	hgLoadingOverlayDelay = 450 * time.Millisecond
+	// hgSeamlessLoadingOverlayDelay holds 「正在解析播放地址…」 back while an
+	// auto-next keeps the last frame on screen: a short drama opens its next
+	// episode in 0.5–1.5s on Windows, so only a real stall shows it (#961).
+	hgSeamlessLoadingOverlayDelay = 2 * time.Second
 )
 
 // hgClockPlayer is an optional interface implemented by test doubles for
@@ -145,7 +149,7 @@ type hgPlayer struct {
 	seamlessSwitch bool    // suppress cover flash during same-series episode cut-over (#502)
 	hadEpisode     bool
 	loading        bool
-	loadingDelay   bool
+	loadingDelay   time.Duration // how long loading runs before its overlay shows; zero shows it at once
 	loadingSince   time.Time
 	cancel         context.CancelFunc
 	loadGen        int
@@ -275,7 +279,7 @@ func (hp *hgPlayer) releasePlayer() {
 		hp.cancel = nil
 	}
 	hp.loading = false
-	hp.loadingDelay = false
+	hp.loadingDelay = 0
 	hp.loadingSince = time.Time{}
 	hp.loadGen++
 	hp.pl.close()
@@ -947,7 +951,10 @@ func (a *app) hgPlayEpisode(idx int) {
 	}
 
 	hp.reservation = nil
-	delayLoading := hp.hadEpisode
+	var delayLoading time.Duration
+	if hp.hadEpisode {
+		delayLoading = hgLoadingOverlayDelay
+	}
 	hp.hadEpisode = true
 
 	// Checkpoint the outgoing episode before switching away.
@@ -1028,7 +1035,13 @@ func (a *app) hgPlayEpisode(idx int) {
 		top.epIdx = idx
 	}
 
-	resume := h.savedPosition(hp.series.ID, ep)
+	progress, watched := hgMergedProgress(h, hp.series.ID)
+	resume := progress.ResumePosition(ep)
+	// An episode before the one 继续播放 opens is one the user went back to:
+	// the one way the series' synced progress goes back (#1026).
+	if watched && h.hist != nil && ep.Index > 0 && ep.Index < progress.EpisodeIndex && idx != hgResumeEpisodeIndex(hp.episodes, progress) {
+		_ = h.hist.Rewind(hp.series, ep, resume)
+	}
 
 	hp.pb = hg.Playback{}
 	hp.errInfo = hg.ErrorInfo{}
@@ -1126,7 +1139,9 @@ func (a *app) hgSetQuality(q string) {
 	}
 	hp.releasePlayer()
 	hp.closePrefetch()
-	hp.loadingDelay = wasOpen
+	if wasOpen {
+		hp.loadingDelay = hgLoadingOverlayDelay
+	}
 	hp.errInfo = hg.ErrorInfo{}
 	hp.autoRetried = false
 	a.hgLoadEpisodeStream(hp, ep, cachedPB, nil, "", pos, hgPlaybackStart{})
@@ -1689,7 +1704,7 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 				return
 			}
 			hp.loading = false
-			hp.loadingDelay = false
+			hp.loadingDelay = 0
 			hp.loadingSince = time.Time{}
 			hp.cancel = nil
 			cancel()
@@ -2157,7 +2172,7 @@ func (a *app) hgTickAt(hp *hgPlayer, at, dur time.Duration, now time.Time) {
 				return
 			}
 			hp.releasePlayer()
-			hp.loadingDelay = true
+			hp.loadingDelay = hgLoadingOverlayDelay
 			hp.errInfo = hg.ErrorInfo{}
 			hp.finished = false
 			a.hgLoadEpisodeStream(hp, ep, cached, nil, "", pos, start)
@@ -2233,6 +2248,9 @@ func (a *app) hgFinish(hp *hgPlayer, at, dur time.Duration) {
 		a.post(func() {
 			if a.hg == h && h.player == hp && hp.epIdx+1 == nextIdx {
 				a.hgPlayEpisodeSeamless(nextIdx)
+				if hp.seamlessSwitch {
+					hp.loadingDelay = hgSeamlessLoadingOverlayDelay
+				}
 			}
 		})
 	} else {
@@ -2790,14 +2808,14 @@ func (hp *hgPlayer) showLoadingOverlay(c *ui.Context) bool {
 	if !hp.loading {
 		return false
 	}
-	if !hp.loadingDelay {
+	if hp.loadingDelay <= 0 {
 		return true
 	}
 	now := c.Now()
 	if hp.loadingSince.IsZero() {
 		hp.loadingSince = now
 	}
-	if wait := hgLoadingOverlayDelay - now.Sub(hp.loadingSince); wait > 0 {
+	if wait := hp.loadingDelay - now.Sub(hp.loadingSince); wait > 0 {
 		c.After(wait)
 		return false
 	}
@@ -3472,6 +3490,12 @@ func (a *app) hgDanmakuDrawerBody(c *ui.Context, hp *hgPlayer) {
 				action = onOff(hp.dmHasMore, "加载更多弹幕", "重新加载")
 			}
 			ui.Text(c, tl(msg)).FontSize(12.5).TextColor(pal.faint)
+			if !hp.dmLoading && hp.dmErr == "" && !hp.dmHasMore && hp.dmTotal > 0 {
+				// Every window is read: Hongguo counts this episode's 弹幕 but
+				// served this device none of them (#1018).
+				ui.Text(c, tl("红果只向每台设备下发部分精选弹幕，本集没有下发到这台设备的弹幕")).
+					FontSize(11.5).TextColor(pal.faint).TextAlign(ui.Center).Wrap()
+			}
 			if hasEp && action != "" && ui.Button(c.Key("hg-dm-retry"), tl(action)).Clicked() {
 				cursor := ""
 				if hp.dmHasMore || hp.dmErr != "" {

@@ -1,4 +1,4 @@
-package dongpian
+package netproxy
 
 import (
 	"context"
@@ -12,34 +12,33 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"douyin/internal/netproxy"
 )
 
-// directTransport keeps Dongpian traffic on the direct path. A local TUN proxy
-// in fake-IP mode answers the system DNS with 198.18.x.x addresses and may
-// route www.dongpian.ai through a proxy node that cannot reach it. The normal
-// direct transport is used first; when the host resolves only to fake IPs, or
-// that direct request fails, the request is resolved over DoH and dialed
-// through a physical network interface instead.
+// NewDirectTransport wraps normal with a fallback that keeps direct traffic
+// off a TUN proxy in fake-IP mode. The normal transport is used first. When a
+// host resolves only to 198.18.0.0/15 fake IPs, or that request fails, the
+// fallback resolves the host over DoH and dials through a physical interface.
+func NewDirectTransport(normal http.RoundTripper) http.RoundTripper {
+	if normal == nil {
+		normal = NewTransport()
+	}
+	doh := &dohResolver{
+		client: &http.Client{Transport: NewTransport(), Timeout: 5 * time.Second},
+		cache:  map[string]dohCacheEntry{},
+	}
+	bypass := NewTransport()
+	bypass.DialContext = (&physicalDialer{resolve: doh.lookup, localIPs: physicalIPv4s}).DialContext
+	return &directTransport{
+		normal: normal,
+		bypass: bypass,
+		fakeIP: hostUsesFakeIP,
+	}
+}
+
 type directTransport struct {
 	normal http.RoundTripper
 	bypass http.RoundTripper
 	fakeIP func(context.Context, string) bool
-}
-
-func newDirectTransport() *directTransport {
-	doh := &dohResolver{
-		client: &http.Client{Transport: netproxy.NewTransport(), Timeout: 5 * time.Second},
-		cache:  map[string]dohCacheEntry{},
-	}
-	bypass := netproxy.NewTransport()
-	bypass.DialContext = (&physicalDialer{resolve: doh.lookup, localIPs: physicalIPv4s}).DialContext
-	return &directTransport{
-		normal: netproxy.NewTransport(),
-		bypass: bypass,
-		fakeIP: hostUsesFakeIP,
-	}
 }
 
 func (t *directTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -68,7 +67,7 @@ func roundTripWithFreshBody(rt http.RoundTripper, req *http.Request) (*http.Resp
 	r := req.Clone(req.Context())
 	if req.Body != nil {
 		if req.GetBody == nil {
-			return nil, errors.New("dongpian: request body cannot be replayed")
+			return nil, errors.New("netproxy: request body cannot be replayed")
 		}
 		body, err := req.GetBody()
 		if err != nil {
@@ -95,7 +94,7 @@ func (d *physicalDialer) DialContext(ctx context.Context, network, addr string) 
 	}
 	locals := d.localIPs()
 	if len(locals) == 0 {
-		return nil, errors.New("dongpian: no physical network interface")
+		return nil, errors.New("netproxy: no physical network interface")
 	}
 	var lastErr error
 	for _, local := range locals {
@@ -112,7 +111,7 @@ func (d *physicalDialer) DialContext(ctx context.Context, network, addr string) 
 		}
 	}
 	if lastErr == nil {
-		lastErr = errors.New("dongpian: direct connection failed")
+		lastErr = errors.New("netproxy: direct connection failed")
 	}
 	return nil, lastErr
 }
@@ -213,7 +212,7 @@ func (r *dohResolver) query(ctx context.Context, host string) ([]net.IP, error) 
 				if readErr != nil {
 					firstErr = readErr
 				} else {
-					firstErr = errors.New("dongpian: DoH lookup failed: " + resp.Status)
+					firstErr = errors.New("netproxy: DoH lookup failed: " + resp.Status)
 				}
 			}
 			continue
@@ -250,7 +249,7 @@ func (r *dohResolver) query(ctx context.Context, host string) ([]net.IP, error) 
 	if firstErr != nil {
 		return nil, firstErr
 	}
-	return nil, errors.New("dongpian: direct DNS lookup returned no address")
+	return nil, errors.New("netproxy: direct DNS lookup returned no address")
 }
 
 func physicalIPv4s() []net.IP {

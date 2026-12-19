@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -181,6 +182,7 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 	defer cancel()
 	resp, err := releaseGet(ctx, "SHA256SUMS")
 	if err != nil {
+		log.Printf("core: update check: SHA256SUMS: %v", err)
 		return nil, ErrUpstream(fmt.Errorf("连不上更新服务器：%w", err))
 	}
 	sums := parseSums(resp.Body)

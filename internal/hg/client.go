@@ -473,7 +473,9 @@ func (t *rawHTTPTransport) Do(ctx context.Context, req *sdk.Request) (*sdk.Respo
 	if pool == nil {
 		resp, enc, derr := t.doOnce(ctx, method, req.URL, req.Headers, req.Body)
 		if derr == nil && resp != nil {
-			captureNewReleaseContentTypes(ctx, req.URL, maybeGunzip(enc, resp.Body))
+			decoded := maybeGunzip(enc, resp.Body)
+			captureNewReleaseContentTypes(ctx, req.URL, decoded)
+			captureRaw(ctx, req.URL, decoded)
 		}
 		return resp, derr
 	}
@@ -548,7 +550,9 @@ func (t *rawHTTPTransport) doParallelGET(ctx context.Context, req *sdk.Request, 
 			if res.err == nil && !shouldFailoverStatus(res.resp.StatusCode) {
 				waveCancel()
 				pool.recordSuccess(res.host, res.elapsed, t.currentTime())
-				captureNewReleaseContentTypes(ctx, res.rawURL, maybeGunzip(res.contentEncoding, res.resp.Body))
+				decoded := maybeGunzip(res.contentEncoding, res.resp.Body)
+				captureNewReleaseContentTypes(ctx, res.rawURL, decoded)
+				captureRaw(ctx, res.rawURL, decoded)
 				return res.resp, nil
 			}
 			if ctx.Err() != nil {
@@ -609,7 +613,9 @@ func (t *rawHTTPTransport) doSequential(ctx context.Context, method string, req 
 		if derr == nil {
 			if !shouldFailoverStatus(resp.StatusCode) {
 				pool.recordSuccess(host, elapsed, t.currentTime())
-				captureNewReleaseContentTypes(ctx, targetURL, maybeGunzip(enc, resp.Body))
+				decoded := maybeGunzip(enc, resp.Body)
+				captureNewReleaseContentTypes(ctx, targetURL, decoded)
+				captureRaw(ctx, targetURL, decoded)
 				return resp, nil
 			}
 			pool.recordFailure(host, t.currentTime())
@@ -726,11 +732,17 @@ func (c *Client) Search(ctx context.Context, query, cursor string, filter Search
 	if filter != SearchAll {
 		opts.Filters = []string{string(filter)}
 	}
+	ctx, rc := withRawCapture(ctx, searchTabPath)
 	page, err := c.sdkClient().Search(ctx, query, opts)
 	if err != nil {
 		return Page[Series]{}, err
 	}
-	return mapSummaryPage(page), nil
+	out := mapSummaryPage(page)
+	out.Items = withSearchAlbums(out.Items, searchAlbums(rc.bytes()))
+	for _, s := range out.Items {
+		c.noteContentType(s.ID, s.ContentType)
+	}
+	return out, nil
 }
 
 func (c *Client) Suggest(ctx context.Context, prefix string) ([]string, error) {
@@ -825,10 +837,12 @@ func (c *Client) NewReleases(ctx context.Context, date, cursor string) (NewRelea
 }
 
 func (c *Client) GetSeries(ctx context.Context, seriesID string) (Series, error) {
-	series, err := c.sdkClient().GetSeries(ctx, seriesID)
+	sc := c.sdkClient()
+	series, err := sc.GetSeries(ctx, seriesID)
 	if err != nil {
 		return Series{}, err
 	}
+	settleAlbum(ctx, sc, series)
 	s := mapSeriesDetail(series)
 	c.noteContentType(s.ID, s.ContentType)
 	return s, nil
@@ -854,13 +868,15 @@ func (c *Client) GetSeriesBatch(ctx context.Context, seriesIDs []string) ([]Seri
 	if len(valid) == 0 {
 		return nil, nil
 	}
-	details, err := c.sdkClient().GetSeriesBatch(ctx, valid)
+	sc := c.sdkClient()
+	details, err := sc.GetSeriesBatch(ctx, valid)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Series, 0, len(details))
 	for _, d := range details {
 		if d.Series != nil {
+			settleAlbum(ctx, sc, d.Series)
 			s := mapSeriesDetail(d.Series)
 			c.noteContentType(s.ID, s.ContentType)
 			out = append(out, s)
@@ -941,15 +957,22 @@ func (c *Client) ListEpisodes(ctx context.Context, seriesID string) ([]Episode, 
 
 // episodesElsewhere answers for a series whose video_detail listed no
 // episodes, which openhongguo calls ErrAnonymousLimited: the player's batch
-// detail, a separate endpoint, lists them or says there are none. Only when
-// it cannot answer does video_detail's own count decide, though that count
-// comes from the same kind of answer that listed none (#924). nil, nil is a
-// series with no episodes.
+// detail, a separate endpoint, lists them or says there are none. A 合集
+// lists its videos only in album_detail. Only when the batch cannot answer
+// does video_detail's own count decide, though that count comes from the
+// same kind of answer that listed none (#924). nil, nil is a series with no
+// episodes.
 func episodesElsewhere(ctx context.Context, sc *sdk.Client, seriesID string, limited error) (*sdk.Page[model.Episode], error) {
 	if details, err := sc.GetSeriesBatch(ctx, []string{seriesID}); err == nil && len(details) == 1 && details[0].Series != nil {
 		switch {
 		case len(details[0].Episodes) > 0:
 			return &sdk.Page[model.Episode]{Items: details[0].Episodes}, nil
+		case int(details[0].Series.ContentType) == ContentTypeAlbum:
+			album, err := albumDetail(ctx, sc, seriesID)
+			if err != nil || len(album.Episodes) == 0 {
+				return nil, limited
+			}
+			return &sdk.Page[model.Episode]{Items: album.Episodes}, nil
 		case details[0].Series.EpisodeCount == 0:
 			return nil, nil
 		}

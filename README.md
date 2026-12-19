@@ -17,8 +17,8 @@ JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV 
 ## 上游参考与选择性同步
 
 - **参考上游**：[margbug01/MyDouyin](https://github.com/margbug01/MyDouyin)。
-- **最近一次选择性吸收**：`v0.3.21`（commit [`0988d16`](https://github.com/margbug01/MyDouyin/commit/0988d16ef8d35924d35a4448853a668673f5e02a)，2026-12-17）。本次合入红果发现页分页上限、播放页搜索、已看判定与追剧排序修复；抖音增强广告过滤、清屏弹幕与直播登录修复；B 站 CDN 排名复用与空降助手后端区分；MyTV T3 引擎随机数修复；直播插件直开与节目单；Windows 保存与窗口边界修复；macOS AVPlayer 跳转优化；Android 解码降档、横屏全屏退出与分享修复。
-- **本次跳过**：上游新 UI（抖音推荐网格、红果刷剧频道、字幕侧栏、评论查找、直播舞台缩放、远程插件管理）、微信读书与小红书、Twitch 海外代理、运行中 ABI 检测等不兼容功能和依赖，保留本地界面、品牌与发布配置。
+- **最近一次选择性吸收**：`v0.3.24`（commit [`19cf411`](https://github.com/margbug01/MyDouyin/commit/19cf411524cc730941ebd0179a9d6c3584222daf)，2026-12-18）。本次合入红果合集搜索/详情/选集、多端进度最靠前优先与手动回看、追剧合并与统一状态、榜单与发现预取/刷新、自动切集延迟加载提示、弹幕抽屉计数但未下发说明、播放器重建保留系列画面、推荐题材筛选与游标分页、懂片帝搜索卡按进度续播；抖音直播匿名 `ttwid` 限流回退、扫码超时、验证后刷新隐藏页与楼中楼回复定位、手机搜索验证、分享/私信后台顺序投递与未确认状态、私信未读按会话持久化、隐藏群聊静默、作者作品导航、向上加载最新作品、图文首尾提示与返回重播；B 站 `v_voucher` 风控与首页刷新游标去重；通用进度上报顺序与历史刷新；Windows 分片 MP4 `moov` 上限、Media Foundation 关闭等待、倍速 3× 上限与长按连续音量/倍速、超屏最大化与普通窗口尺寸恢复、小窗残影修复、便携模式后台迁移；TVBox HTTPS 防降级、错误脱敏、容器可写 HOME 与 Linux unidbg 兼容脚本；Android 更新重检失败仍下载已发现版本、安装会话超时回退 `ACTION_VIEW`、旧 WebView 版本识别、竖屏 1080P 解码降档、悬浮窗/分屏方向修复、播放服务前台启动竞态、诊断日志保留 40 行、统一 2× 倍速徽标与电视竖屏弹幕全屏。
+- **本次跳过**：插件运行时与插件市场、微信读书、小红书、番茄、喜马拉雅、YouTube/TikTok/SABR/Twitch 海外代理、iOS/Web 客户端、NAS 转码，以及上游新 UI 与功能（抖音三栏网格、网格比例、手势、音量增益、界面缩放、全局静音、自定义快捷键、评论查找/自动滚动、相关推荐过滤等）；未引入上游品牌、版本、发布与更新配置及基础设施，保留本地界面、品牌与发布配置。Android 手机页面只取数据逻辑并按本仓库现有布局做最小适配。
 - **同步范围**：先比较最近一次参考提交与目标任务标签或提交，仅选择性吸收符合 JuStream 平台取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化；只带入这些改动所需的依赖、翻译和测试。跳过无关新功能、无关重构、UI 改版、已退役功能（YouTube、TikTok、SABR、外部播放器、分屏、AI 字幕、在线字幕搜索、投屏等），以及上游品牌、基础设施、发布和更新配置。
 - **本地约束**：保留 JuStream 品牌、版本号、发布与更新配置，沿用本仓库桌面、手机、平板和 TV 的 UI 设计、布局、导航与交互。无法拆分或必须改变本地设计的改动暂缓合入，并在同步说明中注明范围和原因。
 - **合并记录**：每次选择性吸收时在同一次提交中更新本节和 [功能与架构记录](docs/local-changes.md)，写明参考标签或提交、日期、合入内容和跳过范围，并运行受影响平台的构建和测试。
@@ -35,9 +35,15 @@ JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV 
 ```powershell
 go run ./cmd/sourceaudit
 python -X utf8 scripts/dongpian_source_audit.py --no-frames
+go run ./cmd/linesearch -q "片名" -episode 1 -discover -save-discovered
+go run ./cmd/linesearch -discover-audit
+go run ./cmd/linesearch -discover-audit -cineflow-add net-站点key
+go run ./cmd/linesearch -apply-report build.noindex/source-discovery/source-discovery.json -cineflow-add net-站点key
 ```
 
-第一条只检查全部 CineFlow 内置源的可用性、延迟、分类数和疑似广告提示；第二条同时执行懂片帝线路/断点检查，并把内置源结果合并进 `report.json` 和 `report.md`。
+第一条只检查全部 CineFlow 内置源的可用性、延迟、分类数和疑似广告提示；第二条同时执行懂片帝线路/断点检查，并把内置源结果合并进 `report.json` 和 `report.md`。第三条默认只读；`-discover` 会从 GitHub 公共仓库、Bing RSS 和候选页面提取并验证 TVBox 订阅，只把公网可达的 CMS/T4 站点加入本次搜索。`-save-discovered` 在上述基础上要求至少一条线路实际解析成功，重新确认 MyTV 能读取后把对应订阅写入「MyTV → 片源管理」，不切换当前活动订阅。可用 `-discover-providers` 选择入口、`-discover-query` 追加搜索词、`-discover-sites` 限制加入站点数；设置 `GITHUB_TOKEN` 可提高 GitHub 限额。其余参数包括 `-subscription`、`-include-hidden`、`-resolve=false`、`-json` 和 `-show-url`。
+
+`-discover-audit` 不需要 `-q`：它搜索公开 TVBox 源，逐个验证首页、示例详情、播放线路和媒体响应，在 `build.noindex/source-discovery` 生成 JSON 与 Markdown 报告，默认不修改内置源。确认报告中的 key 后，使用 `-cineflow-add all` 或 `-cineflow-add key1,key2` 才把技术可用且未被屏蔽的站点并入当前 CineFlow 列表，同时生成可托管的完整 `cineflow-sites.json`；`-apply-report` 可复用已有报告，避免为选择同一批 key 重新抓取。站点请求头、已知水印源和视频帧广告需要按 [功能与架构记录](docs/local-changes.md) 的准入规则复核。设置 `JUSTREAM_CINEFLOW_SITES_URL` 时不会把本地写入误报为生效。
 
 ## Android TV 本地构建
 

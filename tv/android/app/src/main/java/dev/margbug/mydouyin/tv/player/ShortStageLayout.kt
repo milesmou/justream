@@ -83,6 +83,7 @@ internal fun shortStageLayout(
 
 internal const val SHORT_STAGE_COVER_TAG = "short_stage_cover"
 internal const val SHORT_SLIDE_NEIGHBOR_TAG = "short_slide_neighbor"
+internal const val DANMAKU_LAYER_TAG = "danmaku_layer"
 internal const val SEAMLESS_LOADING_PILL_DELAY_MS = 350L
 
 internal enum class ShortStageOverlay {

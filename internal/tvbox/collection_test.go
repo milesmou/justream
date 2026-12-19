@@ -11,7 +11,7 @@ func TestCollectionProviderAliases(t *testing.T) {
 			t.Fatalf("unmatched %s %s", s.Key, s.Name)
 		}
 	}
-	for k, v := range map[string]string{"iqiyi": "aqyzy", "360zy": "zy360", "maoyan": "myzy", "dytt": "dyttzy", "zuida": "zuid", "bfzym3u8": "bfzy"} {
+	for k, v := range map[string]string{"iqiyi": "aqyzy", "360zy": "zy360", "maoyan": "myzy", "dytt": "dyttzy", "zuida": "zuid", "bfzym3u8": "bfzy", "liangzi": "lzzy", "lzm3u8": "lzzy"} {
 		if providerKey(k) != providerKey(v) {
 			t.Errorf("%s != %s", k, v)
 		}

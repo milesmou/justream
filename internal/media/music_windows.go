@@ -114,6 +114,11 @@ func openAudio(ctx context.Context, source string, opts StreamOptions, vod, loop
 // stereo, reading its length, so that the player's first Read does not wait
 // for the network.
 func openAudioDecoder(source string) (*AudioDecoder, error) {
+	leave, err := enterMediaCOM()
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	reader, err := createSourceReader(source, false)
 	if err != nil {
 		return nil, err

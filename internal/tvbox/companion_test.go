@@ -854,6 +854,7 @@ func TestCompanionLocalProcessLifecycle(t *testing.T) {
 	engine := t.TempDir()
 	writeFile(t, filepath.Join(engine, companionJar), "jar")
 	java, logPath := fakeJava(t, fake.port, "")
+	t.Setenv("HOME", t.TempDir()) // a usable HOME adds no -Duser.home
 	c := newCompanionClient(t, Config{})
 	c.ConfigureCompanion(engine, java, "")
 	ctx := context.Background()
@@ -922,6 +923,63 @@ func TestCompanionLocalProcessLifecycle(t *testing.T) {
 	}
 	if c.CompanionStatus().Running || fake.count(func(f *fakeCompanion) int { return f.shutdowns }) != 1 {
 		t.Fatal("Close should POST /shutdown and clear running state")
+	}
+}
+
+// #954: the Docker image run as a UID without a passwd entry inherits HOME=/,
+// and the engine then fails writing /.xiugou_tv_companion/jars. A launch with
+// an unusable HOME points the JVM's HOME and user.home at the engine dir.
+func TestCompanionEngineHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake java is a shell script")
+	}
+	readOnly := t.TempDir()
+	if err := os.Chmod(readOnly, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(readOnly, 0o755) })
+	writable := t.TempDir()
+	for _, tc := range []struct {
+		name, home string
+		keep       bool
+	}{
+		{"root", "/", false},
+		{"empty", "", false},
+		{"read-only", readOnly, dirWritable(readOnly)}, // root can write anywhere
+		{"writable", writable, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeCompanion(t)
+			engine := t.TempDir()
+			writeFile(t, filepath.Join(engine, companionJar), "jar")
+			homeLog := filepath.Join(t.TempDir(), "home")
+			java, logPath := fakeJava(t, fake.port, fmt.Sprintf("echo \"$HOME\" > '%s'\necho '[COMPANION_READY] PORT=%d'\ncat >/dev/null\n", homeLog, fake.port))
+			t.Setenv("HOME", tc.home)
+			c := newCompanionClient(t, Config{})
+			c.ConfigureCompanion(engine, java, "")
+			if _, err := c.StartCompanion(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { c.Close() })
+
+			wantHome, wantFlag := engine, " -Duser.home="+engine+" -jar "
+			if tc.keep {
+				wantHome, wantFlag = tc.home, ""
+			}
+			if b, _ := os.ReadFile(homeLog); strings.TrimSpace(string(b)) != wantHome {
+				t.Errorf("engine HOME = %q, want %q", strings.TrimSpace(string(b)), wantHome)
+			}
+			args := launches(t, logPath)
+			if len(args) != 1 {
+				t.Fatalf("launches = %q", args)
+			}
+			if wantFlag == "" && strings.Contains(args[0], "-Duser.home=") || wantFlag != "" && !strings.Contains(args[0], wantFlag) {
+				t.Errorf("args = %q, want user.home flag %q", args[0], wantFlag)
+			}
+			if entries, _ := os.ReadDir(tc.home); tc.keep && len(entries) != 0 {
+				t.Errorf("writability probe left %d files in HOME", len(entries))
+			}
+		})
 	}
 }
 

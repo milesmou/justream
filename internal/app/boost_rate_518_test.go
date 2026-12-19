@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -33,14 +34,15 @@ func TestBoostRateDefaultAndPersistence(t *testing.T) {
 	tt := newTester(a)
 	tt.Frame()
 
-	for _, tc := range []struct {
+	type boostCase struct {
 		label string
 		want  float64
-	}{
-		{"1.5x", 1.5},
-		{"3x", 3},
-		{"4x", 4},
-	} {
+	}
+	cases := []boostCase{{"1.5x", 1.5}, {"3x", 3}}
+	if maxSpeed >= 4 { // no 4x on Windows (#1043)
+		cases = append(cases, boostCase{"4x", 4})
+	}
+	for _, tc := range cases {
 		tvClickScrolled(t, a, tt, tc.label)
 		tt.Frame()
 		if got := a.boostRateValue(); got != tc.want {
@@ -138,10 +140,12 @@ func TestBoostRateDouyinHoldAndRelease(t *testing.T) {
 
 		// Updating boost rate while held syncs the player and badge immediately.
 		if normal == 2 {
+			want := min(4.0, maxSpeed)
 			a.setBoostRate(4)
 			tt.Frame()
-			if a.rate() != 4 || math.Float64frombits(a.speedBits.Load()) != 4 || !tt.HasText("4 倍速播放中 ▸▸") {
-				t.Fatalf("mid-hold switch to 4x: rate=%gx bits=%g texts=%q", a.rate(), math.Float64frombits(a.speedBits.Load()), tt.Texts())
+			if a.rate() != want || math.Float64frombits(a.speedBits.Load()) != want ||
+				!tt.HasText(fmt.Sprintf("%g 倍速播放中 ▸▸", want)) {
+				t.Fatalf("mid-hold switch to 4x: want %gx, rate=%gx bits=%g texts=%q", want, a.rate(), math.Float64frombits(a.speedBits.Load()), tt.Texts())
 			}
 			a.setBoostRate(3)
 			tt.Frame()

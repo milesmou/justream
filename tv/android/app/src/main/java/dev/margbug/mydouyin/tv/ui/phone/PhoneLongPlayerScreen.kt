@@ -127,6 +127,7 @@ import dev.margbug.mydouyin.tv.player.LiveGridMode
 import dev.margbug.mydouyin.tv.player.LiveTile
 import dev.margbug.mydouyin.tv.player.MultiLivePlayerPool
 import dev.margbug.mydouyin.tv.player.PlaybackController
+import dev.margbug.mydouyin.tv.player.SpeedBoostBadge
 import dev.margbug.mydouyin.tv.player.StageTap
 import dev.margbug.mydouyin.tv.player.SubtitleLayer
 import dev.margbug.mydouyin.tv.player.TouchLock
@@ -146,6 +147,7 @@ import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
+import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
 import dev.margbug.mydouyin.tv.ui.sleepTimerButtonLabel
@@ -226,8 +228,13 @@ internal fun phoneLongFullscreenRotates(videoAspect: Float, smallestWidthDp: Int
     videoAspect > 1.05f && smallestWidthDp in 1..599
 
 /** A landscape phone stays fullscreen until it turns back to portrait, or toggles in place under a landscape lock. */
-internal fun phoneLongIsFullscreen(inPlace: Boolean, landscape: Boolean, tablet: Boolean, lockedLandscape: Boolean = false): Boolean =
-    inPlace || landscape && !tablet && !lockedLandscape
+internal fun phoneLongIsFullscreen(
+    inPlace: Boolean,
+    landscape: Boolean,
+    tablet: Boolean,
+    lockedLandscape: Boolean = false,
+    multiWindow: Boolean = false,
+): Boolean = inPlace || landscape && !tablet && !lockedLandscape && !multiWindow
 
 /** Only AUTO needs an explicit portrait request to leave sensor-driven landscape. */
 internal fun phoneLongExitRotation(pref: TouchScreenOrientation): Boolean? =
@@ -309,9 +316,12 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Locked phones start fullscreen but toggle the details panel in place, like tablets.
     val lockedLandscape = vm.touchOrientation == TouchScreenOrientation.LANDSCAPE
+    // A floating or split window cannot turn either: fullscreen fills it in place (#969).
+    val multiWindow = LocalInMultiWindow.current
+    val turns = !lockedLandscape && !multiWindow
     var inPlaceFullscreen by rememberSaveable(lockedLandscape) { mutableStateOf(true) }
     TouchPlayerOrientation(pb, autoLandscape = inPlaceFullscreen, orientationPref = vm.touchOrientation)
-    val fullscreen = phoneLongIsFullscreen(inPlaceFullscreen, landscape, tablet, lockedLandscape)
+    val fullscreen = phoneLongIsFullscreen(inPlaceFullscreen, landscape, tablet, lockedLandscape, multiWindow)
     LaunchedEffect(inPlaceFullscreen) { fills.value = inPlaceFullscreen }
     DisposableEffect(activity) {
         onDispose {
@@ -409,13 +419,13 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     }
     fun enterFullscreen() {
         haptics.tap()
-        if (!lockedLandscape && phoneLongFullscreenRotates(pb.videoAspect, config.smallestScreenWidthDp) && !grid) pb.manualLandscape = true
+        if (turns && phoneLongFullscreenRotates(pb.videoAspect, config.smallestScreenWidthDp) && !grid) pb.manualLandscape = true
         else inPlaceFullscreen = true
     }
     fun exitFullscreen() {
         haptics.tap()
         inPlaceFullscreen = false
-        if (landscape && !tablet) pb.manualLandscape = phoneLongExitRotation(vm.touchOrientation)
+        if (landscape && !tablet && !multiWindow) pb.manualLandscape = phoneLongExitRotation(vm.touchOrientation)
     }
     BackHandler(enabled = fullscreen && sheet == null && !lock.locked) { close() }
     // iOS: no swipe back in landscape or full screen, nor under a sheet.
@@ -495,7 +505,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 }
                 StageStatus(vm, pb, state.live, Modifier.align(Alignment.Center))
                 if (pb.boosted) {
-                    StagePill("2.0x 倍速播放中 ▶▶", Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 44.dp))
+                    SpeedBoostBadge(Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 44.dp))
                 }
                 (scrub ?: barPreviewMs?.let { ms -> ScrubState(position.value, ms, pb.durationMs(), session?.chapters?.let { ch -> ch.getOrNull(ch.activeChapterIndex(ms))?.title }) })?.let {
                     ScrubPill(it, seekPreview, if (fullscreen) 176.dp else 120.dp, Modifier.align(Alignment.Center))

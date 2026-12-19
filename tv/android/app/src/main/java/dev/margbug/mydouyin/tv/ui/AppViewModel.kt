@@ -482,6 +482,9 @@ data class PairUi(val peer: CompanionPeer, val code: String = "", val busy: Bool
 
 data class ToastUi(val message: String, val level: ToastLevel, val id: Long)
 
+/** 3 s, longer for a message with steps to follow (#221's WebView guide), up to 10 s. */
+internal fun toastDurationMs(message: String): Long = (message.length * 100L).coerceIn(3_000L, 10_000L)
+
 data class DiskUi(val sourceId: String, val sourceName: String, val path: List<String> = listOf("/"), val entries: Load<List<DiskEntry>> = Load.Loading)
 
 /** A phone can open the remote's QR code only when it names the TV's LAN address, not loopback (#306). */
@@ -1123,10 +1126,15 @@ class AppViewModel internal constructor(
                 val closing = playback.session
                 closing?.let(::syncDetailWatched)
                 playback.close()
-                if (closing?.source == Mode.HONGGUO) viewModelScope.launch {
-                    playback.hongguoReport?.join()
-                    refreshHongguoHistory()
-                    detail?.card?.takeIf { it.source == Mode.HONGGUO && it.id == closing.id }?.let { fetchDetail(it, closing) }
+                // 继续观看 shows what was just watched once its last report has landed (#979).
+                if (closing != null && !closing.isLive) viewModelScope.launch {
+                    playback.lastReport?.join()
+                    if (closing.source == Mode.HONGGUO) {
+                        refreshHongguoHistory()
+                        detail?.card?.takeIf { it.source == Mode.HONGGUO && it.id == closing.id }?.let { fetchDetail(it, closing) }
+                    } else {
+                        refreshHistory()
+                    }
                 }
                 playbackQueue = null
                 liveList = null
@@ -1238,7 +1246,7 @@ class AppViewModel internal constructor(
         val t = ToastUi(message, level, SystemClock.uptimeMillis())
         toast = t
         viewModelScope.launch {
-            delay(3_000)
+            delay(toastDurationMs(message))
             if (toast?.id == t.id) toast = null
         }
     }
@@ -1717,10 +1725,21 @@ class AppViewModel internal constructor(
                 val cards = list.filter { phoneCardRouteFor(it) == PhoneCardRoute.LONG_PLAYER }.ifEmpty { listOf(card) }
                 playbackQueue = PlaybackQueue(cards, cards.indexOf(card).coerceAtLeast(0), feedKey)
                 playOrigin = card
-                if (card.episode == 0 && card.totalEpisodes > 1) playSeriesAtResume(card) else play(requestFor(card), live = false)
+                if (opensAtSeriesResume(card)) playSeriesAtResume(card) else play(requestFor(card), live = false)
             }
         }
     }
+
+    /**
+     * Whether [card] opens where the core's detail says its series was left: it names no episode, and it
+     * says it has several or is built-in 懂片帝, whose search and feed cards do not count episodes (#979).
+     */
+    private fun opensAtSeriesResume(card: MediaCard): Boolean = card.episode == 0 &&
+        (card.totalEpisodes > 1 || (card.totalEpisodes == 0 && isBuiltinDongpianCard(card)))
+
+    /** 懂片帝 is a built-in MyTV source here, so its search and feed cards carry no episode count. */
+    private fun isBuiltinDongpianCard(card: MediaCard): Boolean =
+        card.source == Mode.TVBOX && card.extra["siteKey"]?.jsonPrimitive?.contentOrNull == "dongpian"
 
     /** A series card that names no episode resumes where the core's detail says it was left (iOS `startEpisodeIndex == nil`). */
     private fun playSeriesAtResume(card: MediaCard) {
@@ -2241,7 +2260,7 @@ class AppViewModel internal constructor(
         if (matching == null) cancelEpisodePrefetch()
         pendingOpen = request to startAtSec
         resolveJob = viewModelScope.launch {
-            if (request.source == Mode.HONGGUO) playback.hongguoReport?.join()
+            if (request.source == Mode.HONGGUO) playback.lastReport?.join()
             val started = SystemClock.elapsedRealtime()
             matching?.join()
             ensureActive()
@@ -2776,7 +2795,7 @@ class AppViewModel internal constructor(
         val active = playback.session?.sessionId
         preloadJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                if (req.source == Mode.HONGGUO) playback.hongguoReport?.join()
+                if (req.source == Mode.HONGGUO) playback.lastReport?.join()
                 // A skipped prefetch still owns the session until its ID can be released.
                 val result = runCatching { withContext(NonCancellable) { c.play(req, active) } }
                 if (!isActive || preloadJob !== coroutineContext[Job] || preloadKey != key || active != playback.session?.sessionId) {
@@ -3693,21 +3712,23 @@ class AppViewModel internal constructor(
         update = UpdateUi.Downloading(prev, 0, 0)
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
+            // A re-check that fails leaves the release already found: the core still holds its
+            // SHA-256, and a flaky check no longer turns 发现新版本 into 检查失败 (#945).
             val latest = runCatching { c.checkUpdate(Build.SUPPORTED_ABIS.toList()) }
-                .getOrElse {
-                    if (it is CancellationException) throw it
-                    ensureActive()
-                    update = UpdateUi.Failed("检查失败：" + errorOf(it).message, prev)
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            ensureActive()
+            val u = if (latest == null) {
+                prev
+            } else {
+                updateCheckedAtMs = System.currentTimeMillis()
+                val refreshed = checked(latest)
+                if (refreshed !is UpdateUi.Found) {
+                    update = refreshed
                     return@launch
                 }
-            ensureActive()
-            updateCheckedAtMs = System.currentTimeMillis()
-            val refreshed = checked(latest)
-            if (refreshed !is UpdateUi.Found) {
-                update = refreshed
-                return@launch
+                refreshed.update
             }
-            val u = refreshed.update
             update = UpdateUi.Downloading(u, 0, 0)
             var d = runCatching { c.startUpdateDownload(u.asset) }
                 .getOrElse {
@@ -4066,6 +4087,8 @@ class AppViewModel internal constructor(
         val v = verification?.takeIf { !it.passing } ?: return
         val c = client ?: return
         verification = v.copy(passing = true)
+        // The hidden page still holds the captcha of the read it was refused: the retry reads through a fresh one.
+        if (v.mode == Mode.DOUYIN) bridge?.reloadDouyinPage()
         viewModelScope.launch {
             runCatching { c.verified(v.mode) }.onFailure {
                 if (it is CancellationException) throw it
@@ -4106,6 +4129,7 @@ class AppViewModel internal constructor(
             refreshAuth()
             loadModes()
             invalidateMode(m)
+            if (current.searchQuery != null) retrySearch()
         }
     }
 

@@ -9,6 +9,8 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -150,15 +152,30 @@ internal fun readableByOthers(cacheDir: File, apk: File) {
  * Hands a checked APK to Android's [PackageInstaller.Session] so the full archive is staged inside
  * the system installer before our app leaves the foreground (#410), avoiding LMK process death,
  * cache eviction, and OEM FileProvider/file:// parse failures. Falls back to ACTION_VIEW if session
- * creation or commit throws.
+ * creation or commit throws, or if the committed session never answers (#975).
  */
 object ApkInstall {
     private const val TAG = "ApkInstall"
     internal const val ACTION_INSTALL_RESULT = "dev.margbug.mydouyin.tv.action.INSTALL_RESULT"
     internal const val EXTRA_APK_PATH = "apk_path"
 
+    /**
+     * How long a committed session may stay silent before ACTION_VIEW takes over. VIDDA's Android 11
+     * ROM seals and commits the session but never sends any status, not even PENDING_USER_ACTION (#975).
+     */
+    internal const val COMMIT_ANSWER_TIMEOUT_MS = 8_000L
+
     @Volatile
     private var confirmedSessionId: Int = -1
+
+    /** The committed session the watchdog still waits on; set before commit, cleared by its first status. */
+    @Volatile
+    private var unansweredSessionId: Int = -1
+
+    /** Sessions this app abandoned; their late ABORTED broadcasts are not about the current install. */
+    private val abandonedSessionIds: MutableSet<Int> = java.util.Collections.synchronizedSet(HashSet())
+
+    private val main by lazy { Handler(Looper.getMainLooper()) }
 
     private val _events = MutableSharedFlow<ApkInstallEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<ApkInstallEvent> = _events
@@ -173,6 +190,13 @@ object ApkInstall {
 
     internal fun wasSessionConfirmed(sessionId: Int): Boolean =
         sessionId >= 0 && confirmedSessionId == sessionId
+
+    /** Records that [sessionId] answered; false when it is a session this app already abandoned. */
+    internal fun answered(sessionId: Int): Boolean {
+        if (sessionId in abandonedSessionIds) return false
+        if (sessionId == unansweredSessionId) unansweredSessionId = -1
+        return true
+    }
 
     /** Android 8 asks the user to let each app install packages. */
     fun allowed(context: Context): Boolean =
@@ -190,7 +214,8 @@ object ApkInstall {
             return ApkInstallResult.Failed(archiveErr)
         }
         return try {
-            installViaSession(context, apk)
+            val sessionId = installViaSession(context, apk)
+            main.postDelayed({ fallBackIfUnanswered(context, sessionId, apk) }, COMMIT_ANSWER_TIMEOUT_MS)
             ApkInstallResult.SessionCommitted
         } catch (t: Throwable) {
             Log.w(TAG, "PackageInstaller.Session failed, falling back to ACTION_VIEW", t)
@@ -209,14 +234,41 @@ object ApkInstall {
         info?.packageName
     }.getOrNull()
 
-    private fun installViaSession(context: Context, apk: File) {
+    /**
+     * The #975 watchdog, on the main thread like [ApkInstallReceiver]: a session still silent after
+     * [COMMIT_ANSWER_TIMEOUT_MS] is abandoned and the APK goes to the ACTION_VIEW installer instead.
+     */
+    private fun fallBackIfUnanswered(context: Context, sessionId: Int, apk: File) {
+        if (unansweredSessionId != sessionId) return
+        unansweredSessionId = -1
+        Log.w(TAG, "session $sessionId gave no status in ${COMMIT_ANSWER_TIMEOUT_MS}ms, falling back to ACTION_VIEW")
+        abandon(context.packageManager.packageInstaller, sessionId)
+        emitEvent(
+            when (val fb = startViaActionView(context, apk)) {
+                is ApkInstallResult.Failed -> ApkInstallEvent.Failed("系统安装程序没有响应，备用安装方式也失败：${fb.message}")
+                else -> ApkInstallEvent.PendingUserAction
+            },
+        )
+    }
+
+    private fun abandon(installer: PackageInstaller, sessionId: Int) {
+        abandonedSessionIds += sessionId
+        runCatching { installer.abandonSession(sessionId) }
+            .onFailure { Log.w(TAG, "abandonSession($sessionId) failed", it) }
+    }
+
+    /** Returns the committed session's id. */
+    private fun installViaSession(context: Context, apk: File): Int {
         val installer = context.packageManager.packageInstaller
+        // Sessions a silent ROM left sealed and committed pile up across attempts (#975).
+        runCatching { installer.mySessions }.getOrDefault(emptyList()).forEach { abandon(installer, it.sessionId) }
         val length = apk.length()
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setSize(length)
             setAppPackageName(context.packageName)
         }
         val sessionId = installer.createSession(params)
+        abandonedSessionIds -= sessionId
         try {
             installer.openSession(sessionId).use { session ->
                 session.openWrite("update.apk", 0, length).use { out ->
@@ -231,12 +283,14 @@ object ApkInstall {
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
                 val pi = PendingIntent.getBroadcast(context, sessionId, callback, flags)
+                unansweredSessionId = sessionId
                 session.commit(pi.intentSender)
             }
         } catch (t: Throwable) {
-            runCatching { installer.abandonSession(sessionId) }
+            abandon(installer, sessionId)
             throw t
         }
+        return sessionId
     }
 
     internal fun startViaActionView(context: Context, apk: File): ApkInstallResult {
@@ -291,6 +345,7 @@ class ApkInstallReceiver : BroadcastReceiver() {
         val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         val apk = intent.getStringExtra(ApkInstall.EXTRA_APK_PATH)?.let(::File)?.takeIf { it.isFile }
+        if (!ApkInstall.answered(sessionId)) return
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm: Intent? = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

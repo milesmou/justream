@@ -137,3 +137,64 @@ func writeBuiltinOverride(path string, raw []byte) error {
 	}
 	return nil
 }
+
+// SaveBuiltinCineFlowOverride atomically replaces the local CineFlow source
+// list used when JUSTREAM_CINEFLOW_SITES_URL is not configured. Revision 0
+// advances the existing local revision. The returned document contains the
+// normalized sites, revision and timestamp that were written.
+func SaveBuiltinCineFlowOverride(profileDir string, doc BuiltinCineFlowList) (BuiltinCineFlowList, error) {
+	profileDir = strings.TrimSpace(profileDir)
+	if profileDir == "" {
+		return BuiltinCineFlowList{}, errors.New("CineFlow profile directory is empty")
+	}
+	if doc.SchemaVersion == 0 {
+		doc.SchemaVersion = 1
+	}
+	if doc.SchemaVersion != 1 {
+		return BuiltinCineFlowList{}, fmt.Errorf("unsupported built-in source schema version %d", doc.SchemaVersion)
+	}
+	specs := make([]builtinSiteSpec, len(doc.Sites))
+	for i, site := range doc.Sites {
+		specs[i] = builtinSiteSpec{key: site.Key, name: site.Name, api: site.API}
+	}
+	specs, err := validateBuiltinCineFlowSpecs(specs)
+	if err != nil {
+		return BuiltinCineFlowList{}, err
+	}
+	doc.Sites = make([]BuiltinCineFlowSite, len(specs))
+	for i, spec := range specs {
+		doc.Sites[i] = BuiltinCineFlowSite{Key: spec.key, Name: spec.name, API: spec.api}
+	}
+	if doc.Revision == 0 {
+		doc.Revision = localBuiltinRevision(filepath.Join(profileDir, builtinCineFlowOverrideFile)) + 1
+	}
+	if strings.TrimSpace(doc.UpdatedAt) == "" {
+		doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return BuiltinCineFlowList{}, err
+	}
+	raw = append(raw, '\n')
+	if _, err := parseBuiltinCineFlowList(raw); err != nil {
+		return BuiltinCineFlowList{}, err
+	}
+	if err := writeBuiltinOverride(filepath.Join(profileDir, builtinCineFlowOverrideFile), raw); err != nil {
+		return BuiltinCineFlowList{}, err
+	}
+	return doc, nil
+}
+
+func localBuiltinRevision(path string) int {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var doc struct {
+		Revision int `json:"revision"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.Revision < 0 {
+		return 0
+	}
+	return doc.Revision
+}

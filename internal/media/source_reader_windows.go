@@ -339,11 +339,10 @@ func openSourceReaderFile(path string, opts StreamOptions) (*Live, error) {
 		sourceFiles.refs[path]++
 	}
 	sourceFiles.Unlock()
-	group := playback
-	group.jobs.Add(1)
+	finish := dec.onClose
 	dec.onClose = func() {
 		releaseSourceFile(path)
-		group.jobs.Done()
+		finish()
 	}
 	live := newLive(vp, nil, true, opts)
 	live.subtitleInput.url = path

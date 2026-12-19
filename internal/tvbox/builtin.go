@@ -18,9 +18,11 @@ type builtinSiteSpec struct {
 
 // cineFlowSpecs keeps working CineFlow MacCMS JSON sources whose intro/main frames
 // have no hardcoded gambling watermarks (spliced ads are stripped by HLS FilterAds).
-// Dead/403/404/bad-SSL entries (wujin, lzi, ruyi) are removed.
+// Dead/403/404/bad-SSL entries (wujin, lzi, ruyi) stay removed; lzzy was re-added
+// after its current HTTPS CMS endpoint was verified.
 var cineFlowSpecs = []builtinSiteSpec{
 	{key: "ffzy", name: "非凡资源", api: "http://ffzy5.tv/api.php/provide/vod"},
+	{key: "lzzy", name: "量子资源", api: "https://cj.lziapi.com/api.php/provide/vod/"},
 	{key: "bfzy", name: "暴风资源", api: "https://bfzyapi.com/api.php/provide/vod"},
 	{key: "aqyzy", name: "爱奇艺资源", api: "https://iqiyizyapi.com/api.php/provide/vod/"},
 	{key: "zy360", name: "360资源", api: "https://360zy.com/api.php/provide/vod"},

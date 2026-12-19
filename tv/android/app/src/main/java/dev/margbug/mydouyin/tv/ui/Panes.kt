@@ -364,7 +364,7 @@ internal fun LazyListScope.searchResultItems(
                 val verify = section.source == Mode.DOUYIN && section.errorCode == "need_companion"
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (verify && !isTv) "请在抖音网页完成验证，点「完成登录」后重试。" else section.error,
+                        if (verify && !isTv) "请在抖音网页完成验证，点「已完成验证」后重试。" else section.error,
                         style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -45,7 +45,8 @@ class AudioPlaybackService : Service() {
             ACTION_STOP -> {
                 activeBridge?.get()?.stopFromNotification()
                 stopForegroundCompat()
-                stopSelf()
+                // A later start may still be waiting for its startForeground: stopping under it crashes (#864).
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_TOGGLE_PLAY_PAUSE -> {
@@ -74,7 +75,14 @@ class AudioPlaybackService : Service() {
                 val isPlaying = intent?.getBooleanExtra(EXTRA_IS_PLAYING, true) ?: true
                 val canSkip = intent?.getBooleanExtra(EXTRA_CAN_SKIP, false) ?: false
                 val notification = buildNotification(title, subtitle, isPlaying, canSkip)
-                startForegroundCompat(notification)
+                // Started with startService, the system may still refuse the foreground from the background.
+                val foreground = runCatching { startForegroundCompat(notification) }.isSuccess
+                foregroundStartPending = false
+                if (!foreground || stopWhenStarted) {
+                    stopWhenStarted = false
+                    if (foreground) stopForegroundCompat()
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
         }
@@ -233,6 +241,14 @@ class AudioPlaybackService : Service() {
         @Volatile
         private var activeBridge: WeakReference<ControlBridge>? = null
 
+        /** A startForegroundService whose onStartCommand has not run yet: stopService under it crashes the app (#974). */
+        @Volatile
+        private var foregroundStartPending = false
+
+        /** A stop that waits for [foregroundStartPending]'s startForeground. */
+        @Volatile
+        private var stopWhenStarted = false
+
         /** The player the MediaSession follows, read on every update; set by the phone app, null on TV. */
         @Volatile
         internal var sessionPlayer: (() -> Player?)? = null
@@ -247,6 +263,12 @@ class AudioPlaybackService : Service() {
             }
         }
 
+        /**
+         * Starts the service with startService, and it goes foreground itself. startForegroundService
+         * obliges a startForeground before any stop, so a pause, a switch or a return to the app that
+         * stopped it first crashed the app with ForegroundServiceDidNotStartInTimeException (#864).
+         * Only when the system refuses a background startService does it take startForegroundService.
+         */
         internal fun startOrUpdate(context: Context, title: String, subtitle: String, isPlaying: Boolean, canSkip: Boolean = false): Boolean {
             val intent = Intent(context, AudioPlaybackService::class.java).apply {
                 action = ACTION_UPDATE
@@ -256,12 +278,23 @@ class AudioPlaybackService : Service() {
                 putExtra(EXTRA_CAN_SKIP, canSkip)
             }
             return runCatching {
-                ContextCompat.startForegroundService(context, intent)
+                try {
+                    context.startService(intent)
+                } catch (_: IllegalStateException) {
+                    ContextCompat.startForegroundService(context, intent)
+                    foregroundStartPending = true
+                }
+                stopWhenStarted = false
                 true
             }.getOrDefault(false)
         }
 
+        /** Stops the service, or, under a pending startForegroundService, has it stop once it is in the foreground (#974). */
         internal fun stop(context: Context) {
+            if (foregroundStartPending) {
+                stopWhenStarted = true
+                return
+            }
             runCatching {
                 context.stopService(Intent(context, AudioPlaybackService::class.java))
             }

@@ -3,6 +3,7 @@ package dev.margbug.mydouyin.tv.ui
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
@@ -10,8 +11,14 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import dev.margbug.mydouyin.tv.core.CoreRuntime
+import dev.margbug.mydouyin.tv.core.TvUpdate
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,6 +30,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowPackageInstaller
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 class AppUpdateRobolectricTest {
@@ -202,6 +213,148 @@ class AppUpdateRobolectricTest {
         assertEquals("blocked unprompted session should fall back to ACTION_VIEW installer", 1, launched.size)
         assertEquals(Intent.ACTION_VIEW, launched.single().action)
         Shadows.shadowOf(base).clearNextStartedActivities()
+    }
+
+    /** A box whose installer parses our APK; [launch] sees every activity start. */
+    private fun installerBox(launch: (Intent) -> Unit): Pair<ContextWrapper, File> {
+        val base = RuntimeEnvironment.getApplication()
+        val pm = object : PackageManagerWrapper(base.packageManager) {
+            @Deprecated("Deprecated in Java")
+            override fun getPackageArchiveInfo(archiveFilePath: String, flags: Int): PackageInfo =
+                PackageInfo().apply { packageName = base.packageName }
+        }
+        val ctx = object : ContextWrapper(base) {
+            override fun getPackageManager(): PackageManager = pm
+            override fun startActivity(intent: Intent) = launch(intent)
+        }
+        val apk = File(File(base.cacheDir, "core/update/1").apply { mkdirs() }, "mydouyin-tv-0.4.2-arm64-v8a.apk")
+            .apply { writeBytes(ByteArray(2048) { 7 }) }
+        return ctx to apk
+    }
+
+    private fun collectInstallEvents(): Pair<MutableList<ApkInstallEvent>, Job> {
+        val events = mutableListOf<ApkInstallEvent>()
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { ApkInstall.events.collect { events += it } }
+        return events to job
+    }
+
+    /** Robolectric's session answers its commit at once; VIDDA's Android 11 installer never does (#975). */
+    @Implements(PackageInstaller.Session::class)
+    class SilentSession : ShadowPackageInstaller.ShadowSession() {
+        @Implementation
+        override fun commit(statusReceiver: IntentSender) = Unit
+    }
+
+    /** #975: 12 sealed, committed sessions had piled up on the VIDDA projector. */
+    @Test
+    @Config(sdk = [30], shadows = [SilentSession::class])
+    fun startAbandonsSessionsEarlierAttemptsLeftBehind() {
+        val (ctx, apk) = installerBox { }
+        val installer = ctx.packageManager.packageInstaller
+        val zombies = List(3) {
+            installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+        }
+
+        assertEquals(ApkInstallResult.SessionCommitted, ApkInstall.start(ctx, apk))
+
+        val left = installer.mySessions.map { it.sessionId }
+        assertEquals(1, left.size)
+        assertTrue("zombies $zombies should be gone, left $left", left.none { it in zombies })
+    }
+
+    /** #975: VIDDA's Android 11 ROM committed the session and never answered; the UI waited forever. */
+    @Test
+    @Config(sdk = [26, 30], shadows = [SilentSession::class])
+    fun silentSessionFallsBackToActionViewWithFileProvider() {
+        assumeFalse(
+            "AndroidX FileProvider does not support Windows host paths",
+            Build.VERSION.SDK_INT >= 24 &&
+                System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true),
+        )
+        val launched = mutableListOf<Intent>()
+        val (ctx, apk) = installerBox { launched += it }
+        val (events, job) = collectInstallEvents()
+        try {
+            assertEquals(ApkInstallResult.SessionCommitted, ApkInstall.start(ctx, apk))
+            val sessionId = ctx.packageManager.packageInstaller.mySessions.single().sessionId
+
+            ShadowLooper.idleMainLooper(ApkInstall.COMMIT_ANSWER_TIMEOUT_MS - 1, TimeUnit.MILLISECONDS)
+            assertTrue("no fallback before the timeout", launched.isEmpty())
+
+            ShadowLooper.idleMainLooper(1, TimeUnit.MILLISECONDS)
+            val view = launched.single()
+            assertEquals(Intent.ACTION_VIEW, view.action)
+            assertEquals("application/vnd.android.package-archive", view.type)
+            assertEquals("content", view.data?.scheme)
+            assertEquals("${ctx.packageName}.update", view.data?.authority)
+            assertTrue(view.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            assertTrue("the silent session is abandoned", ctx.packageManager.packageInstaller.mySessions.isEmpty())
+            assertEquals(listOf<ApkInstallEvent>(ApkInstallEvent.PendingUserAction), events)
+
+            // Abandoning it makes the system report ABORTED; that is not the user cancelling.
+            ApkInstallReceiver().onReceive(
+                ctx,
+                Intent(ApkInstall.ACTION_INSTALL_RESULT)
+                    .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
+                    .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED),
+            )
+            assertEquals(listOf<ApkInstallEvent>(ApkInstallEvent.PendingUserAction), events)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    @Config(sdk = [30], shadows = [SilentSession::class])
+    fun answeredSessionKeepsTheSystemConfirmationAndNeverFallsBack() {
+        val launched = mutableListOf<Intent>()
+        val (ctx, apk) = installerBox { launched += it }
+        val (events, job) = collectInstallEvents()
+        try {
+            assertEquals(ApkInstallResult.SessionCommitted, ApkInstall.start(ctx, apk))
+            val sessionId = ctx.packageManager.packageInstaller.mySessions.single().sessionId
+            val confirm = Intent("android.content.pm.action.CONFIRM_INSTALL")
+
+            ApkInstallReceiver().onReceive(
+                ctx,
+                Intent(ApkInstall.ACTION_INSTALL_RESULT)
+                    .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
+                    .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_PENDING_USER_ACTION)
+                    .putExtra(Intent.EXTRA_INTENT, confirm)
+                    .putExtra(ApkInstall.EXTRA_APK_PATH, apk.absolutePath),
+            )
+            ShadowLooper.idleMainLooper(ApkInstall.COMMIT_ANSWER_TIMEOUT_MS * 2, TimeUnit.MILLISECONDS)
+
+            assertEquals(listOf("android.content.pm.action.CONFIRM_INSTALL"), launched.map { it.action })
+            assertTrue(launched.single().flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertEquals(listOf(sessionId), ctx.packageManager.packageInstaller.mySessions.map { it.sessionId })
+            assertEquals(listOf<ApkInstallEvent>(ApkInstallEvent.PendingUserAction), events)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    @Config(sdk = [30], shadows = [SilentSession::class])
+    fun silentSessionWhoseFallbackAlsoFailsEndsInARetryableError() {
+        assumeFalse(
+            "AndroidX FileProvider does not support Windows host paths",
+            System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true),
+        )
+        val (ctx, apk) = installerBox { throw android.content.ActivityNotFoundException("no installer") }
+        val (events, job) = collectInstallEvents()
+        try {
+            assertEquals(ApkInstallResult.SessionCommitted, ApkInstall.start(ctx, apk))
+            ShadowLooper.idleMainLooper(ApkInstall.COMMIT_ANSWER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+
+            val failed = events.single() as ApkInstallEvent.Failed
+            assertEquals("系统安装程序没有响应，备用安装方式也失败：这台设备没有系统安装器，打不开安装包", failed.message)
+            val release = TvUpdate(latest = "0.4.2", newer = true, asset = apk.name)
+            val (ui, _) = applyInstallEvent(UpdateUi.Ready(release, apk.absolutePath, installing = true), failed)
+            assertEquals(UpdateUi.Failed(failed.message, release), ui)
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test

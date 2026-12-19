@@ -436,6 +436,7 @@ internal fun PhoneWebLoginSheet(vm: AppViewModel) {
     val login = vm.webLogin ?: return
     val site = login.site
     val tokens = MyDouyinColors.current
+    val verifying = login.searchQuery != null
     key(site, login.startUrl) {
         var pageError by remember { mutableStateOf("") }
         var imported by remember { mutableStateOf(false) }
@@ -447,14 +448,14 @@ internal fun PhoneWebLoginSheet(vm: AppViewModel) {
             if (site.allowsNavigation(currentUrl)) addAll(collectCookiesForUrl(currentUrl))
         }.joinToString("; ")
         // Automatic detection: once the site's session cookie differs from what was there when the
-        // sheet opened, import it (one attempt per distinct session).
-        fun session(header: String): String? = site.cookiesForImport(header)?.joinToString("; ") { "${it.name}=${it.value}" }
+        // sheet opened, import it (one attempt per distinct session). A user already signed in who
+        // opens Douyin's search verification keeps the same session, so the sheet waits for「已完成验证」(#970).
         LaunchedEffect(Unit) {
-            var tried = session(cookieHeader())
+            var tried = site.sessionKey(cookieHeader())
             while (isActive) {
                 delay(1500)
                 val header = cookieHeader()
-                val session = session(header) ?: continue
+                val session = site.sessionKey(header) ?: continue
                 val current = vm.webLogin ?: break
                 if (session != tried && !current.importing) {
                     tried = session
@@ -469,7 +470,11 @@ internal fun PhoneWebLoginSheet(vm: AppViewModel) {
                     Column(Modifier.weight(1f)) {
                         PhoneText("登录 ${vm.modeInfo(site.mode).label}", style = PhoneTypography.sheetTitle, maxLines = 1)
                         PhoneText(
-                            if (login.importing) "正在导入登录状态…" else "登录后会自动识别，无需手动操作",
+                            when {
+                                login.importing -> "正在导入登录状态…"
+                                verifying -> "完成页面里的验证后，点「已完成验证」"
+                                else -> "登录后会自动识别，无需手动操作"
+                            },
                             style = PhoneTypography.meta,
                             color = tokens.textSecondary,
                             maxLines = 1,
@@ -554,7 +559,11 @@ internal fun PhoneWebLoginSheet(vm: AppViewModel) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PhoneSecondaryButton("关闭", { sheet.dismiss() }, Modifier.weight(1f))
                     PhonePrimaryButton(
-                        if (login.importing) "导入中…" else "已完成登录",
+                        when {
+                            login.importing -> "导入中…"
+                            verifying -> "已完成验证"
+                            else -> "已完成登录"
+                        },
                         { vm.finishWebLogin(cookieHeader()) { imported = true } },
                         Modifier.weight(1f),
                         accent = modeAccentFor(site.mode, null, tokens.isDark),

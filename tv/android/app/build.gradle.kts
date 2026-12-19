@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -45,7 +46,7 @@ android {
         if (api22) applicationIdSuffix = ".legacy"
         targetSdk = 35
         versionCode = explicitVersionCode ?: 31
-        versionName = "0.1.28" + if (api22) "-api22" else ""
+        versionName = "0.1.29" + if (api22) "-api22" else ""
         // Release and prebuilt packages stay arm64-v8a only.
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -109,6 +110,12 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
     }
+}
+
+// Robolectric's Compose/QR tests exhaust Gradle's 512 MiB default worker heap on Windows
+// after the full suite has accumulated sandboxes; 2 GiB keeps the whole run in one worker.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
 }
 
 dependencies {

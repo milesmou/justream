@@ -12,12 +12,15 @@ import (
 var playback = newPlaybackGroup()
 
 type playbackGroup struct {
-	mu      sync.Mutex
-	active  map[any]func()
-	jobs    sync.WaitGroup
-	mtaOnce sync.Once
-	stopMTA func()
-	drained chan struct{}
+	mu        sync.Mutex
+	active    map[any]func()
+	jobs      sync.WaitGroup
+	mtaOnce   sync.Once
+	stopMTA   func()
+	mfOnce    sync.Once
+	mfErr     error
+	mfStarted bool
+	drained   chan struct{}
 }
 
 func newPlaybackGroup() *playbackGroup {
@@ -31,8 +34,19 @@ func (g *playbackGroup) add(key any, stop func()) bool {
 		return false
 	}
 	g.jobs.Add(1)
-	g.active[key] = stop
+	if stop != nil {
+		g.active[key] = stop
+	}
 	return true
+}
+
+// Standalone readers and hardware probes have no player to stop. Admit them
+// under the same lock that closes registration before jobs.Wait starts.
+func (g *playbackGroup) beginJob() func() {
+	if !g.add(nil, nil) {
+		return nil
+	}
+	return g.jobs.Done
 }
 
 func (g *playbackGroup) done(key any) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -137,7 +138,13 @@ func (c *Core) handle(fn endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, err := fn(r)
 		if err != nil {
-			writeError(w, asError(err))
+			e := asError(err)
+			// A refused write or login is what a report needs (#864); polling GETs would bury it.
+			// The message is the core's own answer: never the request's body.
+			if r.Method != http.MethodGet {
+				log.Printf("core: %s %s -> %d %s: %s", r.Method, r.URL.Path, e.Status, e.Code, e.Message)
+			}
+			writeError(w, e)
 			return
 		}
 		writeJSON(w, http.StatusOK, v)
@@ -259,8 +266,17 @@ func (c *Core) detail(r *http.Request) (any, error) {
 	return d, nil
 }
 
+// resumeSec is where a video stopped at pos of dur seconds goes on from when opened again:
+// from the start when it barely began (5s) or is played through (its last 5%, at least 5s).
+func resumeSec(pos, dur int) int {
+	if pos <= 5 || (dur > 0 && dur-pos <= max(5, dur/20)) {
+		return 0
+	}
+	return pos
+}
+
 // fillResume puts the hub's record of the item into a detail the site
-// gave no resume point for.
+// gave no resume point for, unless that record starts over (resumeSec).
 func (c *Core) fillResume(m Mode, d *Detail) {
 	if d.ResumePositionSec > 0 || d.Card.ID == "" || (m == ModeHongguo && d.Card.Episode > 0) {
 		return
@@ -269,7 +285,11 @@ func (c *Core) fillResume(m Mode, d *Detail) {
 	if !ok {
 		return
 	}
-	d.ResumePositionSec = int(it.Progress.Seconds())
+	pos := resumeSec(int(it.Progress.Seconds()), int(it.Duration.Seconds()))
+	if pos == 0 {
+		return
+	}
+	d.ResumePositionSec = pos
 	for _, rt := range d.Routes {
 		for _, ep := range rt.Episodes {
 			if (it.Ref != 0 && ep.Ref == it.Ref) || (it.Ref == 0 && it.Episode > 0 && ep.Index == it.Episode-1) {

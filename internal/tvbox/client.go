@@ -46,6 +46,7 @@ type Client struct {
 	ua        string
 	tr        *http.Transport
 	directTr  *http.Transport
+	mediaRT   http.RoundTripper
 	api       *http.Client
 	media     *http.Client
 	liveMedia *http.Client
@@ -84,6 +85,7 @@ func New(cfg Config) *Client {
 	c.directTr = netproxy.NewTransport()
 	c.directTr.DialTLSContext = tolerantDialTLS(nil)
 	c.directTr.ForceAttemptHTTP2 = true // a custom TLS dial turns HTTP/2 off otherwise
+	c.mediaRT = netproxy.NewDirectTransport(c.directTr)
 	c.api = &http.Client{Transport: relayTransport{c, netproxy.WithReleaseMirror(c.tr)}, Timeout: apiTimeout}
 	c.media = &http.Client{Transport: relayTransport{c, &mediaRoundTripper{c: c}}}
 	c.liveMedia = c.media
@@ -126,8 +128,12 @@ type mediaRoundTripper struct {
 }
 
 func (m *mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	rt := m.c.mediaRT
+	if rt == nil {
+		rt = m.c.directTr
+	}
 	if req == nil || req.URL == nil {
-		return m.c.directTr.RoundTrip(req)
+		return rt.RoundTrip(req)
 	}
 	if req.Header.Get("User-Agent") == "" {
 		// CDNs such as vip.dytt-cinema.com answer 403 to Go's default UA.
@@ -137,7 +143,7 @@ func (m *mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	if isLoopbackHost(req.URL.Hostname()) {
 		// Streams proxied by the T3 engine keep it from idling out.
 		if release := m.c.companion().holdForMedia(req.URL.Host); release != nil {
-			resp, err := m.c.directTr.RoundTrip(req)
+			resp, err := rt.RoundTrip(req)
 			if err != nil {
 				release()
 				return nil, err
@@ -146,7 +152,7 @@ func (m *mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 			return resp, nil
 		}
 	}
-	return m.c.directTr.RoundTrip(req)
+	return rt.RoundTrip(req)
 }
 
 // ---------------------------------------------------------------- HTTP

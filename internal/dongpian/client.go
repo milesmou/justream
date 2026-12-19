@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -77,7 +79,7 @@ func New(cfg Config) *Client {
 	}
 	hc := cfg.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Transport: newDirectTransport(), Timeout: 25 * time.Second}
+		hc = &http.Client{Transport: netproxy.NewDirectTransport(nil), Timeout: 25 * time.Second}
 	}
 	now := cfg.Now
 	if now == nil {

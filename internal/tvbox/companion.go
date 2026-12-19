@@ -691,6 +691,10 @@ func (c *Client) launch(ctx context.Context, dir, jar, javaPath string, readyTim
 	if f := javaSecurityOverrides(); f != "" {
 		args = append(args, "-Djava.security.properties="+f)
 	}
+	home := engineHome(os.Getenv("HOME"), dir)
+	if home != "" {
+		args = append(args, "-Duser.home="+home)
+	}
 	args = append(args,
 		"-jar", jar,
 		"--port=0",
@@ -699,6 +703,9 @@ func (c *Client) launch(ctx context.Context, dir, jar, javaPath string, readyTim
 	)
 	cmd := exec.Command(javaPath, args...)
 	cmd.Dir = dir
+	if home != "" {
+		cmd.Env = append(os.Environ(), "HOME="+home)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -797,6 +804,31 @@ func javaSecurityOverrides() string {
 	}
 	path, _ := writeJavaSecurity(os.TempDir()) // unwritten, the engine starts as before
 	return path
+}
+
+// engineHome returns the home to give the engine JVM when the inherited one
+// is unusable, or "" to keep it. The engine caches spider jars under
+// ~/.xiugou_tv_companion, and a container run as a UID without a passwd entry
+// (compose `user: "1000:1000"`) gets HOME=/, which JDK 21 takes as user.home
+// (#954). Windows JVMs ignore HOME.
+func engineHome(home, fallback string) string {
+	if runtime.GOOS == "windows" || fallback == "" {
+		return ""
+	}
+	if home = strings.TrimSpace(home); home != "" && filepath.Clean(home) != "/" && dirWritable(home) {
+		return ""
+	}
+	return fallback
+}
+
+func dirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".mydouyin-probe-*")
+	if err != nil {
+		return false
+	}
+	f.Close()
+	os.Remove(f.Name())
+	return true
 }
 
 // writeJavaSecurity puts javaSecuritySources in dir whole, as a launch may

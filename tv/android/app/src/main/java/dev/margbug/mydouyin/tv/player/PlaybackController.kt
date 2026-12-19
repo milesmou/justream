@@ -509,6 +509,18 @@ class PlaybackController(
         return rebuildPlayer(s, "codec_recovery $reason")
     }
 
+    /**
+     * The decoder took a stream at a size it does not declare and garbles it rather than failing,
+     * as a 1080×1920 Douyin video on a Sony BRAVIA's MTK AVC decoder (#1030): step down at once, as
+     * for a stream beyond every decoder, to the finest quality below it.
+     */
+    internal fun onDecoderSizeUnsupported(decoderName: String, format: Format) {
+        val s = session ?: return
+        if (switching) return
+        diagnostics.record("decoder_size_unsupported $decoderName ${format.width}×${format.height}")
+        onVodCodecOrFreezeError(s, "DECODER_SIZE_UNSUPPORTED", format, beyondDevice = true)
+    }
+
     /** Releases the player and its codecs and starts [s] again where it stopped. */
     private fun rebuildPlayer(s: PlaySession, event: String, play: Boolean? = null): Boolean {
         val p = player ?: return false
@@ -520,9 +532,13 @@ class PlaybackController(
             resumeAtMs = p.currentPosition.coerceAtLeast(0)
             resumePlaying = play ?: p.playWhenReady
             diagnostics.record("$event @${resumeAtMs}ms")
+            // A rebuild while the next episode of the series loads keeps the series' frame state: the
+            // stage stays dark with its loading pill instead of flashing the series poster (#1028).
+            val seriesFrame = preserveSeriesFrame
             releaseForRebuild(p)
             player = null
             resume()
+            preserveSeriesFrame = seriesFrame
         }
         return true
     }
@@ -1072,6 +1088,7 @@ class PlaybackController(
             .also {
                 it.addListener(listener)
                 diagnostics.attach(it)
+                it.addAnalyticsListener(DecoderSizeWatch(::onDecoderSizeUnsupported))
                 it.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                 player = it
             }
@@ -1294,7 +1311,8 @@ class PlaybackController(
         if (!ep.watched) session = s.copy(episodes = s.episodes.withWatched(setOf(ep.id)))
     }
 
-    internal var hongguoReport: Job? = null
+    /** The last progress report sent; each waits for the one before, so they land in order. */
+    internal var lastReport: Job? = null
         private set
 
     private fun reportProgress(
@@ -1339,14 +1357,13 @@ class PlaybackController(
             card = card,
         )
         // Keep a periodic report from landing after a later seek, switch or close.
-        val previous = if (s.source == Mode.HONGGUO) hongguoReport else null
-        val saved = scope.launch {
+        val previous = lastReport
+        lastReport = scope.launch {
             previous?.join()
             reportMutex.withLock {
                 runCatching { c.reportProgress(report) }.onFailure { Log.w("Playback", "progress report failed: ${it.message}") }
             }
         }
-        if (s.source == Mode.HONGGUO) hongguoReport = saved
     }
 
     companion object {
