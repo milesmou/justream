@@ -74,12 +74,10 @@ func TestUIFontInstalledDetectionAndVariants(t *testing.T) {
 	}
 
 	// Settings UI shows missing-font warning and toast when picking an uninstalled preset.
-	p := stub("推荐", 1)
-	a := withRoots(&app{
-		pages:        []*page{p},
+	a := &app{
 		settingsOpen: true,
 		uiFontListFn: func() []string { return winInstalled },
-	})
+	}
 	tt := newTester(a)
 	if err := tt.Click("外观与窗口"); err != nil {
 		t.Fatalf("open 外观与窗口: %v", err)
@@ -105,7 +103,7 @@ func TestUIFontSettingsPersistence(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
 
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if a.uiFont != "" || a.uiFontSelectLabel() != "默认" {
 		t.Fatalf("initial font = %q label=%q", a.uiFont, a.uiFontSelectLabel())
@@ -116,7 +114,7 @@ func TestUIFontSettingsPersistence(t *testing.T) {
 	if err := a.flushSettings(); err != nil {
 		t.Fatal(err)
 	}
-	b := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	b := &app{}
 	b.loadSettings(file)
 	if b.uiFont != "HarmonyOS Sans SC" || b.uiFontCustom || b.uiFontSelectLabel() != "HarmonyOS Sans SC" {
 		t.Fatalf("reloaded preset = %q custom=%v label=%q", b.uiFont, b.uiFontCustom, b.uiFontSelectLabel())
@@ -130,7 +128,7 @@ func TestUIFontSettingsPersistence(t *testing.T) {
 	if err := b.flushSettings(); err != nil {
 		t.Fatal(err)
 	}
-	c := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	c := &app{}
 	c.loadSettings(file)
 	if c.uiFont != "Sarasa Gothic SC" || !c.uiFontCustom || c.uiFontDraft != "Sarasa Gothic SC" || c.uiFontSelectLabel() != uiFontCustomLabel {
 		t.Fatalf("reloaded custom = %q draft=%q custom=%v label=%q", c.uiFont, c.uiFontDraft, c.uiFontCustom, c.uiFontSelectLabel())
@@ -144,7 +142,7 @@ func TestUIFontSettingsPersistence(t *testing.T) {
 	if err := c.flushSettings(); err != nil {
 		t.Fatal(err)
 	}
-	d := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	d := &app{}
 	d.loadSettings(file)
 	if d.uiFont != "" || d.uiFontCustom || d.uiFontSelectLabel() != "默认" || d.effectiveUIFont() != appFont {
 		t.Fatalf("reloaded default = %q custom=%v label=%q eff=%q", d.uiFont, d.uiFontCustom, d.uiFontSelectLabel(), d.effectiveUIFont())
@@ -152,8 +150,7 @@ func TestUIFontSettingsPersistence(t *testing.T) {
 }
 
 func TestUIFontSettingsUIAndCustomInput(t *testing.T) {
-	p := stub("推荐", 1)
-	a := withRoots(&app{pages: []*page{p}, settingsOpen: true})
+	a := &app{settingsOpen: true}
 	tt := newTester(a)
 	if err := tt.Click("外观与窗口"); err != nil {
 		t.Fatalf("open 外观与窗口: %v", err)

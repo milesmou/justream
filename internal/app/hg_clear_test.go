@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"douyin/internal/hg"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // #330, #357, #524: with the pointer resting on the picture, neither auto-next
@@ -87,7 +85,7 @@ func TestHGAutoNextKeepsClearScreen(t *testing.T) {
 }
 
 // #350: in 清屏, the window's buttons hide until hovered while a player
-// shows, 红果's and 抖音's alike, and nowhere else.
+// shows, and nowhere else.
 func TestClearScreenHidesWindowButtonsOverPlayers(t *testing.T) {
 	t.Parallel()
 	svc := &playerStubHGService{
@@ -113,16 +111,6 @@ func TestClearScreenHidesWindowButtonsOverPlayers(t *testing.T) {
 	tt.Frame()
 	if a.buttonsHide {
 		t.Fatal("清屏 off: the buttons stayed hidden")
-	}
-
-	p := stub("推荐", 1)
-	d := withRoots(&app{pages: []*page{p}})
-	dt := newTester(d)
-	dt.Frame()
-	dt.Key(0, ui.KeyJ)
-	dt.Frame()
-	if !d.clear || !d.buttonsHide {
-		t.Fatalf("清屏 over 抖音's player: clear %v, buttons hidden %v", d.clear, d.buttonsHide)
 	}
 }
 

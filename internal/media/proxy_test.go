@@ -130,7 +130,7 @@ func TestStreamProxyHeadersRangeAndCancel(t *testing.T) {
 	payload := strings.Repeat("0123456789abcdef", 64)
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Referer") != "https://www.douyin.com/" {
+		if r.Header.Get("Referer") != "https://example.com/" {
 			http.Error(w, "missing referer", http.StatusForbidden)
 			return
 		}
@@ -143,7 +143,7 @@ func TestStreamProxyHeadersRangeAndCancel(t *testing.T) {
 		t.Fatal("accepted CRLF header injection")
 	}
 
-	pu, release, err := localProxy.register(context.Background(), srv.URL+"/clip.mp4", map[string]string{"Referer": "https://www.douyin.com/"}, true)
+	pu, release, err := localProxy.register(context.Background(), srv.URL+"/clip.mp4", map[string]string{"Referer": "https://example.com/"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestStreamProxyEndsAStalledStreamSoThePlayerAsksAgain(t *testing.T) {
 func TestStreamProxyHLSRewriteAndHTTPProxy(t *testing.T) {
 	var segReqs atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Referer") != "https://live.douyin.com/" {
+		if r.Header.Get("Referer") != "https://live.example.com/" {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -264,7 +264,7 @@ func TestStreamProxyHLSRewriteAndHTTPProxy(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	pu, release, err := localProxy.register(context.Background(), srv.URL+"/live/master.m3u8", map[string]string{"Referer": "https://live.douyin.com/"}, false)
+	pu, release, err := localProxy.register(context.Background(), srv.URL+"/live/master.m3u8", map[string]string{"Referer": "https://live.example.com/"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,9 +21,11 @@ func TestWebDAVLoginsBetweenDevices(t *testing.T) {
 	phone := startCore(t, Config{})
 	root := filepath.Dir(phone.env.profileDir)
 	for rel, data := range map[string]string{
-		"Douyin/bilibili-session.json":      "bili-phone",
-		"Douyin/fanqie/fanqie-session.json": `{"fanqie-auth":"x"}`,
-		"Douyin/settings.json":              `{"proxyUrl":"socks5://phone"}`,
+		"Douyin/bilibili-session.json":        "bili-phone",
+		"Douyin/cookies.json":                 "retired",
+		"Douyin/douyin-accounts-cookies.json": "retired",
+		"Douyin/fanqie/fanqie-session.json":   `{"fanqie-auth":"x"}`,
+		"Douyin/settings.json":                `{"proxyUrl":"socks5://phone"}`,
 	} {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		os.MkdirAll(filepath.Dir(p), 0o700)

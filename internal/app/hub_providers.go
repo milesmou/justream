@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
@@ -35,9 +34,6 @@ func (a *app) hubEnsure(src hub.Source) {
 // and for a history, signed in. Search works signed out on every site.
 func (a *app) hubProviders() []hub.Provider {
 	var ps []hub.Provider
-	if a.c != nil {
-		ps = append(ps, dyHubProvider{a: a})
-	}
 	if a.hg != nil && a.hg.svc != nil {
 		h := a.hg
 		ps = append(ps, hgHubProvider{svc: h.svc, hist: h.hist,
@@ -69,62 +65,6 @@ func (a *app) hubHistoryNow(ctx context.Context, providers []hub.Provider) []hub
 	return a.hub.Visible(hub.Merge(local, server))
 }
 
-// dyHubProvider is MyDouyin's way into the hub.
-type dyHubProvider struct{ a *app }
-
-func (p dyHubProvider) Source() hub.Source { return hub.Douyin }
-
-func (p dyHubProvider) Recent(context.Context) ([]hub.Item, error) {
-	c := p.a.c
-	if c == nil || !p.a.signedIn {
-		return nil, nil
-	}
-	vs, err := c.History()()
-	if err != nil {
-		return nil, err
-	}
-	// 观看历史 carries no watch time: its items stay undated, so they fill in
-	// metadata and follow the timed ones rather than pass for just watched.
-	return dyHubItems(vs, hub.Douyin), nil
-}
-
-func (p dyHubProvider) Search(_ context.Context, q string) ([]hub.Item, error) {
-	c := p.a.c
-	if c == nil {
-		return nil, nil
-	}
-	vs, err := c.SearchGeneralElseVideos(q)()
-	if err != nil {
-		return nil, err
-	}
-	return dyHubItems(vs, hub.Douyin), nil
-}
-
-func dyHubItems(vs []dy.Video, src hub.Source) []hub.Item {
-	out := make([]hub.Item, 0, len(vs))
-	for _, v := range vs {
-		if src == hub.Douyin && v.Live != nil {
-			v = normalizeLiveCardVideo(v)
-		}
-		if v.ID == "" {
-			continue
-		}
-		out = append(out, hub.Item{
-			Source:   src,
-			ID:       v.ID,
-			Title:    v.Desc,
-			Author:   v.Author,
-			UID:      v.AuthorUID,
-			Cover:    v.Cover,
-			Live:     v.Live != nil,
-			Duration: v.Duration,
-		})
-	}
-	return out
-}
-
-// hgHubProvider serves MyHongguo. Its history is local already, so Recent
-// just reads the same store the 追剧 tab does.
 type hgHubProvider struct {
 	svc   hg.Service
 	hist  *hg.HistoryStore

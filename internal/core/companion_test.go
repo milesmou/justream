@@ -670,7 +670,13 @@ func TestCompanionSyncIgnoresRetiredTTS(t *testing.T) {
 }
 
 func TestRejectRetiredCompanionFiles(t *testing.T) {
-	for _, path := range []string{"Douyin/fanqie/fanqie-shelf.json", "Douyin/fanqie/fanqie-session.json", "Douyin/ximalaya-session.json", "Douyin/ximalaya-subs.json"} {
+	for _, path := range []string{
+		"Douyin/cookies.json", "Douyin/douyin-accounts-cookies.json",
+		"Douyin/accounts.json", "Douyin/device.json", "Douyin/guard.json",
+		"Douyin/douyin-disliked.json", "Douyin/local-videos.json", "Douyin/feed-seen.json",
+		"Douyin/fanqie/fanqie-shelf.json", "Douyin/fanqie/fanqie-session.json",
+		"Douyin/ximalaya-session.json", "Douyin/ximalaya-subs.json",
+	} {
 		if _, ok := importPath(path); ok {
 			t.Errorf("accepted retired file %s", path)
 		}

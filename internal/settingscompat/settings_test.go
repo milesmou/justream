@@ -9,6 +9,8 @@ import (
 func TestCleanLegacySettings(t *testing.T) {
 	doc := map[string]json.RawMessage{}
 	for _, key := range []string{
+		"douyinFilter", "douyinDoubleClick", "douyinDefaultSpeed", "hideDouyinHot", "hideDouyinPicks",
+		"skipLive", "skipAds", "dockOrder", "hiddenDock", "hiddenDouyinPickTabs", "hiddenDouyinChannels",
 		"fqFontSize", "fqLineHeight", "fqPageWidth", "fqPaperTheme", "fqReaderFont", "fqPageAnimation",
 		"fqPageMode", "fqSpineStyle", "fqTapTurn", "fqCommentsLayout", "fqParaBubbles", "fqCacheLimitMB",
 		"fqRecordHistory", "fqSidecarURL", "fqSidecarAllowRemote", "fqSidecarChapterPath", "fqTTS", "tts",
@@ -19,9 +21,9 @@ func TestCleanLegacySettings(t *testing.T) {
 		t.Fatalf("remaining fields: %v", doc)
 	}
 	raw := []byte(`{
- "mode":"MyFanqie","defaultMode":"XM","knownModes":["live","fq","xmly","custom"],
- "hiddenModes":["novel","myximalaya"],"modeOrder":["custom","fanqie","live"],
- "modeSpeeds":{"ximalaya":2,"live":1.5},"keyBindings":{"fq_find":"F","play":"P"},
+ "mode":"MyFanqie","defaultMode":"XM","knownModes":["live","douyin","fq","xmly","custom"],
+ "hiddenModes":["MyDouyin","novel","myximalaya"],"modeOrder":["custom","fanqie","dy","live"],
+ "modeSpeeds":{"ximalaya":2,"live":1.5},"keyBindings":{"dy_like":"L","fq_find":"F","play":"P"},
  "fqExtension":{"tts":true},"extension":9007199254740993
  }`)
 	clean, err := Clean(raw)

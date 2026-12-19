@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 )
 
 // signedBili is a signed-in B站 whose uploader 9 has a space and whose
@@ -74,23 +73,6 @@ func TestPostCommentRoute(t *testing.T) {
 	}
 }
 
-func TestDouyinPostComment(t *testing.T) {
-	api := &fakeDYAPI{}
-	m := newTestDYMode(t, api, true)
-	got, err := m.PostComment(t.Context(), CommentPostRequest{ID: "v1", Text: "好看", ReplyID: "c1", ReplyToReplyID: "r2"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := dy.PublishCommentReq{VideoID: "v1", Text: "好看", ReplyID: "c1", ReplyToReplyID: "r2"}
-	if got.ID != "c-new" || got.Text != "好看" || len(api.published) != 1 || api.published[0].VideoID != want.VideoID ||
-		api.published[0].ReplyID != want.ReplyID || api.published[0].ReplyToReplyID != want.ReplyToReplyID {
-		t.Fatalf("got %+v, published %+v", got, api.published)
-	}
-	if _, err := newTestDYMode(t, api, false).PostComment(t.Context(), CommentPostRequest{ID: "v1", Text: "x"}); asError(err).Action != ActionLogin {
-		t.Fatalf("signed out: %v", err)
-	}
-}
-
 func TestBiliAuthorFeed(t *testing.T) {
 	fake := &signedBili{}
 	swap(t, &newBiliService, func(bili.Config) tvBiliService { return fake })
@@ -127,23 +109,5 @@ func TestBiliAuthorFeed(t *testing.T) {
 	var act PlayActions
 	if code := call(t, c, "POST", "/api/v1/play/interact", Interaction{Source: ModeBili, AuthorID: "9", Action: "follow", On: true}, &act); code != http.StatusOK || !act.Followed || len(fake.followed) != 1 || fake.followed[0] != 9 {
 		t.Fatalf("follow from creator page: HTTP %d %+v %v", code, act, fake.followed)
-	}
-}
-
-// Douyin's creator hero carries the stat names the iOS app reads beside
-// the ones Android reads.
-func TestDouyinAuthorHeroStats(t *testing.T) {
-	api := &fakeDYAPI{
-		profiles:  map[string]dy.User{"sec-u1": {ID: "sec-u1", UID: "2001", Name: "猫奴", Followers: 5000, Liked: 800, Works: 12}},
-		postPages: map[string][][]dy.Video{"sec-u1": {makeDYVideos("u", 1, 2)}},
-	}
-	m := newTestDYMode(t, api, true)
-	p, err := m.Feed(t.Context(), FeedQuery{Channel: "author:sec-u1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	x := p.Hero.Extra
-	if x["likes"] != int64(800) || x["liked"] != int64(800) || x["worksCount"] != int64(12) || x["works"] != int64(12) {
-		t.Fatalf("hero extra = %+v", x)
 	}
 }

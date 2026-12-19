@@ -120,11 +120,10 @@ type openTarget struct {
 }
 
 var (
-	reBV      = regexp.MustCompile(`\b(BV[0-9A-Za-z]{10})\b`)
-	reURL     = regexp.MustCompile(`https?://[^\s<>"'，。]+`)
-	reDigits  = regexp.MustCompile(`^\d{8,}$`)
-	reAVID    = regexp.MustCompile(`(?i)\bav(\d+)\b`)
-	reDYVideo = regexp.MustCompile(`/(?:video|note)/(\d+)`)
+	reBV     = regexp.MustCompile(`\b(BV[0-9A-Za-z]{10})\b`)
+	reURL    = regexp.MustCompile(`https?://[^\s<>"'，。]+`)
+	reDigits = regexp.MustCompile(`^\d{8,}$`)
+	reAVID   = regexp.MustCompile(`(?i)\bav(\d+)\b`)
 )
 
 func (c *Core) parseOpen(text string) (openTarget, bool) {
@@ -141,7 +140,7 @@ func (c *Core) parseOpenSearchFallback(text string) (query, mode string) {
 
 // parseOpen reads what a phone shared: a BV or av number, or a link to a
 // video on one of the modes' sites (a share text with words around it is
-// fine). Short links (b23.tv, v.douyin.com) go as url, for the mode to
+// fine). Short links (b23.tv) go as url, for the mode to
 // resolve.
 func parseOpen(text string) (openTarget, bool) {
 	text = strings.TrimSpace(text)
@@ -167,7 +166,7 @@ func parseOpen(text string) (openTarget, bool) {
 	switch {
 	case host == "huya.com" || strings.HasSuffix(host, ".huya.com") ||
 		host == "douyu.com" || strings.HasSuffix(host, ".douyu.com") ||
-		host == "live.bilibili.com" || host == "live.douyin.com":
+		host == "live.bilibili.com":
 		parsed := live.ParseInput(raw, "")
 		if isPlayableParsedLive(parsed) {
 			return openTarget{Source: ModeLive, ID: encodeLiveRoomID(parsed.Platform, parsed.RoomID), URL: raw}, true
@@ -177,14 +176,6 @@ func parseOpen(text string) (openTarget, bool) {
 		}
 	case host == "b23.tv" || host == "bilibili.com" || strings.HasSuffix(host, ".bilibili.com"):
 		return openTarget{Source: ModeBili, URL: raw}, true
-	case host == "douyin.com" || strings.HasSuffix(host, ".douyin.com") || host == "iesdouyin.com" || strings.HasSuffix(host, ".iesdouyin.com"):
-		if m := reDYVideo.FindStringSubmatch(u.Path); m != nil {
-			return openTarget{Source: ModeDouyin, ID: m[1], URL: raw}, true
-		}
-		if id := u.Query().Get("modal_id"); reDigits.MatchString(id) {
-			return openTarget{Source: ModeDouyin, ID: id, URL: raw}, true
-		}
-		return openTarget{Source: ModeDouyin, URL: raw}, true
 	case retiredOpenHost(host):
 		return openTarget{}, false
 	}
@@ -193,7 +184,7 @@ func parseOpen(text string) (openTarget, bool) {
 }
 
 func retiredOpenHost(host string) bool {
-	for _, domain := range []string{"youtube.com", "youtu.be", "tiktok.com", "fanqienovel.com", "ximalaya.com", "xmly.com"} {
+	for _, domain := range []string{"youtube.com", "youtu.be", "tiktok.com", "douyin.com", "iesdouyin.com", "amemv.com", "fanqienovel.com", "ximalaya.com", "xmly.com"} {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
 		}
@@ -250,7 +241,7 @@ func (c *Core) remoteLive(r *http.Request) (any, error) {
 		if rerr != nil || !isPlayableParsedLive(parsed) {
 			msg := parsed.Reason
 			if msg == "" {
-				msg = "未能识别虎牙 / 斗鱼 / B站 / 抖音直播间"
+				msg = "未能识别虎牙 / 斗鱼 / B站直播间"
 			}
 			return nil, errBadRequest(msg)
 		}

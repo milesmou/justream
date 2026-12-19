@@ -23,7 +23,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -74,7 +73,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -484,7 +482,7 @@ fun MediaCardView(
 /**
  * Widest line [Modifier.basicMarquee] may scroll. It draws the whole line into one offscreen layer,
  * and old TV GPUs refuse a layer past their texture limit (4096 px, 2048 px on some boxes): a long
- * Douyin caption crashed with "Layer exceeds max. dimensions (4136x38)" (#770).
+ * lengthy caption crashed with "Layer exceeds max. dimensions (4136x38)" (#770).
  */
 internal const val MAX_MARQUEE_WIDTH_PX = 2048
 

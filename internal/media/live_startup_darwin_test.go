@@ -101,8 +101,8 @@ func TestDarwinDisguisedImageURLAndQueryM3U8UseLoopbackProxy(t *testing.T) {
 func TestDarwinExtensionlessVODUsesLoopbackProxy(t *testing.T) {
 	t.Parallel()
 	for _, u := range []string{
-		"https://www.douyin.com/aweme/v1/play/?video_id=v0d00fg10000&line=0",
-		"https://v11-weba.douyinvod.com/4ce45dd11464ea45c317f84321d2e056/6b195159/video/tos/cn/tos-cn-ve-15/o8qeNL0Z",
+		"https://example.com/play/?video_id=v0d00fg10000&line=0",
+		"https://cdn.example.com/media/abc123",
 	} {
 		if !urlNeedsDarwinProxy(u, true) {
 			t.Fatalf("urlNeedsDarwinProxy(%q, true) = false, want true", u)

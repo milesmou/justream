@@ -26,9 +26,9 @@ func holdKey(tt *ui.Tester, mods ui.Modifiers, key ui.Key, d time.Duration) {
 // every 100 ms and 140 ms, until the ceiling or the floor.
 func TestShortcutRepeat1042HeldVolumeAndSpeed(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 2)}})
+	a := &app{}
 	a.volume = 0.2
-	tt := newTesterSized(a, 400, 300)
+	tt := newPlayerKeyTester(a, 400, 300)
 	tt.Frame()
 
 	// Pressed at 0 ms, then repeated at 120 and 240 ms: three steps of 10%.
@@ -63,15 +63,11 @@ func TestShortcutRepeat1042HeldVolumeAndSpeed(t *testing.T) {
 // #1042: a key that switches something, held, switches it once.
 func TestShortcutRepeat1042HeldSwitchRunsOnce(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 2)}})
-	tt := newTesterSized(a, 400, 300)
+	a := &app{}
+	tt := newPlayerKeyTester(a, 400, 300)
 	tt.Frame()
 	holdKey(tt, 0, ui.KeyJ, time.Second)
 	if !a.clear {
 		t.Fatal("清屏 held 1 s: switched back off by its repeats")
-	}
-	holdKey(tt, 0, ui.KeyK, time.Second)
-	if !a.autoNext {
-		t.Fatal("自动连播 held 1 s: switched back off by its repeats")
 	}
 }

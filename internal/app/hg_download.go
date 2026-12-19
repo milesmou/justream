@@ -20,9 +20,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// A 红果 episode saved to Downloads (#315) is a job of 下载列表 as a 抖音
-// post is, its platform platformHongguo: Downloads/<剧名>/第001集.mp4. It
-// is what the player plays, as the player gets it: ResolvePlayback's
+// A 红果 episode saved to Downloads (#315) is a shared download-list job on
+// platformHongguo: Downloads/<剧名>/第001集.mp4. It is what the player plays,
+// as the player gets it: ResolvePlayback's
 // address, decrypted and put together by the loopback proxy, which only
 // episodes the account may watch have.
 

@@ -32,7 +32,7 @@ import org.junit.Test
 
 class TouchPlaybackTest {
     private fun session(actions: PlayActions = PlayActions(), qualities: List<QualityOption> = emptyList(), live: Boolean = false) =
-        PlaySession(sessionId = "s", source = Mode.DOUYIN, id = "1", streamUrl = "", isLive = live, qualities = qualities, actions = actions)
+        PlaySession(sessionId = "s", source = Mode.BILI, id = "1", streamUrl = "", isLive = live, qualities = qualities, actions = actions)
 
     @Test
     fun automaticRotationRequiresAPhoneAndKnownAspectAndYieldsToManualRotation() {
@@ -290,13 +290,12 @@ class TouchPlaybackTest {
             ).copy(cover = "https://example.org/cover.jpg"),
             clean = false,
             relatedCount = 3,
-            canOpenCreator = true,
             canOpenDetail = true,
             includeSwitchMode = true,
             includeDrawer = true,
         )
         val labels = buttons.map { it.label }
-        assertTrue(labels.containsAll(listOf("评论", "关注", "点赞", "收藏", "主页", "剧集详情", "相关作品", "画质倍速", "清屏")))
+        assertTrue(labels.containsAll(listOf("评论", "关注", "点赞", "收藏", "剧集详情", "相关作品", "画质倍速", "清屏")))
         assertFalse(labels.any { it.contains("快退") || it.contains("快进") })
         assertFalse("下载封面" in labels)
         assertFalse("定时" in labels)

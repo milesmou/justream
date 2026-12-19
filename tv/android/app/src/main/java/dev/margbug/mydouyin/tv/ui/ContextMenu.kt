@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -37,7 +36,6 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.creatorAuthorId
 import dev.margbug.mydouyin.tv.core.hongguoReservationOnline
-import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.isUserCard
@@ -96,18 +94,8 @@ internal fun cardSupportsDetailMenu(card: MediaCard): Boolean =
 internal fun cardSupportsCreatorMenu(card: MediaCard): Boolean =
     !card.isDynamicPostCard && card.creatorAuthorId.isNotEmpty() && (
         card.isUserCard ||
-            card.source == Mode.DOUYIN ||
             card.source == Mode.BILI
         )
-
-internal fun AppViewModel.canShowDouyinDislike(feedKey: String?): Boolean =
-    page != Page.HISTORY && feedKey != this.feedKey(Mode.DOUYIN, "mine") && feedKey != this.feedKey(Mode.DOUYIN, "history")
-
-private fun dislikeAction(vm: AppViewModel, card: MediaCard? = null) =
-    ContextMenuAction(id = "dislike", label = "不感兴趣", leading = "✕") {
-        vm.closeModal()
-        vm.dislikeDouyinVideo(card)
-    }
 
 private fun coverAction(vm: AppViewModel, url: String) =
     ContextMenuAction("download_cover", "下载封面", "↓") {
@@ -117,20 +105,6 @@ private fun coverAction(vm: AppViewModel, url: String) =
 
 /** [historyPicks] offers 继续观看's 批量删除, which only the TV pane has (#887). */
 internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPicks: Boolean = false): ContextMenuUi {
-    if (returnTo is RemoteState.ShortFeed && vm.playback.session?.isDouyinShortVideo == true) {
-        return ContextMenuUi(
-            title = vm.playback.session?.title.orEmpty().ifBlank { "抖音 · 快捷菜单" },
-            actions = buildList {
-                add(ContextMenuAction("refresh", "刷新推荐", "↻", primary = true) {
-                    vm.closeModal()
-                    vm.refreshDouyinRecommend()
-                })
-                vm.sessionCoverUrl(vm.playback.session).takeIf { it.isNotBlank() }?.let { add(coverAction(vm, it)) }
-                if (vm.canShowDouyinDislike(vm.playbackQueue?.feedKey)) add(dislikeAction(vm))
-            },
-        )
-    }
-
     val modeInfo = vm.modeInfo()
     val searchable = modeSupportsSearch(vm.mode)
     val siblings = ModeGroup.of(vm.mode).siblingsOf(vm.mode, vm.hiddenModes)
@@ -335,11 +309,6 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                         vm.openCreator(card)
                     },
                 )
-            }
-            if (card.source == Mode.DOUYIN && openActionFor(card) == OpenAction.SHORT_FEED &&
-                vm.canShowDouyinDislike(focusedCard.feedKey)
-            ) {
-                add(dislikeAction(vm, card))
             }
             if (card.isHongguoReservation && returnTo == RemoteState.BrowseContent) {
                 add(

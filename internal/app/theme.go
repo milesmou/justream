@@ -125,7 +125,7 @@ var (
 )
 
 var (
-	douyinAccent  = ui.Hex("#fe2c55")
+	brandAccent   = ui.Hex("#fe2c55")
 	hongguoAccent = ui.Hex("#ff4d3d")
 	biliAccent    = ui.Hex("#fb7299")
 	renrenAccent  = ui.Hex("#0a84ff")
@@ -151,7 +151,7 @@ func paletteFor(dark bool, mode appMode) palette {
 	case modeLive:
 		p.accent = liveAccent
 	default:
-		p.accent = douyinAccent
+		p.accent = brandAccent
 	}
 	return p
 }

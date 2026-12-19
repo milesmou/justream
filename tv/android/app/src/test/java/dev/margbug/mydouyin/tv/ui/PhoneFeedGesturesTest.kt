@@ -56,13 +56,13 @@ class PhoneFeedGesturesTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = requireNotNull(request.requestUrl)
                 val body = when (url.encodedPath) {
-                    "/api/v1/modes/douyin/channels" ->
+                    "/api/v1/modes/hongguo/channels" ->
                         """{"channels":[{"id":"recommend","title":"推荐","kind":"grid"},{"id":"picks","title":"精选","kind":"grid"},{"id":"follow","title":"关注","kind":"grid"}]}"""
-                    "/api/v1/modes/douyin/feed" -> {
+                    "/api/v1/modes/hongguo/feed" -> {
                         val channel = url.queryParameter("channel").orEmpty()
                         val n = feedCalls.getOrPut(channel) { AtomicInteger() }.incrementAndGet()
                         if (channel == "recommend" && n > 1) refreshGate.await(5, TimeUnit.SECONDS)
-                        val items = List(12) { i -> MediaCard(Mode.DOUYIN, "$channel-$n-$i", "$channel 第${n}次 $i", aspect = Aspect.VERTICAL) }
+                        val items = List(12) { i -> MediaCard(Mode.HONGGUO, "$channel-$n-$i", "$channel 第${n}次 $i", aspect = Aspect.VERTICAL) }
                         CoreJson.encodeToString(FeedPage(items = items))
                     }
                     else -> "{}"
@@ -87,7 +87,7 @@ class PhoneFeedGesturesTest {
         compose.waitForIdle()
     }
 
-    private fun openDouyin(): AppViewModel {
+    private fun openFeed(): AppViewModel {
         val app = compose.activity.application
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
         val vm = AppViewModel(app)
@@ -101,14 +101,14 @@ class PhoneFeedGesturesTest {
             invoke(vm, CoreUi.Ready)
         }
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        compose.runOnIdle { vm.selectMode(Mode.DOUYIN) }
-        awaitCondition { vm.channelId == "recommend" && vm.feeds[vm.feedKey(Mode.DOUYIN, "recommend")]?.load is Load.Ready }
+        compose.runOnIdle { vm.selectMode(Mode.HONGGUO) }
+        awaitCondition { vm.channelId == "recommend" && vm.feeds[vm.feedKey(Mode.HONGGUO, "recommend")]?.load is Load.Ready }
         return vm
     }
 
     @Test
-    fun pullDownOnDouyinRecommendRefreshesBehindTheOldPageWithASpinner() {
-        val vm = openDouyin()
+    fun pullDownOnRecommendRefreshesBehindTheOldPageWithASpinner() {
+        val vm = openFeed()
         compose.onNodeWithText("recommend 第1次 0").assertExists()
         refreshGate = CountDownLatch(1)
         compose.mainClock.autoAdvance = false
@@ -145,16 +145,16 @@ class PhoneFeedGesturesTest {
 
     @Test
     fun horizontalSwipeStepsBetweenAdjacentTopTabs() {
-        val vm = openDouyin()
+        val vm = openFeed()
         swipeFrom("recommend 第1次 0", toLeft = false)
         assertEquals("recommend", vm.channelId)
 
         swipeFrom("recommend 第1次 0", toLeft = true)
         awaitCondition { vm.channelId == "picks" }
-        awaitCondition { vm.feeds[vm.feedKey(Mode.DOUYIN, "picks")]?.load is Load.Ready }
+        awaitCondition { vm.feeds[vm.feedKey(Mode.HONGGUO, "picks")]?.load is Load.Ready }
         swipeFrom("picks 第1次 0", toLeft = true)
         awaitCondition { vm.channelId == "follow" }
-        awaitCondition { vm.feeds[vm.feedKey(Mode.DOUYIN, "follow")]?.load is Load.Ready }
+        awaitCondition { vm.feeds[vm.feedKey(Mode.HONGGUO, "follow")]?.load is Load.Ready }
         swipeFrom("follow 第1次 0", toLeft = true)
         assertEquals("follow", vm.channelId)
 

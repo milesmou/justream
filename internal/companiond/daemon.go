@@ -57,7 +57,6 @@ var exportFilesByPart = map[string][]string{
 		"Douyin/dongpian-session.json",
 		"Douyin/huya-cookies.json",
 		"Douyin/douyu-cookies.json",
-		"Douyin/cookies.json",
 	},
 }
 

@@ -9,20 +9,16 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import coil3.ImageLoader
-import dev.margbug.mydouyin.tv.R
 import dev.margbug.mydouyin.tv.core.AddSourceRequest
 import dev.margbug.mydouyin.tv.core.AuthStatus
 import dev.margbug.mydouyin.tv.core.ChannelKind
@@ -37,8 +33,6 @@ import dev.margbug.mydouyin.tv.core.CoreException
 import dev.margbug.mydouyin.tv.core.CoreRuntime
 import dev.margbug.mydouyin.tv.core.CoreStart
 import dev.margbug.mydouyin.tv.core.Detail
-import dev.margbug.mydouyin.tv.core.DmConversation
-import dev.margbug.mydouyin.tv.core.DmThread
 import dev.margbug.mydouyin.tv.core.DiagnosticsSnapshot
 import dev.margbug.mydouyin.tv.core.DiskEntry
 import dev.margbug.mydouyin.tv.core.DownloadItem
@@ -61,7 +55,6 @@ import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.PostBody
 import dev.margbug.mydouyin.tv.core.QrStart
 import dev.margbug.mydouyin.tv.core.QualityOption
-import dev.margbug.mydouyin.tv.core.SavedAccount
 import dev.margbug.mydouyin.tv.core.SearchResponse
 import dev.margbug.mydouyin.tv.core.SearchSection
 import dev.margbug.mydouyin.tv.core.Season
@@ -69,33 +62,23 @@ import dev.margbug.mydouyin.tv.core.SuggestResponse
 import dev.margbug.mydouyin.tv.core.ToastLevel
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.TvboxSources
-import dev.margbug.mydouyin.tv.core.VerifyChallenge
 import dev.margbug.mydouyin.tv.core.WebDavPatch
 import dev.margbug.mydouyin.tv.core.WebDavView
-import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
 import dev.margbug.mydouyin.tv.core.creatorAuthorId
 import dev.margbug.mydouyin.tv.core.episodeIndex
 import dev.margbug.mydouyin.tv.core.hongguoReservationOnline
 import dev.margbug.mydouyin.tv.core.hongguoSubscribeItemId
-import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.isUserCard
-import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.image.CoverImages
-import dev.margbug.mydouyin.tv.player.AudioLaneKind
 import dev.margbug.mydouyin.tv.player.PREF_MOBILE_DATA_MAX_HEIGHT
 import dev.margbug.mydouyin.tv.player.mobileDataCap
 import dev.margbug.mydouyin.tv.player.onMobileData
 import dev.margbug.mydouyin.tv.player.AudioPlaybackService
-import dev.margbug.mydouyin.tv.player.AudioTrack
 import dev.margbug.mydouyin.tv.player.PhoneAudioManager
 import dev.margbug.mydouyin.tv.player.PlaybackController
-import dev.margbug.mydouyin.tv.player.StepSessionPlayer
-import dev.margbug.mydouyin.tv.player.feedQueue
-import dev.margbug.mydouyin.tv.player.listenTitleFor
-import dev.margbug.mydouyin.tv.player.metadata
 import dev.margbug.mydouyin.tv.player.saveVideo
 import dev.margbug.mydouyin.tv.player.sessionShareUrl
 import dev.margbug.mydouyin.tv.player.shareIntent
@@ -122,14 +105,12 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneNavStack
 import dev.margbug.mydouyin.tv.ui.phone.PhoneRoute
 import java.io.File
 import java.util.Calendar
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -218,19 +199,6 @@ data class CommentsState(
     val loadMoreError: String? = null,
 )
 
-/** 抖音私信 (#703): the inbox, and the conversation open over it. */
-data class DmUi(
-    val inbox: Load<List<DmConversation>> = Load.Loading,
-    val refreshing: Boolean = false,
-    val thread: DmThreadUi? = null,
-)
-
-data class DmThreadUi(
-    val conversation: DmConversation,
-    val load: Load<DmThread> = Load.Loading,
-    val refreshing: Boolean = false,
-)
-
 /** The one video download running (#742): the session it came from, and how far, 0..1 or -1 while the size is unknown. */
 data class VideoDownload(val sessionId: String, val title: String, val progress: Float = -1f)
 
@@ -240,12 +208,7 @@ data class ReplyThread(
     val page: CommentPage? = null,
     val loading: Boolean = false,
     val error: String? = null,
-    /** Douyin's verification of the failed page, which this device can pass itself (#761). */
-    val verify: VerifyChallenge? = null,
 )
-
-/** A [VerifyChallenge] being shown, and what to run once it is passed. */
-internal data class VerificationUi(val mode: Mode, val challenge: VerifyChallenge, val retry: () -> Unit, val passing: Boolean = false)
 
 /** Reply threads of one comment list, keyed by [replyThreadKey]; a new [sessionKey] starts empty. */
 data class ReplyThreads(val sessionKey: String = "", val threads: Map<String, ReplyThread> = emptyMap())
@@ -262,7 +225,6 @@ internal fun commentTargetId(session: PlaySession): String {
     if (epId.isEmpty()) return session.id
     return when (session.source) {
         Mode.HONGGUO -> if (session.id.isEmpty()) session.id else "${session.id}:$epId"
-        Mode.DOUYIN -> epId
         Mode.BILI -> if (epId.startsWith("ep") || epId.startsWith("BV", ignoreCase = true)) epId else session.id
         else -> session.id
     }
@@ -315,7 +277,6 @@ data class CreatorUi(
 }
 
 private const val PREF_HONGGUO_LIST = "hongguoList"
-private const val PREF_SHORT_COVERS_LARGE = "shortCoversLarge"
 
 internal const val PREF_TOUCH_ORIENTATION = "touchOrientation"
 internal const val PREF_TV_PLAYER_CLOCK = "tvPlayerClock"
@@ -385,7 +346,7 @@ internal fun phoneCardRouteFor(card: MediaCard): PhoneCardRoute = when {
     card.isUserCard -> PhoneCardRoute.CREATOR
     card.isLive || card.source == Mode.LIVE -> PhoneCardRoute.LIVE_PLAYER
     card.isCollection -> PhoneCardRoute.DETAIL
-    card.source == Mode.DOUYIN || card.source == Mode.HONGGUO -> PhoneCardRoute.SHORT_FEED
+    card.source == Mode.HONGGUO -> PhoneCardRoute.SHORT_FEED
     card.source == Mode.BILI ||
         card.source == Mode.RENREN || card.source == Mode.TVBOX -> PhoneCardRoute.LONG_PLAYER
     else -> when (openActionFor(card)) {
@@ -486,18 +447,6 @@ internal fun collectToastFor(source: Mode, collected: Boolean, title: String): S
     return if (title.isBlank()) verb else "$verb「$title」"
 }
 
-internal data class WebLoginUi(
-    val site: WebLoginSite,
-    val importing: Boolean = false,
-    val error: String = "",
-    val searchQuery: String? = null,
-) {
-    val startUrl: String
-        get() = if (site == WebLoginSite.DOUYIN && !searchQuery.isNullOrBlank()) {
-            "https://www.douyin.com/search/" + android.net.Uri.encode(searchQuery)
-        } else site.loginUrl
-}
-
 data class PairUi(val peer: CompanionPeer, val code: String = "", val busy: Boolean = false, val error: String = "")
 
 data class ToastUi(val message: String, val level: ToastLevel, val id: Long)
@@ -537,16 +486,6 @@ internal fun startupMode(
     return defaultMode.takeIf { it in available }
         ?: available.firstOrNull()
         ?: Mode.HONGGUO
-}
-
-/**
- * [hidden] with tab [id] shown again, or hidden; null when [id] is the last of [all] still shown,
- * which stays (#753).
- */
-internal fun <T> toggleHiddenChannel(hidden: List<T>, all: List<T>, id: T): List<T>? = when {
-    id in hidden -> hidden - id
-    all.count { it !in hidden && it != id } == 0 -> null
-    else -> hidden + id
 }
 
 /** Builds a D-pad channel switcher list, grouping Mode.LIVE rooms by their subscription group when >1 group exists. */
@@ -593,8 +532,8 @@ private fun qualityLinesOf(label: String): Int? {
 
 /**
  * The finest of an on-demand title's [qualities] with fewer lines than the active one, or null when
- * none is known to be lower. VOD lists come in each source's own order (Douyin puts 智能 first).
- * An active label naming no lines (Douyin's 智能 pick) takes [playingLines], the decoded stream's (#930).
+ * none is known to be lower. VOD lists come in each source's own order.
+ * An active label naming no lines takes [playingLines], the decoded stream's (#930).
  */
 internal fun lowerResolutionQuality(qualities: List<QualityOption>, playingLines: Int? = null): QualityOption? {
     val active = qualities.firstOrNull { it.active }?.let { qualityLinesOf(it.label) ?: playingLines } ?: return null
@@ -722,15 +661,6 @@ class AppViewModel internal constructor(
     fun toggleHongguoLayout() {
         hongguoList = !hongguoList
         modePreferences.edit().putBoolean(PREF_HONGGUO_LIST, hongguoList).apply()
-    }
-
-    /** A phone's 9:16 browse grid in two big columns instead of three compact ones (#813), switched in its top bar. */
-    var shortCoversLarge by mutableStateOf(modePreferences.getBoolean(PREF_SHORT_COVERS_LARGE, false))
-        private set
-
-    fun toggleShortCoversSize() {
-        shortCoversLarge = !shortCoversLarge
-        modePreferences.edit().putBoolean(PREF_SHORT_COVERS_LARGE, shortCoversLarge).apply()
     }
 
     var touchOrientation by mutableStateOf(loadTouchOrientation(modePreferences))
@@ -873,8 +803,6 @@ class AppViewModel internal constructor(
     private var pendingOpen: Pair<PlayRequest, Int?>? = null
     private var interruptedOpen: Pair<PlayRequest, Int?>? = null
     private var resolveMs = 0L
-    private val douyinRecommendations = listOf("recommend", "picks").associateBy { feedKey(Mode.DOUYIN, it) }
-    private val pendingDislikes = mutableSetOf<String>()
     var comments by mutableStateOf<CommentsState?>(null)
         private set
     private var commentsJob: Job? = null
@@ -920,8 +848,6 @@ class AppViewModel internal constructor(
     var login by mutableStateOf<LoginUi?>(null)
         private set
     private var loginJob: Job? = null
-    internal var webLogin by mutableStateOf<WebLoginUi?>(null)
-        private set
     var companion by mutableStateOf(CompanionStatus())
         private set
     var peers by mutableStateOf<Load<List<CompanionPeer>>?>(null)
@@ -1038,13 +964,6 @@ class AppViewModel internal constructor(
             }
             return false
         }
-        if (webLogin != null) {
-            if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN) {
-                closeWebLogin()
-                return true
-            }
-            return false
-        }
         val activeDynamic = dynamicPost
         if ((remote as? RemoteState.Modal)?.kind == ModalKind.DYNAMIC_POST && activeDynamic != null && activeDynamic.fullscreenImage) {
             if (input.phase == KeyPhase.DOWN) {
@@ -1144,8 +1063,6 @@ class AppViewModel internal constructor(
                 lastBackAt = now
             }
             Effect.ClosePlayer -> {
-                // Leaving the feed ends 听抖音 with it (iOS releases the feed's sessions on dismiss).
-                if (audio.queue?.kind == AudioLaneKind.FEED) audio.stop()
                 resolveJob?.cancel()
                 cancelEpisodePrefetch()
                 recoveryPosition = null
@@ -1265,7 +1182,6 @@ class AppViewModel internal constructor(
             else -> Unit
         }
         if (remote is RemoteState.Modal) intent(UiIntent.CloseModal)
-        closeWebLogin()
         closeCompanionManual()
         if (remote == RemoteState.DetailSheet || remote == RemoteState.CreatorSheet || remote is RemoteState.ModePicker || remote is RemoteState.Browse) remote = RemoteState.BrowseContent
     }
@@ -1506,15 +1422,9 @@ class AppViewModel internal constructor(
         loadFeed(mode, ch, filter)
     }
 
-    private fun loadFeed(m: Mode, channel: String, requested: Map<String, String>) {
+    private fun loadFeed(m: Mode, channel: String, filter: Map<String, String>) {
         val c = client ?: return
         val key = feedKey(m, channel)
-        val filter = if (m == Mode.DOUYIN && channel == "picks" &&
-            (requested["tab"]?.toIntOrNull() ?: 0) in settings.hiddenDouyinPickTabs
-        ) {
-            val first = settings.douyinPickTabs.firstOrNull { it.pickId !in settings.hiddenDouyinPickTabs }
-            if (first == null || first.value.isEmpty()) requested - "tab" else requested + ("tab" to first.value)
-        } else requested
         val library = m == Mode.TVBOX && channel == "library"
         val previous = feeds[key]?.takeIf { library && it.load is Load.Ready }
         val site = filter["site"]?.takeIf { previous != null && filter.size == 1 }
@@ -1579,21 +1489,14 @@ class AppViewModel internal constructor(
             if (next == null && key == playbackQueue?.feedKey) fetched.exceptionOrNull()?.let(::showError)
             val current = feeds[key] ?: return@launch
             val base = current.load.valueOrNull ?: return@launch
-            // A dislike can remove cards while this one-use cursor is in flight.
-            val additions = if (current === pending) {
-                next?.items.orEmpty()
-            } else {
-                if (key !in douyinRecommendations || !current.loadingMore || base.nextCursor != pageNow.nextCursor) return@launch
-                // Exclude repeats of the removed cards even if this page predates the write.
-                dedupCards(pageNow.items, next?.items.orEmpty()).drop(pageNow.items.size)
-            }
+            if (current !== pending) return@launch
             val merged = if (next == null) base else base.copy(
-                items = dedupCards(base.items, additions),
+                items = dedupCards(base.items, next.items),
                 nextCursor = next.nextCursor,
                 hasMore = next.hasMore,
             )
             feeds[key] = st.copy(load = Load.Ready(merged))
-            playbackQueue?.let { q -> if (q.feedKey == key && additions.isNotEmpty()) playbackQueue = q.append(additions) }
+            playbackQueue?.let { q -> if (q.feedKey == key && next != null && next.items.isNotEmpty()) playbackQueue = q.append(next.items) }
         }
     }
 
@@ -2147,9 +2050,6 @@ class AppViewModel internal constructor(
                             feeds[key] = st.copy(load = Load.Ready(page.copy(hero = hero.copy(extra = nextExtra))))
                         }
                     }
-                    if (ui.source == Mode.DOUYIN) {
-                        feeds.remove(feedKey(Mode.DOUYIN, "mine"))
-                    }
                     showToast(actionToast(ui.source, InteractAction.FOLLOW, a))
                 }
                 .onFailure { e ->
@@ -2252,7 +2152,6 @@ class AppViewModel internal constructor(
     /** Resolves [request] and opens it; the player layer shows right away with a spinner. */
     fun play(request: PlayRequest, live: Boolean, startAtSec: Int? = null) {
         if (request.source !in Mode.available) return
-        if (audio.queue?.kind == AudioLaneKind.FEED) audio.stop()
         if (remote !is RemoteState.LongPlayer) intent(UiIntent.PlayLong(live))
         resolve(if (live) request else request.withDecodableQuality(), startAtSec)
     }
@@ -2671,7 +2570,6 @@ class AppViewModel internal constructor(
             embeddedOwner = owner
             return
         }
-        if (audio.queue?.kind == AudioLaneKind.FEED) audio.stop()
         val at = (embeddedIndex[feedKey] ?: 0).coerceIn(list.indices)
         embeddedFeedKey = feedKey
         embeddedOwner = owner
@@ -2685,7 +2583,6 @@ class AppViewModel internal constructor(
         embeddedOwner = null
         embeddedFeedKey = null
         if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) return
-        if (audio.queue?.kind == AudioLaneKind.FEED) audio.stop()
         resolveJob?.cancel()
         clearPrefetched()
         playback.close()
@@ -2698,36 +2595,6 @@ class AppViewModel internal constructor(
     internal fun refreshEmbeddedShortFeed(feedKey: String) {
         embeddedIndex.remove(feedKey)
         refreshCurrentBrowseList()
-    }
-
-    /**
-     * 听抖音 / 听音频 (iOS `toggleListening`): the feed from the video on screen goes to the audio lane,
-     * sound only, on through screen-off and the background, moving to the next video at each end.
-     */
-    internal fun startFeedListening() {
-        val q = playbackQueue ?: return
-        val title = listenTitleFor(q.current) ?: return
-        val lane = feedQueue(q.cards, q.index, q.feedKey, ::queuedRequestFor, ::coverUrl) ?: return
-        val position = playback.positionMs()
-        playback.playWhenReady(false)
-        audio.start(lane, position)
-        showToast("$title：锁屏或切到后台也会继续播放，播完接着下一条")
-    }
-
-    /** 返回看视频: the video feed picks up at the track the lane reached, where it reached it. */
-    internal fun stopFeedListening() {
-        if (audio.queue?.kind != AudioLaneKind.FEED) return
-        val back = audio.stop() ?: return
-        val q = playbackQueue ?: return
-        val card = back.queue.current.card
-        val at = q.cards.indexOf(card).takeIf { it >= 0 } ?: q.index
-        if (at == q.index && playback.player != null) {
-            playback.seekTo(back.positionMs)
-            playback.playWhenReady(true)
-            return
-        }
-        playbackQueue = q.copy(index = at)
-        playQueuedCard(startAtSec = (back.positionMs / 1000).toInt())
     }
 
     /** A quality picked while playing a queue carries to the next card from the same source. */
@@ -3000,7 +2867,7 @@ class AppViewModel internal constructor(
             val t = now.threads[key] ?: return@launch
             val next = result.fold(
                 { page -> t.copy(page = base?.let { mergeCommentPage(it, page) } ?: page, loading = false) },
-                { err -> errorOf(err).let { t.copy(loading = false, error = it.message, verify = it.verify) } },
+                { err -> errorOf(err).let { t.copy(loading = false, error = it.message) } },
             )
             replyThreads = now.copy(threads = now.threads + (key to next))
         }
@@ -3110,93 +2977,6 @@ class AppViewModel internal constructor(
         openDetail(card)
     }
 
-    fun refreshDouyinRecommend(showConfirmation: Boolean = true) {
-        val c = client ?: return
-        if (!inShortFeed || playback.switching) return
-        val channel = douyinRecommendations[playbackQueue?.feedKey]
-            ?: if (playback.session?.source == Mode.DOUYIN) "recommend" else return
-        val key = feedKey(Mode.DOUYIN, channel)
-        val filter = feeds[key]?.filter.orEmpty()
-        clearPrefetched()
-        resolveJob?.cancel()
-        resolveJob = viewModelScope.launch {
-            val page = runCatching { c.feed(Mode.DOUYIN, channel, filter = filter) }.getOrElse {
-                ensureActive()
-                showError(it)
-                return@launch
-            }
-            ensureActive()
-            if (remote !is RemoteState.ShortFeed) return@launch
-            val visible = if (pendingDislikes.isEmpty()) page else page.copy(items = page.items.filterNot { it.id in pendingDislikes })
-            val cards = visible.items.filter { openActionFor(it) == OpenAction.SHORT_FEED }
-            val first = cards.firstOrNull() ?: return@launch showToast("暂无新推荐")
-            // Keep the current player and queue until both the page and its first stream are ready.
-            resolve(queuedRequestFor(first)) {
-                feeds[key] = FeedState(Load.Ready(visible), filter)
-                playbackQueue = PlaybackQueue(cards, 0, key)
-                playOrigin = first
-                playback.prepareSwitch(first)
-                if (showConfirmation) showToast("已刷新推荐")
-            }
-        }
-    }
-
-    fun dislikeDouyinVideo(target: MediaCard? = null) {
-        val c = client ?: return
-        val session = playback.session
-        val card = target ?: run {
-            if (remote !is RemoteState.ShortFeed || session?.isDouyinShortVideo != true || playback.switching) return
-            playbackQueue?.current?.takeIf { it.id == session.id }
-                ?: MediaCard(session.source, session.id, authorId = authorIdOf(session))
-        }
-        if (card.source != Mode.DOUYIN || openActionFor(card) != OpenAction.SHORT_FEED || !pendingDislikes.add(card.id)) return
-        if (remote is RemoteState.ShortFeed && session?.id == card.id && !playback.switching) resolveJob?.cancel()
-        val removed = mutableMapOf<String, Pair<FeedState, FeedState>>()
-        for (key in douyinRecommendations.keys) {
-            val state = feeds[key] ?: continue
-            val page = state.load.valueOrNull ?: continue
-            val items = page.items.filterNot { it.id == card.id }
-            if (items.size == page.items.size) continue
-            val updated = state.copy(load = Load.Ready(page.copy(items = items)))
-            removed[key] = state to updated
-            feeds[key] = updated
-        }
-        viewModelScope.launch {
-            val request = InteractRequest(Mode.DOUYIN, card.id, InteractAction.DISLIKE, true, card.authorId)
-            val result = runCatching { c.interact(request) }
-            pendingDislikes.remove(card.id)
-            val actions = result.getOrElse { error ->
-                removed.forEach { (key, states) ->
-                    val (original, updated) = states
-                    if (feeds[key] === updated) feeds[key] = original
-                }
-                showError(error)
-                return@launch
-            }
-            showToast(actionToast(card.source, request.action, actions))
-            if (remote !is RemoteState.ShortFeed || playback.session?.source != Mode.DOUYIN) return@launch
-            val queue = playbackQueue
-            val remaining = queue?.cards.orEmpty().filterNot { it.id == card.id }
-            if (queue != null && queue.current.id != card.id) {
-                // The viewer swiped to another video while the local write was pending.
-                if (queue.feedKey in douyinRecommendations && remaining.size != queue.cards.size) {
-                    playbackQueue = queue.copy(cards = remaining, index = remaining.indexOf(queue.current))
-                }
-                return@launch
-            }
-            if (playback.session?.id != card.id || playback.switching) return@launch
-            if (queue == null || remaining.isEmpty()) {
-                refreshDouyinRecommend(showConfirmation = false)
-                playbackQueue = null
-                return@launch
-            }
-            val next = queue.copy(cards = remaining, index = queue.index.coerceAtMost(remaining.lastIndex))
-            playbackQueue = next
-            playQueuedCard()
-            loadMoreNearEnd(next)
-        }
-    }
-
     fun interact(action: InteractAction) {
         val s = playback.session ?: return
         val c = client ?: return
@@ -3222,9 +3002,6 @@ class AppViewModel internal constructor(
                         invalidateMode(Mode.LIVE)
                         if (mode == Mode.LIVE) loadChannels(Mode.LIVE)
                     }
-                    if (s.source == Mode.DOUYIN && (action == InteractAction.FOLLOW || action == InteractAction.LIKE || action == InteractAction.COLLECT)) {
-                        feeds.remove(feedKey(Mode.DOUYIN, "mine"))
-                    }
                     showToast(actionToast(s.source, action, a))
                 }
                 .onFailure(::showError)
@@ -3246,7 +3023,6 @@ class AppViewModel internal constructor(
         InteractAction.FOLLOW -> if (a.followed) "已关注" else "已取消关注"
         InteractAction.COIN -> "已投币"
         InteractAction.TRIPLE -> "三连成功"
-        InteractAction.DISLIKE -> "已标记不感兴趣"
     }
 
     // --- live ---
@@ -3881,121 +3657,6 @@ class AppViewModel internal constructor(
             invalidateMode(Mode.TVBOX)
             refreshSources()
         }
-        if (prev.hiddenDouyinPickTabs != saved.hiddenDouyinPickTabs) {
-            val old = feeds.remove(feedKey(Mode.DOUYIN, "picks"))
-            if (mode == Mode.DOUYIN && channelId == "picks" && "picks" !in saved.hiddenDouyinChannels) {
-                loadFeed(Mode.DOUYIN, "picks", old?.filter.orEmpty())
-            }
-        }
-        if (prev.hiddenDouyinChannels != saved.hiddenDouyinChannels) {
-            saved.hiddenDouyinChannels.forEach { feeds.remove(feedKey(Mode.DOUYIN, it)) }
-            // Reloading moves off a tab just hidden, to the first one shown.
-            if (mode == Mode.DOUYIN) loadChannels(Mode.DOUYIN)
-        }
-    }
-
-    /** 抖音私信, null while closed (#703). */
-    var dm by mutableStateOf<DmUi?>(null)
-        private set
-    private var dmInboxJob: Job? = null
-    private var dmThreadJob: Job? = null
-
-    fun openDms() {
-        dm = DmUi()
-        loadDmInbox(refresh = false)
-    }
-
-    fun refreshDms() = loadDmInbox(refresh = true)
-
-    fun closeDms() {
-        dmInboxJob?.cancel()
-        dmThreadJob?.cancel()
-        dm = null
-    }
-
-    /** Reads the inbox; a failed refresh keeps the list on screen and says why. */
-    private fun loadDmInbox(refresh: Boolean) {
-        val c = client ?: return
-        dm = dm?.copy(refreshing = refresh) ?: return
-        dmInboxJob?.cancel()
-        dmInboxJob = viewModelScope.launch {
-            val r = runCatching { c.dmInbox(refresh) }
-            val cur = dm ?: return@launch
-            val shown = cur.inbox as? Load.Ready
-            dm = cur.copy(
-                inbox = r.fold({ Load.Ready(it.conversations) }, { shown ?: Load.Failed(errorOf(it)) }),
-                refreshing = false,
-            )
-            if (shown != null) r.exceptionOrNull()?.let(::showError)
-        }
-    }
-
-    fun openDmThread(conversation: DmConversation) {
-        val cur = dm ?: return
-        val inbox = (cur.inbox as? Load.Ready)?.let { ready ->
-            Load.Ready(ready.value.map { if (it.id == conversation.id) it.copy(unread = 0) else it })
-        } ?: cur.inbox
-        dm = cur.copy(inbox = inbox, thread = DmThreadUi(conversation))
-        loadDmThread(refresh = false)
-    }
-
-    fun refreshDmThread() = loadDmThread(refresh = true)
-
-    /** Back to the inbox, which reads what the conversation left (core keeps the last read for a while). */
-    fun closeDmThread() {
-        dmThreadJob?.cancel()
-        dm = dm?.copy(thread = null) ?: return
-        loadDmInbox(refresh = false)
-    }
-
-    private fun loadDmThread(refresh: Boolean) {
-        val c = client ?: return
-        val t = dm?.thread ?: return
-        dm = dm?.copy(thread = t.copy(refreshing = refresh))
-        dmThreadJob?.cancel()
-        dmThreadJob = viewModelScope.launch {
-            val r = runCatching { c.dmThread(t.conversation.id, refresh) }
-            val cur = dm ?: return@launch
-            val th = cur.thread?.takeIf { it.conversation.id == t.conversation.id } ?: return@launch
-            val shown = th.load as? Load.Ready
-            dm = cur.copy(
-                thread = th.copy(
-                    load = r.fold({ Load.Ready(it) }, { shown ?: Load.Failed(errorOf(it)) }),
-                    refreshing = false,
-                ),
-            )
-            if (shown != null) r.exceptionOrNull()?.let(::showError)
-        }
-    }
-
-    /** 抖音's tabs, hidden ones too, for 设置 to show or hide (#753). */
-    var douyinChannelCatalog by mutableStateOf<List<ChannelTab>>(emptyList())
-        private set
-
-    fun loadDouyinChannelCatalog() {
-        val c = client ?: return
-        if (douyinChannelCatalog.isNotEmpty()) return
-        viewModelScope.launch {
-            runCatching { c.allChannels(Mode.DOUYIN) }.onSuccess { douyinChannelCatalog = it }
-        }
-    }
-
-    fun toggleDouyinChannel(id: String) {
-        val next = toggleHiddenChannel(settings.hiddenDouyinChannels, douyinChannelCatalog.map { it.id }, id)
-        if (next == null) {
-            showToast("至少保留一个抖音栏目", ToastLevel.WARN)
-            return
-        }
-        updateSettings { it.copy(hiddenDouyinChannels = next) }
-    }
-
-    fun toggleDouyinPickTab(id: Int) {
-        val next = toggleHiddenChannel(settings.hiddenDouyinPickTabs, settings.douyinPickTabs.map { it.pickId }, id)
-        if (next == null) {
-            showToast(getApplication<Application>().getString(R.string.pick_tabs_last), ToastLevel.WARN)
-            return
-        }
-        updateSettings { it.copy(hiddenDouyinPickTabs = next) }
     }
 
     private suspend fun refreshAuth() {
@@ -4007,24 +3668,15 @@ class AppViewModel internal constructor(
 
     fun accountName(m: Mode = mode): String = auth.modes[m.id]?.account.orEmpty()
 
-    fun startLogin(m: Mode = mode, preferWeb: Boolean = false, searchQuery: String? = null) {
+    fun startLogin(m: Mode = mode) {
         if (m !in Mode.available) return
         val c = client ?: return
-        if (webLogin?.importing == true) return
-        val site = if (preferWeb) WebLoginSite.forMode(m) else null
-        if (site != null) {
-            closeLogin()
-            webLogin = WebLoginUi(site, searchQuery = searchQuery)
-            return
-        }
         if (!modeSupportsQrLogin(m)) {
-            closeWebLogin()
             closeLogin()
             openPhoneRemote(m)
             return
         }
 
-        closeWebLogin()
         closeLogin()
         login = LoginUi(m)
         intent(UiIntent.OpenModal(ModalKind.LOGIN))
@@ -4091,132 +3743,19 @@ class AppViewModel internal constructor(
         if ((remote as? RemoteState.Modal)?.kind == ModalKind.LOGIN) intent(UiIntent.CloseModal)
     }
 
-    internal fun closeWebLogin() {
-        if (webLogin?.importing != true) webLogin = null
-    }
-
-    internal fun prepareDouyinLogin(view: android.webkit.WebView) = bridge?.prepareDouyinLogin(view)
-
-    /** The verification shown over the app, or null. */
-    internal var verification by mutableStateOf<VerificationUi?>(null)
-        private set
-
-    /** Shows [challenge] for the user to pass on this device, then runs [retry] (#761). */
-    fun startVerification(m: Mode, challenge: VerifyChallenge, retry: () -> Unit) {
-        verification = VerificationUi(m, challenge, retry)
-    }
-
-    fun closeVerification() {
-        verification = null
-    }
-
-    /** The page answered the held-back read: the core keeps the page's cookies and reads through it, then [VerificationUi.retry]. */
-    internal fun verificationPassed() {
-        val v = verification?.takeIf { !it.passing } ?: return
-        val c = client ?: return
-        verification = v.copy(passing = true)
-        // The hidden page still holds the captcha of the read it was refused: the retry reads through a fresh one.
-        if (v.mode == Mode.DOUYIN) bridge?.reloadDouyinPage()
-        viewModelScope.launch {
-            runCatching { c.verified(v.mode) }.onFailure {
-                if (it is CancellationException) throw it
-                showError(it)
-            }
-            if (verification?.challenge == v.challenge) verification = null
-            v.retry()
-        }
-    }
-
-    internal fun finishWebLogin(cookieHeader: String?, onImported: () -> Unit = {}) {
-        val current = webLogin ?: return
-        val c = client ?: return
-        if (current.importing) return
-        val cookies = current.site.cookiesForImport(cookieHeader)
-        if (cookies == null) {
-            webLogin = current.copy(error = "尚未检测到登录。请先在网页中完成登录和验证。")
-            return
-        }
-
-        val m = current.site.mode
-        webLogin = current.copy(importing = true, error = "")
-        viewModelScope.launch {
-            val result = runCatching { c.importAuth(m, cookies) }.getOrElse {
-                if (it is CancellationException) throw it
-                webLogin = current.copy(error = "无法导入登录状态，请确认已在网页中登录后重试。")
-                return@launch
-            }
-            if (!result.signedIn) {
-                webLogin = current.copy(error = "登录状态未生效，请在网页中重新登录。")
-                return@launch
-            }
-
-            onImported()
-            webLogin = null
-            auth = auth.copy(modes = auth.modes + (m.id to result))
-            modes = modes.map { if (it.id == m) it.copy(signedIn = true, needsLogin = false) else it }
-            refreshAuth()
-            loadModes()
-            invalidateMode(m)
-            if (current.searchQuery != null) retrySearch()
-        }
-    }
-
-    var accountMode by mutableStateOf(Mode.DOUYIN)
-        private set
-
-    /** The logins [accountMode] keeps, when it keeps several (`AuthModeStatus.multiAccount`). */
-    var savedAccounts by mutableStateOf<List<SavedAccount>>(emptyList())
+    var accountMode by mutableStateOf(Mode.BILI)
         private set
 
     fun openAccount(m: Mode) {
         if (m !in Mode.available) return
         accountMode = m
-        savedAccounts = emptyList()
         intent(UiIntent.OpenModal(ModalKind.LOGOUT))
-        val c = client ?: return
-        if (auth.modes[m.id]?.multiAccount != true) return
-        viewModelScope.launch {
-            runCatching { c.accounts(m) }.onSuccess { if (accountMode == m) savedAccounts = it }.onFailure(::showError)
-        }
-    }
-
-    /** Makes a saved login the mode's session; the AuthUpdated event that follows reloads its feeds. */
-    fun switchAccount(m: Mode, account: SavedAccount) {
-        changeAccount(m, "已切换到 ${account.name}") { it.switchAccount(m, account.id) }
-    }
-
-    /**
-     * Signs another account in beside those kept. Douyin's WebViews forget the login in use first, or its web
-     * login would just show that account again; the core keeps it in the list, one tap away (#787).
-     */
-    fun addAccount(m: Mode, preferWeb: Boolean) {
-        if (m == Mode.DOUYIN) bridge?.forgetDouyinWebLogin()
-        startLogin(m, preferWeb = preferWeb)
-    }
-
-    fun removeAccount(m: Mode, account: SavedAccount) {
-        changeAccount(m, "已移除 ${account.name}") { it.removeAccount(m, account.id) }
-    }
-
-    private fun changeAccount(m: Mode, done: String, change: suspend (CoreClient) -> List<SavedAccount>) {
-        val c = client ?: return
-        viewModelScope.launch {
-            runCatching { change(c) }.onSuccess { left ->
-                savedAccounts = left
-                if (left.isEmpty() && (remote as? RemoteState.Modal)?.kind == ModalKind.LOGOUT) closeModal()
-                showToast(done)
-                refreshAuth()
-                loadModes()
-                invalidateMode(m)
-            }.onFailure(::showError)
-        }
     }
 
     fun logout(m: Mode) {
         val c = client ?: return
         viewModelScope.launch {
             runCatching { c.logout(m) }.onSuccess {
-                if (m == Mode.DOUYIN) bridge?.discardDouyinLogin()
                 if ((remote as? RemoteState.Modal)?.kind == ModalKind.LOGOUT) closeModal()
                 showToast("已退出 ${m.fallbackLabel}")
                 refreshAuth()

@@ -7,7 +7,7 @@ import (
 
 // Frames is a video's seek preview: small frames laid out Cols×Rows to a
 // sprite sheet, the sheets at URLs in order, the frame for a moment shown over
-// the progress bar where the pointer is. Douyin and Hongguo (big_thumbs) space
+// the progress bar where the pointer is. Hongguo (big_thumbs) spaces
 // them every Interval; Bilibili (videoshot) gives each frame's time in Times.
 type Frames struct {
 	URLs       []string
@@ -19,7 +19,7 @@ type Frames struct {
 }
 
 // maxFrameSheet is the largest side a sheet may claim, past which its numbers
-// make no sense. Douyin's are 680×1200, Bilibili's 1600×900 or, in HD,
+// make no sense. Bilibili's are 1600×900 or, in HD,
 // 4800×2700 (2026-12-11).
 const maxFrameSheet = 8192
 
@@ -61,8 +61,7 @@ func (f *Frames) valid() *Frames {
 	return f
 }
 
-// BigThumb is one entry of ByteDance's big_thumbs, as Douyin's aweme and
-// Hongguo's video_model give them.
+// BigThumb is one entry of ByteDance's big_thumbs, from Hongguo's video_model.
 type BigThumb struct {
 	N        int      `json:"img_num"`
 	URL      string   `json:"img_url"`

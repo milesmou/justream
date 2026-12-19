@@ -1,16 +1,11 @@
 package app
 
 import (
-	"bytes"
 	_ "embed"
-	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/png"
+
 	"log"
 	"runtime"
-	"sync"
+
 	"time"
 
 	"github.com/egoist/mygo"
@@ -20,32 +15,6 @@ import (
 //
 //go:embed tray.png
 var trayPNG []byte
-
-var unreadTrayPNG = sync.OnceValue(func() []byte {
-	src, err := png.Decode(bytes.NewReader(trayPNG))
-	if err != nil {
-		return trayPNG
-	}
-	icon := image.NewRGBA(src.Bounds())
-	draw.Draw(icon, icon.Bounds(), src, image.Point{}, draw.Src)
-	// White keyline keeps the red dot distinct over both halves of the logo.
-	for y := 0; y < 15; y++ {
-		for x := 17; x < 32; x++ {
-			r2 := (x-24)*(x-24) + (y-7)*(y-7)
-			switch {
-			case r2 <= 30:
-				icon.SetRGBA(x, y, color.RGBA{243, 42, 69, 255})
-			case r2 <= 49:
-				icon.Set(x, y, color.White)
-			}
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, icon); err != nil {
-		return trayPNG
-	}
-	return buf.Bytes()
-})
 
 // keepInTray decides what closing the main window does: with 关闭窗口时缩到
 // 托盘 on it keeps the app (true), the video paused unless 缩到托盘时继续播放
@@ -112,10 +81,6 @@ func (a *app) pausePlayback() func() {
 func (a *app) playToggle() func() {
 	var toggle func()
 	switch {
-	case a.isShortVideo():
-		if !a.paused {
-			toggle = a.toggle
-		}
 	case a.hgPlaying():
 		if hp := a.hg.player; hp != nil && !hp.paused && !hp.finished {
 			toggle = a.hgTogglePlay
@@ -268,24 +233,17 @@ func (a *app) leaveAs(action string) {
 	switch action {
 	case blurPause:
 		a.blurAutoPause = true
-		if a.blurResume == nil && (!a.isShortVideo() || a.shortPlays()) {
+		if a.blurResume == nil {
 			a.blurResume = a.pausePlayback()
 		}
 	case blurPip:
-		pip := a.isShortVideo() && a.cur().plays() || a.hgPlaying() || a.biliPlaying() || a.biliLivePlaying() // what 小窗 plays
+		pip := a.hgPlaying() || a.biliPlaying() || a.biliLivePlaying() // what 小窗 plays
 		if pip && a.playToggle() != nil {
 			a.setPip(true)
 			a.blurPip = a.pipOn
 		}
 	}
 	a.syncFollowAway()
-}
-
-// shortPlays reports whether the Douyin surface shows a video to play or
-// pause: the stage, or a search result playing in the single-column list
-// (#744), both of which a.toggle pauses.
-func (a *app) shortPlays() bool {
-	return len(a.pages) > 0 && a.cur().plays() || a.searchInline != nil
 }
 
 // cameBack undoes leftApp as the main window has the keyboard again: what
@@ -312,9 +270,7 @@ func (a *app) pauseOnScreenLock() {
 	a.blurResume = nil
 	a.screenLocked = true
 	a.screenLocks++
-	if !a.isShortVideo() || a.shortPlays() {
-		a.pausePlayback()
-	}
+	a.pausePlayback()
 	a.syncFollowAway()
 	a.syncAwake()
 	a.redraw()
@@ -388,10 +344,6 @@ func (a *app) mainPlayControl() (toggle func(), playing bool) {
 		return func() { a.liveToggleCellPlay(ls) }, !lcell.paused
 	}
 	switch {
-	case a.isShortVideo():
-		if p := a.cur(); p != nil && p.plays() {
-			return a.toggle, !a.paused
-		}
 	case a.hgPlaying():
 		hp := a.hg.player
 		return a.hgTogglePlay, hp != nil && !hp.paused && !hp.finished
@@ -523,13 +475,11 @@ func defaultNewTray() (trayHandle, error) {
 	return tr, err
 }
 
-// Unread DMs keep the tray visible until read, even when the user hasn't
-// enabled a permanent tray icon or hidden the main window (#503, #691).
 func (a *app) syncTray() {
 	switch {
 	case a.quitting:
 		a.destroyTray()
-	case a.alwaysShowTray || a.inTray || a.trayDMUnread() > 0:
+	case a.alwaysShowTray || a.inTray:
 		a.makeTray()
 		a.refreshTrayMenu()
 	default:
@@ -556,7 +506,6 @@ func (a *app) destroyTray() {
 	}
 	tray := a.tray
 	a.tray = nil
-	a.trayDMCount = 0
 	tray.Destroy()
 }
 
@@ -584,9 +533,6 @@ func (a *app) onTrayClick() {
 func (a *app) hideToTray() bool {
 	if !a.makeTray() {
 		return false
-	}
-	if a.searchInline != nil {
-		a.release(a.searchInline)
 	}
 	a.setPip(false)
 	if a.win != nil {
@@ -657,12 +603,6 @@ func (a *app) makeTray() bool {
 }
 
 func (a *app) trayPlayControl() (toggle func(), playing bool, ok bool) {
-	if a.isShortVideo() {
-		if len(a.pages) == 0 || a.cur() == nil || !a.cur().plays() {
-			return nil, false, false
-		}
-		return a.toggle, !a.paused, true
-	}
 	toggle = a.playPause(false, false)
 	if toggle == nil {
 		return nil, false, false
@@ -695,53 +635,17 @@ func (a *app) trayIsMuted() bool {
 
 type trayMenuState struct {
 	canHide, canPlay, muted, playing bool
-	unread                           int
 }
 
 func (a *app) trayState() trayMenuState {
-	s := trayMenuState{unread: a.trayDMUnread(), canHide: !a.inTray && !a.bossHidden, muted: a.trayIsMuted()}
+	s := trayMenuState{canHide: !a.inTray && !a.bossHidden, muted: a.trayIsMuted()}
 	_, s.playing, s.canPlay = a.trayPlayControl()
 	return s
-}
-
-// dmUnread is the new messages not read yet, 私信's badge.
-func (a *app) dmUnread() int {
-	if a.dmWatch == nil {
-		return 0
-	}
-	return a.dmWatch.total
-}
-
-// trayDMUnread is the tray's mark of them, which only desktop notifications
-// promise (their settings row).
-func (a *app) trayDMUnread() int {
-	if !a.dmPrefs.Enabled {
-		return 0
-	}
-	return a.dmUnread()
 }
 
 func (a *app) refreshTrayMenu() {
 	if a.tray == nil || a.quitting {
 		return
-	}
-	n := a.trayDMUnread()
-	if n != a.trayDMCount {
-		if (n > 0) != (a.trayDMCount > 0) {
-			icon := trayPNG
-			if n > 0 {
-				icon = unreadTrayPNG()
-			}
-			if err := a.tray.SetIcon(icon, false); err != nil {
-				log.Printf("douyin: tray icon: %v", err)
-			}
-		}
-		tip := tl("聚合视频")
-		if n > 0 {
-			tip += " (" + fmt.Sprintf(tl("%d 条未读私信"), n) + ")"
-		}
-		a.tray.SetToolTip(tip)
-		a.trayDMCount = n
 	}
 	if tr, ok := a.tray.(*indicatorTray); ok && !tr.hidden {
 		tr.refresh()
@@ -754,13 +658,6 @@ func (a *app) trayMenuItems() []*mygo.MenuItem {
 
 func (s trayMenuState) items(a *app) []*mygo.MenuItem {
 	var items []*mygo.MenuItem
-	if s.unread > 0 {
-		id := dmNoticePrefix + a.dmWatch.account + ":"
-		items = append(items, &mygo.MenuItem{
-			Label: rawStr(fmt.Sprintf(tl("%d 条未读私信"), s.unread)),
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.openDMNotice(id) },
-		}, mygo.Separator())
-	}
 	if s.canPlay {
 		items = append(items, &mygo.MenuItem{
 			Label: tl(onOff(s.playing, "暂停", "播放")),

@@ -214,7 +214,7 @@ class PhoneDetailParityTest {
         assertEquals("暂未上线", detailPrimaryLabel(Mode.HONGGUO, video, eps, upcoming = true))
         // Collections keep Android's play-all wording.
         assertEquals("继续播放 第3集 00:30", detailPrimaryLabel(Mode.BILI, video, eps, upcoming = false, collection = true))
-        assertEquals("▶ 全部播放", detailPrimaryLabel(Mode.DOUYIN, Detail(), eps, upcoming = false, collection = true))
+        assertEquals("▶ 全部播放", detailPrimaryLabel(Mode.BILI, Detail(), eps, upcoming = false, collection = true))
     }
 
     @Test

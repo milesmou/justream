@@ -238,7 +238,7 @@ func settingsApp(t *testing.T, json string) *app {
 	if err := os.WriteFile(file, []byte(json), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	return a
 }
@@ -303,7 +303,7 @@ func TestSettingsBackupThroughWebDAV(t *testing.T) {
 	if _, err := to.restoreSettings(got); err != nil {
 		t.Fatal(err)
 	}
-	again := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	again := &app{}
 	again.loadSettings(to.settingsFile) // as after a restart
 	for _, b := range []*app{to, again} {
 		s := b.current()

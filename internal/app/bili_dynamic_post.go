@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 )
 
 type biliPostState struct {
@@ -293,7 +292,7 @@ func (a *app) biliDynamicEmoteText(c *ui.Context, b *biliApp, segs []bili.Commen
 }
 
 func (a *app) biliViewPostImage(b *biliApp, urls []string, i int) {
-	pics := make([]dy.CommentPic, len(urls))
+	pics := make([]commentPic, len(urls))
 	for j, url := range urls {
 		pics[j].Origin = url
 	}

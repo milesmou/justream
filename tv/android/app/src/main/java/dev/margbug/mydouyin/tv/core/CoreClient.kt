@@ -50,7 +50,6 @@ class CoreException(val status: Int, val detail: ErrorDetail) :
 internal class WebAuthCookie(
     val name: String,
     val value: String,
-    val localWeb: Boolean? = null,
     val domain: String? = null,
     val path: String? = null,
     val expires: Long? = null,
@@ -119,17 +118,6 @@ class CoreClient(
 
     suspend fun modes(): List<ModeInfo> = get<ModesResponse>(v1("modes")).modes
     suspend fun channels(mode: Mode): List<ChannelTab> = get<ChannelsResponse>(v1("modes", mode.id, "channels")).channels
-
-    /** Every tab [mode] has, hidden ones too (#753). */
-    suspend fun allChannels(mode: Mode): List<ChannelTab> = get<ChannelsResponse>(v1("modes", mode.id, "channels")).all
-
-    /** 抖音私信 (#703); [refresh] reads the inbox again rather than the last read's. */
-    suspend fun dmInbox(refresh: Boolean): DmInbox =
-        get(v1("douyin", "dms").apply { if (refresh) addQueryParameter("refresh", "1") })
-
-    /** Conversation [id]'s messages; reading them marks it read. */
-    suspend fun dmThread(id: String, refresh: Boolean): DmThread =
-        get(v1("douyin", "dms", id).apply { if (refresh) addQueryParameter("refresh", "1") })
 
     suspend fun feed(mode: Mode, channel: String, cursor: String = "", filter: Map<String, String> = emptyMap()): FeedPage =
         get(
@@ -217,12 +205,6 @@ class CoreClient(
 
     suspend fun subtitleText(url: String): String = text(resolve(url))
 
-    /** Sends [text] to the Douyin live room [id]; returns the line Douyin took, for the room's chat (#864). */
-    suspend fun sendLiveComment(source: Mode, id: String, text: String): DanmakuItem {
-        val result: LiveCommentResult = post(v1("live", "comment"), LiveCommentRequest(source, id, text))
-        return result.item
-    }
-
     /** Opens a live danmaku stream; the caller closes the returned socket. */
     fun danmakuSocket(wsEndpoint: String, listener: WebSocketListener): WebSocket =
         http.newWebSocket(Request.Builder().url(resolve(wsEndpoint)).build(), listener)
@@ -296,15 +278,6 @@ class CoreClient(
     }
 
     suspend fun logout(mode: Mode) { post<Map<String, String>, Unit>(v1("auth", mode.id, "logout"), emptyMap()) }
-
-    /** Tells the core the user passed the [VerifyChallenge] of a `need_verify` error. */
-    suspend fun verified(mode: Mode) { post<Map<String, String>, Unit>(v1("auth", mode.id, "verified"), emptyMap()) }
-
-    suspend fun accounts(mode: Mode): List<SavedAccount> = get<AccountsResponse>(v1("auth", mode.id, "accounts")).accounts
-    suspend fun switchAccount(mode: Mode, id: String): List<SavedAccount> =
-        post<Map<String, String>, AccountsResponse>(v1("auth", mode.id, "accounts", id, "switch"), emptyMap()).accounts
-    suspend fun removeAccount(mode: Mode, id: String): List<SavedAccount> =
-        send<AccountsResponse>("DELETE", v1("auth", mode.id, "accounts", id)).accounts
 
     // --- settings & native ---
 

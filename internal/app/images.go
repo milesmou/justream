@@ -9,7 +9,6 @@ import (
 	_ "image/gif"
 	"image/jpeg"
 	"image/png"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -72,6 +71,7 @@ const (
 	commentPicEdge  = 256
 	avatarEdge      = 160
 	emojiEdge       = 64
+	photoEdge       = 2400
 	// readLongEdge caps a picture read across (getReadable) on its longer
 	// side: the largest texture a D3D11 or Metal device takes.
 	readLongEdge = 16384
@@ -79,14 +79,6 @@ const (
 
 func newImages(fetch func(string) ([]byte, error), post func(func())) *images {
 	return &images{fetch: fetch, post: post, m: map[string]*picture{}, slots: make(chan struct{}, 12), soft: make(chan struct{}, 2), decoding: make(chan struct{}, 4)}
-}
-
-func (a *app) initFeedImages() {
-	a.img = newImages(a.fetchImage, a.post)
-	a.img.cacheDir = a.coverCacheDir()
-	a.img.releasePixels = true
-	// Two 20-card grids at 640×480 need 47 MiB, plus avatars and posters.
-	a.img.keep, a.img.budget = 96, 56<<20
 }
 
 // get returns the picture at url decoded up to pictureEdge, nil while it loads
@@ -99,11 +91,7 @@ func (im *images) get(url string) *ui.Bitmap {
 // getSized returns the picture at url scaled to fit within maxEdge pixels on
 // its longest side, keeping memory proportional to the display size.
 func (im *images) getSized(raw string, maxEdge int) *ui.Bitmap {
-	key := raw
-	if maxEdge == coverEdge || maxEdge == pictureEdge {
-		key = douyinCoverKey(raw)
-	}
-	return im.getKeyed(key, raw, maxEdge)
+	return im.getKeyed(raw, raw, maxEdge)
 }
 
 func (im *images) getSizedSoft(raw string, maxEdge int) *ui.Bitmap {
@@ -111,27 +99,6 @@ func (im *images) getSizedSoft(raw string, maxEdge int) *ui.Bitmap {
 		return p.bmp
 	}
 	return nil
-}
-
-// Douyin rotates signatures, request IDs and CDN shards for the same cover.
-// Keep the image path (including its crop) and any rendering parameters.
-func douyinCoverKey(raw string) string {
-	if !strings.Contains(raw, ".douyinpic.com/") || !strings.Contains(raw, "x-signature=") {
-		return raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil || !strings.HasSuffix(u.Host, ".douyinpic.com") || u.Path == "" {
-		return raw
-	}
-	q := u.Query()
-	q.Del("x-signature")
-	q.Del("x-expires")
-	q.Del("l")
-	u.RawQuery = q.Encode()
-	if strings.HasSuffix(u.Host, "-pc-sign.douyinpic.com") {
-		u.Host = "pc-sign.douyinpic.com"
-	}
-	return u.String()
 }
 
 // getFull returns the picture at url decoded up to commentFullEdge under a

@@ -23,7 +23,6 @@ import (
 
 	"douyin/internal/bili"
 	"douyin/internal/companion"
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/livehub"
@@ -269,8 +268,7 @@ func (s *stubLiveBackend) CanSendDanmaku(platform livepkg.Platform) bool {
 	return s.canSend[platform]
 }
 
-// SendDanmaku answers as livehub does: Douyin's receipt names the sender and
-// carries the ID its room push repeats.
+// SendDanmaku answers as livehub does for retained platforms.
 func (s *stubLiveBackend) SendDanmaku(_ context.Context, platform livepkg.Platform, roomID, text string) (livepkg.DanmakuMsg, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -282,9 +280,6 @@ func (s *stubLiveBackend) SendDanmaku(_ context.Context, platform livepkg.Platfo
 	}
 	s.sentDanmaku = append(s.sentDanmaku, roomID+":"+text)
 	msg := livepkg.DanmakuMsg{Platform: platform, Text: text}
-	if platform == livepkg.PlatformDouyin {
-		msg.ID, msg.User = fmt.Sprintf("70%d", len(s.sentDanmaku)), "我的抖音"
-	}
 	return msg, nil
 }
 
@@ -310,15 +305,15 @@ func newMyLiveTestEnv(t *testing.T) *myLiveTestEnv {
 		failURL: map[string]error{},
 	}
 
-	a := withRoots(&app{
-		pages:          []*page{stub("推荐", 1)},
+	a := &app{
 		posted:         make(chan func(), 256),
+		mode:           testInactiveMode,
 		volume:         1.0,
 		newBiliService: func(bili.Config) bili.Service { return &stubBiliService{} },
 		newLiveService: func(_ livehub.Config, _ *livehub.Hub) liveService {
 			return backend
 		},
-	})
+	}
 	a.now = func() time.Time {
 		env.mu.Lock()
 		defer env.mu.Unlock()
@@ -345,6 +340,7 @@ func newMyLiveTestEnv(t *testing.T) *myLiveTestEnv {
 
 	env.a = a
 	env.tt = tt
+	cleanupTestApp(t, a)
 	t.Cleanup(func() {
 		a.liveClose()
 	})
@@ -398,7 +394,7 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 	}`
 	a := settingsApp(t, legacyJSON)
 	ordered := a.modes.ordered()
-	if want := []appMode{modeBili, modeDouyin, modeHongguo, modeRenren, modeTVBox, modeLive}; !slices.Equal(ordered, want) {
+	if want := []appMode{modeBili, modeHongguo, modeRenren, modeTVBox, modeLive}; !slices.Equal(ordered, want) {
 		t.Fatalf("legacy mode order = %v, want %v", ordered, want)
 	}
 	shown := a.modes.shown()
@@ -415,11 +411,11 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 	if modeLive.String() != "live" || modeTitle(modeLive) != "聚合直播" || modeLogo(modeLive) != liveLogo {
 		t.Fatalf("modeLive identity mismatch: str=%q title=%q", modeLive.String(), modeTitle(modeLive))
 	}
-	if !strings.HasSuffix(modeKeyName(modeLive), "5") {
-		t.Fatalf("modeKeyName(modeLive) = %q, want Cmd/Ctrl+5", modeKeyName(modeLive))
+	if !strings.HasSuffix(modeKeyName(modeLive), "4") {
+		t.Fatalf("modeKeyName(modeLive) = %q, want Cmd/Ctrl+4", modeKeyName(modeLive))
 	}
-	if what, ok := reservedKey(keyCombo{ui.Cmd, ui.Key5}); !ok || what != "窗口快捷键" {
-		t.Fatalf("Cmd+5 reserved = (%q, %v), want window shortcut", what, ok)
+	if what, ok := reservedKey(keyCombo{ui.Cmd, ui.Key4}); !ok || what != "窗口快捷键" {
+		t.Fatalf("Cmd+4 reserved = (%q, %v), want window shortcut", what, ok)
 	}
 	if paletteFor(true, modeLive).accent != liveAccent || paletteFor(false, modeLive).accent != liveAccent {
 		t.Fatal("paletteFor(modeLive) did not apply liveAccent")
@@ -429,7 +425,7 @@ func TestMyLiveModeSettingsMigrationAndShortcut(t *testing.T) {
 	if env.a.ml != nil {
 		t.Fatal("MyLive must stay lazily nil before entering modeLive")
 	}
-	env.tt.Key(ui.Cmd, ui.Key5)
+	env.tt.Key(ui.Cmd, ui.Key4)
 	env.settle()
 	if env.a.mode != modeLive || env.a.ml == nil || env.a.ml.hub == nil {
 		t.Fatalf("Cmd+5 did not switch to modeLive and initialize liveApp: mode=%v ml=%v", env.a.mode, env.a.ml)
@@ -801,7 +797,7 @@ func TestMyLiveQuadGridSoloAudioFocusMaximizeAndChat(t *testing.T) {
 		{livepkg.PlatformHuya, "660000"},
 		{livepkg.PlatformDouyu, "9999"},
 		{livepkg.PlatformBili, "6"},
-		{livepkg.PlatformDouyin, "88888"},
+		{livepkg.PlatformHuya, "88888"},
 	}
 	for i, rm := range rooms {
 		env.a.liveOpenRoomInSlot(i, rm.p, rm.id, "", "", "", "")
@@ -909,54 +905,12 @@ func TestMyLiveQuadGridSoloAudioFocusMaximizeAndChat(t *testing.T) {
 	}
 }
 
-func TestMyLiveDouyinChatSendsAndDropsItsPushEcho(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	env.a.switchMode(modeLive)
-	env.a.liveOpenRoomInSlot(0, livepkg.PlatformDouyin, "656", "", "", "", "")
-	env.settle()
-	cell := env.a.ml.cells[0]
-	env.a.ml.chatOpen = true
-	env.tt.Frame()
-	if !env.tt.HasText("登录抖音账号后可直接发送弹幕") || !env.tt.HasText("去登录") {
-		t.Fatalf("signed-out Douyin chat hint missing: %v", env.tt.Texts())
-	}
-
-	env.backend.mu.Lock()
-	env.backend.canSend[livepkg.PlatformDouyin] = true
-	env.backend.mu.Unlock()
-	cell.chatDraft = "主播晚上好"
-	env.tt.Frame()
-	if err := env.tt.Click("发送"); err != nil {
-		t.Fatalf("click 发送: %v", err)
-	}
-	env.settle()
-	if len(env.backend.sentDanmaku) != 1 || env.backend.sentDanmaku[0] != "656:主播晚上好" || cell.chatDraft != "" {
-		t.Fatalf("sent=%v draft=%q", env.backend.sentDanmaku, cell.chatDraft)
-	}
-	n := len(cell.messages)
-	if n == 0 || cell.messages[n-1].User != "我的抖音" || cell.messages[n-1].Text != "主播晚上好" {
-		t.Fatalf("sent message not shown: %+v", cell.messages)
-	}
-
-	// The room's push repeats the sent message under the receipt's ID.
-	env.a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{ID: "701", Platform: livepkg.PlatformDouyin, User: "我的抖音", Text: "主播晚上好"})
-	env.a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{ID: "88", Platform: livepkg.PlatformDouyin, User: "观众", Text: "主播晚上好"})
-	if len(cell.messages) != n+1 || cell.messages[n].User != "观众" {
-		t.Fatalf("push echo handling: %+v", cell.messages[n-1:])
-	}
-
-	env.a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "102", "", "", "", "")
-	env.settle()
-	env.tt.Frame()
-	if !env.tt.HasText("登录虎牙账号后可直接发送弹幕") || !env.tt.HasText("去登录") {
-		t.Fatalf("Huya chat hint: %v", env.tt.Texts())
-	}
-}
+// The room's push repeats the sent message under the receipt's ID.
 
 func TestMyLiveReconnectAfterHealthyPlayback(t *testing.T) {
 	env := newMyLiveTestEnv(t)
 	env.a.switchMode(modeLive)
-	const platform, room = livepkg.PlatformDouyin, "656"
+	const platform, room = livepkg.PlatformHuya, "656"
 	env.a.liveOpenRoomInSlot(0, platform, room, "", "", "", "")
 	env.settle()
 	cell := env.a.ml.cells[0]
@@ -1428,7 +1382,7 @@ func TestMyLiveCrossPlatformSearchAndSubscribe(t *testing.T) {
 		{Platform: livepkg.PlatformHuya, RoomID: "660000", Anchor: "英雄联盟赛事", Title: "LPL 总决赛", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "180万"},
 		{Platform: livepkg.PlatformDouyu, RoomID: "288016", Anchor: "英雄联盟官方赛事", Title: "LPL 二路解说", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "96万"},
 		{Platform: livepkg.PlatformBili, RoomID: "7734200", Anchor: "哔哩哔哩英雄联盟赛事", Title: "4K 原画直播", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "64万"},
-		{Platform: livepkg.PlatformDouyin, RoomID: "208346497254", Anchor: "抖音英雄联盟", Title: "峡谷之巅冲分", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "25万"},
+		{Platform: livepkg.PlatformHuya, RoomID: "208346497254", Anchor: "抖音英雄联盟", Title: "峡谷之巅冲分", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "25万"},
 	}
 
 	env.a.switchMode(modeLive)
@@ -1477,7 +1431,7 @@ func TestMyLiveDragToZoneAutoPartitioning(t *testing.T) {
 	chHuya := livepkg.Channel{Platform: livepkg.PlatformHuya, RoomID: "441195", Name: "胖炸"}
 	dDouyu := liveChanDrag{Platform: livepkg.PlatformDouyu, RoomID: "6135669", Name: "甜星kitty"}
 	dBili := liveChanDrag{Platform: livepkg.PlatformBili, RoomID: "34348", Name: "棉花大哥哥"}
-	dDouyin := liveChanDrag{Platform: livepkg.PlatformDouyin, RoomID: "208346497254", Name: "妖怪金手指"}
+	dDouyin := liveChanDrag{Platform: livepkg.PlatformHuya, RoomID: "208346497254", Name: "妖怪金手指"}
 
 	l := env.a.ml
 	env.a.livePlayChannelInSlot(0, chHuya)
@@ -1553,7 +1507,7 @@ func TestMyLiveTwoColumnQRFirstAuthDialog(t *testing.T) {
 	}
 
 	// Switch across platforms in the left rail.
-	for _, label := range []string{"斗鱼", "B站", "抖音", "虎牙"} {
+	for _, label := range []string{"斗鱼", "B站", "虎牙"} {
 		if err := env.tt.Click(label); err != nil {
 			t.Fatalf("click left rail %s: %v", label, err)
 		}
@@ -1639,46 +1593,6 @@ func TestMyLiveInlineEditBoundsUnifiedFilterAndBrandMenuKeepsVideo(t *testing.T)
 	}
 }
 
-func TestMyLiveEnglishKeywordSearchesDouyinAndSurfacesVerifyNotice(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	env.backend.searchResults = []livepkg.SearchRoom{
-		{Platform: livepkg.PlatformHuya, RoomID: "31203728", Anchor: "IShowSpeed", Title: "IShowSpeed", State: livepkg.StateOffline},
-	}
-	env.backend.searchErr = dy.ErrVerify
-
-	env.a.switchMode(modeLive)
-	env.settle()
-	l := env.a.ml
-
-	// Even with PlatformDouyin filter selected, typing "ishowspeed" must run Search (not open a bogus douyin:ishowspeed room!).
-	l.platformFilter = livepkg.PlatformDouyin
-	l.rawInput = "ishowspeed"
-	env.a.liveSubmitInput()
-	env.settle()
-	if l.cells[0].hasRoom() || l.pendingRoomID != "" {
-		t.Fatalf("ishowspeed was misclassified as a room ID: cell0=%s:%s pending=%q", l.cells[0].platform, l.cells[0].roomID, l.pendingRoomID)
-	}
-	if !l.discoverOpen || !l.discoverNeedVerify || !env.tt.HasText("抖音搜索需完成安全验证") {
-		t.Fatalf("expected Douyin verify notice in discover shelf: open=%v needVerify=%v texts=%q", l.discoverOpen, l.discoverNeedVerify, env.tt.Texts())
-	}
-
-	// Once Douyin verification passes, re-running search displays IShowSpeed's live Douyin room first!
-	l.platformFilter = ""
-	env.backend.searchErr = nil
-	env.backend.searchResults = append(env.backend.searchResults, livepkg.SearchRoom{
-		Platform: livepkg.PlatformDouyin,
-		RoomID:   "882910334411",
-		Anchor:   "IShowSpeed甲亢哥",
-		Title:    "IShowSpeed China Tour Live",
-		State:    livepkg.StateLive,
-	})
-	env.a.liveRunSearch("ishowspeed")
-	env.settle()
-	if l.discoverNeedVerify || len(l.discoverResults) != 2 {
-		t.Fatalf("after verification: needVerify=%v results=%+v", l.discoverNeedVerify, l.discoverResults)
-	}
-}
-
 func makeLiveStagePoster(hexBg1, hexBg2 string) ([]byte, error) {
 	parseHex := func(h string) (uint8, uint8, uint8) {
 		var r, g, b uint8
@@ -1747,7 +1661,7 @@ func TestMyLiveQuadScreenshot(t *testing.T) {
 		{livepkg.PlatformHuya, "660000", "LPL英雄联盟赛事", "2026 LPL 夏季总决赛 BLG vs TES", "英雄联盟", "LOL", "stage:#2b1c10:#0f172a", livepkg.StateLive, true},
 		{livepkg.PlatformDouyu, "6657", "玩机器Machine", "CS2 Major 决赛二路解说 纯净原画", "CS2", "综合", "stage:#2a1520:#111827", livepkg.StateLive, true},
 		{livepkg.PlatformBili, "22637261", "A-SOUL官方直播", "周末3D演唱会 蓝光杜比直连", "虚拟主播", "娱乐", "stage:#261733:#0f172a", livepkg.StateLive, false},
-		{livepkg.PlatformDouyin, "800188", "环球自驾探险", "冰岛极光环岛自驾 Day 14", "户外旅行", "户外", "stage:#0f292e:#0b1320", livepkg.StateLive, false},
+		{livepkg.PlatformHuya, "800188", "环球自驾探险", "冰岛极光环岛自驾 Day 14", "户外旅行", "户外", "stage:#0f292e:#0b1320", livepkg.StateLive, false},
 		{livepkg.PlatformHuya, "991111", "王者荣耀KPL", "KPL 春季赛重播精选", "王者荣耀", "王者", "stage:#1e293b:#0f172a", livepkg.StateReplay, false},
 		{livepkg.PlatformBili, "7734200", "独立游戏茶话会", "今晚八点黑神话连播", "单机游戏", "综合", "stage:#1e293b:#0f172a", livepkg.StateOffline, false},
 	}
@@ -1966,7 +1880,7 @@ func TestMyLiveQuadScreenshot(t *testing.T) {
 			{Platform: livepkg.PlatformHuya, RoomID: "660000", Anchor: "LPL英雄联盟赛事", Title: "2026 LPL 夏季总决赛", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "182.4万"},
 			{Platform: livepkg.PlatformDouyu, RoomID: "6135669", Anchor: "甜星kitty", Title: "新人主播第7天 英雄联盟水友赛", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "14.8万"},
 			{Platform: livepkg.PlatformBili, RoomID: "34348", Anchor: "棉花大哥哥", Title: "英雄联盟深夜高分局教学 蓝光60帧", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "32.1万"},
-			{Platform: livepkg.PlatformDouyin, RoomID: "208346497254", Anchor: "妖怪金手指-小平", Title: "英雄联盟冲刺国服第一 纯净流", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "8.6万"},
+			{Platform: livepkg.PlatformHuya, RoomID: "208346497254", Anchor: "妖怪金手指-小平", Title: "英雄联盟冲刺国服第一 纯净流", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "8.6万"},
 		}
 		env.a.ml.rawInput = "英雄联盟"
 		env.a.liveSubmitInput()

@@ -66,7 +66,6 @@ import dev.margbug.mydouyin.tv.core.SavedCompanion
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.ManualAddressResult
-import dev.margbug.mydouyin.tv.ui.Page
 import dev.margbug.mydouyin.tv.ui.PairUi
 import dev.margbug.mydouyin.tv.ui.WebDavColors
 import dev.margbug.mydouyin.tv.ui.WebDavSyncSection
@@ -226,7 +225,7 @@ internal fun PhoneCompanionScreen(vm: AppViewModel) {
                 )
             }
             Text(
-                text = "在电脑或 NAS 上打开 JuStream「客厅伴侣服务」后，手机可一键同步多平台登录、订阅片源与观看历史，并将抖音签名及 MyTV 引擎交由桌面端协助运行。",
+                text = "在电脑或 NAS 上打开 JuStream「客厅伴侣服务」后，手机可一键同步多平台登录、订阅片源与观看历史，并将MyTV 引擎交由桌面端协助运行。",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
                 color = tokens.textSecondary,
                 modifier = Modifier.padding(horizontal = 2.dp),

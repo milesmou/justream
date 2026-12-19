@@ -34,16 +34,16 @@ func TestJuStreamPolicy(t *testing.T) {
 			}
 		}
 	}
-	// Pin the complete TV menu to the 8 fixed channels.
+	// Pin the complete TV menu to the 5 fixed channels.
 	root, err := os.ReadFile(kt + "ui/AppRoot.kt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	compact := strings.Join(strings.Fields(string(root)), "")
-	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.DOUYIN,Mode.LIVE,)") {
+	if !strings.Contains(compact, "modePickerOrder=listOf(Mode.HONGGUO,Mode.BILI,Mode.RENREN,Mode.TVBOX,Mode.LIVE,)") {
 		t.Error("check Android TV channel order")
 	}
-	for _, forbidden := range []string{"Mode.DONGPIAN", "isPlugin", "moejs"} {
+	for _, forbidden := range []string{"DOUYIN(", "Mode.DONGPIAN", "isPlugin", "moejs"} {
 		raw, err := os.ReadFile(kt + "core/Models.kt")
 		if err != nil {
 			t.Fatal(err)

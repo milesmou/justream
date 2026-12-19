@@ -67,7 +67,6 @@ import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.QualityOption
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
-import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.ui.designsystem.AvatarBadgeView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
@@ -144,21 +143,21 @@ private fun RailButton(
 }
 
 /** Rail sizes: iOS's 32 dp glyphs beside a 48 dp avatar, tightened where the screen is short. */
-internal data class ShortRailMetrics(val icon: Dp, val avatar: Dp, val spacing: Dp, val listen: Dp)
+internal data class ShortRailMetrics(val icon: Dp, val avatar: Dp, val spacing: Dp)
 
 /**
  * The rail for a screen [heightDp] tall. Six items at full size need about 470 dp, so a landscape
  * phone (or a short split-screen window) gets the compact set instead of pushing the avatar off the top.
  */
 internal fun shortRailMetrics(heightDp: Int): ShortRailMetrics = when {
-    heightDp in 1 until 480 -> ShortRailMetrics(icon = 24.dp, avatar = 36.dp, spacing = 2.dp, listen = 32.dp)
-    heightDp in 1 until 640 -> ShortRailMetrics(icon = 30.dp, avatar = 44.dp, spacing = 8.dp, listen = 40.dp)
-    else -> ShortRailMetrics(icon = 32.dp, avatar = 48.dp, spacing = 14.dp, listen = 44.dp)
+    heightDp in 1 until 480 -> ShortRailMetrics(icon = 24.dp, avatar = 36.dp, spacing = 2.dp)
+    heightDp in 1 until 640 -> ShortRailMetrics(icon = 30.dp, avatar = 44.dp, spacing = 8.dp)
+    else -> ShortRailMetrics(icon = 32.dp, avatar = 48.dp, spacing = 14.dp)
 }
 
 /**
  * The short feed's right rail: the creator's avatar with a follow dot, then like, comment,
- * collect (or 追剧, 选集 for dramas), share, and the listen badge.
+ * collect (or 追剧, 选集 for dramas), and share.
  */
 @Composable
 internal fun PhoneShortRail(
@@ -166,14 +165,12 @@ internal fun PhoneShortRail(
     session: PlaySession,
     authorName: String,
     avatarUrl: String,
-    onAvatar: (() -> Unit)?,
     onFollow: () -> Unit,
     onLike: () -> Unit,
     onComments: () -> Unit,
     onCollect: () -> Unit,
     onEpisodes: () -> Unit,
     onShare: () -> Unit,
-    onListen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val a: PlayActions = session.actions
@@ -184,9 +181,7 @@ internal fun PhoneShortRail(
             Box(Modifier.padding(bottom = 6.dp), contentAlignment = Alignment.BottomCenter) {
                 AvatarBadgeView(
                     authorName,
-                    Modifier.border(1.5.dp, Color.White, CircleShape)
-                        .semantics { contentDescription = "作者主页" }
-                        .then(if (onAvatar != null) Modifier.clickable(role = Role.Button, onClick = onAvatar) else Modifier),
+                    Modifier.border(1.5.dp, Color.White, CircleShape),
                     url = avatarUrl,
                     size = m.avatar,
                 )
@@ -243,17 +238,6 @@ internal fun PhoneShortRail(
             )
         }
         RailButton(PhoneIcons.Share, if (a.shareCount > 0) compactCount(a.shareCount) else "分享", "分享和更多", m, onClick = onShare)
-        if (onListen != null && !drama) {
-            val label = "听抖音"
-            Box(
-                Modifier.size(m.listen).clip(CircleShape).background(Color(0x66000000)).border(1.dp, Color(0x47FFFFFF), CircleShape)
-                    .semantics { contentDescription = label }
-                    .clickable(role = Role.Button, onClick = onListen),
-                contentAlignment = Alignment.Center,
-            ) {
-                PhoneIcon(PhoneIcons.Headphones, null, Modifier.size(22.dp), tint = Color.White)
-            }
-        }
     }
 }
 
@@ -499,8 +483,6 @@ internal class ShortMoreActions(
     val onDownload: (() -> Unit)?,
     val onDownloadCover: (() -> Unit)?,
     val onShare: () -> Unit,
-    val onRefresh: (() -> Unit)?,
-    val onDislike: (() -> Unit)?,
     val onSleepTimer: () -> Unit,
     /** 定时 when off, else the running timer (定时 · 播完本集 / 定时 · 12:00). */
     val sleepLabel: String = "定时",
@@ -509,7 +491,7 @@ internal class ShortMoreActions(
 private class SheetActionItem(val icon: ImageVector, val label: String, val onClick: () -> Unit)
 
 /**
- * Share / more: quality, speed, picture, clean screen, offline download, cover, system share, 不感兴趣.
+ * Share / more: quality, speed, picture, clean screen, offline download, cover, system share.
  * Portrait packs the actions four to a row; a short (landscape) screen puts them all on one smaller row,
  * and the body scrolls so 画质 and 倍速 are never cut off (#882).
  */
@@ -531,8 +513,6 @@ internal fun PhoneShortMoreSheet(
             actions.onDownload?.let { SheetActionItem(PhoneIcons.Download, "离线下载", it) },
             actions.onDownloadCover?.let { SheetActionItem(PhoneIcons.Download, "下载封面", it) },
             SheetActionItem(PhoneIcons.EyeOff, if (clean) "退出清屏" else "清屏", actions.onToggleClean),
-            actions.onDislike?.let { SheetActionItem(PhoneIcons.Close, "不感兴趣", it) },
-            actions.onRefresh?.let { SheetActionItem(PhoneIcons.Refresh, "刷新推荐", it) },
             SheetActionItem(PhoneIcons.Timer, if (actions.sleepLabel == "定时") "定时关闭" else actions.sleepLabel, actions.onSleepTimer),
         )
         val perRow = if (compact) items.size else 4
@@ -592,6 +572,3 @@ private fun SheetAction(icon: ImageVector, label: String, compact: Boolean, modi
         PhoneText(label, style = PhoneTypography.meta, color = tokens.textSecondary, maxLines = 1)
     }
 }
-
-/** True when the 不感兴趣 / 刷新推荐 pair applies: a Douyin short video in its feed. */
-internal fun canDislike(session: PlaySession?): Boolean = session?.isDouyinShortVideo == true

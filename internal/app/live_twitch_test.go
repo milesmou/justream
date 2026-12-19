@@ -40,7 +40,7 @@ func TestMyLiveTwitchRoomPlaysHLSWithoutAccount(t *testing.T) {
 	if !env.tt.HasText("Twitch 弹幕只能查看，暂不支持发送") || env.tt.HasText("去登录") {
 		t.Fatalf("Twitch chat hint: %v", env.tt.Texts())
 	}
-	if !env.tt.HasText("账号 0/4") || !env.tt.HasText("Twitch") {
+	if !env.tt.HasText("账号 0/3") || !env.tt.HasText("Twitch") {
 		t.Fatalf("account count or filter: %v", env.tt.Texts())
 	}
 	if got := env.a.liveAuthTarget(env.a.ml); got != "" {

@@ -404,12 +404,12 @@ func TestProxyPoolLimitsAndPrewarmConnection(t *testing.T) {
 	defer srv.Close()
 
 	if err := PrewarmConnection(context.Background(), srv.URL+"/next.mp4", StreamOptions{
-		Headers: map[string]string{"Referer": "https://www.douyin.com/"},
+		Headers: map[string]string{"Referer": "https://example.com/"},
 		Client:  srv.Client(),
 	}); err != nil {
 		t.Fatalf("PrewarmConnection failed: %v", err)
 	}
-	if gotMethod != http.MethodHead || gotRef != "https://www.douyin.com/" || bodySent.Load() != 0 {
+	if gotMethod != http.MethodHead || gotRef != "https://example.com/" || bodySent.Load() != 0 {
 		t.Fatalf("prewarm request: method=%q referer=%q bodySent=%d", gotMethod, gotRef, bodySent.Load())
 	}
 }

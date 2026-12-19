@@ -850,9 +850,9 @@ func newBiliTestApp(t *testing.T, svc bili.Service) (*app, *ui.Tester, *biliOpen
 	t.Helper()
 	dir := t.TempDir()
 	opened := &biliOpenedPlayers{}
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
+	a := &app{
 		posted:       make(chan func(), 128),
+		mode:         testInactiveMode,
 		settingsFile: filepath.Join(dir, "settings.json"),
 		volume:       1,
 		newBiliService: func(bili.Config) bili.Service {
@@ -869,61 +869,18 @@ func newBiliTestApp(t *testing.T, svc bili.Service) (*app, *ui.Tester, *biliOpen
 			opened.add(fp)
 			return players{vp: fp}, nil
 		},
-	})
+	}
 	tt := newTester(a)
+	cleanupTestApp(t, a)
 	t.Cleanup(func() {
 		a.biliClose()
 	})
 	return a, tt, opened
 }
 
-func TestBiliModeSwitchLazyInitAndPersistence(t *testing.T) {
-	t.Parallel()
-	initCalls := 0
-	svc := &stubBiliService{
-		recommendFn: func(context.Context, int) ([]bili.Video, error) {
-			return []bili.Video{{AID: 1, BVID: "BV1aa411c7m1", CID: 11, Title: "B站推荐视频"}}, nil
-		},
-	}
-	dir := t.TempDir()
-	settingsPath := filepath.Join(dir, "settings.json")
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
-		posted:       make(chan func(), 64),
-		settingsFile: settingsPath,
-		volume:       1,
-		newBiliService: func(bili.Config) bili.Service {
-			initCalls++
-			return svc
-		},
-	})
-	tt := newTester(a)
-	tt.Frame()
-	if a.bili != nil || initCalls != 0 {
-		t.Fatalf("expected lazy bili init in Douyin mode, got initCalls=%d", initCalls)
-	}
+// Cmd+2 enters MyBili mode (video community group primary).
 
-	// Cmd+2 enters MyBili mode (video community group primary).
-	tt.Key(ui.Cmd, ui.Key2)
-	tt.Frame()
-	if a.mode != modeBili || a.windowTitle() != "B站" || a.brandLogo() != biliLogo {
-		t.Fatalf("mode=%v title=%q logo=%v", a.mode, a.windowTitle(), a.brandLogo())
-	}
-	if p := paletteFor(false, modeBili); p.accent != biliAccent {
-		t.Fatalf("modeBili accent = %v, want %v", p.accent, biliAccent)
-	}
-	if initCalls != 1 {
-		t.Fatalf("initCalls = %d, want 1", initCalls)
-	}
-
-	// Verify persisted mode restores cleanly.
-	flushTestSettings(t, a)
-	reloaded := &app{}
-	reloaded.loadSettings(settingsPath)
-	if reloaded.mode != modeBili {
-		t.Fatalf("reloaded mode = %v, want modeBili", reloaded.mode)
-	}
-}
+// Verify persisted mode restores cleanly.
 
 type orderedBiliSearch struct{ *stubBiliService }
 

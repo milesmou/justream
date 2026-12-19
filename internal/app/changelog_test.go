@@ -111,7 +111,7 @@ func TestParseRealRepoChangelogAndSettingsUI(t *testing.T) {
 	}
 
 	// Verify Settings About entry, Settings global search discovery, and interactive viewer.
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	tt := newTester(a)
 	tt.SetSize(1280, 820)
 

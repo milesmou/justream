@@ -18,7 +18,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/huya"
 )
@@ -160,7 +159,6 @@ type liveAuthUI struct {
 	cookieDraft string
 	cookieBox   ui.Handle
 	errMsg      string
-	dyStarted   bool
 	huya        liveHuyaQR
 	// direct: opened for one platform (a locked quality, 去登录, the
 	// focused cell's), so it closes once that platform signs in.
@@ -262,9 +260,9 @@ func (a *app) liveStartHuyaQR() {
 // and the WebView login do.
 func (a *app) liveFinishHuyaQR(cookies []*http.Cookie) {
 	l := a.ensureLive()
-	list := make([]dy.Cookie, 0, len(cookies))
+	list := make([]livepkg.Cookie, 0, len(cookies))
 	for _, ck := range cookies {
-		d := dy.Cookie{Name: ck.Name, Value: ck.Value, Domain: firstNonEmptyStr(ck.Domain, ".huya.com"), Path: firstNonEmptyStr(ck.Path, "/"),
+		d := livepkg.Cookie{Name: ck.Name, Value: ck.Value, Domain: firstNonEmptyStr(ck.Domain, ".huya.com"), Path: firstNonEmptyStr(ck.Path, "/"),
 			Secure: ck.Secure, HTTPOnly: ck.HttpOnly}
 		if !ck.Expires.IsZero() {
 			d.Expires = ck.Expires.Unix()
@@ -310,26 +308,12 @@ func (a *app) liveBiliQRActive() bool {
 	return a.ml != nil && a.ml.auth.open && a.ml.auth.platform == livepkg.PlatformBili
 }
 
-func (a *app) liveStopInlineDouyinLogin() {
-	if a.ml != nil && a.ml.auth.dyStarted {
-		a.ml.auth.dyStarted = false
-		if a.loginOpen {
-			a.loginOpen, a.web.layout, a.login = false, false, login{}
-			a.loginGen++
-			a.web.touch()
-		}
-	}
-}
-
 func (a *app) liveSelectAuthPlatform(p livepkg.Platform) {
 	l := a.ensureLive()
 	if !liveHasAccount(p) {
 		p = livepkg.PlatformHuya
 	}
 	if l.auth.platform != p {
-		if l.auth.platform == livepkg.PlatformDouyin {
-			a.liveStopInlineDouyinLogin()
-		}
 		if l.auth.platform == livepkg.PlatformHuya {
 			a.liveStopHuyaQR()
 		}
@@ -359,11 +343,6 @@ func (a *app) liveSelectAuthPlatform(p livepkg.Platform) {
 		if !b.qrLoading && (b.qrBmp == nil || b.qrStatus == bili.QRExpired) {
 			a.biliStartQR()
 		}
-	case livepkg.PlatformDouyin:
-		if a.win != nil && !a.loginOpen {
-			l.auth.dyStarted = true
-			a.openLogin()
-		}
 	}
 }
 
@@ -389,7 +368,6 @@ func (a *app) liveCloseAuthDialog() {
 		return
 	}
 	a.liveDestroyAuthWebView()
-	a.liveStopInlineDouyinLogin()
 	a.liveStopHuyaQR()
 	if a.bili != nil && !a.bili.loginOpen && a.bili.qrCancel != nil {
 		a.bili.qrCancel()
@@ -400,9 +378,6 @@ func (a *app) liveCloseAuthDialog() {
 	a.ml.auth.pasteOpen = false
 	a.ml.auth.showFullWeb = false
 	a.ml.auth.errMsg = ""
-	if a.ml.discoverOpen && a.ml.discoverNeedLogin && a.ml.discoverKeyword != "" && a.livePlatformLoggedIn(a.ml, livepkg.PlatformDouyin) {
-		a.liveRunSearch(a.ml.discoverKeyword)
-	}
 }
 
 func (a *app) liveDestroyAuthWebView() {
@@ -434,7 +409,7 @@ func liveAuthURLAndSite(p livepkg.Platform) (loginURL, domain string) {
 	}
 }
 
-func hasLiveAuthCookies(p livepkg.Platform, cs []dy.Cookie) bool {
+func hasLiveAuthCookies(p livepkg.Platform, cs []livepkg.Cookie) bool {
 	for _, ck := range cs {
 		name := strings.ToLower(strings.TrimSpace(ck.Name))
 		val := strings.TrimSpace(ck.Value)
@@ -522,7 +497,7 @@ func (a *app) liveStartWebLogin(p livepkg.Platform) {
 			if stop || page == nil {
 				return
 			}
-			parsed := dyCookies(list)
+			parsed := liveCookies(list)
 			if hasLiveAuthCookies(p, parsed) {
 				a.post(func() {
 					if a.ml != l || l.auth.pollGen != gen {
@@ -587,7 +562,7 @@ func (a *app) liveFinishWebLoginNow(p livepkg.Platform) {
 		l.auth.errMsg = "读取网页 Cookie 失败：" + err.Error()
 		return
 	}
-	parsed := dyCookies(list)
+	parsed := liveCookies(list)
 	if len(parsed) == 0 {
 		l.auth.errMsg = "尚未检测到登录 Cookie，请先完成扫码或登录"
 		return
@@ -610,13 +585,13 @@ func (a *app) liveImportCookieText(p livepkg.Platform, raw string) {
 		return
 	}
 	_, domain := liveAuthURLAndSite(p)
-	var list []dy.Cookie
+	var list []livepkg.Cookie
 	if json.Unmarshal([]byte(trimmed), &list) != nil || len(list) == 0 {
 		for _, part := range strings.Split(trimmed, ";") {
 			k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
 			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 			if ok && k != "" && v != "" {
-				list = append(list, dy.Cookie{Name: k, Value: v, Domain: "." + domain, Path: "/"})
+				list = append(list, livepkg.Cookie{Name: k, Value: v, Domain: "." + domain, Path: "/"})
 			}
 		}
 	}
@@ -635,7 +610,7 @@ func (a *app) liveImportCookieText(p livepkg.Platform, raw string) {
 	a.liveReloadPlatformCells(p)
 }
 
-func (a *app) liveSaveCookies(p livepkg.Platform, list []dy.Cookie) error {
+func (a *app) liveSaveCookies(p livepkg.Platform, list []livepkg.Cookie) error {
 	l := a.ensureLive()
 	header, ok := formatCookiePairs(list)
 	if !ok {
@@ -675,10 +650,6 @@ func (a *app) liveLogoutPlatform(p livepkg.Platform) {
 	switch p {
 	case livepkg.PlatformBili:
 		a.biliLogout()
-		a.liveReloadPlatformCells(p)
-		return
-	case livepkg.PlatformDouyin:
-		a.logout()
 		a.liveReloadPlatformCells(p)
 		return
 	}
@@ -732,16 +703,9 @@ func (a *app) liveReloadPlatformCells(p livepkg.Platform) {
 	}
 }
 
-func (a *app) liveAuthUsesDouyinWeb() bool {
-	return a.mode == modeLive && a.ml != nil && a.ml.auth.open && a.ml.auth.platform == livepkg.PlatformDouyin
-}
-
 func (a *app) liveAuthShowsWebView() bool {
 	if a.mode != modeLive || a.ml == nil {
 		return false
-	}
-	if a.loginOpen && a.login.verify && a.web.v != nil {
-		return true
 	}
 	if !a.ml.auth.open {
 		return false
@@ -762,12 +726,11 @@ func (a *app) liveDialogs(c *ui.Context) {
 	}
 
 	plat := l.auth.platform
-	dyVerify := plat == livepkg.PlatformDouyin && a.loginOpen && a.login.verify && a.web.v != nil
 	fullWeb := (plat == livepkg.PlatformHuya || plat == livepkg.PlatformDouyu) && l.auth.showFullWeb && l.auth.wv != nil
 
 	w, h := c.Size()
-	panelW := min(float32(onOff(fullWeb || dyVerify, 780, 620)), w-40)
-	panelH := min(float32(onOff(fullWeb || dyVerify, 560, 440)), h-40)
+	panelW := min(float32(onOff(fullWeb, 780, 620)), w-40)
+	panelH := min(float32(onOff(fullWeb, 560, 440)), h-40)
 
 	open := l.auth.open
 	ui.DialogBase(c.Key("live-auth-dlg"), &open, func(back, panel ui.Element) {
@@ -780,9 +743,6 @@ func (a *app) liveDialogs(c *ui.Context) {
 			// Offscreen WebViews mounted at 4x4 while extracting QR bitmaps in background
 			if l.auth.wv != nil && !fullWeb {
 				ui.WebView(c.Key("live-auth-wv-bg"), l.auth.wv).Absolute().Top(0).Left(0).Size(360, 360).Opacity(0).ZIndex(-3)
-			}
-			if plat == livepkg.PlatformDouyin && a.web.v != nil && !dyVerify {
-				ui.WebView(c.Key("live-auth-dy-bg"), a.web.v).Absolute().Top(0).Left(0).Size(360, 360).Opacity(0).ZIndex(-3)
 			}
 
 			ui.Column(c).Fill().Children(func() {
@@ -830,7 +790,7 @@ func (a *app) liveDialogs(c *ui.Context) {
 						ui.Spacer(c)
 						loggedCnt := a.liveLoggedInCount(l)
 						ui.Row(c).Padding(4, 6).AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Text(c, tl(onOff(loggedCnt > 0, fmt.Sprintf("已登录 %d/4 平台", loggedCnt), "尚未登录平台"))).
+							ui.Text(c, tl(onOff(loggedCnt > 0, fmt.Sprintf("已登录 %d/%d 平台", loggedCnt, len(liveAccountPlatforms)), "尚未登录平台"))).
 								FontSize(11.5).TextColor(pal.faint).SingleLine()
 						})
 					})
@@ -839,7 +799,7 @@ func (a *app) liveDialogs(c *ui.Context) {
 
 					// 2. Right Column: Direct QR Card / Account Status / Optional Fallback
 					ui.Column(c.Key("live-auth-pane")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-						a.liveAuthRightPane(c, l, plat, fullWeb, dyVerify)
+						a.liveAuthRightPane(c, l, plat, fullWeb)
 					})
 				})
 			})
@@ -850,7 +810,7 @@ func (a *app) liveDialogs(c *ui.Context) {
 	}
 }
 
-func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform, fullWeb, dyVerify bool) {
+func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform, fullWeb bool) {
 	logged := a.livePlatformLoggedIn(l, plat)
 	pCol := livePlatformColor(plat)
 
@@ -865,8 +825,6 @@ func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform
 			desc := "已自动解锁该平台高码率原画直播流"
 			if plat == livepkg.PlatformBili {
 				desc = "已解锁原画蓝光直播流与互动弹幕发送"
-			} else if plat == livepkg.PlatformDouyin {
-				desc = "已解锁高码率直播流与纯净实时弹幕"
 			}
 			ui.Text(c, tl(desc)).FontSize(12.5).TextColor(pal.muted).TextAlign(ui.Center)
 
@@ -921,7 +879,7 @@ func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform
 		return
 	}
 
-	// 3. Inline Full WebView Fallback (only when user clicks "网页密码登录" or Douyin asks for slide captcha)
+	// 3. Inline Full WebView Fallback (only when user clicks "网页密码登录")
 	if fullWeb {
 		ui.Row(c.Key("live-auth-wv-bar")).Height(38).PaddingX(14).Gap(8).AlignItems(ui.Center).Background(pal.raised).Children(func() {
 			ui.Text(c, tl("登录后将自动保存状态")).FontSize(12).TextColor(pal.muted).Grow(1).SingleLine()
@@ -936,19 +894,8 @@ func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform
 		ui.WebView(c.Key("live-auth-wv"), l.auth.wv).Grow(1)
 		return
 	}
-	if dyVerify {
-		ui.Row(c.Key("live-auth-dy-vbar")).Height(38).PaddingX(14).Gap(8).AlignItems(ui.Center).Background(pal.raised).Children(func() {
-			ui.Text(c, tl("请完成抖音安全验证")).FontSize(12).TextColor(pal.muted).Grow(1).SingleLine()
-			if ui.Button(c.Key("live-auth-dy-retry"), tl("重新扫码")).Clicked() {
-				a.reloadLogin()
-			}
-		})
-		ui.Box(c).Height(1).Background(pal.hairline)
-		ui.WebView(c.Key("live-auth-dy-wv"), a.web.v).Grow(1)
-		return
-	}
 
-	// 4. Direct Scannable QR Card (Default for ALL 4 Platforms!)
+	// 4. Direct Scannable QR Card (Default for all Platforms!)
 	var (
 		qrBmp     *ui.Bitmap
 		loading   bool
@@ -966,24 +913,6 @@ func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform
 		scanned = b.qrStatus == bili.QRScanned
 		statusTxt = firstNonEmptyStr(b.qrErr, b.qrMsg, "打开 哔哩哔哩 App 扫码登录")
 		onRefresh = func() { a.biliStartQR() }
-
-	case livepkg.PlatformDouyin:
-		qrBmp = a.login.qr
-		loading = qrBmp == nil && !a.login.qrSlow
-		scanned = strings.HasPrefix(a.login.status, "已扫码")
-		expired = strings.Contains(a.login.status, "过期")
-		statusTxt = firstNonEmptyStr(a.login.status, "打开 抖音 App 扫码登录")
-		onRefresh = func() {
-			if a.win == nil {
-				return
-			}
-			if a.loginOpen {
-				a.reloadLogin()
-			} else {
-				l.auth.dyStarted = true
-				a.openLogin()
-			}
-		}
 
 	case livepkg.PlatformHuya:
 		q := l.auth.huya
@@ -1091,4 +1020,15 @@ func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform
 			}
 		})
 	})
+}
+
+func liveCookies(list []mygo.Cookie) []livepkg.Cookie {
+	cs := make([]livepkg.Cookie, len(list))
+	for i, k := range list {
+		cs[i] = livepkg.Cookie{Name: k.Name, Value: k.Value, Domain: k.Domain, Path: k.Path, Secure: k.Secure, HTTPOnly: k.HTTPOnly}
+		if !k.Expires.IsZero() {
+			cs[i].Expires = k.Expires.Unix()
+		}
+	}
+	return cs
 }

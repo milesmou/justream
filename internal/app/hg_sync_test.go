@@ -382,13 +382,12 @@ func TestHGDesktopAutoSyncColdStartPeriodicRefocusAndPersist(t *testing.T) {
 	// C-D3: cloud history persisted on disk survives app restart even when the
 	// next cloud refresh fails offline.
 	acct.histErr.Store(true)
-	a2 := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
+	a2 := &app{
 		posted:       make(chan func(), 128),
 		settingsFile: a.settingsFile,
 		newHGService: func(hg.Config) (hg.Service, error) { return &stubHGService{}, nil },
 		newHGAccount: func(hg.Service) hgAccountAPI { return acct },
-	})
+	}
 	tt2 := newTester(a2)
 	a2.switchMode(modeHongguo)
 	tt2.Frame()

@@ -44,7 +44,6 @@ class PhoneAuthSheetsTest {
             when (req.requestUrl!!.encodedPath) {
                 "/api/v1/modes/bili/channels" -> PhoneTestCore.json("""{"channels":[{"id":"home","title":"推荐","kind":"grid"}]}""")
                 "/api/v1/auth/bili/import" -> PhoneTestCore.json("""{"signedIn":true,"account":"小明"}""")
-                "/api/v1/auth/douyin/qr/start" -> PhoneTestCore.json("""{"sessionId":"s1","qrUrl":"https://www.douyin.com/qr/abc","expiresInSec":60}""")
                 "/api/v1/auth/renren/qr/start" ->
                     PhoneTestCore.json("""{"sessionId":"s2","userCode":"ABCD-EFGH","verificationUrl":"https://www.google.com/device","expiresInSec":60}""")
                 else -> null
@@ -71,8 +70,8 @@ class PhoneAuthSheetsTest {
     @Test
     fun loginMethodsFollowWhatThePlatformSupports() {
         assertEquals(
-            listOf(LoginMethod.QR, LoginMethod.WEB, LoginMethod.COOKIE, LoginMethod.COMPANION),
-            loginMethodsFor(Mode.DOUYIN, ModeInfo(Mode.DOUYIN), AuthModeStatus(canQr = true, canImport = true)),
+            listOf(LoginMethod.QR, LoginMethod.COOKIE, LoginMethod.COMPANION),
+            loginMethodsFor(Mode.BILI, ModeInfo(Mode.BILI), AuthModeStatus(canQr = true, canImport = true)),
         )
     }
 
@@ -119,12 +118,4 @@ class PhoneAuthSheetsTest {
         compose.onNodeWithText("打开浏览器").assertIsDisplayed()
     }
 
-    @Test
-    fun douyinQrLoginKeepsTheAppDeepLink() {
-        val vm = touchRoot()
-        compose.runOnIdle { vm.startLogin(Mode.DOUYIN) }
-        core.await { vm.login?.start is Load.Ready }
-        compose.onNodeWithText("打开抖音 App 确认登录").assertIsDisplayed()
-        assertEquals(ModalKind.LOGIN, (vm.remote as RemoteState.Modal).kind)
-    }
 }

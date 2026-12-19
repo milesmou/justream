@@ -76,15 +76,6 @@ type commentLiker interface {
 	LikeComment(ctx context.Context, req CommentLikeRequest) error
 }
 
-// accountSwitcher keeps several logins of a mode (/auth/{mode}/accounts);
-// a QR login while signed in adds one. Switching or removing the active one
-// changes the mode's session, as AuthUpdated tells the clients.
-type accountSwitcher interface {
-	Accounts(ctx context.Context) []SavedAccount
-	SwitchAccount(ctx context.Context, id string) error
-	RemoveAccount(ctx context.Context, id string) error
-}
-
 // seekPreviewer answers a video's seek preview frames (GET /seek-preview), the
 // endpoint its PlaySession names in SeekPreviewEndpoint; nil when it has none.
 type seekPreviewer interface {
@@ -110,8 +101,7 @@ type DetailQuery struct {
 	Extra   map[string]any
 }
 
-// authorHero is the creator heading an author:<id> feed, in every mode but
-// Douyin, whose dyUserCard (id user:<secUid>, 3:4) predates it.
+// authorHero is the creator heading an author:<id> feed.
 func authorHero(e *env, m Mode, id, name, avatar, subtitle string, extra map[string]any) *MediaCard {
 	return &MediaCard{
 		Source: m, ID: "author:" + id, Title: name, Author: name, AuthorID: id, Subtitle: subtitle,
@@ -192,7 +182,6 @@ var modeMeta = map[Mode]ModeInfo{
 	ModeBili:    {ID: ModeBili, Name: "MyBili", Label: "B站", Group: "video_community", AccentColor: "#FB7299"},
 	ModeHongguo: {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", Group: "hongguo", AccentColor: "#FF4D4F", IsVertical: true},
 	ModeRenren:  {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", Group: "vod_drama", AccentColor: "#00B2FF"},
-	ModeDouyin:  {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", Group: "short_video", AccentColor: "#FE2C55", IsVertical: true},
 	ModeLive:    {ID: ModeLive, Name: "MyLive", Label: "聚合直播", Group: "live_hub", AccentColor: "#10B981"},
 }
 
@@ -202,7 +191,6 @@ var sessionFiles = map[Mode]string{
 	ModeBili:    "Douyin/bilibili-session.json",
 	ModeHongguo: "Douyin/hongguo-session.json",
 	ModeRenren:  "Douyin/renren-session.json",
-	ModeDouyin:  "Douyin/cookies.json",
 }
 
 // hubSource maps a mode to the hub's source; they share their ids.
@@ -265,4 +253,13 @@ func (l *lazyMode) loaded() adapter {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.a
+}
+
+func firstNonEmptyString(ss ...string) string {
+	for _, s := range ss {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/live"
 )
 
@@ -31,10 +30,6 @@ func TestHubAccountFollows(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	dyc, err := dy.NewAt(t.TempDir(), &http.Transport{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	sb := &stubBiliService{loggedIn: true, following: []bili.LiveRoom{
 		{RoomID: 5566, UName: "英雄联盟赛事", Title: "LPL", AreaName: "英雄联盟", Cover: "https://b/c.jpg", LiveStatus: 1},
 	}}
@@ -42,7 +37,6 @@ func TestHubAccountFollows(t *testing.T) {
 	h, err := New(Config{
 		HTTPClient:   srv.Client(),
 		Bili:         sb,
-		Douyin:       dyc,
 		HuyaCookies:  func() string { return cookies[live.PlatformHuya] },
 		DouyuCookies: func() string { return cookies[live.PlatformDouyu] },
 	})
@@ -62,9 +56,6 @@ func TestHubAccountFollows(t *testing.T) {
 	}
 	if f := got[live.PlatformBili]; f.Sync != live.FollowSynced || len(f.Rooms) != 1 || f.Rooms[0].RoomID != "5566" || f.Rooms[0].Anchor != "英雄联盟赛事" {
 		t.Fatalf("bili = %+v", f)
-	}
-	if f := got[live.PlatformDouyin]; f.Sync != live.FollowSignedOut {
-		t.Fatalf("signed-out douyin = %+v", f)
 	}
 
 	// Douyu's login expired and Bilibili's request died: both say why, and

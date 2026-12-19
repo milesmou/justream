@@ -251,14 +251,14 @@ class PhoneBrowseUiTest {
     fun swipeChannelsUseTheEmbeddedFeedUnderImmersiveChromeAndFallBackToTheGrid() {
         core.route = { req, _ ->
             when (req.requestUrl!!.encodedPath) {
-                "/api/v1/modes/douyin/channels" -> PhoneTestCore.json("""{"channels":[{"id":"recommend","title":"推荐","kind":"short_feed"}]}""")
-                "/api/v1/modes/douyin/feed" -> PhoneTestCore.json(
-                    CoreJson.encodeToString(FeedPage(items = List(4) { MediaCard(Mode.DOUYIN, "d$it", "抖音短片$it", aspect = Aspect.VERTICAL) })),
+                "/api/v1/modes/hongguo/channels" -> PhoneTestCore.json("""{"channels":[{"id":"recommend","title":"推荐","kind":"short_feed"}]}""")
+                "/api/v1/modes/hongguo/feed" -> PhoneTestCore.json(
+                    CoreJson.encodeToString(FeedPage(items = List(4) { MediaCard(Mode.HONGGUO, "d$it", "短剧短片$it", aspect = Aspect.VERTICAL) })),
                 )
                 else -> null
             }
         }
-        val vm = core.readyVm(Mode.DOUYIN)
+        val vm = core.readyVm(Mode.HONGGUO)
         var embedded by mutableStateOf(true)
         compose.setContent {
             CompositionLocalProvider(LocalIsTv provides false) {
@@ -268,13 +268,13 @@ class PhoneBrowseUiTest {
                 )
             }
         }
-        core.await { vm.feeds[vm.feedKey(Mode.DOUYIN, "recommend")]?.load is Load.Ready }
+        core.await { vm.feeds[vm.feedKey(Mode.HONGGUO, "recommend")]?.load is Load.Ready }
         compose.onNodeWithText("嵌入刷视频 4").assertIsDisplayed()
         assertTrue(vm.immersiveBrowseChrome)
 
         embedded = false
         compose.waitForIdle()
         assertFalse(vm.immersiveBrowseChrome)
-        compose.onNodeWithText("抖音短片3").assertIsDisplayed()
+        compose.onNodeWithText("短剧短片3").assertIsDisplayed()
     }
 }

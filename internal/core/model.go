@@ -19,12 +19,11 @@ const (
 	ModeBili    Mode = "bili"
 	ModeHongguo Mode = "hongguo"
 	ModeRenren  Mode = "renren"
-	ModeDouyin  Mode = "douyin"
 	ModeLive    Mode = "live"
 )
 
 // AllModes is the fixed set of built-in channels.
-var AllModes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeDouyin, ModeLive}
+var AllModes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeLive}
 
 func parseModeIn(s string, list []Mode) (Mode, bool) {
 	for _, m := range list {
@@ -428,7 +427,7 @@ type Interaction struct {
 	Source   Mode   `json:"source"`
 	ID       string `json:"id"`
 	AuthorID string `json:"authorId"`
-	Action   string `json:"action"` // like collect follow coin triple dislike
+	Action   string `json:"action"` // like collect follow coin triple
 	On       bool   `json:"on"`
 }
 
@@ -488,18 +487,6 @@ type AuthState struct {
 	CanQR    bool   `json:"canQr"`
 	// CanImport is whether POST /auth/{mode}/import takes cookies.
 	CanImport bool `json:"canImport"`
-	// MultiAccount is whether the mode keeps several logins
-	// (GET /auth/{mode}/accounts); a QR login while signed in adds one.
-	MultiAccount bool `json:"multiAccount,omitempty"`
-}
-
-// SavedAccount is one login a mode keeps (GET /auth/{mode}/accounts).
-type SavedAccount struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Handle string `json:"handle,omitempty"`
-	Avatar string `json:"avatar,omitempty"`
-	Active bool   `json:"active"`
 }
 
 // DownloadRequest is POST /api/v1/downloads: what to play, as a PlayRequest

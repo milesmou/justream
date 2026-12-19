@@ -32,7 +32,7 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneCommentsSheet
 import dev.margbug.mydouyin.tv.ui.phone.commentRows
 import dev.margbug.mydouyin.tv.ui.phone.commentTargetFor
 import dev.margbug.mydouyin.tv.ui.phone.deleteEmoteBackward
-import dev.margbug.mydouyin.tv.ui.phone.douyinCommentTime
+import dev.margbug.mydouyin.tv.ui.phone.commentTimeLabel
 import dev.margbug.mydouyin.tv.ui.phone.insertEmote
 import dev.margbug.mydouyin.tv.ui.phone.orderComments
 import java.util.concurrent.CopyOnWriteArrayList
@@ -68,7 +68,7 @@ class PhoneCommentsTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl ?: return MockResponse().setResponseCode(404)
                 return when (url.encodedPath) {
-                    "/api/v1/modes/douyin/comments" -> if (request.method == "POST") {
+                    "/api/v1/modes/bili/comments" -> if (request.method == "POST") {
                         posts += request.body.readUtf8()
                         MockResponse().setBody(CoreJson.encodeToString(Comment("mine", author = "我", text = "新评论")))
                     } else {
@@ -83,7 +83,7 @@ class PhoneCommentsTest {
                         )
                         MockResponse().setBody(CoreJson.encodeToString(page))
                     }
-                    "/api/v1/modes/douyin/comments/like" ->
+                    "/api/v1/modes/bili/comments/like" ->
                         if (likeFails) MockResponse().setResponseCode(500).setBody("""{"code":"upstream","message":"点赞失败"}""")
                         else MockResponse().setBody(CoreJson.encodeToString(CommentLikeResult(liked = true)))
                     else -> MockResponse().setBody("{}")
@@ -123,7 +123,7 @@ class PhoneCommentsTest {
         assertEquals(2, target.episodeNumber)
         assertEquals("series1:ep2", target.idFor(CommentScope.EPISODE))
         assertEquals("series1", target.idFor(CommentScope.SERIES))
-        assertEquals(false, commentTargetFor(session.copy(source = Mode.DOUYIN)).hasEpisodeTab)
+        assertEquals(false, commentTargetFor(session.copy(source = Mode.BILI)).hasEpisodeTab)
     }
 
     @Test fun sheetLikesOptimisticallyRollsBackCopiesAllAndPosts() {
@@ -133,7 +133,7 @@ class PhoneCommentsTest {
         compose.setContent {
             val scope = rememberCoroutineScope()
             controller = androidx.compose.runtime.remember {
-                CommentsController(core, scope, commentTargetFor(PlaySession("s", Mode.DOUYIN, "v1", streamUrl = "")), onMessage = { messages += it })
+                CommentsController(core, scope, commentTargetFor(PlaySession("s", Mode.BILI, "v1", streamUrl = "")), onMessage = { messages += it })
             }
             PhoneCommentsSheet(controller, core) {}
         }
@@ -171,14 +171,14 @@ class PhoneCommentsTest {
         assertTrue(messages.contains("评论已发布"))
     }
 
-    @Test fun douyinCommentTimeFormatsLikeIos() {
+    @Test fun commentTimeLabelFormatsLikeIos() {
         val cal = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.DECEMBER, 16, 12, 0, 0) }
         val now = cal.timeInMillis
-        assertEquals("今天 09:30", douyinCommentTime("2026-12-16 09:30", now))
-        assertEquals("昨天 21:15", douyinCommentTime("2026-12-15 21:15", now))
-        assertEquals("11-05", douyinCommentTime("2026-11-05 03:46", now))
-        assertEquals("2025-11-05", douyinCommentTime("2025-11-05 03:46", now))
-        assertEquals("3小时前", douyinCommentTime("3小时前", now))
+        assertEquals("今天 09:30", commentTimeLabel("2026-12-16 09:30", now))
+        assertEquals("昨天 21:15", commentTimeLabel("2026-12-15 21:15", now))
+        assertEquals("11-05", commentTimeLabel("2026-11-05 03:46", now))
+        assertEquals("2025-11-05", commentTimeLabel("2025-11-05 03:46", now))
+        assertEquals("3小时前", commentTimeLabel("3小时前", now))
     }
 
     private fun waitFor(condition: () -> Boolean) {

@@ -24,8 +24,7 @@ import (
 type appMode uint16
 
 const (
-	modeDouyin appMode = iota
-	modeHongguo
+	modeHongguo appMode = iota
 	modeBili
 	modeRenren
 	modeTVBox
@@ -37,7 +36,6 @@ var builtinModes = []appMode{
 	modeBili,
 	modeRenren,
 	modeTVBox,
-	modeDouyin,
 	modeLive,
 }
 
@@ -54,13 +52,11 @@ func (m appMode) String() string {
 	case modeLive:
 		return "live"
 	}
-	return "douyin"
+	return "hongguo"
 }
 
 func parseBuiltinAppMode(s string) (appMode, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "douyin", "dy", "mydouyin":
-		return modeDouyin, true
 	case "hongguo":
 		return modeHongguo, true
 	case "bilibili", "bili":
@@ -80,11 +76,6 @@ func parseAppMode(s string) appMode {
 	return m
 }
 
-// isShortVideo reports whether the short-video surface owns the active window state.
-func (a *app) isShortVideo() bool {
-	return a.mode == modeDouyin
-}
-
 func (a *app) windowTitle() string { return a.modeAboutOf(a.mode).short }
 
 func (a *app) brandLogo() *ui.Bitmap { return a.modeLogo(a.mode) }
@@ -93,7 +84,7 @@ func modeTitle(m appMode) string {
 	if int(m) >= 0 && int(m) < len(builtinModeAbout) {
 		return builtinModeAbout[m].short
 	}
-	return builtinModeAbout[modeDouyin].short
+	return builtinModeAbout[modeHongguo].short
 }
 
 func (a *app) modeTitle(m appMode) string { return modeTitle(m) }
@@ -111,7 +102,7 @@ func modeLogo(m appMode) *ui.Bitmap {
 	case modeLive:
 		return liveLogo
 	}
-	return logo
+	return nil
 }
 
 func (a *app) modeLogo(m appMode) *ui.Bitmap { return modeLogo(m) }
@@ -136,7 +127,7 @@ func (a *app) hgConfig() hg.Config {
 
 // ensureHG lazily creates the MyHongguo service and its stores on first entry
 // into MyHongguo mode, or for a timed check of reservations still to come
-// (hgReleaseTick). Staying in MyDouyin mode without them never calls this.
+// (hgReleaseTick).
 func (a *app) ensureHG() *hgApp {
 	if a.hg != nil {
 		return a.hg
@@ -193,7 +184,7 @@ func (a *app) ensureHG() *hgApp {
 }
 
 // reconfigureHG applies updated Hongguo settings when the service is already
-// initialized, leaving pure Douyin sessions untouched.
+// initialized.
 func (a *app) reconfigureHG() {
 	if a.hg == nil {
 		return
@@ -536,20 +527,16 @@ func (a *app) applyMode(next appMode) {
 	if next == a.mode {
 		return
 	}
-	a.sheet, a.notes, a.dms = nil, nil, nil
-	a.cancelSuggestions()
-	a.shareOpen, a.moreOpen, a.qualityOpen, a.speedOpen, a.volumeOpen, a.dmSettingsOpen = false, false, false, false, false, false
-	a.orbit.hotOpen = false
-	a.group.open = false
 	a.picViewer.open = false
-	if a.liveChat != nil {
-		a.liveChat.gifts.open = false
-	}
 	if a.theater || a.fullScreen() {
 		a.setFullScreen(false)
 	}
 
 	out := a.mode
+	a.cancelSuggestions()
+	if out == modeHongguo && a.hg != nil {
+		a.hg.sugs, a.hg.sugFor = nil, ""
+	}
 	a.suspendMode(out)
 	a.clearDanmakuCanvases()
 
@@ -560,10 +547,6 @@ func (a *app) applyMode(next appMode) {
 		a.win.SetTitle(tl(a.windowTitle()))
 	}
 	a.enterMode(next)
-	if a.isShortVideo() && len(a.pages) > 0 {
-		a.paused = a.cur().paused
-		a.fill()
-	}
 	a.applyRate() // a.pages may now be the other short mode's, at its own speed (#217)
 	a.saveSettings()
 	a.scheduleHeapTrim()
@@ -574,10 +557,6 @@ func (a *app) applyMode(next appMode) {
 // releaseIdleWebViews destroys background WebViews that have no active eval,
 // login modal, or pinned layout so hidden windows do not keep WebContent alive.
 func (a *app) releaseIdleWebViews() {
-	if a.web.warmIdle() && (a.sheet == nil || !a.signedIn) {
-		a.web.destroy()
-	}
-	a.destroyGuestLiveSignerIfIdle()
 }
 
 // scheduleHeapTrim coalesces an asynchronous FreeOSMemory pass after dropping
@@ -606,14 +585,13 @@ func (m appMode) available() bool {
 	return slices.Contains(builtinModes, m)
 }
 
-var availableModes = []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeDouyin, modeLive}
+var availableModes = []appMode{modeHongguo, modeBili, modeRenren, modeTVBox, modeLive}
 
 // modeGroupID identifies one of the 5 Scheme B top-level mode groups.
 type modeGroupID uint8
 
 const (
-	modeGroupShort modeGroupID = iota
-	modeGroupHongguo
+	modeGroupHongguo modeGroupID = iota
 	modeGroupVideo
 	modeGroupVOD
 	modeGroupLive
@@ -631,7 +609,7 @@ func (id modeGroupID) String() string {
 	case modeGroupLive:
 		return "live"
 	}
-	return "short"
+	return "hongguo"
 }
 
 type modeGroupDef struct {
@@ -642,7 +620,6 @@ type modeGroupDef struct {
 }
 
 var modeGroupDefs = [modeGroupCount]modeGroupDef{
-	modeGroupShort:   {modeGroupShort, "短视频", "短视频", []appMode{modeDouyin}},
 	modeGroupHongguo: {modeGroupHongguo, "红果短剧", "红果", []appMode{modeHongguo}},
 	modeGroupVideo:   {modeGroupVideo, "视频社区", "长视频", []appMode{modeBili}},
 	modeGroupVOD:     {modeGroupVOD, "影视剧集", "影视", []appMode{modeRenren, modeTVBox}},
@@ -663,7 +640,7 @@ func modeGroupOf(m appMode) modeGroupID {
 			return def.id
 		}
 	}
-	return modeGroupShort
+	return modeGroupHongguo
 }
 
 func (a *app) modeGroupOf(m appMode) modeGroupID { return modeGroupOf(m) }
@@ -965,26 +942,6 @@ func (a *app) cycleMode() {
 // keeping where each got to for when it comes back.
 func (a *app) suspendMode(m appMode) {
 	switch m {
-	case modeDouyin:
-		if len(a.pages) > 0 {
-			a.cur().paused = a.paused
-		}
-		a.setPip(false)
-		a.preload.close()
-		a.clipPreload.close()
-		a.closeLiveRoom()
-		if a.held != nil {
-			a.release(a.held)
-		}
-		for _, p := range a.pages {
-			for _, s := range p.list {
-				a.release(s)
-			}
-		}
-		a.img.clear()
-		a.photos.clear()
-		a.mainVideo.hide()
-		a.mainVideo.player = nil
 	case modeHongguo:
 		a.setPip(false)
 		a.hgSuspend()
@@ -1019,8 +976,6 @@ func (a *app) enterMode(m appMode) {
 	case modeLive:
 		a.ensureLive()
 		a.liveEnsureActiveLoaded()
-	default:
-		a.startDouyinServices()
 	}
 }
 
@@ -1152,19 +1107,18 @@ type modeAboutInfo struct {
 
 // builtinModeAbout is what the brand menu says under each built-in mode's name.
 var builtinModeAbout = [modeCount]modeAboutInfo{
-	modeDouyin:  {"抖音", "刷抖音 · 直播 · 精选"},
 	modeHongguo: {"红果", "免费短剧 · 漫剧 · 榜单"},
 	modeBili:    {"B站", "B站首页 · 热门 · 弹幕"},
 	modeRenren:  {"人人", "人人视频 · 美剧韩剧 · 弹幕"},
 	modeTVBox:   {"TV", "TVBox 订阅 · T4 / CMS · 直播"},
-	modeLive:    {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · 抖音 · Twitch"},
+	modeLive:    {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · Twitch"},
 }
 
 func modeAboutOf(m appMode) modeAboutInfo {
 	if int(m) >= 0 && int(m) < len(builtinModeAbout) {
 		return builtinModeAbout[m]
 	}
-	return builtinModeAbout[modeDouyin]
+	return builtinModeAbout[modeHongguo]
 }
 
 func (a *app) modeAboutOf(m appMode) modeAboutInfo { return modeAboutOf(m) }
@@ -1346,22 +1300,4 @@ func (a *app) brandMenuModeCard(c *ui.Context, m appMode) {
 	if card.Clicked() {
 		a.switchMode(m)
 	}
-}
-
-// modeSettings is 设置 → 平台与账号's launch page controls.
-func (a *app) modeSettings(c *ui.Context, group func(string, func()), row func(string, string, func()), seg func(string, string, string, []string, func(string))) {
-	group("启动与快捷切换", func() {
-		row("抖音启动页", "进入抖音时优先打开的页面，下次启动生效", func() {
-			labels, cur := make([]string, len(launchPages)), launchPages[0].label
-			for i, l := range launchPages {
-				labels[i] = l.label
-				if l.value == a.launchPage {
-					cur = l.label
-				}
-			}
-			seg("startPage", "抖音启动页选择", cur, labels, func(v string) {
-				a.launchPage = launchPages[slices.Index(labels, v)].value
-			})
-		})
-	})
 }

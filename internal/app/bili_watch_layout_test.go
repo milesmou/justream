@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,192 +13,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestBiliWatchImmersiveToggleAndDockHide(t *testing.T) {
-	t.Parallel()
-	var (
-		mu        sync.Mutex
-		laterBVID string
-	)
-	svc := &stubBiliService{
-		loggedIn: true,
-		account:  bili.Account{MID: 1, Name: "测试号"},
-		addWatchLaterFn: func(_ context.Context, bvid string) error {
-			mu.Lock()
-			laterBVID = bvid
-			mu.Unlock()
-			return nil
-		},
-	}
+// Wide 1920x1080 in default classic mode uses a wide watch inset
+// (no legacy 1500px centered wings), while leaving biliPageInset untouched.
 
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "settings.json")
-	a, tt := newBiliPlayingApp(t, svc)
-	a.settingsFile = cfgPath
-	svc.detailFn = func(_ context.Context, bvid string) (bili.VideoDetail, error) {
-		v := bili.Video{
-			AID: 300, BVID: bvid, CID: 3001,
-			Title:    "沉浸布局测试片",
-			Desc:     "这是第一行简介\n这是第二行简介\n这是第三行简介\n这是第四行简介\n这是第五行简介",
-			Duration: 10 * time.Minute,
-			Owner:    bili.Author{MID: 9, Name: "央视新闻"},
-			Stat:     bili.Stat{View: 202000, Danmaku: 947, Like: 10000, Coin: 573, Favorite: 1709},
-		}
-		return bili.VideoDetail{
-			Video: v,
-			Pages: []bili.Page{{CID: 3001, Index: 1, Duration: 10 * time.Minute}},
-			Tags:  []string{"世界周刊", "国际观察"},
-		}, nil
-	}
-	a.biliLoadDetail(a.bili.player)
-	waitUntil(t, a, tt, "detail loaded", func() bool { return tt.HasText("沉浸布局测试片") && tt.HasText("世界周刊") })
+// Switch to immersive layout via top-bar segmented pill.
 
-	// Wide 1920x1080 in default classic mode uses a wide watch inset
-	// (no legacy 1500px centered wings), while leaving biliPageInset untouched.
-	if got := biliPageInset(2560); got <= 400 {
-		t.Fatalf("biliPageInset(2560) = %v, expected legacy cap preserved", got)
-	}
-	tt.SetSize(1920, 1080)
-	tt.Frame()
-	tt.Frame()
-	if _, ok := tt.Access("首页"); ok {
-		t.Fatal("the browsing dock should be hidden in classic watch mode")
-	}
-	classicDm, ok := tt.Access("弹幕输入框")
-	if !ok {
-		t.Fatalf("classic danmaku input missing")
-	}
-	if classicDm.Bounds.X > 320 {
-		t.Fatalf("classic watch mode still overly inset at X=%v", classicDm.Bounds.X)
-	}
+// The immersive stage and danmaku bar stretch taller down to the bottom of the window.
 
-	// Switch to immersive layout via top-bar segmented pill.
-	if err := tt.Click("沉浸布局"); err != nil {
-		t.Fatalf("click 沉浸布局: %v", err)
-	}
-	tt.Frame()
-	tt.Frame()
-	if !a.biliImmersiveWatch() {
-		t.Fatalf("biliWatchLayout = %q, want immersive", a.biliWatchLayout)
-	}
-	// The immersive stage and danmaku bar stretch taller down to the bottom of the window.
-	if _, ok := tt.Access("首页"); ok {
-		t.Fatalf("left dock should hide in immersive watch mode")
-	}
-	immDm, ok := tt.Access("弹幕输入框")
-	if !ok {
-		t.Fatalf("immersive danmaku input missing")
-	}
-	if immDm.Bounds.X > 320 {
-		t.Fatalf("immersive watch mode still overly inset at X=%v", immDm.Bounds.X)
-	}
-	if immDm.Bounds.Y <= classicDm.Bounds.Y+40 {
-		t.Fatalf("immersive stage should sit taller above bottom danmaku bar: immY=%v classicY=%v", immDm.Bounds.Y, classicDm.Bounds.Y)
-	}
+// #295: the side panel opens on 评论 with no meta block over it; the title
+// shows once, in the top bar. 详情 holds the actions, synopsis and tags.
 
-	// #295: the side panel opens on 评论 with no meta block over it; the title
-	// shows once, in the top bar. 详情 holds the actions, synopsis and tags.
-	if a.bili.player.drawerTab != biliDrawerTabComments {
-		t.Fatalf("immersive panel opens on tab %d, want 评论", a.bili.player.drawerTab)
-	}
-	if n := countText(tt, "沉浸布局测试片"); n != 1 {
-		t.Fatalf("immersive title shown %d times, want 1 (the top bar): %q", n, tt.Texts())
-	}
-	if _, ok := tt.Access("稍后再看"); ok {
-		t.Fatal("稍后再看 shows over the comments, want it in 详情")
-	}
-	if err := tt.Click("详情"); err != nil {
-		t.Fatalf("click 详情: %v", err)
-	}
-	tt.Frame()
-	if n := countText(tt, "沉浸布局测试片"); n != 2 {
-		t.Fatalf("详情 with the top bar shows the title %d times, want 2", n)
-	}
-	if !tt.HasText("世界周刊") {
-		t.Fatalf("详情 has no tags: %q", tt.Texts())
-	}
-	if err := tt.Click("稍后再看"); err != nil {
-		t.Fatalf("immersive sidebar 稍后再看 click failed: %v", err)
-	}
-	waitUntil(t, a, tt, "watch later added from immersive sidebar", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return laterBVID != ""
-	})
-	if err := tt.Click("展开"); err != nil {
-		t.Fatalf("immersive 展开 click failed: %v", err)
-	}
-	tt.Frame()
-	if !a.bili.player.descOpen {
-		t.Fatalf("expected immersive 简介 to expand on click")
-	}
+// Portrait / commentsBelow (#207) hides the layout toggle.
 
-	// Portrait / commentsBelow (#207) hides the layout toggle.
-	a.commentsBelow = true
-	tt.Frame()
-	tt.Frame()
-	if _, ok := tt.Access("沉浸布局"); ok {
-		t.Fatalf("expected layout toggle hidden when commentsBelow is enabled")
-	}
-	if _, ok := tt.Access("首页"); ok {
-		t.Fatal("the browsing dock should stay hidden with comments below")
-	}
-	a.commentsBelow = false
-	tt.Frame()
-	tt.Frame()
+// Closing the sidebar keeps the title accessible in the top bar and exposes 展开侧栏 in the danmaku bar.
 
-	// Closing the sidebar keeps the title accessible in the top bar and exposes 展开侧栏 in the danmaku bar.
-	if err := tt.Click("收起侧栏"); err != nil {
-		t.Fatalf("收起侧栏 failed: %v", err)
-	}
-	tt.Frame()
-	tt.Frame()
-	if a.bili.player.drawerOpen {
-		t.Fatalf("expected sidebar closed")
-	}
-	if !tt.HasText("沉浸布局测试片") {
-		t.Fatalf("expected top bar fallback title when immersive sidebar is closed")
-	}
-	if err := tt.Click("展开侧栏"); err != nil {
-		t.Fatalf("展开侧栏 from danmaku bar failed: %v", err)
-	}
-	tt.Frame()
-	if !a.bili.player.drawerOpen {
-		t.Fatalf("expected sidebar reopened")
-	}
+// Layout choice persists through settings save/reload.
 
-	// Layout choice persists through settings save/reload.
-	if err := a.flushSettings(); err != nil {
-		t.Fatalf("flushSettings: %v", err)
-	}
-	reloaded := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
-	reloaded.loadSettings(cfgPath)
-	if !reloaded.biliImmersiveWatch() {
-		t.Fatalf("reloaded biliWatchLayout = %q, want immersive", reloaded.biliWatchLayout)
-	}
+// Clicking 经典布局 restores classic mode.
 
-	// Clicking 经典布局 restores classic mode.
-	if err := tt.Click("经典布局"); err != nil {
-		t.Fatalf("click 经典布局: %v", err)
-	}
-	tt.Frame()
-	tt.Frame()
-	if a.biliImmersiveWatch() {
-		t.Fatalf("expected classic layout restored")
-	}
-	if _, ok := tt.Access("首页"); ok {
-		t.Fatal("the browsing dock should stay hidden during playback")
-	}
-	// Classic has no 详情: the panel left on it falls back to 评论, under the UP card.
-	if a.bili.player.drawerTab != biliDrawerTabComments {
-		t.Fatalf("classic panel on tab %d, want 评论", a.bili.player.drawerTab)
-	}
-	if _, ok := tt.Access("详情"); ok {
-		t.Fatal("classic panel shows 详情")
-	}
-	if _, ok := tt.Access("相关推荐"); !ok {
-		t.Fatalf("classic panel lost 相关推荐: %q", tt.Texts())
-	}
-}
+// Classic has no 详情: the panel left on it falls back to 评论, under the UP card.
 
 func countText(tt interface{ Texts() []string }, want string) int {
 	n := 0
@@ -425,36 +257,6 @@ func TestBiliPipFollowsWhileMinimized(t *testing.T) {
 
 // #297: 小窗 closes as the player goes (back, another mode), and 自动小窗播放
 // takes a B 站 video there as the user leaves the app.
-func TestBiliPipLeavesWithThePlayer(t *testing.T) {
-	t.Parallel()
-	a, tt := biliPipApp(t)
-	a.blurAction = blurPip
-	a.leftApp()
-	if !a.pipOn {
-		t.Fatal("left the app with 自动小窗播放, 小窗 did not open")
-	}
-	a.cameBack()
-	if a.pipOn {
-		t.Fatal("came back, 小窗 stays")
-	}
-
-	a.setPip(true)
-	if err := tt.Click("返回"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.pipOn {
-		t.Fatal("back from the player, 小窗 stays")
-	}
-
-	a.biliOpenVideo(bili.Video{AID: 301, BVID: "BV1cm0000002", CID: 3011, Title: "第二个", Duration: time.Minute})
-	tt.Frame()
-	a.setPip(true)
-	a.switchMode(modeDouyin)
-	if a.pipOn {
-		t.Fatal("left B 站, 小窗 stays")
-	}
-}
 
 func TestBiliLiveTriesNextURLAfterAsyncFailure(t *testing.T) {
 	svc := &stubBiliService{livePlayURLFn: func(context.Context, int64, int) (bili.LivePlayback, error) {

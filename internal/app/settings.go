@@ -19,7 +19,6 @@ import (
 
 	"douyin/internal/atomicfile"
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
 	"douyin/internal/settingscompat"
@@ -33,14 +32,7 @@ import (
 // the login's cookies.
 type settings struct {
 	AutoNext              bool                `json:"autoNext"`
-	ReverseNext           bool                `json:"reverseNext,omitempty"`  // 倒序连播 in an author's works or a 合集 (#229)
-	FollowLatest          bool                `json:"followLatest,omitempty"` // 关注 sorted 最新, the newest videos first (#227)
-	SearchVideos          bool                `json:"searchVideos,omitempty"` // 抖音 searches 视频 only, not 综合 (#358)
-	SkipLive              bool                `json:"skipLive,omitempty"`
-	HideDouyinHot         bool                `json:"hideDouyinHot,omitempty"`
-	SkipAds               bool                `json:"skipAds,omitempty"`        // 推荐 skips what Douyin marks an ad, 带货 among them (#183)
-	DouyinFilter          dyFilter            `json:"douyinFilter,omitzero"`    // how far SkipAds goes, and 推荐流过滤与屏蔽 (#908, #909)
-	QuietLikes            bool                `json:"quietLikes,omitempty"`     // 点赞不计入通知红点 (#766)
+	ReverseNext           bool                `json:"reverseNext,omitempty"`    // 倒序连播 in an author's works or a 合集 (#229)
 	LoudnessNorm          bool                `json:"loudnessNorm,omitempty"`   // 音量均衡
 	AllowAdSources        bool                `json:"allowAdSources,omitempty"` // 允许含水印广告的源（默认关闭）
 	Danmaku               bool                `json:"danmaku"`
@@ -54,12 +46,10 @@ type settings struct {
 	DanmakuMergeText      bool                `json:"danmakuMergeText,omitempty"` // the count as 来了(12) in the comment's white (#349)
 	DanmakuOverBars       bool                `json:"danmakuOverBars,omitempty"`  // comments take the black bar above the picture (#349)
 	DanmakuBlock          []string            `json:"danmakuBlock,omitempty"`     // words whose bullet comments are not shown
-	Quality               string              `json:"quality"`                    // "" or 智能 for Douyin's pick
+	Quality               string              `json:"quality"`                    // "" or 智能 for 红果's default
 	LiveQuality           string              `json:"liveQuality,omitempty"`      // "" or 智能 for live default
 	Volume                float64             `json:"volume"`
 	PlaybackSpeed         float64             `json:"playbackSpeed"`
-	DouyinDoubleClick     dyDoubleClick       `json:"douyinDoubleClick,omitempty"`
-	DouyinDefaultSpeed    float64             `json:"douyinDefaultSpeed,omitempty"` // 抖音全局默认倍速 (#576); 0 = 记住上次
 	BiliAudioQuality      string              `json:"biliAudioQuality,omitempty"`
 	BiliDefaultSpeed      float64             `json:"biliDefaultSpeed,omitempty"` // B 站全局默认倍速 (#576); 0 = 记住上次
 	VolumeStepPercent     int                 `json:"volumeStepPercent,omitempty"`
@@ -69,12 +59,8 @@ type settings struct {
 	AutoUpdate            bool                `json:"autoUpdate"`
 	Theme                 string              `json:"theme,omitempty"` // "", "light", or "dark"
 	Mode                  string              `json:"mode,omitempty"`
-	StartPage             string              `json:"startPage,omitempty"`   // 抖音's launch page: "" for 引力场, "picks" or "feed" (#257)
 	ModeOrder             []string            `json:"modeOrder,omitempty"`   // the modes' order in the lists, by appMode.String; nil for appMode's (#197)
 	HiddenModes           []string            `json:"hiddenModes,omitempty"` // the modes the lists leave out
-	DockOrder             []string            `json:"dockOrder,omitempty"`   // Douyin's sidebar order by dyDockID; nil for default (#449)
-	HiddenDock            []string            `json:"hiddenDock,omitempty"`  // Douyin's hidden sidebar entries (#449)
-	HiddenDouyinPickTabs  []int               `json:"hiddenDouyinPickTabs,omitempty"`
 	BiliDockOrder         []string            `json:"biliDockOrder,omitempty"`
 	HiddenBiliDock        []string            `json:"hiddenBiliDock,omitempty"`
 	HGSignerURL           string              `json:"hgSignerURL,omitempty"`
@@ -102,14 +88,13 @@ type settings struct {
 	AlwaysShowTray        bool                `json:"alwaysShowTray,omitempty"`        // 托盘图标常驻 (#503)
 	TrayKeepsPlaying      bool                `json:"trayPlaying,omitempty"`           // 缩到托盘时继续播放 rather than pause (#362)
 	BlurAction            string              `json:"blurAction,omitempty"`            // 切走窗口时: "", "pause" or "pip" (#220)
-	KeepOverlays          bool                `json:"keepOverlays,omitempty"`          // 沉浸播放 off: Douyin's overlays stay while it plays (#143)
+	KeepOverlays          bool                `json:"keepOverlays,omitempty"`          // 沉浸播放 off: overlays stay while playing (#143)
 	RevealOnSwitch        bool                `json:"revealOnSwitch,omitempty"`        // 切换视频时显示文案 in 沉浸播放 (#765)
 	KeepIdleCaption       bool                `json:"keepIdleCaption,omitempty"`       // 空闲时保留标题 in 沉浸播放 (#795)
 	ClearScreen           bool                `json:"clearScreen,omitempty"`           // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku          bool                `json:"clearDanmaku,omitempty"`          // 清屏时保留弹幕, as the bar's 弹幕 or B left it in 清屏 (#902)
 	CommentsBelow         bool                `json:"commentsBelow,omitempty"`         // 互动面板位置 下方: every mode's comments and live chat open under the video (#207, #325)
 	CommentsHeight        float32             `json:"commentsHeight,omitempty"`        // their height there, as the divider left it; 0 for the default
-	CommentsWidth         float32             `json:"commentsWidth,omitempty"`         // 抖音's comments' width beside the video, as its divider left it; 0 for the default (#226)
 	BiliDrawerWidth       float32             `json:"biliDrawerWidth,omitempty"`       // MyBili video's side panel's, as its edge left it; 0 for the default (#349)
 	DockLabels            bool                `json:"dockLabels,omitempty"`            // 侧栏显示文字: each dock entry's name under its icon (#151)
 	DockAway              bool                `json:"dockAway,omitempty"`              // compatibility with the playback-only toggle
@@ -147,9 +132,7 @@ type settings struct {
 
 	// KeyBindings are the shortcuts bound to other keys than their defaults,
 	// by keyAction id, as "speedUp": "Shift+Period"; "" for none.
-	KeyBindings     map[string]string      `json:"keyBindings,omitempty"`
-	HiddenDMs       hiddenDMs              `json:"hiddenDMs,omitempty"`
-	DMNotifications dmNotificationSettings `json:"dmNotifications"`
+	KeyBindings map[string]string `json:"keyBindings,omitempty"`
 
 	// ModeSpeeds are each mode's speed by appMode.String, 1x left out (#217).
 	// nil, as written before, plays every mode at PlaybackSpeed.
@@ -169,15 +152,8 @@ func (s settings) equal(other settings) bool {
 	}
 	return s.AutoNext == other.AutoNext &&
 		s.ReverseNext == other.ReverseNext &&
-		s.FollowLatest == other.FollowLatest &&
-		s.SearchVideos == other.SearchVideos &&
 		maps.Equal(s.IsolatedSearch, other.IsolatedSearch) &&
-		s.SkipLive == other.SkipLive &&
-		s.SkipAds == other.SkipAds &&
 		s.AllowAdSources == other.AllowAdSources &&
-		s.DouyinFilter.equal(other.DouyinFilter) &&
-		s.QuietLikes == other.QuietLikes &&
-		s.HideDouyinHot == other.HideDouyinHot &&
 		s.LoudnessNorm == other.LoudnessNorm &&
 		s.Danmaku == other.Danmaku &&
 		maps.Equal(s.DanmakuByMode, other.DanmakuByMode) &&
@@ -195,8 +171,6 @@ func (s settings) equal(other settings) bool {
 		s.LiveQuality == other.LiveQuality &&
 		s.Volume == other.Volume &&
 		s.PlaybackSpeed == other.PlaybackSpeed &&
-		s.DouyinDoubleClick == other.DouyinDoubleClick &&
-		s.DouyinDefaultSpeed == other.DouyinDefaultSpeed &&
 		s.BiliDefaultSpeed == other.BiliDefaultSpeed &&
 		s.BiliAudioQuality == other.BiliAudioQuality &&
 		maps.Equal(s.ModeSpeeds, other.ModeSpeeds) &&
@@ -207,12 +181,8 @@ func (s settings) equal(other settings) bool {
 		s.AutoUpdate == other.AutoUpdate &&
 		s.Theme == other.Theme &&
 		s.Mode == other.Mode &&
-		s.StartPage == other.StartPage &&
 		slices.Equal(s.ModeOrder, other.ModeOrder) &&
 		slices.Equal(s.HiddenModes, other.HiddenModes) &&
-		slices.Equal(s.DockOrder, other.DockOrder) &&
-		slices.Equal(s.HiddenDock, other.HiddenDock) &&
-		slices.Equal(s.HiddenDouyinPickTabs, other.HiddenDouyinPickTabs) &&
 		slices.Equal(s.BiliDockOrder, other.BiliDockOrder) &&
 		slices.Equal(s.HiddenBiliDock, other.HiddenBiliDock) &&
 		s.HGSignerURL == other.HGSignerURL &&
@@ -249,7 +219,6 @@ func (s settings) equal(other settings) bool {
 		s.ClearDanmaku == other.ClearDanmaku &&
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
-		s.CommentsWidth == other.CommentsWidth &&
 		s.BiliDrawerWidth == other.BiliDrawerWidth &&
 		s.DockLabels == other.DockLabels &&
 		s.DockAway == other.DockAway &&
@@ -272,9 +241,7 @@ func (s settings) equal(other settings) bool {
 		s.BiliSponsor == other.BiliSponsor &&
 		s.BiliSponsorServer == other.BiliSponsorServer &&
 		maps.Equal(s.BiliSponsorPolicy, other.BiliSponsorPolicy) &&
-		maps.Equal(s.KeyBindings, other.KeyBindings) &&
-		s.DMNotifications == other.DMNotifications &&
-		maps.EqualFunc(s.HiddenDMs, other.HiddenDMs, maps.Equal[map[string]int64, map[string]int64])
+		maps.Equal(s.KeyBindings, other.KeyBindings)
 }
 
 // cannot mutate a shared pointer and absent values default to true.
@@ -540,16 +507,11 @@ func (a *app) loadSettings(file string) {
 			}
 		}
 	}
+	a.biliSidebar = biliDockCatalog.parse(s.BiliDockOrder, s.HiddenBiliDock)
 	a.autoNext, a.dmOff, a.quality, a.liveQuality, a.upd.auto = s.AutoNext, !s.Danmaku, s.Quality, s.LiveQuality, s.AutoUpdate
-	a.reverseNext, a.followLatest, a.searchVideos = s.ReverseNext, s.FollowLatest, s.SearchVideos
 	a.isolatedSearch = maps.Clone(s.IsolatedSearch)
 	a.dmOffBy = negated(s.DanmakuByMode)
-	a.setSkipLive(s.SkipLive)
-	a.dyf.rules = s.DouyinFilter
-	a.setSkipAds(s.SkipAds)
 	a.setAllowAdSources(s.AllowAdSources)
-	a.quietLikes = s.QuietLikes
-	a.hideDouyinHot = s.HideDouyinHot
 	a.setDanmakuStyle(danmakuStyle{
 		Speed:   s.DanmakuSpeed,
 		Size:    s.DanmakuSize,
@@ -570,14 +532,6 @@ func (a *app) loadSettings(file string) {
 		a.mode = a.modes.shown()[0]
 	}
 	a.recordGroupMode(a.mode)
-	if slices.ContainsFunc(launchPages, func(l struct{ value, label string }) bool { return l.value == s.StartPage }) {
-		a.launchPage = s.StartPage
-	} else {
-		a.launchPage = launchPages[0].value
-	}
-	a.dyDock = parseDyDockLayout(s.DockOrder, s.HiddenDock)
-	a.setHiddenPickTabs(s.HiddenDouyinPickTabs)
-	a.biliSidebar = biliDockCatalog.parse(s.BiliDockOrder, s.HiddenBiliDock)
 	a.hgSignerURL = strings.TrimSpace(s.HGSignerURL)
 	a.hgSignerToken = strings.TrimSpace(s.HGSignerToken)
 	if slices.ContainsFunc(hgFeedScopes, func(sc struct{ label, value string }) bool { return sc.value == s.HGFeedScope }) {
@@ -627,15 +581,7 @@ func (a *app) loadSettings(file string) {
 		}
 		a.speeds[m] = clampSpeed(sp)
 	}
-	a.douyinDoubleClick = s.DouyinDoubleClick
-	if a.douyinDoubleClick < doubleLike || a.douyinDoubleClick > doubleNone {
-		a.douyinDoubleClick = doubleLike
-	}
 	a.defaultSpeeds = [modeCount]float64{}
-	if s.DouyinDefaultSpeed > 0 && !math.IsNaN(s.DouyinDefaultSpeed) && !math.IsInf(s.DouyinDefaultSpeed, 0) {
-		a.defaultSpeeds[modeDouyin] = clampSpeed(s.DouyinDefaultSpeed)
-		a.speeds[modeDouyin] = a.defaultSpeeds[modeDouyin]
-	}
 	a.biliAudioQuality = bili.NormalizeAudioTier(s.BiliAudioQuality)
 	if s.BiliDefaultSpeed > 0 && !math.IsNaN(s.BiliDefaultSpeed) && !math.IsInf(s.BiliDefaultSpeed, 0) {
 		a.defaultSpeeds[modeBili] = clampSpeed(s.BiliDefaultSpeed)
@@ -646,9 +592,6 @@ func (a *app) loadSettings(file string) {
 	a.volumeStepPct = s.VolumeStepPercent
 	a.speedStep = s.SpeedStep
 	a.setKeyBindings(resolveKeys(s.KeyBindings))
-	a.hiddenDMs = s.HiddenDMs
-	a.dmPrefs = s.DMNotifications
-	a.dmPrefs.normalize()
 	a.subtitlesOff = s.Subtitles != nil && !*s.Subtitles
 	a.subSize = s.SubtitleSize
 	a.seeThrough = min(maxSeeThrough, max(0, s.SeeThrough))
@@ -667,7 +610,7 @@ func (a *app) loadSettings(file string) {
 	a.keepIdleCaption = s.KeepIdleCaption
 	a.setClear(s.ClearScreen)
 	a.clearDanmaku = s.ClearDanmaku
-	a.commentsBelow, a.commentsH, a.commentsW = s.CommentsBelow, max(0, s.CommentsHeight), max(0, s.CommentsWidth)
+	a.commentsBelow, a.commentsH = s.CommentsBelow, max(0, s.CommentsHeight)
 	a.biliDrawerW = max(0, s.BiliDrawerWidth)
 	a.dockLabels = s.DockLabels
 	a.dockAwayMode = dockAwayMode(normalizeDockAwayMode(s.DockAwayMode, s.DockAway))
@@ -694,9 +637,6 @@ func (a *app) loadSettings(file string) {
 	a.settingsSave.setUnknown(unknown)
 	a.settingsSave.setLoadBlocked(loadBlocked, file)
 	a.settingsFile, a.saved = file, a.current()
-	if a.win != nil {
-		a.syncDMWatch()
-	}
 	a.syncTray()
 }
 
@@ -719,7 +659,6 @@ func (a *app) current() settings {
 	dynamicDensity := normalizeBiliDynamicGridDensity(a.biliDynamicGridDensity)
 	boostRate := a.boostRateValue()
 	modeOrder, hiddenModes := a.modes.names()
-	dockOrder, hiddenDock := a.dyDock.names()
 	biliOrder, hiddenBili := a.biliSidebar.names()
 	compMode := a.comp.effectiveMode()
 	playbackSpeed := a.playSpeed()
@@ -729,15 +668,8 @@ func (a *app) current() settings {
 	return settings{
 		AutoNext:              a.autoNext,
 		ReverseNext:           a.reverseNext,
-		FollowLatest:          a.followLatest,
-		SearchVideos:          a.searchVideos,
 		IsolatedSearch:        maps.Clone(a.isolatedSearch),
-		SkipLive:              a.skipLive,
-		SkipAds:               a.skipAds,
 		AllowAdSources:        a.allowAdSources,
-		DouyinFilter:          a.dyf.rules,
-		QuietLikes:            a.quietLikes,
-		HideDouyinHot:         a.hideDouyinHot,
 		LoudnessNorm:          a.loudnessNorm,
 		Danmaku:               !a.dmOff,
 		DanmakuByMode:         negated(a.dmOffBy),
@@ -755,8 +687,6 @@ func (a *app) current() settings {
 		LiveQuality:           a.liveQuality,
 		Volume:                a.volume,
 		PlaybackSpeed:         playbackSpeed,
-		DouyinDoubleClick:     a.douyinDoubleClick,
-		DouyinDefaultSpeed:    a.defaultSpeedOf(modeDouyin),
 		BiliDefaultSpeed:      a.defaultSpeedOf(modeBili),
 		BiliAudioQuality:      bili.NormalizeAudioTier(a.biliAudioQuality),
 		ModeSpeeds:            a.modeSpeeds(),
@@ -767,12 +697,8 @@ func (a *app) current() settings {
 		AutoUpdate:            a.upd.auto,
 		Theme:                 a.orbit.theme,
 		Mode:                  a.mode.String(),
-		StartPage:             a.launchPage,
 		ModeOrder:             modeOrder,
 		HiddenModes:           hiddenModes,
-		DockOrder:             dockOrder,
-		HiddenDock:            hiddenDock,
-		HiddenDouyinPickTabs:  slices.Clone(a.hiddenPickTabs),
 		BiliDockOrder:         biliOrder,
 		HiddenBiliDock:        hiddenBili,
 		HGSignerURL:           strings.TrimSpace(a.hgSignerURL),
@@ -809,7 +735,6 @@ func (a *app) current() settings {
 		ClearDanmaku:          a.clearDanmaku,
 		CommentsBelow:         a.commentsBelow,
 		CommentsHeight:        a.commentsH,
-		CommentsWidth:         a.commentsW,
 		BiliDrawerWidth:       a.biliDrawerW,
 		DockLabels:            a.dockLabels,
 		DockAway:              a.dockAwayMode != dockAwayOff,
@@ -821,8 +746,6 @@ func (a *app) current() settings {
 		UIScale:               onOff(a.uiScale == 1, 0, a.uiScale),
 		UIFont:                strings.TrimSpace(a.uiFont),
 		KeyBindings:           a.keyOverrides,
-		HiddenDMs:             a.hiddenDMs,
-		DMNotifications:       a.dmPrefs.withDefaults(),
 
 		BiliGridDensity:        normalizeBiliGridDensity(a.biliGridDensity),
 		BiliDynamicGridDensity: onOff(dynamicDensity == "medium", "", dynamicDensity),
@@ -1087,7 +1010,6 @@ var settingsNavSections = []struct {
 }
 
 var settingsModeGroupLabels = [modeGroupCount]string{
-	modeGroupShort:   "短视频",
 	modeGroupHongguo: "红果",
 	modeGroupVideo:   "视频社区",
 	modeGroupVOD:     "影视剧集",
@@ -1100,7 +1022,6 @@ var settingsKeyScopes = []struct {
 	{"all", "全部"},
 	{"window", "全局与切模式"},
 	{"player", "通用播放"},
-	{"short", "抖音"},
 	{"hongguo", "红果短剧"},
 	{"bili", "哔哩哔哩"},
 }
@@ -1111,8 +1032,6 @@ func keyGroupScope(title string) string {
 		return "window"
 	case "播放":
 		return "player"
-	case "抖音", "本地视频":
-		return "short"
 	case "红果短剧":
 		return "hongguo"
 	case "哔哩哔哩":
@@ -1765,117 +1684,6 @@ func (a *app) settingsModeGroupBody(s *settingsUI, gid modeGroupID) {
 func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsible bool) {
 	c := s.c
 	switch m {
-	case modeDouyin:
-		a.settingsModeCard(s, modeDouyin, "抖音", isCurrent, collapsible, func() {
-			a.douyinAccountRow(c, s.row)
-			s.disclosure("pick-tabs", "精选分类管理", "选择精选页顶部显示的分类，至少保留一个", "", false, &a.settingsPickTabsOpen, func() {
-				for _, tab := range dy.Tabs {
-					s.row(tab.Name, "", func() {
-						shown := !slices.Contains(a.hiddenPickTabs, tab.ID)
-						last := shown && len(a.hiddenPickTabs) == len(dy.Tabs)-1
-						if ui.Switch(c.Key(fmt.Sprintf("pick-tab-%d", tab.ID)), &shown).Label(tl("显示 " + tab.Name)).Disabled(last).Changed() {
-							if shown {
-								a.setHiddenPickTabs(slices.DeleteFunc(slices.Clone(a.hiddenPickTabs), func(id int) bool { return id == tab.ID }))
-							} else {
-								a.setHiddenPickTabs(append(a.hiddenPickTabs, tab.ID))
-							}
-						}
-					})
-				}
-				if len(a.hiddenPickTabs) > 0 {
-					s.row("显示全部精选分类", "", func() {
-						if ui.Button(c.Key("pick-tabs-reset"), tl("恢复默认")).Clicked() {
-							a.setHiddenPickTabs(nil)
-						}
-					})
-				}
-			})
-			a.dmNotificationRows(s)
-			s.row("点赞不计入通知红点", "通知铃铛的未读数只算评论、回复与关注，下次启动生效", func() {
-				ui.Switch(c.Key("quietLikes"), &a.quietLikes).Label(tl("点赞不计入通知红点开关"))
-			})
-			s.row("抖音启动页", "进入抖音时优先打开的页面，下次启动生效", func() {
-				labels, cur := make([]string, len(launchPages)), launchPages[0].label
-				for i, l := range launchPages {
-					labels[i] = l.label
-					if l.value == a.launchPage {
-						cur = l.label
-					}
-				}
-				s.seg("startPage", "抖音启动页选择", cur, labels, func(v string) {
-					a.launchPage = launchPages[slices.Index(labels, v)].value
-				})
-			})
-			a.defaultSpeedRow(s, modeDouyin, "douyinDefaultSpeed", "抖音全局倍速选择", "每条视频起播时的默认倍速，临时调速仅对当前视频生效，直播保持原速")
-			s.row("跳过直播间", "推荐与关注流自动跳过直播，直播页不受影响", func() {
-				on := a.skipLive
-				if ui.Switch(c.Key("skipLive"), &on).Label(tl("跳过直播开关")).Changed() {
-					a.setSkipLive(on)
-				}
-			})
-			s.row("跳过广告带货", "推荐流自动跳过广告与带货推广", func() {
-				on := a.skipAds
-				if ui.Switch(c.Key("skipAds"), &on).Label(tl("跳过广告带货开关")).Changed() {
-					a.setSkipAds(on)
-				}
-			})
-			a.dyFilterSettings(s)
-			qualityRow := func(key, title, label, cur string, choices []string, set func(string)) {
-				s.row(title, "所选档位不可用时优先选择较低档位，播放栏显示实际档位", func() {
-					if cur == "" {
-						cur = "智能"
-					}
-					if trSelect(c.Key(key), &cur, choices).Width(140).Label(tl(label)).Changed() {
-						set(cur)
-					}
-				})
-			}
-			qualityRow("douyinQuality", "视频清晰度", "视频清晰度选择", a.quality, qualityChoices, a.setQuality)
-			qualityRow("douyinLiveQuality", "直播清晰度", "直播清晰度选择", a.liveQuality, dyLiveQualityChoices, a.setLiveQuality)
-			s.row("双击视频画面", "仅影响鼠标左键，双击空格仍为点赞", func() {
-				labels := []string{doubleLike: "点赞", doubleFullscreen: "全屏", doublePlayPause: "播放/暂停", doubleNone: "无"}
-				s.seg("douyinDoubleClick", "双击视频画面", labels[a.douyinDoubleClick], labels, func(v string) {
-					a.douyinDoubleClick = dyDoubleClick(slices.Index(labels, v))
-				})
-			})
-			s.row("关注默认排序", "打开关注页时默认使用的视频排序方式", func() {
-				cur := onOff(a.followLatest, "最新发布", "综合排序")
-				s.seg("followLatest", "关注默认排序选择", cur, []string{"综合排序", "最新发布"}, func(v string) {
-					a.followLatest = v == "最新发布"
-				})
-			})
-			s.row("搜索默认范围", "在抖音搜索时默认展示综合结果或仅视频", func() {
-				cur := onOff(a.searchVideos, "视频", "综合")
-				s.seg("searchVideos", "搜索默认范围选择", cur, []string{"综合", "视频"}, func(v string) {
-					a.searchVideos = v == "视频"
-				})
-			})
-			s.row("隐藏抖音热搜", "搜索框下与引力场不再展示热搜榜，输入时的联想词照常", func() {
-				on := a.hideDouyinHot
-				if ui.Switch(c.Key("hideDouyinHot"), &on).Label(tl("隐藏抖音热搜开关")).Changed() {
-					a.setHideDouyinHot(on)
-				}
-			})
-			for _, dir := range a.lv.store.Folders {
-				s.row(dir, "本地视频目录", func() {
-					if ui.Button(c.Key("local-remove:"+dir), tl("移除")).Clicked() {
-						a.removeLocalFolder(dir)
-					}
-				})
-			}
-			s.row("本地视频文件夹", "抖音左侧栏「本地」读取的视频目录（含子文件夹）", func() {
-				if ui.Button(c.Key("local-settings-add"), tl("选择…")).Disabled(a.lv.picking).Clicked() {
-					a.pickLocalFolders()
-				}
-			})
-		})
-		if s.searching() || !(collapsible && a.isModeCollapsed(modeDouyin)) {
-			if s.searching() {
-				s.breadcrumb = "各模式专属 · 抖音"
-			}
-			a.dyDockSettings(c, s)
-		}
-
 	case modeHongguo:
 		a.settingsModeCard(s, modeHongguo, "红果短剧 · 播放与浏览", isCurrent, false, func() {
 			a.hgAccountSettingsRow(c, s.row)
@@ -2028,7 +1836,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 
 	case modeLive:
 		a.settingsModeCard(s, modeLive, "聚合直播（MyLive）", isCurrent, false, func() {
-			s.row("四平台直播状态", a.liveAccountsSummary(), func() {
+			s.row("三平台直播状态", a.liveAccountsSummary(), func() {
 				if ui.Button(c.Key("live-manage-auth"), tl("管理直播登录")).Clicked() {
 					a.settingsOpen = false
 					a.switchMode(modeLive)
@@ -2041,7 +1849,7 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 					cur = "智能"
 				}
 				s.seg("liveQuality", "直播默认清晰度选择", cur, liveQualityChoices, func(v string) {
-					a.setLiveQuality(onOff(v == "智能", "", v))
+					a.liveQuality = onOff(v == "智能", "", v)
 				})
 			})
 		})
@@ -2051,7 +1859,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 
 func (a *app) settingsChannelsBody(s *settingsUI, includeAccounts bool) {
 	c := s.c
-	a.modeSettings(c, s.group, s.row, s.seg)
 	s.group("搜索历史", func() {
 		s.disclosure("isolated-search", "独立搜索历史", "开启后只显示本模式的搜索记录，也不向其他模式共享", "", false, &a.hubUI.isolationOpen, func() {
 			for _, src := range a.allHubSources() {
@@ -2335,7 +2142,7 @@ func (a *app) settingsLookBody(s *settingsUI) {
 	})
 
 	s.group("窗口行为", func() {
-		s.row("切走窗口时", "切到其他程序或最小化窗口时的播放行为（小窗仅抖音、红果与 B 站支持）", func() {
+		s.row("切走窗口时", "切到其他程序或最小化窗口时的播放行为（小窗仅红果与 B 站支持）", func() {
 			labels, cur := make([]string, len(blurActions)), ""
 			for i, b := range blurActions {
 				labels[i] = b.label
@@ -2555,104 +2362,6 @@ func (a *app) settingsAboutBody(s *settingsUI) {
 	})
 }
 
-type dmNotificationSettings struct {
-	Enabled bool   `json:"enabled"`
-	Quiet   bool   `json:"quiet"`
-	Start   string `json:"start"`
-	End     string `json:"end"`
-}
-
-func (p dmNotificationSettings) withDefaults() dmNotificationSettings {
-	if p.Start == "" {
-		p.Start = "23:00"
-	}
-	if p.End == "" {
-		p.End = "08:00"
-	}
-	return p
-}
-
-func (p *dmNotificationSettings) normalize() {
-	if _, err := time.Parse("15:04", p.Start); err != nil || len(p.Start) != 5 {
-		p.Start = ""
-	}
-	if _, err := time.Parse("15:04", p.End); err != nil || len(p.End) != 5 {
-		p.End = ""
-	}
-	*p = p.withDefaults()
-}
-
-func (p dmNotificationSettings) quietAt(now time.Time) bool {
-	if !p.Quiet || p.Start == p.End {
-		return false
-	}
-	t := now.Format("15:04")
-	if p.Start < p.End {
-		return p.Start <= t && t < p.End
-	}
-	return t >= p.Start || t < p.End
-}
-
-func (a *app) dmNotificationRows(s *settingsUI) {
-	c, p := s.c, &a.dmPrefs
-	s.row("抖音私信桌面通知", "未在前台查看该会话时，显示新消息预览和托盘未读提示", func() {
-		if ui.Switch(c.Key("dmNotifications"), &p.Enabled).Label(tl("抖音私信桌面通知开关")).Changed() {
-			a.syncTray()
-		}
-	})
-	if !p.Enabled {
-		return
-	}
-	s.row("私信免打扰时段", "仅保留托盘未读提示，不弹出桌面通知", func() {
-		ui.Switch(c.Key("dmQuiet"), &p.Quiet).Label(tl("私信免打扰开关"))
-	})
-	if !p.Quiet {
-		return
-	}
-	s.row("免打扰时间", "按本地时间，可跨午夜。起止时间相同时不静音", func() {
-		input := func(key, label string, value *string) {
-			t, _ := time.Parse("15:04", *value)
-			if ui.TimeInput(c.Key(key), &t).Label(tl(label)).Changed() {
-				*value = t.Format("15:04")
-			}
-		}
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			input("dmQuietStart", "免打扰开始时间", &p.Start)
-			ui.Text(c, "–").TextColor(pal.muted)
-			input("dmQuietEnd", "免打扰结束时间", &p.End)
-		})
-	})
-}
-
-func (a *app) douyinAccountState() (signedIn bool, name string) {
-	return a.signedIn, a.me.Name
-}
-
-func (a *app) douyinAccountRow(c *ui.Context, row func(string, string, func())) {
-	signedIn, name := a.douyinAccountState()
-	who := "没登录"
-	if signedIn {
-		who = name
-		if who == "" {
-			who = "已登录"
-		}
-	}
-	row("抖音账号", who, func() {
-		if a.c == nil {
-			return
-		}
-		if !signedIn {
-			if ui.Button(c.Key("login"), tl("扫码登录")).Clicked() {
-				a.settingsOpen = false
-				a.openLogin()
-			}
-		} else if ui.Button(c.Key("logout"), tl("退出登录")).Clicked() {
-			a.settingsOpen = false
-			a.logout()
-		}
-	})
-}
-
 func (a *app) biliAccountRow(c *ui.Context, row func(string, string, func())) {
 	who := "没登录"
 	signedIn := false
@@ -2702,19 +2411,17 @@ func (a *app) liveAccountsSummary() string {
 	huyaIn := a.ml != nil && a.livePlatformLoggedIn(a.ml, livepkg.PlatformHuya)
 	douyuIn := a.ml != nil && a.livePlatformLoggedIn(a.ml, livepkg.PlatformDouyu)
 	biliIn := a.bili != nil && (a.bili.signedIn || (a.bili.svc != nil && a.bili.svc.LoggedIn()))
-	dyIn, _ := a.douyinAccountState()
 	n := 0
-	for _, ok := range []bool{huyaIn, douyuIn, biliIn, dyIn} {
+	for _, ok := range []bool{huyaIn, douyuIn, biliIn} {
 		if ok {
 			n++
 		}
 	}
-	return fmt.Sprintf("虎牙 / 斗鱼 / B站 / 抖音 · 已登录 %d / 4 平台", n)
+	return fmt.Sprintf("虎牙 / 斗鱼 / B站 · 已登录 %d / 3 平台", n)
 }
 
 // allAccountsRows lists all platform accounts in one place under 平台与账号.
 func (a *app) allAccountsRows(c *ui.Context, row func(string, string, func())) {
-	a.douyinAccountRow(c, row)
 	a.biliAccountRow(c, row)
 	a.hgAccountSettingsRow(c, row)
 	a.rrAccountRow(c, row)

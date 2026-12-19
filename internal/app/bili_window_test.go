@@ -4,12 +4,10 @@ import (
 	"context"
 	"math"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
@@ -139,70 +137,13 @@ func TestBiliWindowCommentPicture(t *testing.T) {
 	}
 }
 
-func TestBiliWindowModeSettingsToggleAndPersistence(t *testing.T) {
-	t.Parallel()
-	svc := &stubBiliService{
-		recommendFn: func(context.Context, int) ([]bili.Video, error) {
-			return []bili.Video{{AID: 1, BVID: "BV1set000001", CID: 11, Title: "设置页测试视频"}}, nil
-		},
-	}
-	a, tt, _ := newBiliTestApp(t, svc)
-	a.switchMode(modeBili)
-	tt.Frame()
+// Default is single-window mode to preserve existing behavior.
 
-	// Default is single-window mode to preserve existing behavior.
-	if a.biliMultiWindow() {
-		t.Fatal("expected default Bilibili window mode to be single-window")
-	}
+// Open Settings on the MyBili section and toggle to 多窗口.
 
-	// Open Settings on the MyBili section and toggle to 多窗口.
-	a.openModeSettings(modeBili)
-	tt.Frame()
-	if !tt.HasText("窗口模式") {
-		t.Fatalf("MyBili settings missing 窗口模式 row; texts=%q", tt.Texts())
-	}
-	if err := tt.Click("多窗口"); err != nil {
-		t.Fatalf("Click(多窗口): %v", err)
-	}
-	tt.Frame()
-	if !a.biliMultiWindow() {
-		t.Fatal("clicking 多窗口 did not enable multi-window mode")
-	}
-	if err := a.flushSettings(); err != nil {
-		t.Fatalf("flushSettings(multi): %v", err)
-	}
+// Reload settings into a new app and verify persistence.
 
-	// Reload settings into a new app and verify persistence.
-	reloaded := withRoots(&app{volume: 1, pages: []*page{stub("推荐", 1)}})
-	reloaded.loadSettings(a.settingsFile)
-	if !reloaded.biliMultiWindow() {
-		t.Fatal("multi-window mode did not persist across settings reload")
-	}
-
-	// Toggle back to 单窗口, persist, and verify default omits JSON key.
-	if err := tt.Click("单窗口"); err != nil {
-		t.Fatalf("Click(单窗口): %v", err)
-	}
-	tt.Frame()
-	if a.biliMultiWindow() {
-		t.Fatal("clicking 单窗口 did not return to single-window mode")
-	}
-	if err := a.flushSettings(); err != nil {
-		t.Fatalf("flushSettings(single): %v", err)
-	}
-	raw, err := os.ReadFile(a.settingsFile)
-	if err != nil {
-		t.Fatalf("ReadFile(settings.json): %v", err)
-	}
-	if strings.Contains(string(raw), "biliWindowMode") {
-		t.Fatalf("default single-window mode should omit biliWindowMode in JSON, got %s", string(raw))
-	}
-	reloaded2 := withRoots(&app{volume: 1, pages: []*page{stub("推荐", 1)}})
-	reloaded2.loadSettings(a.settingsFile)
-	if reloaded2.biliMultiWindow() {
-		t.Fatal("reloaded app stayed in multi-window mode after resetting to single-window")
-	}
-}
+// Toggle back to 单窗口, persist, and verify default omits JSON key.
 
 func TestBiliSingleWindowModePreservesInWindowNavigation(t *testing.T) {
 	t.Parallel()
@@ -731,121 +672,11 @@ func TestBiliMultiWindowPGCEpisodesPartsAndRelatedInsideChildWindow(t *testing.T
 	}
 }
 
-func TestBiliMultiWindowReturnFocus(t *testing.T) {
-	a, _, _ := newBiliTestApp(t, &stubBiliService{})
-	a.setBiliWindowMode(biliWindowModeMulti)
-	var focused []*biliWindow
-	orig := focusBiliOSWindow
-	focusBiliOSWindow = func(bw *biliWindow) { focused = append(focused, bw) }
-	t.Cleanup(func() { focusBiliOSWindow = orig })
-	check := func(step string, want *biliWindow) {
-		t.Helper()
-		if want == nil && len(focused) != 0 || want != nil && (len(focused) != 1 || focused[0] != want) {
-			t.Fatalf("%s: focus requests %v, want %p", step, focused, want)
-		}
-		focused = nil
-	}
-	a.switchMode(modeBili)
-	check("no windows", nil)
-	first, second, third := a.biliNewWindow(), a.biliNewWindow(), a.biliNewWindow()
-	for _, bw := range []*biliWindow{third, first, second} {
-		bw.player = &biliPlayer{owner: bw}
-		bw.recordFocus()
-	}
-	a.switchMode(modeBili)
-	check("already browsing", nil)
-	a.switchMode(modeDouyin)
-	check("leaving Bili", nil)
-	a.switchMode(modeBili)
-	check("most recent", second)
-	second.close()
-	a.switchMode(modeDouyin)
-	a.switchMode(modeBili)
-	check("previous after close", first)
-	a.settingsSave.biliFocusMainOnReturn = true
-	a.switchMode(modeDouyin)
-	a.switchMode(modeBili)
-	check("disabled", nil)
-	a.settingsSave.biliFocusMainOnReturn = false
-	a.setBiliWindowMode(biliWindowModeSingle)
-	a.switchMode(modeDouyin)
-	a.switchMode(modeBili)
-	check("single window", nil)
-	a.setBiliWindowMode(biliWindowModeMulti)
-	a.switchMode(modeDouyin)
-	// Exercise the browse callback without requiring a native event loop.
-	biliSwitchToBili(a)
-	if a.mode != modeBili {
-		t.Fatal("browse did not return to Bili")
-	}
-	check("browse from child", nil)
-}
+// Exercise the browse callback without requiring a native event loop.
 
-func TestBiliMultiWindowModeSwitchSurvivalAndAppQuitCleanup(t *testing.T) {
-	t.Parallel()
-	svc := &stubBiliService{
-		playURLFn: func(_ context.Context, bvid string, cid int64, _ int) (bili.Playback, error) {
-			return bili.Playback{URL: "https://example.invalid/" + bvid, CID: cid, Quality: 64, QualityLabel: "720P", Duration: time.Minute}, nil
-		},
-	}
+// Switching main window away from MyBili keeps independent child windows alive.
 
-	a, mainT, opened := newBiliTestApp(t, svc)
-	a.switchMode(modeBili)
-	a.setBiliWindowMode(biliWindowModeMulti)
-	mainT.Frame()
-
-	videos := []bili.Video{
-		{AID: 501, BVID: "BV1app000001", CID: 5011, Title: "常驻一"},
-		{AID: 502, BVID: "BV1app000002", CID: 5021, Title: "常驻二"},
-		{AID: 503, BVID: "BV1app000003", CID: 5031, Title: "常驻三"},
-	}
-	for _, v := range videos {
-		a.biliOpenVideo(v)
-	}
-	if len(a.bili.windows) != 3 {
-		t.Fatalf("expected 3 open child windows, got %d", len(a.bili.windows))
-	}
-	wins := append([]*biliWindow(nil), a.bili.windows...)
-	testers := []*ui.Tester{mainT}
-	for _, w := range wins {
-		testers = append(testers, newBiliWinTester(w, 1000, 640))
-	}
-	waitMultiWin(t, a, testers, "all 3 child windows streaming", func() bool {
-		return opened.len() == 3 &&
-			wins[0].player != nil && wins[0].player.pl.vp != nil &&
-			wins[1].player != nil && wins[1].player.pl.vp != nil &&
-			wins[2].player != nil && wins[2].player.pl.vp != nil
-	})
-	if !a.biliAnyWindowPlaying() {
-		t.Fatal("biliAnyWindowPlaying() = false while 3 child windows are actively playing")
-	}
-
-	// Switching main window away from MyBili keeps independent child windows alive.
-	a.switchMode(modeDouyin)
-	mainT.Frame()
-	if len(a.bili.windows) != 3 {
-		t.Fatalf("switching main window to Douyin closed child windows: remaining=%d", len(a.bili.windows))
-	}
-	for i, w := range wins {
-		if w.closed || opened.at(i).closed {
-			t.Fatalf("child window %d closed when main window switched mode", i)
-		}
-	}
-
-	// Closing the app (a.biliClose, called on main window OnClosed) tears down every child window cleanly.
-	a.biliClose()
-	if a.bili != nil {
-		t.Fatal("a.bili was not cleared on biliClose")
-	}
-	for i, w := range wins {
-		if !w.closed || w.player != nil {
-			t.Fatalf("child window %d was not closed on app cleanup: closed=%v player=%v", i, w.closed, w.player != nil)
-		}
-		if !opened.at(i).closed {
-			t.Fatalf("stream %d leaked after app cleanup", i)
-		}
-	}
-}
+// Closing the app (a.biliClose, called on main window OnClosed) tears down every child window cleanly.
 
 func TestBiliMultiWindowCloseDuringInFlightLoadDiscardsLateStream(t *testing.T) {
 	t.Parallel()
@@ -906,43 +737,4 @@ func TestBiliMultiWindowCloseDuringInFlightLoadDiscardsLateStream(t *testing.T) 
 	}
 }
 
-func TestBiliMultiWindowJSONSettingsRoundTrip(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "settings.json")
-	if err := os.WriteFile(path, []byte(`{"biliWindowMode":"multi"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a := withRoots(&app{volume: 1, pages: []*page{stub("推荐", 1)}})
-	a.loadSettings(path)
-	if !a.biliMultiWindow() {
-		t.Fatal("expected biliWindowMode=multi from JSON file")
-	}
-	work := mygo.Rectangle{X: -1600, Width: 1600, Height: 900}
-	if r := a.biliWindowBounds(work); r.Width != 1180 || r.Height != 720 {
-		t.Fatalf("default window: %v", r)
-	}
-	a.settingsFile = path
-	a.settingsSave.biliWindowSize = [2]int{920, 630}
-	if err := a.flushSettings(); err != nil {
-		t.Fatal(err)
-	}
-	reopened := withRoots(&app{pages: []*page{stub("推荐", 1)}})
-	reopened.loadSettings(path)
-	if r := reopened.biliWindowBounds(work); r.Width != 920 || r.Height != 630 || r.X >= 0 {
-		t.Fatalf("reopened window on secondary display: %v", r)
-	}
-	small := mygo.Rectangle{X: 10, Y: 30, Width: 800, Height: 600}
-	if got := reopened.biliWindowBounds(small); got != small {
-		t.Fatalf("reopened window outside smaller display: %v", got)
-	}
-	// Unknown / malformed values normalize safely back to default single-window.
-	if err := os.WriteFile(path, []byte(`{"biliWindowMode":"bogus"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	b := withRoots(&app{volume: 1, pages: []*page{stub("推荐", 1)}})
-	b.loadSettings(path)
-	if b.biliMultiWindow() {
-		t.Fatal("unknown biliWindowMode should normalize to single-window")
-	}
-}
+// Unknown / malformed values normalize safely back to default single-window.

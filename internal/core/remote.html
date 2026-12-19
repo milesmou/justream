@@ -73,7 +73,7 @@ textarea{min-height:96px;resize:vertical}
 <section id="live">
   <div class="card">
     <h2>聚合直播 · 粘贴即看 / 关注</h2>
-    <textarea id="liveText" placeholder="粘贴虎牙 / 斗鱼 / B站 / 抖音直播链接、App 分享口令，或输入 hy:660000、斗鱼9999、bl:6、抖音12345"></textarea>
+    <textarea id="liveText" placeholder="粘贴虎牙 / 斗鱼 / B站直播链接、App 分享口令，或输入 hy:660000、斗鱼9999、bl:6"></textarea>
     <div class="row">
       <div><label>备注名称（可选）</label><input id="liveName" placeholder="自动读取主播名"></div>
       <div><label>分组（可选）</label><input id="liveGroup" placeholder="自动识别 LOL/户外…"></div>
@@ -83,14 +83,14 @@ textarea{min-height:96px;resize:vertical}
       <button class="btn alt" id="doLiveFollow">添加到直播关注</button>
       <button class="btn alt" id="doLiveBoth">关注并播放</button>
     </div>
-    <p class="hint">支持 v.douyin.com、b23.tv、c.douyu.com 等短链自动解析，无广告直连播放。</p>
+    <p class="hint">支持 b23.tv、c.douyu.com 等短链自动解析，无广告直连播放。</p>
   </div>
 </section>
 
 <section id="open">
   <div class="card">
     <h2>直接打开</h2>
-    <textarea id="link" placeholder="粘贴 BV 号、B 站 / 抖音 分享链接或口令，或 m3u8 / mp4 地址"></textarea>
+    <textarea id="link" placeholder="粘贴 BV 号、B 站分享链接或口令，或 m3u8 / mp4 地址"></textarea>
     <button class="btn" id="doOpen">在电视上打开</button>
     <p class="hint">认不出的内容会当作搜索词发给电视。</p>
   </div>
@@ -146,12 +146,12 @@ textarea{min-height:96px;resize:vertical}
     <h2>导入登录 Cookie</h2>
     <label>模式</label>
     <select id="cmode">
-      <option value="douyin">抖音</option><option value="bili">B站</option>
+      <option value="bili">B站</option>
       <option value="live:huya">聚合直播 · 虎牙</option><option value="live:douyu">聚合直播 · 斗鱼</option>
       <option value="renren">人人视频</option><option value="hongguo">红果短剧</option>
     </select>
     <label>Cookie JSON（浏览器插件导出的数组）或 Cookie 字符串</label>
-    <textarea id="cjson" placeholder='[{"name":"sessionid","value":"...","domain":".douyin.com"}]'></textarea>
+    <textarea id="cjson" placeholder='[{"name":"SESSDATA","value":"...","domain":".bilibili.com"}]'></textarea>
     <button class="btn" id="doCookie">导入到电视</button>
   </div>
 </section>
@@ -207,7 +207,7 @@ textarea{min-height:96px;resize:vertical}
     [].forEach.call(document.querySelectorAll('section'), function(s){ s.classList.toggle('on', s.id === b.dataset.t); });
   });
   // search
-  var fallbackModes = [['all','全部'],['tvbox','影视'],['live','聚合直播'],['bili','B站'],['hongguo','红果'],['renren','人人'],['douyin','抖音']];
+  var fallbackModes = [['all','全部'],['tvbox','影视'],['live','聚合直播'],['bili','B站'],['hongguo','红果'],['renren','人人']];
   var mode = 'all';
   function renderModes(list){
     var box = $('modes'); box.innerHTML = '';

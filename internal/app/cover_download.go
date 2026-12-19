@@ -2,7 +2,7 @@ package app
 
 import (
 	"bytes"
-	"cmp"
+
 	"errors"
 	"fmt"
 	"image"
@@ -13,8 +13,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-
-	"douyin/internal/dy"
 )
 
 func (a *app) coverMenu(el ui.Element, im *images, cover, prefix, title, id string) {
@@ -26,30 +24,6 @@ func (a *app) coverMenu(el ui.Element, im *images, cover, prefix, title, id stri
 			a.downloadCover(cover, prefix, title, id, im.fetch)
 		}
 	})
-}
-
-func dyPlayerCover(v dy.Video) string {
-	return cmp.Or(v.Poster, v.Cover, v.WideCover)
-}
-
-func (a *app) dyCoverMenu(el ui.Element, v dy.Video, cover string) {
-	if cover = cmp.Or(cover, v.Poster, v.WideCover); strings.TrimSpace(cover) != "" {
-		el.ContextMenu(func(m *ui.Menu) {
-			if m.Item(tl("下载封面")).Chosen() {
-				a.downloadDyCover(v, cover)
-			}
-		})
-	}
-}
-
-func (a *app) downloadDyCover(v dy.Video, cover string) {
-	platform := platformDouyin
-	client, err := a.dyClient(platform)
-	if err != nil {
-		a.toast = err.Error()
-		return
-	}
-	a.downloadCover(cover, platform, v.Desc, v.ID, client.image)
 }
 
 func (bp *biliPlayer) downloadCoverURL() string {

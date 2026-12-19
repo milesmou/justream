@@ -460,16 +460,17 @@ func newRRTestApp(t *testing.T, svc rr.Service, openFn func(ctx context.Context,
 			return players{vp: fp}, nil
 		}
 	}
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
+	a := &app{
 		posted:       make(chan func(), 128),
+		mode:         testInactiveMode,
 		settingsFile: settingsPath,
 		volume:       1,
 		newRRService: func(rr.Config) rr.Service { return svc },
 		openRRStream: openFn,
-	})
+	}
 	a.openHubLog()
 	tt := newTester(a)
+	cleanupTestApp(t, a)
 	t.Cleanup(func() { a.rrClose() })
 	return a, tt, opened
 }
@@ -521,8 +522,7 @@ func TestRRModeSwitchPersistenceAndSuspend(t *testing.T) {
 
 	settingsPath := filepath.Join(t.TempDir(), "settings.json")
 	opened := &biliOpenedPlayers{}
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
+	a := &app{
 		posted:       make(chan func(), 128),
 		settingsFile: settingsPath,
 		volume:       1,
@@ -535,7 +535,7 @@ func TestRRModeSwitchPersistenceAndSuspend(t *testing.T) {
 			opened.add(fp)
 			return players{vp: fp}, nil
 		},
-	})
+	}
 	a.openHubLog()
 	tt := newTester(a)
 	t.Cleanup(func() { a.rrClose() })
@@ -574,7 +574,7 @@ func TestRRModeSwitchPersistenceAndSuspend(t *testing.T) {
 		t.Fatalf("reloaded mode = %v, want modeRenren", reloaded.mode)
 	}
 
-	// Start playback, advance position, then switch away to Douyin.
+	// Start playback, advance position, then switch away to another mode.
 	a.rrOpenDrama(rr.Drama{ID: "58458", Title: "绝命毒师"})
 	waitRRPost(t, a, tt, func() bool {
 		return opened.len() == 1 && a.rr.player != nil && a.rr.player.pl.vp != nil
@@ -582,10 +582,10 @@ func TestRRModeSwitchPersistenceAndSuspend(t *testing.T) {
 	fp0 := opened.at(0)
 	fp0.setPos(75 * time.Second)
 
-	a.switchMode(modeDouyin)
+	a.switchMode(modeBili)
 	tt.Frame()
 	if a.rr.player.pl.vp != nil {
-		t.Fatal("expected switchMode(modeDouyin) to suspend and release active RR player")
+		t.Fatal("expected switching modes to suspend and release active RR player")
 	}
 	fp0.mu.Lock()
 	closed0 := fp0.closed
@@ -1827,7 +1827,7 @@ func TestRRSearchRecentDropdownAndKeepFocus(t *testing.T) {
 	a := newHubApp(t)
 	a.newRRService = func(rr.Config) rr.Service { return svc }
 	t.Cleanup(func() { a.rrClose() })
-	a.hub.RecordSearch("绝命毒师", hub.Douyin)
+	a.hub.RecordSearch("绝命毒师", hub.TVBox)
 	a.hub.RecordSearch("风骚律师", hub.Bili)
 
 	tt := newTester(a)

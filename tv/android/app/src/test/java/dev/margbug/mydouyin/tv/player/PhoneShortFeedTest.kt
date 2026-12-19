@@ -100,7 +100,7 @@ class PhoneShortFeedTest {
                         interacts += request.body.readUtf8()
                         MockResponse().setBody(CoreJson.encodeToString(PlayActions(canLike = true, liked = true, likeCount = 8)))
                     }
-                    path == "/api/v1/modes/douyin/comments" -> {
+                    path == "/api/v1/modes/bili/comments" -> {
                         commentFetches += path
                         MockResponse().setBody(CoreJson.encodeToString(CommentPage(listOf(Comment("c1", author = "观众", text = "手机评论")))))
                     }
@@ -117,7 +117,7 @@ class PhoneShortFeedTest {
     }
 
     private fun session(id: String, sessionId: String = "s-$id", live: Boolean = false) = PlaySession(
-        sessionId = sessionId, source = Mode.DOUYIN, id = id, title = "标题 $id", author = "作者",
+        sessionId = sessionId, source = Mode.BILI, id = id, title = "标题 $id", author = "作者",
         streamUrl = server.url("/$id.mp4").toString(), isLive = live, isVertical = true, durationSec = 180,
         actions = PlayActions(canLike = true, canCollect = true, likeCount = 7),
     )
@@ -125,7 +125,7 @@ class PhoneShortFeedTest {
     private fun core() = CoreClient(CoreEndpoint(apiBaseUrl = server.url("/").toString(), token = "t"))
 
     @Test fun poolKeepsNeighboursAndWarmsOnlyTheNextNonLivePage() {
-        val pages = (0..4).map { FeedPoolEntry(PlayRequest(Mode.DOUYIN, "p$it"), isLive = it == 3) }
+        val pages = (0..4).map { FeedPoolEntry(PlayRequest(Mode.BILI, "p$it"), isLive = it == 3) }
         assertEquals(PoolPlan(setOf(0, 1, 2), 2), planFeedPool(1, pages, 3))
         assertEquals(PoolPlan(setOf(1, 2), null), planFeedPool(2, pages, 3))
         assertEquals(PoolPlan(setOf(1), 1), planFeedPool(0, pages, 1))
@@ -144,7 +144,7 @@ class PhoneShortFeedTest {
             RuntimeEnvironment.getApplication(), scope, ::core, capacity = 3,
             sharedSession = { req -> shared += req.id; session(req.id, sessionId = "shared-${req.id}") },
         ) { FakePlayer().also { created += it }.proxy }
-        val pages = (0..3).map { FeedPoolEntry(PlayRequest(Mode.DOUYIN, "p$it"), isLive = false) }
+        val pages = (0..3).map { FeedPoolEntry(PlayRequest(Mode.BILI, "p$it"), isLive = false) }
         try {
             pool.activate(0, pages)
             poll { created.firstOrNull()?.prepared == true }
@@ -176,7 +176,7 @@ class PhoneShortFeedTest {
             FakePlayer().also { created += it }.proxy
         }
         try {
-            pool.activate(0, (0..2).map { FeedPoolEntry(PlayRequest(Mode.DOUYIN, "p$it"), isLive = false) })
+            pool.activate(0, (0..2).map { FeedPoolEntry(PlayRequest(Mode.BILI, "p$it"), isLive = false) })
             ShadowLooper.idleMainLooper()
             assertTrue(created.isEmpty())
             assertNull(pool.slotFor(1))
@@ -206,14 +206,14 @@ class PhoneShortFeedTest {
         compose.runOnIdle {
             vm.intent(UiIntent.PlayShort)
             attach(vm.playback, player.proxy)
-            vm.playback.applyOpenedState(session("dy-1"), PlayRequest(Mode.DOUYIN, "dy-1"))
+            vm.playback.applyOpenedState(session("dy-1"), PlayRequest(Mode.BILI, "dy-1"))
             listener.onIsPlayingChanged(true)
         }
         compose.onNodeWithContentDescription("播放进度").assertExists()
         compose.mainClock.advanceTimeBy(4_500)
         compose.onNodeWithContentDescription("播放进度").assertDoesNotExist()
         compose.runOnIdle {
-            vm.playback.applyOpenedState(session("dy-2"), PlayRequest(Mode.DOUYIN, "dy-2"))
+            vm.playback.applyOpenedState(session("dy-2"), PlayRequest(Mode.BILI, "dy-2"))
             listener.onIsPlayingChanged(true)
         }
         compose.onNodeWithContentDescription("播放进度").assertDoesNotExist()
@@ -230,7 +230,7 @@ class PhoneShortFeedTest {
         compose.runOnIdle {
             vm.intent(UiIntent.PlayShort)
             attach(vm.playback, player.proxy)
-            vm.playback.applyOpenedState(session("dy-1"), PlayRequest(Mode.DOUYIN, "dy-1"))
+            vm.playback.applyOpenedState(session("dy-1"), PlayRequest(Mode.BILI, "dy-1"))
             vm.playback.onFirstFrameRendered()
         }
         compose.waitForIdle()
@@ -292,7 +292,7 @@ class PhoneShortFeedTest {
         compose.runOnIdle {
             vm.intent(UiIntent.PlayShort)
             attach(vm.playback, player.proxy)
-            vm.playback.applyOpenedState(session("dy-1"), PlayRequest(Mode.DOUYIN, "dy-1"))
+            vm.playback.applyOpenedState(session("dy-1"), PlayRequest(Mode.BILI, "dy-1"))
             vm.playback.onFirstFrameRendered()
         }
         compose.waitForIdle()

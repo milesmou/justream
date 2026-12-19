@@ -243,7 +243,7 @@ func (a *app) relaunchUpdated() {
 // the hub keeps. A short-video feed or a live room comes back as its mode only.
 func (a *app) resumeArgs(args []string) []string {
 	args = slices.DeleteFunc(slices.Clone(args), func(s string) bool { return strings.HasPrefix(s, resumeFlag) })
-	if !a.isShortVideo() && a.showsPlayer() && !a.biliLivePlaying() && !a.tvLivePlaying() {
+	if a.showsPlayer() && !a.biliLivePlaying() && !a.tvLivePlaying() {
 		a.hubCheckpointActive()
 		if it := a.hubLast; it.ID != "" && !it.Live && it.Source == a.currentHubSource() {
 			args = append(args, resumeFlag+it.Key())

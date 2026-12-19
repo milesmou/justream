@@ -66,7 +66,7 @@ func TestTextInputContextMenuLocalization(t *testing.T) {
 	if err := os.WriteFile(settingsPath, []byte(`{"lang":"en"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(settingsPath)
 	if got := i18n.Locale(); got != "zh-Hans" {
 		t.Fatalf("after loading legacy English setting, i18n.Locale() = %q, want %q", got, "zh-Hans")

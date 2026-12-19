@@ -1,8 +1,6 @@
 package dev.margbug.mydouyin.tv.ui.phone
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -19,7 +17,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -41,7 +38,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -75,7 +71,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,14 +101,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import dev.margbug.mydouyin.tv.LocalPipController
-import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.Detail
 import dev.margbug.mydouyin.tv.core.DownloadRequest
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -173,7 +165,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -595,7 +586,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 is LongSheet.Picker -> session?.let { PhoneLongPickerSheet(vm, it, open.tab) { sheet = null } }
                 is LongSheet.Settings -> session?.let { SettingsSheet(vm, it, open.section) { sheet = null } }
                 is LongSheet.Channels -> ChannelsSheet(vm, open.addToGrid, onAddRoom = { pool.addRoom(it) }) { sheet = null }
-                LongSheet.Comments -> comments?.let { PhoneCommentsSheet(it, core, vm::startVerification) { sheet = null } }
+                LongSheet.Comments -> comments?.let { PhoneCommentsSheet(it, core) { sheet = null } }
             }
         }
     }
@@ -1237,16 +1228,9 @@ private fun LowerPanel(
                         PhoneText("正在加载…", style = PhoneTypography.caption, color = tokens.textTertiary)
                     }
                 }
-                LongPanelTab.COMMENTS -> comments?.let { PhoneCommentsInlineContent(it, vm.client, Modifier.fillMaxSize(), vm::startVerification) }
+                LongPanelTab.COMMENTS -> comments?.let { PhoneCommentsInlineContent(it, vm.client, Modifier.fillMaxSize()) }
                 LongPanelTab.CHAT -> Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) { LiveChat(vm) }
-                    if (session != null) {
-                        LiveCommentBar(
-                            vm, session, onVideo = false,
-                            onSent = { vm.playback.echoLiveComment(session.sessionId, it) },
-                            modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
                 }
             }
         }

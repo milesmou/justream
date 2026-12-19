@@ -17,7 +17,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 )
 
@@ -75,7 +74,6 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/seek-preview", c.seekPreview)
 	mux.HandleFunc("GET /api/v1/subtitle", c.subtitle)
 	mux.HandleFunc("GET /api/v1/danmaku/ws", c.liveDanmaku)
-	mode("POST /api/v1/live/comment", c.liveComment)
 	h("GET /api/v1/downloads", c.listDownloads)
 	h("POST /api/v1/downloads", c.addDownload)
 	h("POST /api/v1/downloads/{jobId}/cancel", c.cancelDownloadJob)
@@ -93,17 +91,11 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/tvbox/live/groups", c.tvLiveGroups)
 	mode("DELETE /api/v1/hongguo/reservations", c.hgDeleteReservation)
 	mode("POST /api/v1/hongguo/sync", c.hgSync)
-	mode("GET /api/v1/douyin/dms", c.dyDMInbox)
-	mode("GET /api/v1/douyin/dms/{id}", c.dyDMThread)
 	mode("GET /api/v1/auth/status", c.authStatus)
 	mode("POST /api/v1/auth/{mode}/qr/start", c.qrStart)
 	mode("GET /api/v1/auth/{mode}/qr/poll", c.qrPoll)
 	mode("POST /api/v1/auth/{mode}/import", c.authImport)
 	mode("POST /api/v1/auth/{mode}/logout", c.logout)
-	mode("POST /api/v1/auth/{mode}/verified", c.verified)
-	mode("GET /api/v1/auth/{mode}/accounts", c.accounts)
-	mode("POST /api/v1/auth/{mode}/accounts/{id}/switch", c.switchAccount)
-	mode("DELETE /api/v1/auth/{mode}/accounts/{id}", c.removeAccount)
 	h("GET /api/v1/settings", c.getSettings)
 	mode("PUT /api/v1/settings", c.putSettings)
 	h("GET /api/v1/companion/discover", c.compDiscover)
@@ -218,17 +210,13 @@ func (c *Core) listModes(r *http.Request) (any, error) {
 }
 
 func (c *Core) channels(r *http.Request) (any, error) {
-	m, a, err := c.pathMode(r)
+	_, a, err := c.pathMode(r)
 	if err != nil {
 		return nil, err
 	}
 	chs, err := a.Channels(r.Context())
 	if err != nil {
 		return nil, err
-	}
-	if m == ModeDouyin {
-		// Every tab, hidden ones too, for 设置 to offer (#753).
-		return map[string]any{"channels": chs, "all": dyChannels}, nil
 	}
 	return map[string]any{"channels": chs}, nil
 }
@@ -466,7 +454,7 @@ func (c *Core) searchModeMulti(ctx context.Context, m Mode, q, cursor string) []
 			}
 		}
 		return ans.sections
-	case <-ctx.Done(): // Douyin's searches take no context
+	case <-ctx.Done():
 		return []SearchSection{{Source: m, Label: label, Items: []MediaCard{}, Error: hub.ErrTimeout}}
 	}
 }
@@ -499,7 +487,7 @@ func (c *Core) searchMode(ctx context.Context, m Mode, q, cursor string) SearchS
 		}
 		sec.Items, sec.NextCursor = ans.s.Items, ans.s.NextCursor
 		sec.LocalType3, sec.SkippedType3 = ans.s.LocalType3, ans.s.SkippedType3
-	case <-ctx.Done(): // Douyin's search takes no context
+	case <-ctx.Done():
 		sec.Error = hub.ErrTimeout
 	}
 	if sec.Items == nil {
@@ -984,98 +972,12 @@ func (c *Core) logout(r *http.Request) (any, error) {
 	if err := a.Logout(r.Context()); err != nil {
 		return nil, err
 	}
-	if _, ok := a.(accountSwitcher); ok { // another saved account may have taken over
-		c.emitAuth(r.Context(), m, a)
-	} else {
-		c.env.events.Emit(EvAuthUpdated, map[string]any{"mode": m, "signedIn": false, "account": ""})
-	}
+	c.env.events.Emit(EvAuthUpdated, map[string]any{"mode": m, "signedIn": false, "account": ""})
 	return map[string]bool{"ok": true}, nil
-}
-
-// verifier is a mode whose reads can be held back for a verification the
-// app shows (Error.Verify); POST /auth/{mode}/verified says it passed.
-type verifier interface {
-	Verified(ctx context.Context) error
-}
-
-func (c *Core) verified(r *http.Request) (any, error) {
-	_, a, err := c.pathMode(r)
-	if err != nil {
-		return nil, err
-	}
-	v, ok := a.(verifier)
-	if !ok {
-		return nil, ErrUnsupported("该平台没有可在本机完成的验证")
-	}
-	if err := v.Verified(r.Context()); err != nil {
-		return nil, err
-	}
-	return map[string]bool{"ok": true}, nil
-}
-
-func (c *Core) emitAuth(ctx context.Context, m Mode, a adapter) {
-	st := a.Auth(ctx)
-	c.env.events.Emit(EvAuthUpdated, map[string]any{"mode": m, "signedIn": st.SignedIn, "account": st.Account})
-}
-
-func (c *Core) accountMode(r *http.Request) (Mode, adapter, accountSwitcher, error) {
-	m, a, err := c.pathMode(r)
-	if err != nil {
-		return "", nil, nil, err
-	}
-	as, ok := a.(accountSwitcher)
-	if !ok {
-		return "", nil, nil, ErrUnsupported("该平台不支持多账号")
-	}
-	return m, a, as, nil
-}
-
-// accountsResponse is GET /auth/{mode}/accounts, and what switching or
-// removing one leaves.
-type accountsResponse struct {
-	Accounts []SavedAccount `json:"accounts"`
-}
-
-func (c *Core) accounts(r *http.Request) (any, error) {
-	_, _, as, err := c.accountMode(r)
-	if err != nil {
-		return nil, err
-	}
-	return accountsResponse{Accounts: as.Accounts(r.Context())}, nil
-}
-
-func (c *Core) switchAccount(r *http.Request) (any, error) {
-	return c.changeAccount(r, accountSwitcher.SwitchAccount)
-}
-
-func (c *Core) removeAccount(r *http.Request) (any, error) {
-	return c.changeAccount(r, accountSwitcher.RemoveAccount)
-}
-
-func (c *Core) changeAccount(r *http.Request, change func(accountSwitcher, context.Context, string) error) (any, error) {
-	m, a, as, err := c.accountMode(r)
-	if err != nil {
-		return nil, err
-	}
-	before := a.Auth(r.Context())
-	if err := change(as, r.Context(), r.PathValue("id")); err != nil {
-		return nil, err
-	}
-	if a.Auth(r.Context()) != before { // removing a saved account that is not in use changes nothing
-		c.emitAuth(r.Context(), m, a)
-	}
-	return accountsResponse{Accounts: as.Accounts(r.Context())}, nil
-}
-
-// The category catalog includes hidden tabs so the client can show them again.
-// Keep it out of Settings so a PUT cannot replace or persist the catalog.
-type settingsResponse struct {
-	Settings
-	DouyinPickTabs []FilterOption `json:"douyinPickTabs"`
 }
 
 func (c *Core) getSettings(*http.Request) (any, error) {
-	return settingsResponse{c.env.settings.Get(), dyPicksFilter(dy.Tabs).Options}, nil
+	return c.env.settings.Get(), nil
 }
 
 func (c *Core) putSettings(r *http.Request) (any, error) {
@@ -1084,7 +986,7 @@ func (c *Core) putSettings(r *http.Request) (any, error) {
 		return nil, err
 	}
 	s, err := c.applySettings(raw)
-	return settingsResponse{s, dyPicksFilter(dy.Tabs).Options}, err
+	return s, err
 }
 
 // applySettings patches the settings.

@@ -14,7 +14,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
  * Media3 asks the same question but, when a decoder refuses a portrait size, accepts it if the
  * decoder takes the size on its side (MediaCodecInfo's rotated-resolution workaround). A Sony
  * BRAVIA (MT5891, Android 9) has `OMX.MTK.VIDEO.DECODER.AVC` take 1920×1080 but not 1080×1920,
- * so Media3 handed it Douyin's 1080×1920 1080P stream, which it drew as two side-by-side halves
+ * so Media3 handed it a 1080×1920 1080P stream, which it drew as two side-by-side halves
  * without failing (#1030).
  */
 internal fun decoderTakesSize(decoderName: String, mimeType: String, width: Int, height: Int): Boolean? {

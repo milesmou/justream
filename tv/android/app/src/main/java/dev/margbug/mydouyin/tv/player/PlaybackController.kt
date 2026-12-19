@@ -46,7 +46,6 @@ import dev.margbug.mydouyin.tv.core.ProgressReport
 import dev.margbug.mydouyin.tv.core.StreamType
 import dev.margbug.mydouyin.tv.core.SubtitleTrack
 import dev.margbug.mydouyin.tv.core.TvSettings
-import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.core.legacyAmlogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -170,8 +169,6 @@ class PlaybackController(
     /** The live room's newest chat lines (at most [MAX_LIVE_CHAT]) for the phone player's 弹幕 tab. */
     var liveChatItems by mutableStateOf<List<DanmakuItem>>(emptyList())
         private set
-    /** Texts of live comments sent here, whose echo from the room is left out once (#864). */
-    private val liveEchoes = ArrayDeque<String>()
     /**
      * 后台听视频: the phone player keeps a video's sound playing after the app leaves the screen.
      * Only the phone sets it; TV keeps tearing down its hardware decoders on onStop.
@@ -289,7 +286,6 @@ class PlaybackController(
         closeCoreSession()
         danmaku.clear()
         liveChatItems = emptyList()
-        liveEchoes.clear()
         loadedSegments.clear()
         switching = true
         pausedForSleep = false
@@ -302,7 +298,6 @@ class PlaybackController(
         resetLiveRecovery()
         placeholderAspect = targetCard?.let { expectedAspectFor(it) } ?: videoAspect
         // A queued card can repeat the same video ID. Restore orientation before it resolves.
-        if (targetCard != null && session?.isDouyinShortVideo == true) manualLandscape = null
         measuredAspect = null
         player?.let { p ->
             p.playWhenReady = false
@@ -464,7 +459,6 @@ class PlaybackController(
         cues = null
         danmaku.clear()
         liveChatItems = emptyList()
-        liveEchoes.clear()
         speedOverride = null
         boosted = false
         resetLiveRecovery()
@@ -511,7 +505,7 @@ class PlaybackController(
 
     /**
      * The decoder took a stream at a size it does not declare and garbles it rather than failing,
-     * as a 1080×1920 Douyin video on a Sony BRAVIA's MTK AVC decoder (#1030): step down at once, as
+     * as a 1080×1920 video on a Sony BRAVIA's MTK AVC decoder (#1030): step down at once, as
      * for a stream beyond every decoder, to the finest quality below it.
      */
     internal fun onDecoderSizeUnsupported(decoderName: String, format: Format) {
@@ -1108,7 +1102,6 @@ class PlaybackController(
     private fun loadOverlays(s: PlaySession) {
         danmaku.clear()
         liveChatItems = emptyList()
-        liveEchoes.clear()
         loadedSegments.clear()
         closeLive()
         val prefs = settings()
@@ -1167,19 +1160,9 @@ class PlaybackController(
     /** A live room's lines fly over the picture and join the chat list, blocked words left out of the chat. */
     internal fun onLiveFrame(sessionId: String, items: List<DanmakuItem>, nowMs: Long = SystemClock.uptimeMillis()) {
         if (session?.sessionId != sessionId) return
-        val fresh = if (liveEchoes.isEmpty()) items else items.filterNot { liveEchoes.remove(it.text.trim()) }
-        fresh.forEach { danmaku.pushLive(it, nowMs) }
-        val chat = fresh.filterNot { danmaku.isBlocked(it.text) }
+        items.forEach { danmaku.pushLive(it, nowMs) }
+        val chat = items.filterNot { danmaku.isBlocked(it.text) }
         if (chat.isNotEmpty()) liveChatItems = (liveChatItems + chat).takeLast(MAX_LIVE_CHAT)
-    }
-
-    /** The user's own live comment, shown at once in the chat and over the picture; the room's echo of it is left out (#864). */
-    fun echoLiveComment(sessionId: String, item: DanmakuItem, nowMs: Long = SystemClock.uptimeMillis()) {
-        if (session?.sessionId != sessionId) return
-        liveEchoes.addLast(item.text.trim())
-        while (liveEchoes.size > MAX_LIVE_ECHOES) liveEchoes.removeFirst()
-        danmaku.pushLive(item, nowMs)
-        liveChatItems = (liveChatItems + item).takeLast(MAX_LIVE_CHAT)
     }
 
     private fun closeLive() {
@@ -1378,7 +1361,6 @@ class PlaybackController(
         const val MAX_BEHIND_LIVE_WINDOW_RECOVERIES = 3
         const val BEHIND_LIVE_WINDOW_RESET_MS = 30_000L
         const val MAX_LIVE_CHAT = 80
-        private const val MAX_LIVE_ECHOES = 8
 
         internal fun targetBufferBytes(isLowRamDevice: Boolean): Int =
             if (isLowRamDevice) LOW_RAM_TARGET_BUFFER_BYTES else DEFAULT_TARGET_BUFFER_BYTES

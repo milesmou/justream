@@ -39,8 +39,8 @@ func TestSpeed1043CeilingBoundsEverySpeed(t *testing.T) {
 		t.Errorf("a saved 4x 长按前进 plays at %gx, want %gx", got, maxSpeed)
 	}
 	a := &app{}
-	a.setSpeed(modeDouyin, 4)
-	if got := a.speedOf(modeDouyin); got != maxSpeed {
+	a.setSpeed(modeBili, 4)
+	if got := a.speedOf(modeBili); got != maxSpeed {
 		t.Errorf("setSpeed 4x plays at %gx, want %gx", got, maxSpeed)
 	}
 }

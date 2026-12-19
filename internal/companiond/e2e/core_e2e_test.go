@@ -122,9 +122,6 @@ func TestHeadlessCompanionWebUIAndAndroidTVCoreEndToEnd(t *testing.T) {
 		"url":      tvboxRepo.URL + "/config.json",
 		"activate": true,
 	}, nil)
-	adminJSON(http.MethodPost, "/admin/api/accounts/douyin/cookie", map[string]any{
-		"cookie": "sessionid=dy_sess_416; sid_guard=dy_guard_416; uid_tt=dy_uid_416",
-	}, nil)
 
 	var pairResp struct {
 		Code string `json:"code"`
@@ -202,7 +199,7 @@ func TestHeadlessCompanionWebUIAndAndroidTVCoreEndToEnd(t *testing.T) {
 		History int `json:"history"`
 	}
 	tvAPI(http.MethodPost, "/api/v1/companion/sync", map[string]any{}, &syncRes)
-	if syncRes.Files < 3 || syncRes.History < 1 {
+	if syncRes.Files < 2 || syncRes.History < 1 {
 		t.Fatalf("unexpected sync result: %+v", syncRes)
 	}
 
@@ -242,8 +239,8 @@ func TestHeadlessCompanionWebUIAndAndroidTVCoreEndToEnd(t *testing.T) {
 		} `json:"modes"`
 	}
 	tvAPI(http.MethodGet, "/api/v1/auth/status", nil, &authSt)
-	if !authSt.Modes["douyin"].SignedIn || authSt.Modes["fanqie"].SignedIn {
-		t.Fatalf("expected only douyin signedIn on TV after companion sync, got %+v", authSt.Modes)
+	if authSt.Modes["hongguo"].SignedIn {
+		t.Fatalf("unexpected signed-in account on TV after companion sync, got %+v", authSt.Modes)
 	}
 
 	// Verify NAS Admin status reflects the paired TV and synced watch history,

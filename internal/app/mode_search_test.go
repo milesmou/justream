@@ -4,16 +4,22 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"douyin/internal/hg"
+	"douyin/internal/rr"
 )
 
 func TestModeShortcutInSearch(t *testing.T) {
 	a, tt, _ := newBiliTestApp(t, &stubBiliService{})
+	a.newHGService = func(hg.Config) (hg.Service, error) { return &stubHGService{}, nil }
+	a.newRRService = func(rr.Config) rr.Service { return &stubRRService{} }
+	a.switchMode(modeHongguo)
 	tt.Frame()
 	for _, step := range []struct {
 		key   ui.Key
 		want  appMode
 		query string
-	}{{ui.Key2, modeBili, "m123"}, {ui.Key4, modeDouyin, "b456"}} {
+	}{{ui.Key2, modeBili, "m123"}, {ui.Key3, modeRenren, "b456"}} {
 		if err := tt.Click("搜索"); err != nil {
 			t.Fatal(err)
 		}
@@ -33,7 +39,7 @@ func TestModeShortcutInSearch(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
-	if a.mode != modeDouyin || !a.settingsOpen {
+	if a.mode != modeRenren || !a.settingsOpen {
 		t.Fatal("mode shortcut escaped settings")
 	}
 }

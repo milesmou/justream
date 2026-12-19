@@ -116,13 +116,13 @@ class PlayerWheelTest {
         assertIndex(1)
     }
 
-    @Test fun touchDouyin() = directions(Mode.DOUYIN, false)
+    @Test fun touchHongguo() = directions(Mode.HONGGUO, false)
     @Test fun touchBili() = directions(Mode.BILI, false)
-    @Test fun tvDouyin() = directions(Mode.DOUYIN, true)
+    @Test fun tvHongguo() = directions(Mode.HONGGUO, true)
     @Test fun tvBili() = directions(Mode.BILI, true)
 
     @Test fun filtersNoiseAndHorizontalScrollAndLimitsSameDirectionToOneStepPer200ms() {
-        open(Mode.DOUYIN, false)
+        open(Mode.HONGGUO, false)
         val start = SystemClock.uptimeMillis()
         wheel(-0.04f, time = start)
         wheel(-1f, horizontal = 2f, time = start + 1)
@@ -131,7 +131,7 @@ class PlayerWheelTest {
         assertIndex(2)
         compose.runOnIdle {
             val next = vm.playback.session!!.copy(sessionId = "s2", id = "2")
-            vm.playback.applyOpenedState(next, PlayRequest(Mode.DOUYIN, "2"))
+            vm.playback.applyOpenedState(next, PlayRequest(Mode.HONGGUO, "2"))
         }
         wheel(-1f, time = start + 40)
         wheel(-1f, time = start + 201)
@@ -153,9 +153,9 @@ class PlayerWheelTest {
         assertIndex(1)
     }
 
-    @Test fun touchShortSeekBlocksWheel() = checkSeek(Mode.DOUYIN, false)
+    @Test fun touchShortSeekBlocksWheel() = checkSeek(Mode.HONGGUO, false)
     @Test fun touchLongSeekBlocksWheel() = checkSeek(Mode.BILI, false)
-    @Test fun tvShortSeekBlocksWheel() = checkSeek(Mode.DOUYIN, true)
+    @Test fun tvShortSeekBlocksWheel() = checkSeek(Mode.HONGGUO, true)
 
     private fun checkSeek(source: Mode, tv: Boolean) {
         open(source, tv)
@@ -173,7 +173,7 @@ class PlayerWheelTest {
     }
 
     @Test fun tvDrawerModalAndSleepOverlayKeepTheWheel() {
-        open(Mode.DOUYIN, true)
+        open(Mode.HONGGUO, true)
         compose.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU)) }
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as RemoteState.ShortFeed).phase)
         assertWheelPassesThrough()

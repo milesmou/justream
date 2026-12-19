@@ -25,11 +25,6 @@ private val DIGITS = Regex("\\d+")
 internal fun shareUrl(source: Mode, id: String): String? {
     val live = id.removePrefix("live:").takeIf { id.startsWith("live:") }
     return when (source) {
-        Mode.DOUYIN -> when {
-            live != null -> live.takeIf { it.isNotBlank() }?.let { "https://live.douyin.com/$it" }
-            DIGITS.matches(id) -> "https://www.douyin.com/video/$id"
-            else -> null
-        }
         Mode.BILI -> when {
             live != null -> live.takeIf { DIGITS.matches(it) }?.let { "https://live.bilibili.com/$it" }
             id.startsWith("ss") || id.startsWith("ep") -> id.takeIf { DIGITS.matches(it.drop(2)) }?.let { "https://www.bilibili.com/bangumi/play/$it" }
@@ -39,7 +34,7 @@ internal fun shareUrl(source: Mode, id: String): String? {
     }
 }
 
-/** The playing item's link: the episode on screen (a Douyin mix or Bili 合集 video) before the series. */
+/** The playing item's link: the episode on screen (a Bili 合集 video) before the series. */
 internal fun sessionShareUrl(s: PlaySession): String? = shareUrl(s.source, commentTargetId(s)) ?: shareUrl(s.source, s.id)
 
 /** The system share sheet with the title and link as plain text. */

@@ -31,6 +31,7 @@ func TestHGTrackEpisodeUpdates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	a.mode = testInactiveMode
 	a.switchMode(modeHongguo)
 	tt.Frame()
 	waitUntil(t, a, tt, "first check", func() bool { return calls.Load() > 0 && !h.updates.busy })

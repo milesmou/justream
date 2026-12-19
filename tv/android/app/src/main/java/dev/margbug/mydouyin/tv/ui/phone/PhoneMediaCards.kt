@@ -88,7 +88,6 @@ internal fun phoneCardStyleFor(mode: Mode, hongguoList: Boolean, sample: MediaCa
     mode == Mode.HONGGUO -> if (hongguoList) PhoneCardStyle.HONGGUO_ROW else PhoneCardStyle.DRAMA_POSTER
     mode == Mode.RENREN || mode == Mode.TVBOX -> PhoneCardStyle.DRAMA_POSTER
     mode == Mode.BILI -> PhoneCardStyle.LANDSCAPE
-    mode == Mode.DOUYIN -> PhoneCardStyle.SHORT_VIDEO
     sample?.aspect == Aspect.VERTICAL -> PhoneCardStyle.SHORT_VIDEO
     sample?.aspect == Aspect.POSTER || sample?.aspect == Aspect.PORTRAIT -> PhoneCardStyle.DRAMA_POSTER
     else -> PhoneCardStyle.LANDSCAPE
@@ -198,7 +197,7 @@ private fun TitleText(text: String, lines: Int, modifier: Modifier = Modifier) {
     PhoneText(text, modifier, style = PhoneTypography.cardTitleCompact, maxLines = lines)
 }
 
-/** Douyin non-swipe: 3:4 cover with duration, two-line title, avatar, author and likes. */
+/** Short video card: 3:4 cover with duration, two-line title, avatar, author and likes. */
 @Composable
 internal fun ShortVideoCard(card: MediaCard, cover: String, avatar: String, modifier: Modifier = Modifier) {
     val tokens = MyDouyinColors.current

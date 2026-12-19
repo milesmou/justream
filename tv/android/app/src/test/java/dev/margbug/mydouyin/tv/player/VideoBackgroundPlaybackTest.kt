@@ -5,7 +5,6 @@ import android.content.Intent
 import androidx.media3.common.C
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
-import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
@@ -132,8 +131,8 @@ class VideoBackgroundPlaybackTest {
         val pb = PlaybackController(app, scope, { core }, { TvSettings(backgroundPlayback = true) }, {}, onSkip = skips::add)
         fun videoDisabled() = C.TRACK_TYPE_VIDEO in pb.player!!.trackSelectionParameters.disabledTrackTypes
         try {
-            val s = videoSession(source = Mode.DOUYIN, sessionId = "dy-bg-1").copy(author = "抖音作者")
-            pb.open(s, PlayRequest(Mode.DOUYIN, s.id))
+            val s = videoSession(source = Mode.HONGGUO, sessionId = "dy-bg-1").copy(author = "短剧作者")
+            pb.open(s, PlayRequest(Mode.HONGGUO, s.id))
             assertNull("On screen, a video starts no notification", shadowApp.nextStartedService)
             val player = pb.player
 
@@ -144,7 +143,7 @@ class VideoBackgroundPlaybackTest {
             assertFalse(waitForDelete("dy-bg-1", timeoutMs = 150L))
             val started = shadowApp.nextStartedService
             assertEquals("测试视频", started.getStringExtra(AudioPlaybackService.EXTRA_TITLE))
-            assertEquals("抖音作者", started.getStringExtra(AudioPlaybackService.EXTRA_SUBTITLE))
+            assertEquals("短剧作者", started.getStringExtra(AudioPlaybackService.EXTRA_SUBTITLE))
             assertTrue(started.getBooleanExtra(AudioPlaybackService.EXTRA_CAN_SKIP, false))
 
             val service = Robolectric.buildService(AudioPlaybackService::class.java).create().get()

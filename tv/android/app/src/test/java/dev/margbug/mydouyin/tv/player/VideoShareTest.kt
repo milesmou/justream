@@ -6,7 +6,6 @@ import android.provider.MediaStore.Video.Media
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
-import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
@@ -78,15 +77,12 @@ class VideoShareTest {
     }
 
     private fun session(sessionId: String = "playing", live: Boolean = false, streamType: String = "mp4") = PlaySession(
-        sessionId = sessionId, source = Mode.DOUYIN, id = "7300000000000000001", title = "街头/夜景: 合集?",
+        sessionId = sessionId, source = Mode.HONGGUO, id = "7300000000000000001", title = "街头/夜景: 合集?",
         streamUrl = server.url("/media/v.mp4").toString(), streamType = streamType, isLive = live,
     )
 
     @Test
     fun shareLinksPerPlatformAndTheChooserText() {
-        assertEquals("https://www.douyin.com/video/7300000000000000001", shareUrl(Mode.DOUYIN, "7300000000000000001"))
-        assertEquals("https://live.douyin.com/123456", shareUrl(Mode.DOUYIN, "live:123456"))
-        assertNull(shareUrl(Mode.DOUYIN, "mix:7300"))
         assertEquals("https://www.bilibili.com/video/BV1xx411c7mD", shareUrl(Mode.BILI, "BV1xx411c7mD"))
         assertEquals("https://www.bilibili.com/bangumi/play/ss28747", shareUrl(Mode.BILI, "ss28747"))
         assertEquals("https://www.bilibili.com/bangumi/play/ep331", shareUrl(Mode.BILI, "ep331"))
@@ -94,10 +90,6 @@ class VideoShareTest {
         assertNull(shareUrl(Mode.of("youtube"), "dQw4w9WgXcQ"))
         assertNull(shareUrl(Mode.of("tiktok"), "7300"))
         assertNull(shareUrl(Mode.TVBOX, "anything"))
-
-        // A Douyin mix shares the video on screen, not the mix.
-        val mix = PlaySession("m", Mode.DOUYIN, "mix:99", streamUrl = "", episodes = listOf(Episode(0, "111"), Episode(1, "222")), currentEpisodeIndex = 1)
-        assertEquals("https://www.douyin.com/video/222", sessionShareUrl(mix))
 
         val chooser = shareIntent("标题", "https://example.org/video")
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
@@ -119,8 +111,8 @@ class VideoShareTest {
         assertEquals("下载中 45% · 取消", videoDownloadLabel(VideoDownload("s", "t", 0.45f)))
 
         fun labels(s: PlaySession, touch: Boolean) = shortFeedButtons(s, clean = false, touch = touch).map { it.label }
-        assertTrue(labels(session(), touch = true).containsAll(listOf("分享", "下载视频")))
-        assertFalse(labels(session(), touch = false).any { it == "分享" || it == "下载视频" })
+        assertTrue(labels(session().copy(source = Mode.BILI, id = "BV1xx411c7mD"), touch = true).containsAll(listOf("分享", "下载视频")))
+        assertFalse(labels(session().copy(source = Mode.BILI, id = "BV1xx411c7mD"), touch = false).any { it == "分享" || it == "下载视频" })
         assertFalse("下载视频" in labels(session(live = true), touch = true))
     }
 
@@ -156,7 +148,7 @@ class VideoShareTest {
         resolver.setNextDatabaseIdForInserts(0)
         val output = ByteArrayOutputStream()
         resolver.registerOutputStream(ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, 1), output)
-        val request = PlayRequest(Mode.DOUYIN, "7300000000000000001")
+        val request = PlayRequest(Mode.HONGGUO, "7300000000000000001")
         vm.playback.applyOpenedState(session(), request, startAtSec = 0)
 
         vm.toggleVideoDownload()
@@ -183,7 +175,7 @@ class VideoShareTest {
         val resolver = shadowOf(RuntimeEnvironment.getApplication().contentResolver)
         resolver.setNextDatabaseIdForInserts(0)
         resolver.registerOutputStream(ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, 1), ByteArrayOutputStream())
-        vm.playback.applyOpenedState(session(), PlayRequest(Mode.DOUYIN, "7300000000000000001"), startAtSec = 0)
+        vm.playback.applyOpenedState(session(), PlayRequest(Mode.HONGGUO, "7300000000000000001"), startAtSec = 0)
 
         vm.toggleVideoDownload()
         waitFor { (vm.videoDownload?.progress ?: -1f) > 0f }

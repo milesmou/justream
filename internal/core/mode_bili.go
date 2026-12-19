@@ -2315,3 +2315,13 @@ func adaptStreamType(u string) string {
 	}
 	return "progressive"
 }
+
+func joinNonEmpty(sep string, parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, sep)
+}

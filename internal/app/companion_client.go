@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"path"
@@ -969,7 +968,10 @@ func pcCompanionImportPath(p string) (string, bool) {
 		return "", false
 	}
 	switch clean {
-	case "Douyin/companion.json",
+	case "Douyin/cookies.json", "Douyin/accounts.json", "Douyin/douyin-accounts-cookies.json",
+		"Douyin/device.json", "Douyin/guard.json", "Douyin/douyin-disliked.json",
+		"Douyin/local-videos.json", "Douyin/feed-seen.json",
+		"Douyin/companion.json",
 		"Douyin/" + companionClientStoreName,
 		"Douyin/" + companionClientDeviceIDName,
 		"Douyin/webdav.json",
@@ -1127,17 +1129,8 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 		if !ok || isPCAdditiveOrSettingsPath(clean) {
 			continue
 		}
-		switch clean {
-		case "Douyin/cookies.json":
-			_ = os.Remove(filepath.Join(profileDir, "cookies.json"))
-			if a.c != nil {
-				a.c.Logout()
-				a.signedIn = a.c.SignedIn()
-			}
-		default:
-			if rest, ok := strings.CutPrefix(clean, "Douyin/"); ok {
-				_ = os.Remove(filepath.Join(profileDir, filepath.FromSlash(rest)))
-			}
+		if rest, ok := strings.CutPrefix(clean, "Douyin/"); ok {
+			_ = os.Remove(filepath.Join(profileDir, filepath.FromSlash(rest)))
 		}
 	}
 
@@ -1163,20 +1156,6 @@ func (a *app) importPCCompanionFilesWithCleanup(files []companion.File, ds pcCom
 			if err := a.restoreLiveBackup(f.Data); err != nil {
 				return n, managed, err
 			}
-			n++
-		case "Douyin/cookies.json":
-			dest := filepath.Join(profileDir, "cookies.json")
-			if err := writeCompanionFileAtomic(dest, f.Data); err != nil {
-				return n, managed, err
-			}
-			if a.c != nil {
-				if err := a.c.ReloadCookies(); err != nil {
-					log.Printf("companion-client: reload douyin cookies: %v", err)
-				} else {
-					a.signedIn = a.c.SignedIn()
-				}
-			}
-			managed = append(managed, rel)
 			n++
 		case companionTVBoxStatePath:
 			dest := filepath.Join(profileDir, "tvbox", "tvbox-state.json")

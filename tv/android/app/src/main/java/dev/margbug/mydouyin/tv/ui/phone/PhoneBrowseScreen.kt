@@ -51,14 +51,11 @@ import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.Shelf
-import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.hongguoReservationOnline
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.image.downloadCover
-import dev.margbug.mydouyin.tv.remote.OpenAction
-import dev.margbug.mydouyin.tv.remote.openActionFor
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.FeedPane
 import dev.margbug.mydouyin.tv.ui.CompactTouchWidth
@@ -68,7 +65,6 @@ import dev.margbug.mydouyin.tv.ui.LocalTouchRail
 import dev.margbug.mydouyin.tv.ui.ModeSearchBar
 import dev.margbug.mydouyin.tv.ui.Page
 import dev.margbug.mydouyin.tv.ui.StatusMessage
-import dev.margbug.mydouyin.tv.ui.canShowDouyinDislike
 import dev.margbug.mydouyin.tv.ui.cardSupportsCreatorMenu
 import dev.margbug.mydouyin.tv.ui.cardSupportsDetailMenu
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
@@ -89,7 +85,7 @@ import dev.margbug.mydouyin.tv.ui.reservationOnly
 import dev.margbug.mydouyin.tv.ui.valueOrNull
 import kotlin.math.abs
 
-/** Swipe channels (Douyin 推荐, Hongguo 刷剧) play full screen; every other channel is editorial (iOS `isImmersiveSwipe`). */
+/** Swipe channels (Hongguo 刷剧) play full screen; every other channel is editorial (iOS `isImmersiveSwipe`). */
 internal fun ChannelTab.isImmersiveSwipe(mode: Mode): Boolean =
     kind == ChannelKind.SHORT_FEED || (mode == Mode.HONGGUO && id == "recommend")
 
@@ -189,12 +185,6 @@ internal fun phoneBrowseSections(
             if (tab.id != "mine") top10(if (mode == Mode.RENREN) "Top 10 口碑热播" else "Top 10 热播片单", byScore = true)
             shelves()
             grid("全部片单", PhoneCardStyle.DRAMA_POSTER)
-        }
-        Mode.DOUYIN -> {
-            if (page.hero != null) hero(4)
-            resume(); shelves()
-            val landscape = items.isNotEmpty() && items.all { it.aspect == Aspect.LANDSCAPE }
-            grid(tab.title, if (landscape) PhoneCardStyle.LANDSCAPE else PhoneCardStyle.SHORT_VIDEO)
         }
         else -> {
             hero(4); resume(); shelves()
@@ -390,7 +380,7 @@ private fun EditorialFeed(vm: AppViewModel, tab: ChannelTab) {
                     is PhoneBrowseSection.Grid -> {
                         item(key = "grid-head:$index") { GridHeader(vm, section) }
                         val columns = when {
-                            section.style == PhoneCardStyle.SHORT_VIDEO && contentWidth < CompactTouchWidth -> if (vm.shortCoversLarge) 2 else 3
+                            section.style == PhoneCardStyle.SHORT_VIDEO && contentWidth < CompactTouchWidth -> 3
                             else -> phoneGridColumns(section.style, contentWidth)
                         }
                         phoneCardRows(vm, "grid:$index", section.style, section.items, columns, open, longPress)
@@ -543,19 +533,17 @@ internal enum class PhoneCardAction(val icon: ImageVector, val destructive: Bool
     COLLECT(PhoneIcons.Star),
     CREATOR(PhoneIcons.User),
     COVER(PhoneIcons.Download),
-    DISLIKE(PhoneIcons.EyeOff),
     REMOVE_RESERVATION(PhoneIcons.Trash, destructive = true),
     REMOVE_HISTORY(PhoneIcons.Trash, destructive = true),
 }
 
-internal fun phoneCardActionsFor(card: MediaCard, canDislike: Boolean, fromHistory: Boolean): List<PhoneCardAction> = buildList {
+internal fun phoneCardActionsFor(card: MediaCard, fromHistory: Boolean): List<PhoneCardAction> = buildList {
     val reservation = card.reservationOnly()
     if (!card.isUserCard && !card.isDynamicPostCard && !reservation) add(PhoneCardAction.PLAY)
     if (cardSupportsDetailMenu(card) && !reservation) add(PhoneCardAction.DETAIL)
     if (!card.isUserCard && !card.isDynamicPostCard && !card.isLive && !reservation) add(PhoneCardAction.COLLECT)
     if (cardSupportsCreatorMenu(card)) add(PhoneCardAction.CREATOR)
     if (card.cover.isNotBlank()) add(PhoneCardAction.COVER)
-    if (canDislike && card.source == Mode.DOUYIN && openActionFor(card) == OpenAction.SHORT_FEED) add(PhoneCardAction.DISLIKE)
     if (card.isHongguoReservation) add(PhoneCardAction.REMOVE_RESERVATION)
     if (fromHistory) add(PhoneCardAction.REMOVE_HISTORY)
 }
@@ -569,7 +557,6 @@ internal fun phoneCardActionLabel(action: PhoneCardAction, card: MediaCard, coll
     }
     PhoneCardAction.CREATOR -> if (card.author.isNotBlank()) "查看创作者 · ${card.author}" else "进入作者主页"
     PhoneCardAction.COVER -> "下载封面"
-    PhoneCardAction.DISLIKE -> "不感兴趣"
     PhoneCardAction.REMOVE_RESERVATION -> if (card.hongguoReservationOnline) "从「已上线」移除" else "取消预约"
     PhoneCardAction.REMOVE_HISTORY -> "从历史记录移除"
 }
@@ -580,7 +567,7 @@ internal fun PhoneCardActionSheet(vm: AppViewModel, target: CardMenuTarget, onDi
     val card = target.card
     val tokens = MyDouyinColors.current
     val collected = vm.isCardCollected(card)
-    val actions = phoneCardActionsFor(card, vm.canShowDouyinDislike(target.feedKey), fromHistory = vm.page == Page.HISTORY && target.feedKey == null)
+    val actions = phoneCardActionsFor(card, fromHistory = vm.page == Page.HISTORY && target.feedKey == null)
     val haptics = rememberPhoneHaptics()
     PhoneRootSheet { PhoneBottomSheet(onDismiss = onDismiss) {
         val sheet = this
@@ -616,7 +603,6 @@ private fun runCardAction(vm: AppViewModel, action: PhoneCardAction, target: Car
         PhoneCardAction.COLLECT -> vm.toggleCollectCard(card)
         PhoneCardAction.CREATOR -> vm.openCreator(card)
         PhoneCardAction.COVER -> vm.downloadCover(vm.coverUrl(card))
-        PhoneCardAction.DISLIKE -> vm.dislikeDouyinVideo(card)
         PhoneCardAction.REMOVE_RESERVATION -> vm.deleteHongguoReservation(card)
         PhoneCardAction.REMOVE_HISTORY -> vm.deleteHistory(card)
     }

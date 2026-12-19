@@ -12,7 +12,6 @@ import dev.margbug.mydouyin.tv.core.CoreException
 import dev.margbug.mydouyin.tv.core.EmotePackage
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
-import dev.margbug.mydouyin.tv.core.VerifyChallenge
 import dev.margbug.mydouyin.tv.ui.commentTargetId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -68,7 +67,6 @@ internal data class CommentThread(
     val error: String? = null,
     val replyCursor: Map<String, String> = emptyMap(),
     val replyHasMore: Map<String, Boolean> = emptyMap(),
-    val replyVerify: Map<String, VerifyChallenge> = emptyMap(),
     val loadingReplies: Set<String> = emptySet(),
     val collapsed: Set<String> = emptySet(),
 )
@@ -98,7 +96,6 @@ internal sealed interface CommentRow {
         val parentId: String,
         val expandLabel: String?,
         val canCollapse: Boolean,
-        val verify: VerifyChallenge? = null,
     ) : CommentRow {
         override val key get() = "x:$parentId"
     }
@@ -123,9 +120,8 @@ internal fun commentRows(comments: List<Comment>, thread: CommentThread): List<C
             visible.isEmpty() && total > 0 -> "展开 $total 条回复"
             else -> "展开更多"
         }
-        val verify = thread.replyVerify[c.id]
-        if (label != null || canCollapse || verify != null) {
-            add(CommentRow.Controls(c.id, label, canCollapse, verify))
+        if (label != null || canCollapse) {
+            add(CommentRow.Controls(c.id, label, canCollapse))
         }
     }
 }
@@ -170,7 +166,7 @@ internal fun deleteEmoteBackward(value: TextFieldValue): TextFieldValue {
 }
 
 /** Sites the core can post comments to; the compose bar shows for them before the first page says. */
-internal val PostableCommentModes = setOf(Mode.DOUYIN, Mode.BILI)
+internal val PostableCommentModes = setOf(Mode.BILI)
 
 /** The emote panel per site, fetched once per process; a site without one caches empty. */
 internal object EmotePanelCache {
@@ -314,7 +310,7 @@ internal class CommentsController(
             if (root == null || root.replies.isNotEmpty()) return
         }
         if (commentId in t.loadingReplies) return
-        update(scope) { it.copy(loadingReplies = it.loadingReplies + commentId, replyVerify = it.replyVerify - commentId) }
+        update(scope) { it.copy(loadingReplies = it.loadingReplies + commentId) }
         val cursor = t.replyCursor[commentId].orEmpty()
         this.scope.launch {
             val result = try {
@@ -337,19 +333,16 @@ internal class CommentsController(
                         items = items,
                         replyCursor = st.replyCursor + (commentId to page.nextCursor),
                         replyHasMore = st.replyHasMore + (commentId to (page.hasMore && page.nextCursor.isNotEmpty())),
-                        replyVerify = st.replyVerify - commentId,
                         loadingReplies = st.loadingReplies - commentId,
                     )
                 }
             }.onFailure { e ->
-                val challenge = (e as? CoreException)?.detail?.verify
                 update(scope) {
                     it.copy(
                         loadingReplies = it.loadingReplies - commentId,
-                        replyVerify = if (challenge != null) it.replyVerify + (commentId to challenge) else it.replyVerify,
                     )
                 }
-                if (challenge == null) onMessage(e.message?.takeIf { it.isNotBlank() } ?: "回复加载失败")
+                onMessage(e.message?.takeIf { it.isNotBlank() } ?: "回复加载失败")
             }
         }
     }

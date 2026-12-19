@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -318,9 +318,9 @@ func (a *app) biliCommentPictures(c *ui.Context, b *biliApp, bp *biliPlayer, cm 
 				}
 			})
 			if btn.Clicked() && b != nil {
-				pics := make([]dy.CommentPic, len(cm.Pictures))
+				pics := make([]commentPic, len(cm.Pictures))
 				for j, q := range cm.Pictures {
-					pics[j] = dy.CommentPic{Thumb: bili.ResizeImageURL(q.URL, 300, 300), Origin: q.URL}
+					pics[j] = commentPic{Thumb: bili.ResizeImageURL(q.URL, 300, 300), Origin: q.URL}
 				}
 				viewer := &a.picViewer
 				if bp != nil && bp.owner != nil {

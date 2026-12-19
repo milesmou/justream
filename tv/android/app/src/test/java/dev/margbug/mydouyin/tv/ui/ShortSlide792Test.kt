@@ -43,7 +43,7 @@ import org.robolectric.shadows.ShadowLooper
 class ShortSlide792Test {
     @get:Rule val composeRule = createComposeRule()
     private lateinit var server: MockWebServer
-    private val cards = List(3) { MediaCard(Mode.DOUYIN, "v$it", "视频 $it", aspect = Aspect.VERTICAL, isVertical = true) }
+    private val cards = List(3) { MediaCard(Mode.HONGGUO, "v$it", "视频 $it", aspect = Aspect.VERTICAL, isVertical = true) }
 
     @Before fun setUp() {
         server = MockWebServer()
@@ -51,7 +51,7 @@ class ShortSlide792Test {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.requestUrl?.encodedPath != "/api/v1/play") return MockResponse().setBody("{}")
                 val req = CoreJson.decodeFromString(PlayRequest.serializer(), request.body.readUtf8())
-                val s = PlaySession("s-${req.id}", Mode.DOUYIN, req.id, isVertical = true, streamUrl = server.url("/video.mp4").toString())
+                val s = PlaySession("s-${req.id}", Mode.HONGGUO, req.id, isVertical = true, streamUrl = server.url("/video.mp4").toString())
                 return MockResponse().setBody(CoreJson.encodeToString(s))
             }
         }
@@ -80,7 +80,7 @@ class ShortSlide792Test {
             invoke(vm, CoreUi.Ready)
         }
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        composeRule.runOnIdle { vm.openCard(cards[0], cards, "douyin/recommend") }
+        composeRule.runOnIdle { vm.openCard(cards[0], cards, "hongguo/recommend") }
         settle { vm.playback.session?.id == "v0" }
         return vm
     }
@@ -113,6 +113,7 @@ class ShortSlide792Test {
         val vm = openFeed()
         composeRule.mainClock.autoAdvance = false
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.DOWN)) }
+        composeRule.waitForIdle()
         composeRule.mainClock.advanceTimeBy(SHORT_SLIDE_MS / 3L)
         assertEquals(1, vm.playbackQueue?.index)
         assertTrue(neighbors() > 0)

@@ -1,4 +1,4 @@
-// Package core is MyDouyin's headless core for the Android TV app: the seven
+// Package core is MyDouyin's headless core for the Android TV app: the five
 // modes' pure-Go clients behind an authenticated HTTP/WebSocket API on
 // 127.0.0.1, the loopback media proxy, the phone's web remote on the LAN,
 // and the paired desktop companion. Wire types and routes are verified by
@@ -103,7 +103,7 @@ const maxMultiLiveSessions = 4
 
 // Start starts a core over dataDir and cacheDir. It points the process's
 // config, cache and temp directories there, as the packages find their
-// files through os.UserConfigDir (Douyin's cookies). iOS is
+// files through os.UserConfigDir. iOS is
 // the exception: see checkIOSDataDir.
 func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	if dataDir == "" || cacheDir == "" {
@@ -444,7 +444,7 @@ func unregisterEnvCore(e *env) {
 }
 
 // peerMode returns another mode's adapter on the same Core so ModeLive shares
-// Bilibili's and Douyin's configured clients without duplicating sessions.
+// the configured Bilibili client without duplicating sessions.
 func (e *env) peerMode(m Mode) (adapter, error) {
 	v, ok := envCores.Load(e)
 	if !ok {
@@ -520,7 +520,7 @@ func (c *Core) addSession(s *PlayScope, keepLive bool) {
 // Application Support directory. iOS keeps the process's HOME, the app
 // container that Foundation, WKWebView and UserDefaults read, so
 // os.UserConfigDir() is $HOME/Library/Application Support whatever the core
-// sets. dy keeps its cookies under it, and Start puts the profile
+// sets. Start puts the profile
 // (Douyin/) and native session files beside them; with dataDir the same directory,
 // hub.json, tv-settings.json and crash.log join them, and the core's files
 // live in Application Support and cacheDir alone.

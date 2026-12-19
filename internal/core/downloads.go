@@ -66,8 +66,15 @@ func openDownloads(c *Core) *downloads {
 	if err == nil {
 		_ = json.Unmarshal(raw, &d.jobs)
 	}
-	d.jobs = slices.DeleteFunc(d.jobs, func(j *dlJob) bool { return j == nil || j.Item.JobID == "" })
-	dirty := false
+	before := len(d.jobs)
+	d.jobs = slices.DeleteFunc(d.jobs, func(j *dlJob) bool {
+		if j == nil || j.Item.JobID == "" {
+			return true
+		}
+		_, active := c.parseMode(string(j.Item.Source))
+		return !active
+	})
+	dirty := len(d.jobs) != before
 	for _, j := range d.jobs {
 		if j.Item.Status == DownloadQueued || j.Item.Status == DownloadDownloading {
 			j.Item.Status, j.Item.Error, j.Item.UpdatedAt = DownloadFailed, downloadInterrupted, nowRFC3339()

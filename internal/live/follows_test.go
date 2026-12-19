@@ -202,17 +202,17 @@ func TestFollowStoreAtomicPersistenceAndBackupCompatibility(t *testing.T) {
 		t.Fatalf("unexpected res1: %+v", res1)
 	}
 
-	myDouyinArrayJSON := []byte(`[
+	arrayJSON := []byte(`[
 		{
-			"platform": "douyin",
+			"platform": "bilibili",
 			"room_id": "889900",
-			"name": "抖音主播",
+			"name": "B站主播",
 			"group": "娱乐",
 			"remark_locked": true,
 			"created_at": 1700000100
 		}
 	]`)
-	res2, err := st.ImportBackup(myDouyinArrayJSON)
+	res2, err := st.ImportBackup(arrayJSON)
 	if err != nil {
 		t.Fatalf("ImportBackup snake_case: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestFollowStoreAtomicPersistenceAndBackupCompatibility(t *testing.T) {
 	if len(list) != 3 {
 		t.Fatalf("len(list) = %d, want 3", len(list))
 	}
-	if !list[0].Pinned || !list[0].RemarkLocked || !list[1].GroupLocked || list[2].URL != "https://live.douyin.com/889900" {
+	if !list[0].Pinned || !list[0].RemarkLocked || !list[1].GroupLocked || list[2].URL != "https://live.bilibili.com/889900" {
 		t.Fatalf("reloaded channels lost metadata: %+v", list)
 	}
 }

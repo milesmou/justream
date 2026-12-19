@@ -11,20 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// logo.png is the upstream Douyin mode icon at 128 pixels.
-//
-//go:embed logo.png
-var logoPNG []byte
-
-// logo is the Douyin mode icon in the title bar and mode selectors.
-var logo = func() *ui.Bitmap {
-	b, err := ui.DecodeBitmap(logoPNG)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}()
-
 // hongguo_logo.png is the MyHongguo rounded-square badge at 128 pixels.
 //
 //go:embed hongguo_logo.png
@@ -97,9 +83,6 @@ var platDouyuPNG []byte
 //go:embed plat_bili.png
 var platBiliPNG []byte
 
-//go:embed plat_douyin.png
-var platDouyinPNG []byte
-
 //go:embed plat_twitch.png
 var platTwitchPNG []byte
 
@@ -107,7 +90,6 @@ var (
 	platHuyaLogo   = mustDecodeBitmap(platHuyaPNG)
 	platDouyuLogo  = mustDecodeBitmap(platDouyuPNG)
 	platBiliLogo   = mustDecodeBitmap(platBiliPNG)
-	platDouyinLogo = mustDecodeBitmap(platDouyinPNG)
 	platTwitchLogo = mustDecodeBitmap(platTwitchPNG)
 )
 

@@ -3,14 +3,13 @@ package dev.margbug.mydouyin.tv.ui
 import dev.margbug.mydouyin.tv.core.Mode
 
 /**
- * Scheme B's 6 top-level mode groups on Android TV, mapping the built-in [Mode] channels.
+ * Top-level mode groups on Android TV, mapping the built-in [Mode] channels.
  */
 enum class ModeGroup(
     val groupId: String,
     val title: String,
     val modes: List<Mode>,
 ) {
-    SHORT_VIDEO("short_video", "短视频", listOf(Mode.DOUYIN)),
     HONGGUO("hongguo", "红果短剧", listOf(Mode.HONGGUO)),
     VIDEO_COMMUNITY("video_community", "视频社区", listOf(Mode.BILI)),
     VOD_DRAMA("vod_drama", "影视剧集", listOf(Mode.RENREN, Mode.TVBOX)),
@@ -47,7 +46,6 @@ enum class ModeGroup(
         }
 
         fun fromGroupId(raw: String): ModeGroup = when (raw.trim().lowercase()) {
-            "short_video" -> SHORT_VIDEO
             "hongguo" -> HONGGUO
             "video_community" -> VIDEO_COMMUNITY
             "vod_drama" -> VOD_DRAMA

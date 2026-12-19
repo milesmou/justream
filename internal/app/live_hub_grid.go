@@ -1503,7 +1503,6 @@ func (a *app) liveSendDanmakuForCell(cell *liveCell) {
 	plat, rid := cell.platform, cell.roomID
 
 	go func() {
-		// Douyin may first load its signed-in room page to sign the send.
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		sent, err := svc.SendDanmaku(ctx, plat, rid, txt)
 		cancel()
@@ -1699,7 +1698,7 @@ func (a *app) liveTopRight(c *ui.Context) {
 	btn.Background(onOff(on || btn.Hovered(), pal.pillHoverBg, pal.pillBg)).
 		Border(1, onOff(on || loggedCnt > 0, pal.accent.Alpha(0.5), pal.pillBorder)).Children(func() {
 		ui.Icon(c, iconUser).Size(14, 14).TextColor(onOff(loggedCnt > 0, pal.accent, pal.text))
-		label := onOff(loggedCnt > 0, fmt.Sprintf("账号 %d/4", loggedCnt), "登录原画")
+		label := onOff(loggedCnt > 0, fmt.Sprintf("账号 %d/%d", loggedCnt, len(liveAccountPlatforms)), "登录原画")
 		ui.Text(c, tl(label)).FontSize(12.5).FontWeight(500).TextColor(pal.text).SingleLine()
 	})
 	if btn.Clicked() {
@@ -1748,9 +1747,6 @@ func (a *app) liveView(c *ui.Context) {
 		root.Background(pal.bg)
 	}
 	root.Children(func() {
-		if wp := l.dyChat; wp != nil && wp.view != nil {
-			ui.WebView(c.Key("mylive-dy-chat-web"), wp.view).Absolute().Top(0).Left(0).Size(4, 4).ZIndex(-3)
-		}
 		if (a.theater || a.fullScreen()) && a.livePlaying() {
 			a.liveStageRow(c, l) // its cells' top bars move the window, as the top bar would
 			return
@@ -1884,12 +1880,12 @@ func (a *app) liveTopBar(c *ui.Context, l *liveApp) {
 
 		gmLbl := onOff(l.globalMuted, "取消全局静音", "全局静音")
 		gmBtn := ui.ButtonBase(c.Key("live-global-mute")).Size(30, 30).Radius(8).Center().FocusRing(false).
-			Background(onOff(l.globalMuted, douyinAccent.Alpha(0.18), pal.pillBg)).
-			Border(1, onOff(l.globalMuted, douyinAccent.Alpha(0.5), pal.pillBorder)).
+			Background(onOff(l.globalMuted, brandAccent.Alpha(0.18), pal.pillBg)).
+			Border(1, onOff(l.globalMuted, brandAccent.Alpha(0.5), pal.pillBorder)).
 			Label(tl(gmLbl)).Tooltip(tl(gmLbl))
 		gmBtn.Children(func() {
 			ui.Icon(c, onOff(l.globalMuted, iconMuted, iconVolume)).Size(14, 14).
-				TextColor(onOff(l.globalMuted, douyinAccent, pal.text))
+				TextColor(onOff(l.globalMuted, brandAccent, pal.text))
 		})
 		if gmBtn.Clicked() {
 			l.globalMuted = !l.globalMuted

@@ -19,12 +19,12 @@ func TestRefusedWriteIsLoggedWithoutItsBody(t *testing.T) {
 
 	c := &Core{}
 	refuse := c.handle(func(*http.Request) (any, error) {
-		return nil, ErrNeedLogin("抖音说没登录：请重新导入 Cookie")
+		return nil, ErrNeedLogin("尚未登录：请重新导入 Cookie")
 	})
 	post := httptest.NewRequest(http.MethodPost, "/api/v1/douyin/comment?token=secret-token", strings.NewReader(`{"text":"私密评论正文"}`))
 	refuse(httptest.NewRecorder(), post)
 	got := buf.String()
-	if !strings.Contains(got, "/api/v1/douyin/comment") || !strings.Contains(got, "抖音说没登录") {
+	if !strings.Contains(got, "/api/v1/douyin/comment") || !strings.Contains(got, "尚未登录") {
 		t.Fatalf("refused POST not logged: %q", got)
 	}
 	if strings.Contains(got, "私密评论正文") || strings.Contains(got, "secret-token") {

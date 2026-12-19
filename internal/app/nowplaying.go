@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -173,9 +172,6 @@ func (a *app) mediaSession() (mediaSession, bool) {
 
 // videoSession is the main pane's video player, false while it shows none.
 func (a *app) videoSession() (mediaSession, bool) {
-	if a.isShortVideo() {
-		return a.shortVideoSession()
-	}
 	shows := a.hgPlaying() || a.biliPlaying() || a.biliLivePlaying() || a.rrPlaying() ||
 		a.tvPlaying() || a.tvLivePlaying() || a.mode == modeLive && a.livePlaying()
 	if !shows {
@@ -194,34 +190,4 @@ func (a *app) videoSession() (mediaSession, bool) {
 		s.at, s.dur, s.seek, s.rate = sp.at, sp.dur, sp.seek, a.rateOf(a.mode)
 	}
 	return s, true
-}
-
-// shortVideoSession is the Douyin or TikTok video showing: the feed's, or
-// a search result playing in the single-column list (#744).
-func (a *app) shortVideoSession() (mediaSession, bool) {
-	s, inline := a.searchInline, a.searchInline != nil
-	if !inline {
-		s = a.shownVideo()
-	}
-	if s == nil {
-		return mediaSession{}, false
-	}
-	album := a.modeTitle(a.mode)
-	v := s.v
-	ms := mediaSession{
-		title:   firstNonEmptyStr(strings.Join(strings.Fields(v.Desc), " "), album),
-		artist:  firstNonEmptyStr(v.Author, album),
-		album:   album,
-		rate:    1,
-		playing: !a.paused,
-		toggle:  a.toggle,
-	}
-	if v.Live == nil && !v.IsAlbum() {
-		ms.at, ms.dur, ms.rate = s.at(), v.Duration, a.rateOf(a.mode)
-		ms.seek = func(t time.Duration) { a.seek(s, t) }
-	}
-	if !inline { // the feed goes on both ways as ↑ and ↓ do, which load more at its ends
-		ms.step, ms.canPrev, ms.canNext = a.step, true, true
-	}
-	return ms, true
 }

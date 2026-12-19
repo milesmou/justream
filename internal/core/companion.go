@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"douyin/internal/companion"
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 	"douyin/internal/live"
 	"douyin/internal/tvbox"
@@ -174,19 +173,6 @@ func (s *companionState) syncHistory(ctx context.Context) (int, error) {
 type offloadClient struct{ c *companion.Client }
 
 func (o offloadClient) Online() bool { return o.c.Online() }
-
-func (o offloadClient) WebEval(ctx context.Context, platform, op, pageURL, js string) (WebResult, error) {
-	r, err := o.c.WebEval(ctx, companion.WebEvalRequest{Platform: platform, Op: op, URL: pageURL, JS: js})
-	if err != nil {
-		return WebResult{}, err
-	}
-	out := WebResult{Value: r.Value}
-	for _, ck := range r.Cookies {
-		out.Cookies = append(out.Cookies, webCookie{Name: ck.Name, Value: ck.Value, Domain: ck.Domain, Path: ck.Path,
-			Expires: ck.Expires, Secure: ck.Secure, HTTPOnly: ck.HTTPOnly})
-	}
-	return out, nil
-}
 
 func (c *Core) compDiscover(r *http.Request) (any, error) {
 	peers, err := companion.Discover(r.Context(), 1500*time.Millisecond)
@@ -693,15 +679,12 @@ func (c *Core) updateCompanionSnapshotCaps(peerID string, caps []string) {
 
 func isAdditiveOrSettingsPath(rel string) bool {
 	return rel == "Douyin/settings.json" || rel == "Douyin/live-follows.json" ||
-		rel == douyinLoginsPath || rel == tvboxStatePath
+		rel == tvboxStatePath
 }
 
 // tvboxStatePath holds the TVBox sources and the network-drive libraries a
 // user may have added on this device alone (#872).
 const tvboxStatePath = "Douyin/tvbox/tvbox-state.json"
-
-// douyinLoginsPath is where Douyin's other accounts come in (#787).
-const douyinLoginsPath = "Douyin/" + dy.LoginsFile
 
 func extractCompanionSnapshotData(files []companion.File) ([]companion.File, companionDesktopSettings, error) {
 	valid := make([]companion.File, 0, len(files))
@@ -867,19 +850,6 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 			n++
 			continue
 		}
-		if rel == douyinLoginsPath {
-			if err := mergeDouyinLogins(root, dy.ParseLogins(f.Data)); err != nil {
-				return n, managed, err
-			}
-			n++
-			continue
-		}
-		if rel == "Douyin/cookies.json" {
-			// The login in use here stays one tap away once another replaces it.
-			if err := keepDouyinLogin(root, f.Data); err != nil {
-				return n, managed, err
-			}
-		}
 		if err := writeFileAtomic(filepath.Join(root, filepath.FromSlash(rel)), f.Data); err != nil {
 			return n, managed, err
 		}
@@ -893,25 +863,6 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 		}
 	}
 	return n, managed, nil
-}
-
-// mergeDouyinLogins merges the accounts another device keeps into this
-// one's: its logins are the newer, and accounts only here stay (#787).
-func mergeDouyinLogins(root string, incoming []dy.SavedLogin) error {
-	file := filepath.Join(root, filepath.FromSlash(douyinLoginsPath))
-	var kept []dy.SavedLogin
-	if b, err := os.ReadFile(file); err == nil {
-		kept = dy.ParseLogins(b)
-	}
-	merged := dy.MergeLogins(kept, incoming)
-	if len(merged) == 0 {
-		return nil
-	}
-	b, err := json.Marshal(merged)
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(file, b)
 }
 
 // importTVBoxState writes the synced TVBox state over file, keeping the
@@ -947,24 +898,6 @@ func importTVBoxState(file string, synced []byte) error {
 	return writeFileAtomic(file, synced)
 }
 
-// keepDouyinLogin keeps the login cookies.json holds among the accounts
-// before next, another login's cookies.json, replaces it.
-func keepDouyinLogin(root string, next []byte) error {
-	b, err := os.ReadFile(filepath.Join(root, "Douyin", "cookies.json"))
-	if err != nil {
-		return nil
-	}
-	var cur, incoming []dy.Cookie
-	if json.Unmarshal(b, &cur) != nil || !dy.LoggedIn(cur) {
-		return nil
-	}
-	_ = json.Unmarshal(next, &incoming)
-	if dy.SessionOf(cur) == dy.SessionOf(incoming) {
-		return nil
-	}
-	return mergeDouyinLogins(root, []dy.SavedLogin{{Cookies: cur}})
-}
-
 // importPath allows only the desktop's own data: a clean relative path in
 // its Douyin directory. Shared paths that used to carry removed platforms
 // are refused too.
@@ -973,7 +906,12 @@ func importPath(p string) (string, bool) {
 	if clean != p || path.IsAbs(clean) || strings.HasPrefix(clean, "../") || clean == ".." {
 		return "", false
 	}
-	if !strings.HasPrefix(clean, "Douyin/") {
+	if !strings.HasPrefix(clean, "Douyin/") || clean == "Douyin/cookies.json" || clean == "Douyin/douyin-accounts-cookies.json" {
+		return "", false
+	}
+	switch clean {
+	case "Douyin/accounts.json", "Douyin/device.json", "Douyin/guard.json",
+		"Douyin/douyin-disliked.json", "Douyin/local-videos.json", "Douyin/feed-seen.json":
 		return "", false
 	}
 	if strings.HasPrefix(clean, "Douyin/youtube") || strings.HasPrefix(clean, "Douyin/tiktok") ||

@@ -16,7 +16,7 @@ func TestLiveWindowPopOutAndDock(t *testing.T) {
 	a := env.a
 	a.switchMode(modeLive)
 	a.liveSetLayout(liveLayout2x2)
-	for i, p := range []livepkg.Platform{livepkg.PlatformHuya, livepkg.PlatformDouyu, livepkg.PlatformBili, livepkg.PlatformDouyin} {
+	for i, p := range []livepkg.Platform{livepkg.PlatformHuya, livepkg.PlatformDouyu, livepkg.PlatformBili, livepkg.PlatformHuya} {
 		a.liveOpenRoomInSlot(i, p, "669", "", "", "", "")
 	}
 	env.settle()
@@ -88,7 +88,7 @@ func TestLiveWindowIndependentPlaybackAndChat(t *testing.T) {
 	a.ml.globalMuted = true
 	a.liveSetAllDanmaku(false)
 	a.liveApplyVolume()
-	a.switchMode(modeDouyin)
+	a.switchMode(modeBili)
 	env.settle()
 	for _, w := range a.ml.windows {
 		cell := w.cell
@@ -318,7 +318,7 @@ func TestLiveWindowSizeAndCascade(t *testing.T) {
 	if err := a.flushSettings(); err != nil {
 		t.Fatal(err)
 	}
-	other := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	other := &app{}
 	other.loadSettings(a.settingsFile)
 	r := other.liveWindowBounds(work)
 	if r.Width != 920 || r.Height != 630 || r.X != -1260 || r.Y != 215 {

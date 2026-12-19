@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/live"
 	"douyin/internal/live/livehub"
 )
@@ -121,10 +120,13 @@ func (v *iptv) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []string
 	for _, ch := range channels {
+		if !live.IsLivePlatform(ch.Platform) {
+			continue
+		}
 		rows = append(rows, strings.TrimSpace(string(ch.Platform)+" "+ch.RoomID+" "+ch.Name))
 	}
 	paths := map[string]string{}
-	for _, list := range []string{"all.m3u", "live.m3u", "follow.m3u", "douyin.m3u", "bilibili.m3u", "huya.m3u", "douyu.m3u"} {
+	for _, list := range []string{"all.m3u", "live.m3u", "follow.m3u", "bilibili.m3u", "huya.m3u", "douyu.m3u"} {
 		paths[list] = v.base + "/iptv/" + v.sign("playlist/"+list) + "/" + list
 	}
 	writeAdminJSON(w, 200, map[string]any{"paths": paths, "rooms": strings.Join(rows, "\n")})
@@ -216,36 +218,13 @@ func (v *iptv) refresh(generation uint64) {
 }
 
 func (v *iptv) defaultSources() []func(context.Context) []live.Channel {
-	return []func(context.Context) []live.Channel{v.douyinRooms, v.biliRooms,
+	return []func(context.Context) []live.Channel{v.biliRooms,
 		func(ctx context.Context) []live.Channel {
 			return directory(ctx, live.PlatformHuya, "https://www.huya.com/cache.php?m=LiveList&do=getLiveListByPage&page=1")
 		},
 		func(ctx context.Context) []live.Channel {
 			return directory(ctx, live.PlatformDouyu, "https://www.douyu.com/gapi/rkc/directory/mixList/0_0/1")
 		}}
-}
-
-func (v *iptv) douyinRooms(ctx context.Context) []live.Channel {
-	var rooms []live.Channel
-	client, err := dy.NewAt(v.dir, http.DefaultTransport.(*http.Transport).Clone())
-	if err == nil {
-		add := func(videos []dy.Video, group string) {
-			for _, video := range videos {
-				if video.Live != nil && !video.Live.Ended {
-					rooms = append(rooms, live.Channel{Platform: live.PlatformDouyin, RoomID: video.Live.WebRID, Name: video.Author, Programme: video.Desc, Artwork: video.Cover, Group: group})
-				}
-			}
-		}
-		if _, err := os.Stat(filepath.Join(v.dir, "cookies.json")); err == nil {
-			if followed, err := client.FollowLiveContext(ctx); err == nil {
-				add(followed, "抖音关注")
-			}
-		}
-		if hot, err := client.LiveRoomsContext(ctx)(); err == nil {
-			add(hot, "抖音热门")
-		}
-	}
-	return rooms
 }
 
 func (v *iptv) playlist(w http.ResponseWriter, r *http.Request) {
@@ -255,7 +234,7 @@ func (v *iptv) playlist(w http.ResponseWriter, r *http.Request) {
 	}
 	list := r.PathValue("list")
 	switch list {
-	case "all.m3u", "live.m3u", "douyin.m3u", "bilibili.m3u", "huya.m3u", "douyu.m3u", "follow.m3u":
+	case "all.m3u", "live.m3u", "bilibili.m3u", "huya.m3u", "douyu.m3u", "follow.m3u":
 	default:
 		http.NotFound(w, r)
 		return
@@ -298,7 +277,7 @@ func (v *iptv) playlist(w http.ResponseWriter, r *http.Request) {
 			name = id
 		}
 		group := string(ch.Platform)
-		if hotGroup(ch.Group) || ch.Group == "抖音关注" || ch.Group == "哔哩哔哩关注" {
+		if hotGroup(ch.Group) || ch.Group == "哔哩哔哩关注" {
 			group = ch.Group
 		}
 		fmt.Fprintf(&out, "#EXTINF:-1 tvg-id=%q group-title=%q,%s\n", id, group, name)
@@ -346,7 +325,7 @@ func (v *iptv) play(w http.ResponseWriter, r *http.Request) {
 
 func hotGroup(group string) bool {
 	switch group {
-	case "抖音热门", "哔哩哔哩热门", "虎牙热门", "斗鱼热门":
+	case "哔哩哔哩热门", "虎牙热门", "斗鱼热门":
 		return true
 	}
 	return false
@@ -355,7 +334,7 @@ func hotGroup(group string) bool {
 func (v *iptv) cookies(platform string) func() string {
 	return func() string {
 		data, err := os.ReadFile(filepath.Join(v.dir, platform+"-cookies.json"))
-		var cookies []dy.Cookie
+		var cookies []live.Cookie
 		if err != nil || json.Unmarshal(data, &cookies) != nil {
 			return ""
 		}
@@ -500,11 +479,7 @@ func relayFLV(w http.ResponseWriter, r *http.Request, p live.Platform, raw, refe
 }
 
 func (v *iptv) resolve(ctx context.Context, request live.StreamRequest) (live.StreamPlan, error) {
-	client, err := dy.NewAt(v.dir, http.DefaultTransport.(*http.Transport).Clone())
-	if err != nil {
-		return live.StreamPlan{}, err
-	}
-	hub, err := livehub.New(livehub.Config{HuyaCookies: v.cookies("huya"), DouyuCookies: v.cookies("douyu"), Douyin: client, Bili: bili.New(bili.Config{ProfileDir: v.dir, Direct: true})})
+	hub, err := livehub.New(livehub.Config{HuyaCookies: v.cookies("huya"), DouyuCookies: v.cookies("douyu"), Bili: bili.New(bili.Config{ProfileDir: v.dir, Direct: true})})
 	if err != nil {
 		return live.StreamPlan{}, err
 	}

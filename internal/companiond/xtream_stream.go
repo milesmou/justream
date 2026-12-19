@@ -92,7 +92,7 @@ func (t *xtMedia) stream(w http.ResponseWriter, r *http.Request, ch live.Channel
 	}
 	format := "mpegts"
 	feed := func(dst io.Writer) error { return pumpTS(ctx, dst, ch.Platform, plan) }
-	if plan.FlvURL != "" && (plan.HlsURL == "" || ch.Platform != live.PlatformDouyin) {
+	if plan.FlvURL != "" {
 		res, e := t.openFLV(ctx, ch, plan)
 		if e == nil {
 			defer res.Body.Close()

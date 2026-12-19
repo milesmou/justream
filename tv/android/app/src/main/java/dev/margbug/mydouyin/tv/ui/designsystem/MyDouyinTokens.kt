@@ -137,7 +137,6 @@ data class ModeAccentPair(
 }
 
 private val BuiltInModeAccents: Map<String, ModeAccentPair> = mapOf(
-    Mode.DOUYIN.id to ModeAccentPair(light = Color(0xFFE61F47), dark = Color(0xFFFE2C55)),
     Mode.HONGGUO.id to ModeAccentPair(light = Color(0xFFE23D2D), dark = Color(0xFFFF4D3D)),
     Mode.BILI.id to ModeAccentPair(
         light = Color(0xFFD64371),
@@ -161,7 +160,7 @@ fun onModeAccentInkFor(mode: Mode, darkTheme: Boolean): Color =
 
 /** Subtle dark cinema canvas mood tint derived from mode for Media Detail. */
 fun detailMoodCanvasFor(mode: Mode): Color = when (mode) {
-    Mode.HONGGUO, Mode.DOUYIN -> Color(0xFF120A0E)
+    Mode.HONGGUO -> Color(0xFF120A0E)
     Mode.RENREN, Mode.TVBOX -> Color(0xFF0B111C)
     Mode.BILI -> Color(0xFF140B11)
     Mode.LIVE -> Color(0xFF0A1411)

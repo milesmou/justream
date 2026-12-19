@@ -1,12 +1,9 @@
 package app
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"douyin/internal/dy"
 )
 
 type subtitleCue struct {
@@ -54,27 +51,6 @@ func (a *app) subtitleSizeRow(c *ui.Context, key string) {
 	})
 }
 
-func preferredSubtitleTrack(tracks []dy.SubtitleTrack, lang string) int {
-	lang = strings.ToLower(strings.TrimSpace(lang))
-	if lang == "" {
-		lang = "zh-hans"
-	}
-	for i, track := range tracks {
-		if strings.EqualFold(strings.TrimSpace(track.Lang), lang) {
-			return i
-		}
-	}
-	for i, track := range tracks {
-		if track.Original {
-			return i
-		}
-	}
-	if len(tracks) > 0 {
-		return 0
-	}
-	return -1
-}
-
 func activeSubtitle(cues []subtitleCue, at time.Duration) string {
 	var text string
 	for _, cue := range cues {
@@ -86,118 +62,4 @@ func activeSubtitle(cues []subtitleCue, at time.Duration) string {
 		}
 	}
 	return text
-}
-
-func (a *app) ensureSubtitle(s *slot) {
-	if s == nil {
-		return
-	}
-	sc := a.localSidecars(s)
-	if sc == nil {
-		return
-	}
-	if s.v.Subtitles == nil {
-		s.v.Subtitles = sc.tracks
-	}
-	if a.subtitlesOff || !a.nativeSubs(s) {
-		return
-	}
-	if s.subTrack < 0 || s.subTrack >= len(s.v.Subtitles) || (s.subLoadedURL == "" && !s.subPicked) {
-		s.subTrack = preferredSubtitleTrack(s.v.Subtitles, a.subtitleLang)
-		s.subPicked = true
-	}
-	if s.subTrack < 0 || s.subTrack >= len(s.v.Subtitles) {
-		return
-	}
-	track := s.v.Subtitles[s.subTrack]
-	if track.URL == "" || s.subLoadedURL == track.URL || s.subLoading {
-		return
-	}
-	s.subLoading = true
-	targetURL := track.URL
-	go func() {
-		cues := sc.cuesOf(targetURL)
-		a.post(func() {
-			s.subLoading = false
-			s.subLoadedURL = targetURL
-			s.subRawCues = cues
-		})
-	}()
-}
-
-func (a *app) nativeSubs(s *slot) bool {
-	return s != nil && s.v.Live == nil && len(s.v.Subtitles) > 0 && isLocalVideo(s.v)
-}
-
-func (a *app) activeSubtitleCues(s *slot) []subtitleCue {
-	if s == nil {
-		return nil
-	}
-	return s.subRawCues
-}
-
-func (a *app) subtitleOverlay(c *ui.Context, s *slot, at time.Duration, bottomInset, stageH float32) {
-	cues := a.activeSubtitleCues(s)
-	if !a.nativeSubs(s) || a.subtitlesOff || a.clear || a.listen || len(cues) == 0 {
-		return
-	}
-	text := activeSubtitle(cues, at)
-	if text == "" {
-		return
-	}
-	ui.Row(c.Key("subtitle-layer")).Absolute().Left(84).Right(84).Bottom(bottomInset).
-		Justify(ui.Center).AlignItems(ui.End).PassThrough().ZIndex(6).Children(func() {
-		size := a.subtitleFont(stageH)
-		ui.Box(c.Key("subtitle-pill")).MaxWidth(size*42).Padding(size*0.38, size*0.85).Radius(10).
-			Background(ui.RGBA(0, 0, 0, 0.62)).PassThrough().Children(func() {
-			ui.Text(c, tl(text)).FontSize(size).FontWeight(600).TextColor(white).MaxLines(3).PassThrough()
-		})
-	})
-}
-
-func (a *app) subtitleMenu(c *ui.Context, s *slot) {
-	if s == nil || s.v.IsAlbum() {
-		return
-	}
-	hasSubs := a.nativeSubs(s)
-	label := "字幕"
-	active := false
-	switch {
-	case hasSubs && a.subtitlesOff:
-		label = "字幕关"
-	case hasSubs:
-		active = true
-	}
-	b := chip(c.Key("subtitle"), label, active)
-	b.Label(tl("字幕：" + label)).Tooltip(tl("字幕：" + label))
-	if b.Clicked() {
-		a.subtitleOpen = !a.subtitleOpen
-	}
-	barMenu(c, "subtitle-menu", b, &a.subtitleOpen, 184, func() {
-		offActive := !hasSubs || a.subtitlesOff
-		if choice(c, "关闭字幕", offActive).Clicked() {
-			a.subtitleOpen = false
-			if hasSubs {
-				a.subtitlesOff = true
-			}
-		}
-		if hasSubs {
-			for i, tr := range s.v.Subtitles {
-				selected := !a.subtitlesOff && i == s.subTrack
-				if choice(c, tr.Label, selected).Clicked() {
-					a.subtitleOpen = false
-					a.subtitlesOff = false
-					a.subtitleLang = tr.Lang
-					s.subTrack = i
-					s.subPicked = true
-					if s.subLoadedURL != tr.URL {
-						s.subLoadedURL = ""
-						s.subRawCues = nil
-						a.ensureSubtitle(s)
-					}
-				}
-			}
-		}
-		a.subtitleSizeRow(c, "subtitle-size")
-	})
 }

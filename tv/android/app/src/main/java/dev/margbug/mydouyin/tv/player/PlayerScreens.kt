@@ -21,10 +21,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -37,7 +34,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,8 +46,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -73,13 +67,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -107,9 +99,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -133,7 +122,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -148,17 +136,13 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.TvSettings
-import dev.margbug.mydouyin.tv.core.VerifyChallenge
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
-import dev.margbug.mydouyin.tv.core.creatorAuthorId
-import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.image.downloadCover
 import dev.margbug.mydouyin.tv.image.downloadImages
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.LongPhase
-import dev.margbug.mydouyin.tv.remote.ModalKind
 import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.ShortPhase
@@ -171,7 +155,6 @@ import dev.margbug.mydouyin.tv.ui.FullscreenImageOverlay
 import dev.margbug.mydouyin.tv.ui.KeyHint
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
-import dev.margbug.mydouyin.tv.ui.LocalImageLoader
 import dev.margbug.mydouyin.tv.ui.IssuePicker
 import dev.margbug.mydouyin.tv.ui.issueNumber
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
@@ -191,7 +174,6 @@ import dev.margbug.mydouyin.tv.ui.hasTouchscreen
 import dev.margbug.mydouyin.tv.ui.sleepTimerButtonLabel
 import dev.margbug.mydouyin.tv.ui.tvPointerClick
 import dev.margbug.mydouyin.tv.ui.valueOrNull
-import dev.margbug.mydouyin.tv.ui.CompactTouchWidth
 import dev.margbug.mydouyin.tv.ui.phone.PhoneLongPlayerScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneShortFeedScreen
 import dev.margbug.mydouyin.tv.ui.phone.ShortStageSlots
@@ -207,7 +189,6 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** The choices for [TvSettings.danmakuLines]: 0 fills the area, the rest hold a big screen to a few rows (#748). */
 internal val DANMAKU_LINES = listOf(0, 2, 3, 4, 5, 6)
@@ -436,11 +417,7 @@ private fun Modifier.playerPointerInput(vm: AppViewModel): Modifier = pointerInp
         vm.intent(UiIntent.PlayerSurfaceClick)
     },
     onLongClick = {
-        if ((vm.remote as? RemoteState.ShortFeed)?.phase == ShortPhase.FEED_PLAYING && vm.playback.session?.isDouyinShortVideo == true) {
-            vm.intent(UiIntent.OpenModal(ModalKind.CONTEXT_MENU))
-        } else {
             vm.onKey(KeyInput(RemoteKey.MENU))
-        }
     },
 )
 
@@ -697,7 +674,6 @@ internal fun drawerTabs(s: PlaySession, touch: Boolean = false) = buildList {
     if ((touch || s.isLive) && s.description.isNotBlank()) add(DrawerTab.INTRO)
     if (canShowLongComments(s)) add(DrawerTab.COMMENTS)
     if (s.cover.isNotBlank() || s.actions.canLike || s.actions.canCollect || s.actions.canFollow ||
-        (s.source == Mode.DOUYIN && s.authorId.isNotEmpty()) ||
         canOpenPlayerDetail(s, null)
     ) add(DrawerTab.INTERACT)
     add(DrawerTab.SLEEP)
@@ -978,9 +954,6 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                             val followLabel = listOf(if (s.actions.followed) "已关注" else "关注", s.author).filter { it.isNotEmpty() }.joinToString(" ")
                             item { PillButton(followLabel, { vm.interact(InteractAction.FOLLOW) }, selected = s.actions.followed) }
                         }
-                        if (s.source == Mode.DOUYIN && vm.authorIdOf(s).isNotEmpty()) {
-                            item { PillButton("进入作者主页", { vm.openCurrentPlayerCreator() }, leading = "👤") }
-                        }
                         if (s.cover.isNotBlank()) {
                             item { PillButton("下载封面", { vm.downloadCover(vm.sessionCoverUrl(s)) }, leading = "↓") }
                         }
@@ -1131,17 +1104,15 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
             val scale = vm.settings.shortVideoScale
             val layout = shortStageLayout(maxWidth, maxHeight, pb.videoAspect, scale)
             val relatedCount = vm.shortDetail?.valueOrNull?.related?.size ?: 0
-            val canOpenCreator = canOpenCreatorPage(session, card)
             val canOpenDetail = canOpenPlayerDetail(session, card)
             val danmakuEnabled = vm.settings.danmakuEnabled
             val clean = cleanScreen.takeIf { canCleanScreen }
-            val buttons = remember(session, clean, pb.speed, relatedCount, canOpenCreator, canOpenDetail, danmakuEnabled, scale) {
+            val buttons = remember(session, clean, pb.speed, relatedCount, canOpenDetail, danmakuEnabled, scale) {
                 shortFeedButtons(
                     session = session,
                     clean = clean,
                     speed = pb.speed,
                     relatedCount = relatedCount,
-                    canOpenCreator = canOpenCreator,
                     canOpenDetail = canOpenDetail,
                     danmakuEnabled = danmakuEnabled,
                     includeSwitchMode = true,
@@ -1432,16 +1403,12 @@ private fun InfoPanel(
     durationMs: Long = 0L,
 ) {
     val card = vm.playbackQueue?.current
-    val canOpenCreator = canOpenCreatorPage(s, card)
-    val avatarUrl = authorAvatarForPlayer(vm, s, card)
     val hasProgress = s != null && !s.isLive && durationMs > 0L
     Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
         ShortInfo(
             s,
             card?.author.orEmpty(),
             card?.title.orEmpty(),
-            avatarUrl = avatarUrl,
-            onOpenCreator = if (canOpenCreator) vm::openCurrentPlayerCreator else null,
         )
         if (hasProgress) {
             Row(
@@ -1475,33 +1442,13 @@ private fun InfoPanel(
             KeyHint("↑ ↓", if (s != null && s.episodes.size > 1) "上下集" else "上下条")
             KeyHint("← →", "快退快进 · 按住加速")
             KeyHint("OK", if (vm.playback.isPlaying) "暂停" else "继续播放") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
-            val (shortcuts, otherButtons) = buttons.partition {
-                it.action == DockAction.RefreshDouyin || it.action == DockAction.DislikeDouyin
-            }
-            shortcuts.forEach { button ->
-                KeyHint(button.icon.orEmpty(), button.label) { vm.pressDock(button.action) {} }
-            }
             val dockLabels = buildList {
                 if (hasProgress) add("进度")
-                addAll(otherButtons.map { it.label })
+                addAll(buttons.map { it.label })
             }.joinToString(" ")
             KeyHint("长按 OK / 菜单", dockLabels) { vm.onKey(KeyInput(RemoteKey.MENU)) }
         }
     }
-}
-
-internal fun canOpenCreatorPage(session: PlaySession?, card: MediaCard?): Boolean {
-    val source = session?.source ?: card?.source ?: return false
-    if (source != Mode.DOUYIN) return false
-    val authorId = session?.authorId?.ifEmpty { null } ?: card?.creatorAuthorId.orEmpty()
-    return authorId.isNotEmpty()
-}
-
-private fun authorAvatarForPlayer(vm: AppViewModel, session: PlaySession?, card: MediaCard?): String {
-    val raw = session?.authorAvatar?.ifEmpty { null } ?: card?.authorAvatarUrl.orEmpty()
-    if (raw.isBlank()) return ""
-    val src = session?.source ?: card?.source ?: return raw
-    return vm.client?.imageUrl(raw, src) ?: raw
 }
 
 @Composable
@@ -1509,30 +1456,14 @@ private fun ShortInfo(
     s: PlaySession?,
     fallbackAuthor: String,
     fallbackTitle: String,
-    avatarUrl: String = "",
-    onOpenCreator: (() -> Unit)? = null,
     onFollowToggle: (() -> Unit)? = null,
 ) {
     val author = s?.author?.ifEmpty { null } ?: fallbackAuthor
     if (author.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val authorModifier = Modifier.weight(1f, fill = false)
-            if (onOpenCreator != null) {
-                Row(
-                    modifier = authorModifier.clip(CircleShape).background(Color(0x44000000))
-                        .clickable(onClick = onOpenCreator).padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (avatarUrl.isNotEmpty()) Cover(avatarUrl, Modifier.size(24.dp).clip(CircleShape))
-                    Text("@$author", modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
-                        color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("›", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                }
-            } else {
-                Text("@$author", modifier = authorModifier, style = MaterialTheme.typography.titleMedium, color = Color.White,
-                    maxLines = if (onFollowToggle == null) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
-            }
+            Text("@$author", modifier = authorModifier, style = MaterialTheme.typography.titleMedium, color = Color.White,
+                maxLines = if (onFollowToggle == null) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
             if (onFollowToggle != null && s?.actions?.canFollow == true) {
                 val followed = s.actions.followed
                 Text(
@@ -1559,10 +1490,8 @@ private fun ShortInfo(
     }
 }
 
-private fun PlaySession.douyinMix() = routes.firstOrNull { source == Mode.DOUYIN && it.id.startsWith("mix:") }
 
 internal fun shortDrawerTabs(session: PlaySession, hasRelated: Boolean): List<ShortDrawerTab> = when {
-    session.source == Mode.DOUYIN && session.episodes.size > 1 -> listOf(ShortDrawerTab.EPISODES, ShortDrawerTab.COMMENTS)
     session.source == Mode.HONGGUO -> buildList {
         if (session.episodes.size > 1) add(ShortDrawerTab.EPISODES)
         add(ShortDrawerTab.RELATED)
@@ -1611,13 +1540,6 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
         Modifier
     }
     Column(Modifier.fillMaxSize().background(Color(0xE6101014), RoundedCornerShape(16.dp)).padding(16.dp).then(leftEdgeCloses)) {
-        val mix = s.douyinMix()
-        if (mix != null) {
-            PillButton("从本集连播 · ${mix.name}", {
-                vm.switchRoute(mix.id)
-                vm.intent(UiIntent.PickedFromList)
-            }, if (isTv) Modifier.focusRequester(first) else Modifier)
-        }
         if (tabs.size > 1) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1686,7 +1608,11 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                     val epEnd = minOf(epStart + epGroupSize, s.episodes.size)
                     val shownEpisodes = if (s.episodes.isEmpty()) emptyList() else s.episodes.subList(epStart, epEnd)
                     val focused = shownEpisodes.firstOrNull { it.index == s.currentEpisodeIndex } ?: shownEpisodes.firstOrNull()
-                    val grid = rememberLazyGridState()
+                    // Off-screen cells have no focus target. Count the full-width headers as grid items.
+                    val headers = (if (seasons.size > 1) 1 else 0) + (if (epGroupCount > 1) 1 else 0)
+                    val grid = rememberLazyGridState(
+                        initialFirstVisibleItemIndex = if (isTv) headers + activeEpIdx - epStart else 0,
+                    )
                     LazyVerticalGrid(
                         GridCells.Fixed(5),
                         state = grid,
@@ -1769,7 +1695,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                     session = s,
                     isTv = isTv,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    firstFocus = if (isTv && mix == null) first else null,
+                    firstFocus = if (isTv) first else null,
                 )
             }
         }
@@ -1885,11 +1811,6 @@ private fun CommentsListContent(
             null, Load.Loading -> Text("加载评论…", color = TvColors.textDim)
             is Load.Failed -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(load.error.message, color = TvColors.textDim)
-                val verify = load.error.verify
-                val source = vm.playback.session?.source
-                if (!isTv && verify != null && source != null) {
-                    PillButton("去验证", { vm.startVerification(source, verify) { vm.loadComments(force = true) } })
-                }
                 PillButton(
                     "重试",
                     { vm.loadComments(force = true) },
@@ -1941,11 +1862,6 @@ private fun CommentsListContent(
                                     toggleReplies = { vm.toggleCommentReplies(i, comment) },
                                     loadMoreReplies = { vm.loadCommentReplies(i, comment) },
                                     saveImages = vm::downloadImages,
-                                    verifyReplies = { challenge ->
-                                        vm.playback.session?.source?.let { source ->
-                                            vm.startVerification(source, challenge) { vm.loadCommentReplies(i, comment) }
-                                        }
-                                    },
                                 )
                                 return@itemsIndexed
                             }
@@ -2033,7 +1949,6 @@ private fun TouchCommentRow(
     toggleReplies: () -> Unit,
     loadMoreReplies: () -> Unit,
     saveImages: (List<String>) -> Unit,
-    verifyReplies: (VerifyChallenge) -> Unit,
 ) {
     val accent = LocalAccent.current
     val expanded = thread?.expanded == true
@@ -2067,12 +1982,6 @@ private fun TouchCommentRow(
                     )
                     error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(error, style = MaterialTheme.typography.labelSmall, color = TvColors.textDim, modifier = Modifier.weight(1f, fill = false))
-                        thread?.verify?.let { challenge ->
-                            Text(
-                                "去验证", style = MaterialTheme.typography.labelMedium, color = accent,
-                                modifier = Modifier.clickable { verifyReplies(challenge) }.padding(10.dp),
-                            )
-                        }
                         Text(
                             "重试", style = MaterialTheme.typography.labelMedium, color = accent,
                             modifier = Modifier.clickable(onClick = loadMoreReplies).padding(10.dp),
@@ -2209,9 +2118,6 @@ internal sealed interface DockAction {
     data class Interact(val action: InteractAction) : DockAction
     data object ShareVideo : DockAction
     data object DownloadVideo : DockAction
-    data object RefreshDouyin : DockAction
-    data object DislikeDouyin : DockAction
-    data object OpenCreator : DockAction
     data object OpenDetail : DockAction
     data object RelatedWorks : DockAction
     data object ToggleDanmaku : DockAction
@@ -2250,7 +2156,6 @@ internal fun shortFeedButtons(
     clean: Boolean?,
     speed: Float = 1f,
     relatedCount: Int = 0,
-    canOpenCreator: Boolean = canOpenCreatorPage(session, null),
     canOpenDetail: Boolean = false,
     danmakuEnabled: Boolean? = null,
     includeSwitchMode: Boolean = false,
@@ -2262,8 +2167,8 @@ internal fun shortFeedButtons(
 ) = buildList {
     if (includeDrawer && session != null && !session.isLive) {
         if (session.episodes.size > 1) add(DockButton("选集", DockAction.Drawer(ShortDrawerTab.EPISODES)))
-        if (session.episodes.size <= 1 || session.source == Mode.HONGGUO || session.source == Mode.DOUYIN) {
-            val label = if (session.douyinMix() != null) "合集 / 评论" else "评论"
+        if (session.episodes.size <= 1 || session.source == Mode.HONGGUO) {
+            val label = "评论"
             add(DockButton(label, DockAction.Drawer(ShortDrawerTab.COMMENTS)))
         }
     }
@@ -2290,17 +2195,12 @@ internal fun shortFeedButtons(
         val text = if (actions.collected) "取消收藏" else "收藏"
         add(DockButton("收藏", DockAction.Interact(InteractAction.COLLECT), "★", actions.collected, text))
     }
-    if (session?.isDouyinShortVideo == true) {
-        add(DockButton("刷新推荐", DockAction.RefreshDouyin, "↻"))
-        add(DockButton("不感兴趣", DockAction.DislikeDouyin, "✕"))
-    }
     if (touch && session != null) {
         if (sessionShareUrl(session) != null) add(DockButton("分享", DockAction.ShareVideo, "↗"))
         if (!session.isLive) {
             add(DockButton("下载视频", DockAction.DownloadVideo, "⇩", selected = download != null, text = videoDownloadLabel(download)))
         }
     }
-    if (canOpenCreator) add(DockButton("主页", DockAction.OpenCreator, "👤", text = "作者主页"))
     if (canOpenDetail) add(DockButton("剧集详情", DockAction.OpenDetail, text = "查看剧集详情"))
     if (session?.source == Mode.HONGGUO || relatedCount > 0) {
         val text = if (relatedCount > 0) "相关作品 ($relatedCount)" else "相关作品"
@@ -2318,11 +2218,6 @@ private fun AppViewModel.pressDock(action: DockAction, toggleClean: () -> Unit) 
     is DockAction.Interact -> interact(action.action)
     DockAction.ShareVideo -> shareCurrentVideo()
     DockAction.DownloadVideo -> toggleVideoDownload()
-    DockAction.RefreshDouyin, DockAction.DislikeDouyin -> {
-        if ((remote as? RemoteState.ShortFeed)?.phase == ShortPhase.ACTION_DOCK) intent(UiIntent.PickedFromList)
-        if (action == DockAction.RefreshDouyin) refreshDouyinRecommend() else dislikeDouyinVideo()
-    }
-    DockAction.OpenCreator -> openCurrentPlayerCreator()
     DockAction.OpenDetail -> openCurrentPlayerDetail()
     DockAction.RelatedWorks -> openRelatedWorksDrawer()
     DockAction.ToggleDanmaku -> updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) }

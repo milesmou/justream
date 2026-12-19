@@ -38,8 +38,6 @@ type Handlers struct {
 	Export func(ctx context.Context, parts []string) (Export, error)
 	// History is the desktop's watch log, which TV syncs merge into.
 	History *hub.Log
-	// WebEval runs on the desktop's Douyin page.
-	WebEval func(ctx context.Context, req WebEvalRequest) (WebEvalResult, error)
 	// EngineURL starts the desktop's TVBox T3 engine if needed and gives its
 	// base URL.
 	EngineURL func(ctx context.Context) (string, error)
@@ -290,9 +288,6 @@ func (s *Server) capabilities() []string {
 	if s.h.History != nil {
 		caps = append(caps, CapHistory)
 	}
-	if s.h.WebEval != nil {
-		caps = append(caps, CapWebEval)
-	}
 	if s.h.EngineURL != nil {
 		caps = append(caps, CapTVEngine)
 	}
@@ -307,7 +302,6 @@ func (s *Server) routes() http.Handler {
 	}))
 	mux.HandleFunc("GET /companion/v1/export", s.authed(s.export))
 	mux.HandleFunc("POST /companion/v1/history/sync", s.authed(s.historySync))
-	mux.HandleFunc("POST /companion/v1/offload/web/eval", s.authed(s.webEval))
 	mux.HandleFunc("GET /companion/v1/events", s.events)
 	mux.HandleFunc("/companion/v1/tvbox/engine/{key}/{rest...}", s.engine)
 	return mux
@@ -476,20 +470,6 @@ func (s *Server) historySync(_ *http.Request, _ Device, body []byte) (any, error
 	items := slices.DeleteFunc(in.Items, func(it hub.Item) bool { return it.WatchedAt.IsZero() })
 	s.h.History.RecordBatch(items)
 	return HistorySync{Items: s.h.History.Recent(0)}, nil
-}
-
-func (s *Server) webEval(r *http.Request, _ Device, body []byte) (any, error) {
-	if s.h.WebEval == nil {
-		return nil, errors.New("电脑端不提供网页签名")
-	}
-	var req WebEvalRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		return nil, err
-	}
-	if req.Platform != "douyin" {
-		return nil, fmt.Errorf("未知平台 %q", req.Platform)
-	}
-	return s.h.WebEval(r.Context(), req)
 }
 
 // events streams the desktop's events to one TV, sealed, until it goes.

@@ -157,18 +157,10 @@ class PhoneSettingsPickersTest {
     }
 
     @Test
-    fun platformAccountsKeepCoverSizeAndQualityChoices() {
+    fun platformAccountsKeepHongguoQualityChoices() {
         val vm = openSettings()
         compose.runOnIdle { vm.settingsCategory = SettingsCategory.PLATFORM_ACCOUNTS }
         compose.waitForIdle()
-
-        val large = vm.shortCoversLarge
-        tapRow("短视频封面大小")
-        awaitCondition { vm.shortCoversLarge != large }
-
-        val quality = vm.settings.preferredQuality
-        tapRow("短视频偏好分辨率")
-        awaitCondition { vm.settings.preferredQuality != quality }
 
         val hongguo = vm.settings.hongguoResolution
         tapRow("红果偏好分辨率")

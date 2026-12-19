@@ -146,6 +146,7 @@ func TestHGReleaseCheck(t *testing.T) {
 func TestHGReleaseNoticeOpensDetail(t *testing.T) {
 	t.Parallel()
 	a, tt := newHGTestApp(t, &stubHGService{})
+	a.mode = testInactiveMode
 	tt.Frame()
 	if a.hgOpenReleaseNotice("chat:ada") || a.mode == modeHongguo {
 		t.Fatal("another notification opened 红果")
@@ -171,6 +172,7 @@ func TestHGReleaseTick(t *testing.T) {
 		return nil, nil
 	}}
 	a, tt := newHGTestApp(t, svc)
+	a.mode = testInactiveMode
 	tt.Frame()
 	a.hgReleaseTick()
 	if a.hg != nil {

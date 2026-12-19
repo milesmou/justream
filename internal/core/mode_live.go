@@ -15,11 +15,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 	"douyin/internal/live"
 	"douyin/internal/live/livehub"
@@ -55,29 +53,23 @@ const (
 	liveChHuya    = "huya"
 	liveChDouyu   = "douyu"
 	liveChBili    = "bilibili"
-	liveChDouyin  = "douyin"
 	liveChRecBili = "rec_bili"
-	liveChRecDY   = "rec_dy"
 	liveGroupPref = "group:"
 
 	liveH264RouteID     = "h264-fallback"
 	liveH264RoutePrefix = "h264:"
-	douyinSignPageURL   = "https://live.douyin.com/robots.txt"
 )
 
 type liveMode struct {
 	base
-	e       *env
-	hub     *livehub.Hub
-	bili    bili.Service
-	dy      *dy.Client
-	dyPages *cursorPages[dy.Video]
+	e    *env
+	hub  *livehub.Hub
+	bili bili.Service
 }
 
 func newLiveMode(e *env) (adapter, error) {
 	m := &liveMode{
-		e:       e,
-		dyPages: newCursorPages[dy.Video](),
+		e: e,
 	}
 
 	var biliSvc bili.Service
@@ -90,21 +82,7 @@ func newLiveMode(e *env) (adapter, error) {
 		biliSvc = newBiliService(bili.Config{ProfileDir: e.profileDir, Direct: true})
 	}
 
-	var dyCli *dy.Client
-	if a, err := e.peerMode(ModeDouyin); err == nil {
-		if dm, ok := a.(*dyMode); ok {
-			dyCli = dm.c
-		}
-	}
-	if dyCli == nil {
-		if c, err := dy.New(); err == nil {
-			c.SetWeb(e.Web("douyin"))
-			dyCli = c
-		}
-	}
-
 	m.bili = biliSvc
-	m.dy = dyCli
 
 	followsPath := ""
 	if e.profileDir != "" {
@@ -116,8 +94,6 @@ func newLiveMode(e *env) (adapter, error) {
 		HuyaCookies:  func() string { return readLiveCookieHeader(filepath.Join(e.profileDir, "huya-cookies.json")) },
 		DouyuCookies: func() string { return readLiveCookieHeader(filepath.Join(e.profileDir, "douyu-cookies.json")) },
 		Bili:         biliSvc,
-		Douyin:       dyCli,
-		DouyinWSSign: m.signDouyinWS,
 	})
 	if err != nil {
 		return nil, err
@@ -129,93 +105,6 @@ func newLiveMode(e *env) (adapter, error) {
 func (m *liveMode) Info(context.Context) ModeInfo {
 	st := m.Auth(context.Background())
 	return ModeInfo{Ready: true, SignedIn: st.SignedIn}
-}
-
-func (m *liveMode) Trim() {
-	m.dyPages.clear()
-}
-
-func (m *liveMode) Close() {
-	m.dyPages.pending.Wait()
-}
-
-// signDouyinWS signs Douyin live WebSocket X-MS-STUB -> X-Bogus using the
-// paired desktop companion first, falling back to Android TV's WebView over
-// NativeReverseBridge at https://live.douyin.com/robots.txt. If neither can
-// sign, returning an error lets livehub fall back to LivePoll gracefully.
-func (m *liveMode) signDouyinWS(ctx context.Context, _, _, stub string) (string, error) {
-	stub = strings.TrimSpace(stub)
-	if stub == "" {
-		return "", errors.New("live: empty douyin ws stub")
-	}
-	stubJSON, _ := json.Marshal(stub)
-	desktopJS := `const ac = window.byted_acrawler || window.BDMS;
-if (!ac || typeof ac.frontierSign !== "function") return "";
-const res = ac.frontierSign({ "X-MS-STUB": ` + string(stubJSON) + ` });
-return (res && res["X-Bogus"]) ? String(res["X-Bogus"]) : "";`
-
-	if o := m.e.companion(); o != nil {
-		sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		r, err := o.WebEval(sctx, "douyin", "eval", douyinSignPageURL, desktopJS)
-		cancel()
-		if err == nil {
-			if sig := decodeQuotedString(r.Value); sig != "" {
-				return sig, nil
-			}
-		}
-	}
-
-	if m.e.bridge == nil || !m.e.bridge.Connected() {
-		return "", errNoBridge
-	}
-	bridgeJS := `const loadScript = (src) => new Promise((resolve, reject) => {
-  const s = document.createElement("script");
-  s.src = src;
-  s.crossOrigin = "anonymous";
-  s.onload = () => resolve(true);
-  s.onerror = () => reject(new Error("webmssdk load failed"));
-  (document.head || document.documentElement).appendChild(s);
-});
-let ac = window.byted_acrawler || window.BDMS;
-if (!ac || typeof ac.frontierSign !== "function") {
-  try {
-    await loadScript("https://lf-c-flwb.bytetos.com/obj/rc-client-security/c-webmssdk/1.0.0.53/webmssdk.es5.js");
-  } catch (_) {
-    await loadScript("https://lf-c-flwb.bytetos.com/obj/rc-client-security/c-webmssdk/1.0.0.20/webmssdk.es5.js");
-  }
-  for (let i = 0; i < 40; i++) {
-    ac = window.byted_acrawler || window.BDMS;
-    if (ac && typeof ac.frontierSign === "function") break;
-    await new Promise(r => setTimeout(r, 50));
-  }
-}
-if (!ac || typeof ac.frontierSign !== "function") return "";
-const res = ac.frontierSign({ "X-MS-STUB": ` + string(stubJSON) + ` });
-return (res && res["X-Bogus"]) ? String(res["X-Bogus"]) : "";`
-
-	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	r, err := bridgeEval(sctx, m.e.bridge, douyinSignPageURL, bridgeJS, true)
-	if err != nil {
-		return "", err
-	}
-	sig := decodeQuotedString(r.Value)
-	if sig == "" {
-		return "", errors.New("live: empty frontierSign result")
-	}
-	return sig, nil
-}
-
-func decodeQuotedString(raw []byte) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return strings.TrimSpace(s)
-	}
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "null" || trimmed == `""` {
-		return ""
-	}
-	return strings.Trim(trimmed, `"`)
 }
 
 func encodeLiveRoomID(p live.Platform, roomID string) string {
@@ -259,9 +148,6 @@ func isPlayableParsedLive(p live.ParsedInput) bool {
 	if !p.OK || !live.IsLivePlatform(p.Platform) || strings.TrimSpace(p.RoomID) == "" {
 		return false
 	}
-	if p.Platform == live.PlatformDouyin && strings.EqualFold(strings.TrimSpace(p.RoomID), "home") {
-		return false
-	}
 	return true
 }
 
@@ -273,8 +159,6 @@ func livePlatformLabel(p live.Platform) string {
 		return "斗鱼"
 	case live.PlatformBili:
 		return "B站"
-	case live.PlatformDouyin:
-		return "抖音"
 	case live.PlatformTwitch:
 		return "Twitch"
 	default:
@@ -325,9 +209,7 @@ func (m *liveMode) Channels(context.Context) ([]ChannelTab, error) {
 		{ID: liveChHuya, Title: "虎牙", Kind: "live"},
 		{ID: liveChDouyu, Title: "斗鱼", Kind: "live"},
 		{ID: liveChBili, Title: "B站", Kind: "live"},
-		{ID: liveChDouyin, Title: "抖音", Kind: "live"},
 		{ID: liveChRecBili, Title: "B站热门", Kind: "live"},
-		{ID: liveChRecDY, Title: "抖音热门", Kind: "live"},
 	}
 	if fs := m.hub.Follows(); fs != nil {
 		channels := fs.List()
@@ -358,9 +240,7 @@ func (m *liveMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 	switch ch {
 	case liveChRecBili:
 		return m.feedRecBili(ctx, q.Cursor)
-	case liveChRecDY:
-		return m.feedRecDouyin(ctx, q.Cursor)
-	case liveChLive, liveChAll, liveChHuya, liveChDouyu, liveChBili, liveChDouyin:
+	case liveChLive, liveChAll, liveChHuya, liveChDouyu, liveChBili:
 		return m.feedFollowed(ctx, ch, "")
 	default:
 		if g, ok := strings.CutPrefix(ch, liveGroupPref); ok && g != "" {
@@ -396,23 +276,6 @@ func (m *liveMode) feedRecBili(ctx context.Context, cursor string) (FeedPage, er
 	return out, nil
 }
 
-func (m *liveMode) feedRecDouyin(ctx context.Context, cursor string) (FeedPage, error) {
-	if m.dy == nil {
-		return FeedPage{Items: []MediaCard{}}, nil
-	}
-	vs, next, err := m.dyPages.page(ctx, "rec_dy", cursor, m.dy.LiveRooms)
-	if err != nil {
-		return FeedPage{}, dyErr(err)
-	}
-	items := make([]MediaCard, 0, len(vs))
-	for _, v := range vs {
-		if c, ok := m.douyinVideoLiveCard(v); ok {
-			items = append(items, c)
-		}
-	}
-	return FeedPage{Items: items, NextCursor: next, HasMore: next != ""}, nil
-}
-
 func (m *liveMode) feedFollowed(ctx context.Context, tab, group string) (FeedPage, error) {
 	fs := m.hub.Follows()
 	if fs == nil {
@@ -438,10 +301,6 @@ func (m *liveMode) feedFollowed(ctx context.Context, tab, group string) (FeedPag
 			}
 		case liveChBili:
 			if ch.Platform != live.PlatformBili {
-				continue
-			}
-		case liveChDouyin:
-			if ch.Platform != live.PlatformDouyin {
 				continue
 			}
 		}
@@ -575,39 +434,6 @@ func (m *liveMode) biliRoomCard(r bili.LiveRoom) MediaCard {
 	}
 }
 
-func (m *liveMode) douyinVideoLiveCard(v dy.Video) (MediaCard, bool) {
-	if v.Live == nil {
-		return MediaCard{}, false
-	}
-	webRID := strings.TrimSpace(firstNonEmptyString(v.Live.WebRID, v.Live.RoomID))
-	if webRID == "" {
-		return MediaCard{}, false
-	}
-	cover := normalizeLiveCoverURL(firstNonEmptyString(v.Cover, v.Avatar))
-	state := live.StateLive
-	if v.Live.Ended {
-		state = live.StateOffline
-	}
-	return MediaCard{
-		Source:      ModeLive,
-		ID:          encodeLiveRoomID(live.PlatformDouyin, webRID),
-		Title:       firstNonEmptyString(v.Desc, v.Author, "抖音 "+webRID),
-		Subtitle:    "抖音直播",
-		Author:      v.Author,
-		AuthorID:    v.AuthorUID,
-		Cover:       m.e.ImageURL(ModeLive, cover),
-		CoverFormat: "auto",
-		Aspect:      Aspect16x9,
-		Badge:       liveBadge(live.PlatformDouyin, state),
-		IsLive:      true,
-		Extra: map[string]any{
-			"platform": "douyin",
-			"roomId":   webRID,
-			"group":    "抖音热门",
-		},
-	}, true
-}
-
 func (m *liveMode) Search(ctx context.Context, q, cursor string) (SearchSection, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -624,7 +450,7 @@ func (m *liveMode) Search(ctx context.Context, q, cursor string) (SearchSection,
 		items = append(items, c)
 	}
 
-	// 1. Direct room URL, share text, or prefixed ID (hy:660000, 斗鱼9999, v.douyin.com/...).
+	// 1. Direct room URL, share text, or prefixed ID (hy:660000, 斗鱼9999).
 	if cursor == "" {
 		if p, rid, perr := parseLiveRoomID(q); perr == nil {
 			st, err := m.hub.CheckStatus(ctx, p, rid)
@@ -682,95 +508,35 @@ func (m *liveMode) Search(ctx context.Context, q, cursor string) (SearchSection,
 		}
 	}
 
-	// 2. Concurrent keyword search across Bilibili Live and Douyin Live.
-	page, dyCursor := parseLiveSearchCursor(cursor)
-	var (
-		wg       sync.WaitGroup
-		biliList []bili.LiveRoom
-		biliMore bool
-		biliErr  error
-		dyList   []dy.Video
-		dyNext   string
-		dySearch error
-	)
-
-	if m.bili != nil && (cursor == "" || page > 0) {
-		bPage := max(1, page)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() {
-				if r := recover(); r != nil {
-					biliErr = fmt.Errorf("bili search unavailable: %v", r)
-				}
-			}()
-			biliList, biliMore, biliErr = m.bili.SearchLive(ctx, q, bPage)
-		}()
-	}
-
-	if m.dy != nil && (cursor == "" || dyCursor != "") {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			dyList, dyNext, dySearch = m.dyPages.page(ctx, "live_search:"+q, dyCursor, func() dy.Pager[dy.Video] {
-				return m.dy.SearchLive(q)
-			})
-		}()
-	}
-
-	wg.Wait()
-
-	for _, r := range biliList {
-		if r.RoomID > 0 {
-			appendCard(m.biliRoomCard(r))
+	page := max(1, adaptAtoi(cursor))
+	var biliMore bool
+	if m.bili != nil {
+		var biliList []bili.LiveRoom
+		var biliErr error
+		biliList, biliMore, biliErr = m.bili.SearchLive(ctx, q, page)
+		for _, r := range biliList {
+			if r.RoomID > 0 {
+				appendCard(m.biliRoomCard(r))
+			}
 		}
-	}
-	for _, v := range dyList {
-		if c, ok := m.douyinVideoLiveCard(v); ok {
-			appendCard(c)
+		if len(items) == 0 && biliErr != nil {
+			return SearchSection{}, biliErr
 		}
-	}
+		if items == nil {
+			items = []MediaCard{}
+		}
 
-	if len(items) == 0 && biliErr != nil && dySearch != nil {
-		return SearchSection{}, biliErr
 	}
-	if items == nil {
-		items = []MediaCard{}
-	}
-
-	var nextPage int
+	var nextPage string
 	if biliMore {
-		nextPage = max(1, page) + 1
+		nextPage = strconv.Itoa(page + 1)
 	}
 	return SearchSection{
 		Source:     ModeLive,
 		Label:      modeMeta[ModeLive].Label,
 		Items:      items,
-		NextCursor: encodeLiveSearchCursor(nextPage, dyNext),
+		NextCursor: nextPage,
 	}, nil
-}
-
-func parseLiveSearchCursor(cursor string) (biliPage int, dyCursor string) {
-	cursor = strings.TrimSpace(cursor)
-	if cursor == "" {
-		return 1, ""
-	}
-	bPart, dPart, ok := strings.Cut(cursor, "|")
-	if !ok {
-		return adaptAtoi(cursor), ""
-	}
-	return adaptAtoi(bPart), dPart
-}
-
-func encodeLiveSearchCursor(biliPage int, dyCursor string) string {
-	if biliPage <= 0 && dyCursor == "" {
-		return ""
-	}
-	var bStr string
-	if biliPage > 0 {
-		bStr = strconv.Itoa(biliPage)
-	}
-	return bStr + "|" + dyCursor
 }
 
 func (m *liveMode) findFollowed(p live.Platform, roomID string) (bool, *live.Channel) {
@@ -1136,8 +902,6 @@ func (m *liveMode) Image(ctx context.Context, rawURL string) ([]byte, string, bo
 		ref = "https://www.huya.com/"
 	case strings.Contains(host, "douyucdn.cn") || strings.Contains(host, "douyu.com"):
 		ref = "https://www.douyu.com/"
-	case strings.Contains(host, "douyinpic.com") || strings.Contains(host, "byteimg.com") || strings.Contains(host, "douyin.com"):
-		ref = "https://live.douyin.com/"
 	default:
 		return nil, "", false, nil
 	}
@@ -1270,12 +1034,12 @@ func parseLiveAuthImport(raw []byte) (live.Platform, string, []byte, error) {
 	return p, hdr, norm, nil
 }
 
-func parseLiveCookiePayload(raw []byte) (live.Platform, string, []dy.Cookie, error) {
+func parseLiveCookiePayload(raw []byte) (live.Platform, string, []webCookie, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return "", "", nil, errors.New("empty cookies")
 	}
-	var cs []dy.Cookie
+	var cs []webCookie
 	switch trimmed[0] {
 	case '[':
 		if err := json.Unmarshal(trimmed, &cs); err != nil {
@@ -1284,7 +1048,7 @@ func parseLiveCookiePayload(raw []byte) (live.Platform, string, []dy.Cookie, err
 	case '{':
 		var obj struct {
 			Cookie  string      `json:"cookie"`
-			Cookies []dy.Cookie `json:"cookies"`
+			Cookies []webCookie `json:"cookies"`
 		}
 		if err := json.Unmarshal(trimmed, &obj); err != nil {
 			return "", "", nil, err
@@ -1309,7 +1073,7 @@ func parseLiveCookiePayload(raw []byte) (live.Platform, string, []dy.Cookie, err
 
 	var pairs []string
 	var platform live.Platform
-	clean := make([]dy.Cookie, 0, len(cs))
+	clean := make([]webCookie, 0, len(cs))
 	for _, c := range cs {
 		name := strings.TrimSpace(c.Name)
 		val := strings.TrimSpace(c.Value)
@@ -1337,10 +1101,10 @@ func parseLiveCookiePayload(raw []byte) (live.Platform, string, []dy.Cookie, err
 // parsePlainCookieText parses Cookie header strings ("k1=v1; k2=v2" or
 // "Cookie: ..."), Netscape cookies.txt tab-separated lines, or newline-delimited
 // key=value pairs for Huya and Douyu without enforcing site-specific cookie names.
-func parsePlainCookieText(raw string) []dy.Cookie {
-	var out []dy.Cookie
+func parsePlainCookieText(raw string) []webCookie {
+	var out []webCookie
 	seen := map[string]int{}
-	add := func(c dy.Cookie) {
+	add := func(c webCookie) {
 		c.Name = strings.TrimSpace(c.Name)
 		c.Value = strings.TrimSpace(c.Value)
 		if c.Name == "" || c.Value == "" {
@@ -1365,7 +1129,7 @@ func parsePlainCookieText(raw string) []dy.Cookie {
 			line = strings.TrimPrefix(line, "#HttpOnly_")
 		}
 		if cols := strings.Split(line, "\t"); len(cols) >= 7 {
-			add(dy.Cookie{Domain: cols[0], Path: cols[2], Name: cols[5], Value: cols[6]})
+			add(webCookie{Domain: cols[0], Path: cols[2], Name: cols[5], Value: cols[6]})
 			continue
 		}
 		lower := strings.ToLower(line)
@@ -1377,8 +1141,18 @@ func parsePlainCookieText(raw string) []dy.Cookie {
 			if !ok {
 				continue
 			}
-			add(dy.Cookie{Name: k, Value: strings.Trim(strings.TrimSpace(v), `"`)})
+			add(webCookie{Name: k, Value: strings.Trim(strings.TrimSpace(v), `"`)})
 		}
 	}
 	return out
+}
+
+type webCookie struct {
+	Name     string `json:"name"`
+	Value    string `json:"value"`
+	Domain   string `json:"domain"`
+	Path     string `json:"path"`
+	Expires  int64  `json:"expires"`
+	Secure   bool   `json:"secure"`
+	HTTPOnly bool   `json:"httpOnly"`
 }

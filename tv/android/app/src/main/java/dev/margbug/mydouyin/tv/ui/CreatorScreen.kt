@@ -51,7 +51,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Creator profile header and paginated works grid (e.g. Douyin author page). */
+/** Creator profile header and paginated works grid. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CreatorScreen(vm: AppViewModel, blocked: Boolean) {
@@ -94,7 +94,7 @@ private fun WideCreatorScreen(vm: AppViewModel, ui: CreatorUi, blocked: Boolean,
 
     val statLine = formatCreatorStats(followers, liked, works).ifEmpty { ui.initialSubtitle }
     val identityLine = listOfNotNull(
-        handle.takeIf { it.isNotEmpty() }?.let { "抖音号 $it" },
+        handle.takeIf { it.isNotEmpty() }?.let { "账号 $it" },
         place.takeIf { it.isNotEmpty() }?.let { "IP属地：$it" },
     ).joinToString("  ·  ")
 

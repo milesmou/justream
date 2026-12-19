@@ -1070,10 +1070,10 @@ dialog[open] {
       <div class="card">
         <h2 class="card-title">IPTV 直播订阅</h2>
         <p class="card-desc">将链接添加到支持 M3U 的播放器，刷新订阅即可更新频道。链接含播放权限，请勿公开。</p>
-        <select id="iptvList"><option value="all.m3u">全部直播</option><option value="follow.m3u">自选与关注</option><option value="douyin.m3u">抖音直播</option><option value="bilibili.m3u">哔哩哔哩直播</option><option value="huya.m3u">虎牙直播</option><option value="douyu.m3u">斗鱼直播</option></select>
+        <select id="iptvList"><option value="all.m3u">全部直播</option><option value="follow.m3u">自选与关注</option><option value="bilibili.m3u">哔哩哔哩直播</option><option value="huya.m3u">虎牙直播</option><option value="douyu.m3u">斗鱼直播</option></select>
         <input id="iptvURL" type="text" readonly style="width:100%" onclick="this.select()">
-        <p class="card-desc">自选频道每行填写平台、房间号、名称。支持 douyin、bilibili、huya、douyu。全部直播包含四个平台的推荐，以及已登录的抖音和哔哩哔哩账号的在播关注。</p>
-        <textarea id="iptvRooms" rows="4" style="width:100%" placeholder="douyin 123456 主播名称"></textarea>
+        <p class="card-desc">自选频道每行填写平台、房间号、名称。支持 bilibili、huya、douyu。全部直播包含三个平台的推荐，以及已登录的哔哩哔哩账号的在播关注。</p>
+        <textarea id="iptvRooms" rows="4" style="width:100%" placeholder="huya 123456 主播名称"></textarea>
         <button class="btn" id="iptvSave" type="button">保存自选频道</button>
       </div>
       <div class="card">

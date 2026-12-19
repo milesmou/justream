@@ -400,9 +400,9 @@ func (o *tvOpened) last() (string, bool, map[string]string, *fakeHGVideoPlayer) 
 func newTVTestApp(t *testing.T, svc tvbox.Service) (*app, *ui.Tester, *tvOpened) {
 	t.Helper()
 	opened := &tvOpened{}
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
+	a := &app{
 		posted:       make(chan func(), 256),
+		mode:         testInactiveMode,
 		settingsFile: filepath.Join(t.TempDir(), "settings.json"),
 		volume:       1,
 		newTVService: func(tvbox.Config) tvbox.Service { return svc },
@@ -419,9 +419,10 @@ func newTVTestApp(t *testing.T, svc tvbox.Service) (*app, *ui.Tester, *tvOpened)
 			opened.mu.Unlock()
 			return players{vp: fp}, nil
 		},
-	})
+	}
 	a.openHubLog()
 	tt := newTester(a)
+	cleanupTestApp(t, a)
 	t.Cleanup(func() { a.tvClose() })
 	return a, tt, opened
 }

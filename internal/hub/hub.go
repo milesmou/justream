@@ -14,7 +14,6 @@ import (
 type Source string
 
 const (
-	Douyin  Source = "douyin"
 	Hongguo Source = "hongguo"
 	Bili    Source = "bili"
 	Renren  Source = "renren"
@@ -22,12 +21,12 @@ const (
 	Live    Source = "live"
 )
 
-var builtinSources = []Source{Douyin, Hongguo, Bili, Renren, TVBox, Live}
+var builtinSources = []Source{Hongguo, Bili, Renren, TVBox, Live}
 
 // retiredSources were removed from the app. Their rows stay in old logs as
 // plain JSON data so an upgrade never loses the file; opening the log drops
 // them before the next save and callers never offer them.
-var retiredSources = map[Source]bool{"youtube": true, "tiktok": true, "fanqie": true, "ximalaya": true}
+var retiredSources = map[Source]bool{"douyin": true, "youtube": true, "tiktok": true, "fanqie": true, "ximalaya": true}
 
 // Sources is every fixed channel the hub can list, in UI order.
 func Sources() []Source {
@@ -37,8 +36,6 @@ func Sources() []Source {
 // Label is the source's name in the app's chrome.
 func (s Source) Label() string {
 	switch s {
-	case Douyin, "":
-		return "抖音"
 	case Hongguo:
 		return "红果"
 	case Bili:
@@ -67,7 +64,7 @@ type Item struct {
 	Ref           int64         `json:"ref,omitempty"` // the site's own id for that episode, as Bilibili's ep id
 	Title         string        `json:"title,omitempty"`
 	Author        string        `json:"author,omitempty"`
-	UID           string        `json:"uid,omitempty"` // Douyin's numeric author id, which its watched report takes
+	UID           string        `json:"uid,omitempty"`
 	Cover         string        `json:"cover,omitempty"`
 	ContentKind   string        `json:"contentKind,omitempty"`
 	Live          bool          `json:"live,omitempty"`
@@ -132,7 +129,7 @@ const ErrTimeout = "请求超时"
 // SearchAll asks every provider at once for up to perSource items, and hands
 // each source's section to done as it comes, from that search's goroutine,
 // so a slow site holds up only its own. A site whose search does not heed ctx
-// (Douyin's and TikTok's take none) still ends when ctx does, as ErrTimeout;
+// still ends when ctx does, as ErrTimeout;
 // its late answer is dropped. It returns when every section is done.
 func SearchAll(ctx context.Context, ps []Provider, q string, perSource int, done func(Section)) {
 	type answer struct {

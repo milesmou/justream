@@ -52,10 +52,9 @@ func newCompanionClientTestApp(t *testing.T, settingsJSON string) (*app, string)
 	if err := os.WriteFile(settingsPath, []byte(settingsJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := withRoots(&app{
-		pages:  []*page{stub("推荐", 1)},
+	a := &app{
 		posted: make(chan func(), 64),
-	})
+	}
 	a.loadSettings(settingsPath)
 	a.openHubLog()
 	a.comp.cli.deviceID = "pc-test-client"
@@ -238,7 +237,7 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pair NAS-A: %v", err)
 	}
-	if resA.Files != 8 || resA.History < 2 {
+	if resA.Files != 7 || resA.History < 2 {
 		t.Fatalf("unexpected sync result from NAS-A: %+v", resA)
 	}
 
@@ -262,9 +261,8 @@ func TestCompanionClientEndToEndSyncOfflineSwitchAndEngineRelay(t *testing.T) {
 		t.Fatalf("shared settings not synced: block=%v", cur.DanmakuBlock)
 	}
 
-	// Verify platform sessions, including native Dongpian, written under profileDir.
+	// Verify retained platform sessions, including native Dongpian, written under profileDir.
 	for rel, wantSub := range map[string]string{
-		"cookies.json":          "dy_nas_sess",
 		"bilibili-session.json": "bili-nas-a",
 		"renren-session.json":   "rr-nas-a",
 		"hongguo-session.json":  "hg-nas-a",
@@ -445,7 +443,12 @@ func TestCompanionSettingsUIModeSelectorAndClientRows(t *testing.T) {
 }
 
 func TestRejectRetiredCompanionFiles(t *testing.T) {
-	for _, path := range []string{"Douyin/fanqie/fanqie-shelf.json", "Douyin/fanqie/fanqie-session.json", "Douyin/ximalaya-session.json", "Douyin/ximalaya-subs.json"} {
+	for _, path := range []string{
+		"Douyin/accounts.json", "Douyin/device.json", "Douyin/guard.json",
+		"Douyin/douyin-disliked.json", "Douyin/local-videos.json", "Douyin/feed-seen.json",
+		"Douyin/fanqie/fanqie-shelf.json", "Douyin/fanqie/fanqie-session.json",
+		"Douyin/ximalaya-session.json", "Douyin/ximalaya-subs.json",
+	} {
 		if _, ok := pcCompanionImportPath(path); ok {
 			t.Errorf("accepted retired file %s", path)
 		}

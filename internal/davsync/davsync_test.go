@@ -48,7 +48,7 @@ func TestAccountsRoundTripThroughWebDAV(t *testing.T) {
 	}
 	n, err := d.UploadAccounts(ctx, files(
 		"Douyin/bilibili-session.json", "bili-desktop",
-		"Douyin/cookies.json", "dy-desktop",
+		"Douyin/huya-cookies.json", "huya-desktop",
 		"Douyin/settings.json", `{"proxyUrl":"socks5://x"}`, // not a login: stays home
 	), "darwin/arm64", pass, time.Now())
 	if err != nil || n != 2 {
@@ -59,7 +59,7 @@ func TestAccountsRoundTripThroughWebDAV(t *testing.T) {
 		t.Fatalf("the server holds %q", sealed)
 	}
 
-	// The phone signed in to Bilibili again and to Hongguo; Douyin it lacks.
+	// The phone signed in to Bilibili again and to Hongguo; Huya it lacks.
 	if n, err = d.UploadAccounts(ctx, files(
 		"Douyin/bilibili-session.json", "bili-phone",
 		"Douyin/hongguo-session.json", "hg-phone",
@@ -70,7 +70,7 @@ func TestAccountsRoundTripThroughWebDAV(t *testing.T) {
 	if err != nil || !ok || acc.From != "android" {
 		t.Fatalf("download: %+v %v %v", acc, ok, err)
 	}
-	if got, want := paths(acc.Files), "Douyin/bilibili-session.json=bili-phone Douyin/cookies.json=dy-desktop Douyin/hongguo-session.json=hg-phone"; got != want {
+	if got, want := paths(acc.Files), "Douyin/bilibili-session.json=bili-phone Douyin/hongguo-session.json=hg-phone Douyin/huya-cookies.json=huya-desktop"; got != want {
 		t.Fatalf("accounts %s, want %s", got, want)
 	}
 
@@ -80,13 +80,13 @@ func TestAccountsRoundTripThroughWebDAV(t *testing.T) {
 	if _, _, err := d.DownloadAccounts(ctx, ""); !errors.Is(err, davsync.ErrNeedPassphrase) {
 		t.Fatalf("no passphrase: %v", err)
 	}
-	if _, err := d.UploadAccounts(ctx, files("Douyin/cookies.json", "other"), "android", "wrong horse", time.Now()); err == nil {
+	if _, err := d.UploadAccounts(ctx, files("Douyin/huya-cookies.json", "other"), "android", "wrong horse", time.Now()); err == nil {
 		t.Fatal("another passphrase overwrote the accounts")
 	}
 	if acc, _, _ := d.DownloadAccounts(ctx, pass); len(acc.Files) != 3 {
 		t.Fatalf("the refused upload changed the accounts: %s", paths(acc.Files))
 	}
-	if _, err := d.UploadAccounts(ctx, files("Douyin/cookies.json", "x"), "android", "short", time.Now()); err == nil {
+	if _, err := d.UploadAccounts(ctx, files("Douyin/huya-cookies.json", "x"), "android", "short", time.Now()); err == nil {
 		t.Fatal("a 5-character passphrase sealed")
 	}
 }
@@ -127,31 +127,32 @@ func TestWebDAVErrors(t *testing.T) {
 
 func TestOnlyLoginsAreSealedOrOpened(t *testing.T) {
 	for rel, want := range map[string]bool{
-		"Douyin/cookies.json":                true,
-		"Douyin/bilibili-session.json":       true,
-		"Douyin/bilibili-device.json":        true,
-		"Douyin/huya-cookies.json":           true,
-		"Douyin/dongpian-session.json":       true,
-		"Douyin/fanqie/fanqie-session.json":  false,
-		"Douyin/ximalaya-session.json":       false,
-		"TikTok/cookies.json":                true,
-		"Douyin/settings.json":               false,
-		"Douyin/webdav.json":                 false,
-		"Douyin/device.json":                 false, // Douyin's guard keys bind it to one machine
-		"Douyin/../evil-session.json":        false,
-		"Douyin/plugins/x/evil-session.json": false,
-		"/etc/x-session.json":                false,
+		"Douyin/cookies.json":                 false,
+		"Douyin/douyin-accounts-cookies.json": false,
+		"Douyin/bilibili-session.json":        true,
+		"Douyin/bilibili-device.json":         true,
+		"Douyin/huya-cookies.json":            true,
+		"Douyin/dongpian-session.json":        true,
+		"Douyin/fanqie/fanqie-session.json":   false,
+		"Douyin/ximalaya-session.json":        false,
+		"TikTok/cookies.json":                 false,
+		"Douyin/settings.json":                false,
+		"Douyin/webdav.json":                  false,
+		"Douyin/device.json":                  false, // Douyin's guard keys bind it to one machine
+		"Douyin/../evil-session.json":         false,
+		"Douyin/plugins/x/evil-session.json":  false,
+		"/etc/x-session.json":                 false,
 	} {
 		if got := davsync.IsAccountPath(rel); got != want {
 			t.Errorf("IsAccountPath(%q) = %v", rel, got)
 		}
 	}
-	b, err := davsync.Seal(davsync.Accounts{Files: files("Douyin/cookies.json", "dy", "Douyin/settings.json", "{}")}, "correct horse")
+	b, err := davsync.Seal(davsync.Accounts{Files: files("Douyin/huya-cookies.json", "huya", "Douyin/cookies.json", "dy", "Douyin/settings.json", "{}")}, "correct horse")
 	if err != nil {
 		t.Fatal(err)
 	}
 	acc, err := davsync.Open(b, "correct horse")
-	if err != nil || paths(acc.Files) != "Douyin/cookies.json=dy" {
+	if err != nil || paths(acc.Files) != "Douyin/huya-cookies.json=huya" {
 		t.Fatalf("opened %s, %v", paths(acc.Files), err)
 	}
 	tampered := bytes.Replace(b, []byte(`"iterations":600000`), []byte(`"iterations":600001`), 1)

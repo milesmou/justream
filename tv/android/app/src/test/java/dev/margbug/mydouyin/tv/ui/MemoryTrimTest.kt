@@ -48,13 +48,13 @@ class MemoryTrimTest {
     }
 
     @Test fun feedEvictionPreservesActiveAndPlayingQueues() {
-        val keys = setOf("bili/recommend", "bili/popular", "douyin/recommend", "tvbox/movie")
+        val keys = setOf("bili/recommend", "bili/popular", "hongguo/recommend", "tvbox/movie")
 
         val lowEvict = feedKeysToEvict(
             keys = keys,
             activeMode = Mode.BILI,
             activeFeedKey = "bili/recommend",
-            playingFeedKey = "douyin/recommend",
+            playingFeedKey = "hongguo/recommend",
             evictInactiveChannels = false,
         )
         assertEquals(listOf("tvbox/movie"), lowEvict)
@@ -63,7 +63,7 @@ class MemoryTrimTest {
             keys = keys,
             activeMode = Mode.BILI,
             activeFeedKey = "bili/recommend",
-            playingFeedKey = "douyin/recommend",
+            playingFeedKey = "hongguo/recommend",
             evictInactiveChannels = true,
         )
         assertEquals(setOf("bili/popular", "tvbox/movie"), criticalEvict.toSet())

@@ -25,8 +25,6 @@ func xtMediaURL(p live.Platform, u *url.URL) bool {
 	switch p {
 	case live.PlatformBili:
 		return allowMedia(p, u) || strings.HasSuffix(host, ".v.smtcdns.net")
-	case live.PlatformDouyin:
-		return strings.HasSuffix(host, ".douyincdn.com") || strings.HasSuffix(host, ".douyinpic.com")
 	case live.PlatformHuya:
 		return strings.HasSuffix(host, ".huya.com") || strings.HasSuffix(host, ".msstatic.com")
 	default:

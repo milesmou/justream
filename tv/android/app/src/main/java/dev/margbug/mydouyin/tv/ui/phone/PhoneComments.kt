@@ -104,8 +104,6 @@ import dev.margbug.mydouyin.tv.core.CommentSegment
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.Emote
 import dev.margbug.mydouyin.tv.core.EmotePackage
-import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.core.VerifyChallenge
 import dev.margbug.mydouyin.tv.ui.LocalImageLoader
 import dev.margbug.mydouyin.tv.ui.designsystem.AvatarBadgeView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
@@ -133,10 +131,10 @@ internal fun compactCount(count: Long): String = when {
 }
 
 /**
- * Formats a Go core timestamp ("2026-12-13 10:52") into iOS Douyin's compact comment time
+ * Formats a Go core timestamp ("2026-12-13 10:52") into a compact comment time
  * ("今天 10:52", "昨天 10:52", "11-05", or "2025-11-05"); passes through already-relative text.
  */
-internal fun douyinCommentTime(raw: String, nowMs: Long = System.currentTimeMillis()): String {
+internal fun commentTimeLabel(raw: String, nowMs: Long = System.currentTimeMillis()): String {
     val trimmed = raw.trim()
     if (trimmed.length < 10) return trimmed
     val parts = trimmed.substring(0, 10).split('-')
@@ -284,16 +282,15 @@ private fun glyph(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: C
 internal fun PhoneCommentsSheet(
     controller: CommentsController,
     core: CoreClient?,
-    onVerify: ((Mode, VerifyChallenge, () -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     PhoneBottomSheet(onDismiss = onDismiss, detent = 0.68f, containerColor = overVideoSheetColor()) {
-        CommentsPanel(controller, core, onClose = { dismiss() }, inlineMode = false, onVerify = onVerify, modifier = Modifier.weight(1f))
+        CommentsPanel(controller, core, onClose = { dismiss() }, inlineMode = false, modifier = Modifier.weight(1f))
     }
 }
 
 /**
- * Unified Douyin-style comments list embedded inline under the long player's 评论 tab, sharing
+ * Unified comments list embedded inline under the long player's 评论 tab, sharing
  * the exact row layout, rich emotes, threaded replies, gallery, and inline compose bar with iOS.
  */
 @Composable
@@ -301,9 +298,8 @@ internal fun PhoneCommentsInlineContent(
     controller: CommentsController,
     core: CoreClient?,
     modifier: Modifier = Modifier,
-    onVerify: ((Mode, VerifyChallenge, () -> Unit) -> Unit)? = null,
 ) {
-    CommentsPanel(controller, core, onClose = null, inlineMode = true, onVerify = onVerify, modifier = modifier)
+    CommentsPanel(controller, core, onClose = null, inlineMode = true, modifier = modifier)
 }
 
 private data class GalleryRequest(val images: List<String>, val index: Int)
@@ -316,7 +312,6 @@ private fun CommentsPanel(
     core: CoreClient?,
     onClose: (() -> Unit)?,
     inlineMode: Boolean,
-    onVerify: ((Mode, VerifyChallenge, () -> Unit) -> Unit)?,
     modifier: Modifier,
 ) {
     val tokens = MyDouyinColors.current
@@ -414,11 +409,6 @@ private fun CommentsPanel(
                                 row = row,
                                 onExpand = { controller.expandReplies(row.parentId) },
                                 onCollapse = { collapse(row.parentId) },
-                                onVerify = row.verify?.let { challenge ->
-                                    onVerify?.let { start ->
-                                        { start(controller.target.mode, challenge) { controller.expandReplies(row.parentId) } }
-                                    }
-                                },
                             )
                         }
                     }
@@ -746,7 +736,7 @@ private fun RootCommentRow(
                 )
             }
             if (comment.images.isNotEmpty()) CommentPictures(comment.images, imageUrl, Modifier.padding(top = 8.dp)) { onImage(comment.images, it) }
-            MetaRow(listOf(douyinCommentTime(comment.timeText), comment.location), canReply, Modifier.padding(top = 6.dp)) {
+            MetaRow(listOf(commentTimeLabel(comment.timeText), comment.location), canReply, Modifier.padding(top = 6.dp)) {
                 HeartCount(comment.liked, comment.likeCount, 14.dp, onLike)
             }
         }
@@ -791,7 +781,7 @@ private fun ReplyCommentRow(
                     }
                 }
             }
-            MetaRow(listOf(douyinCommentTime(reply.timeText), reply.location), canReply, Modifier.padding(top = 4.dp)) {
+            MetaRow(listOf(commentTimeLabel(reply.timeText), reply.location), canReply, Modifier.padding(top = 4.dp)) {
                 HeartCount(reply.liked, reply.likeCount, 12.5.dp, onLike)
             }
         }
@@ -822,7 +812,6 @@ private fun ReplyControlsRow(
     row: CommentRow.Controls,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
-    onVerify: (() -> Unit)? = null,
 ) {
     val tokens = MyDouyinColors.current
     val accent = LocalAccent.current
@@ -833,26 +822,13 @@ private fun ReplyControlsRow(
     ) {
         Box(Modifier.width(18.dp).height(1.dp).background(tokens.textTertiary.copy(alpha = 0.35f)))
         val style = PhoneTypography.meta.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-        if (onVerify != null) {
-            PhoneText(
-                "去验证",
-                Modifier
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f))
-                    .clickable(role = Role.Button, onClick = onVerify)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                style = style,
-                color = accent,
-            )
-        } else {
-            row.expandLabel?.let { label ->
-                val loading = label.startsWith("加载")
-                ChevronLabel(label, !loading, up = false, style, Modifier.clickable(enabled = !loading, role = Role.Button, onClick = onExpand).padding(vertical = 2.dp))
-            }
+        row.expandLabel?.let { label ->
+            val loading = label.startsWith("加载")
+            ChevronLabel(label, !loading, up = false, style, Modifier.clickable(enabled = !loading, role = Role.Button, onClick = onExpand).padding(vertical = 2.dp))
         }
         if (row.canCollapse) ChevronLabel(
             "收起", true, up = true, style,
-            Modifier.padding(start = if (row.expandLabel != null || onVerify != null) 8.dp else 0.dp).clickable(role = Role.Button, onClick = onCollapse).padding(vertical = 2.dp),
+            Modifier.padding(start = if (row.expandLabel != null) 8.dp else 0.dp).clickable(role = Role.Button, onClick = onCollapse).padding(vertical = 2.dp),
         )
     }
 }
@@ -985,7 +961,7 @@ private fun ComposeBar(
             if (controller.draft.text.isNotBlank() || controller.posting) {
                 PhoneText(
                     if (controller.posting) "发送中" else "发送",
-                    Modifier.clip(CircleShape).background(if (controller.target.mode == Mode.DOUYIN) LikeRed else accent)
+                    Modifier.clip(CircleShape).background(accent)
                         .clickable(enabled = !controller.posting, role = Role.Button, onClick = onSend)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     style = PhoneTypography.label.copy(fontWeight = FontWeight.SemiBold),

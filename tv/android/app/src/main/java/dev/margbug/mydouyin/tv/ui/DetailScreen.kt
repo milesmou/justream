@@ -45,7 +45,6 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,7 +151,7 @@ fun DetailScreen(vm: AppViewModel, blocked: Boolean) {
                                 onMessage = { vm.showToast(it) },
                             )
                         }
-                        PhoneCommentsSheet(controller, core, vm::startVerification, onDismiss)
+                        PhoneCommentsSheet(controller, core, onDismiss = onDismiss)
                     }
                 },
             )

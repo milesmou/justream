@@ -116,7 +116,7 @@ func continuousLiveFLVHandler(file []byte, onBytes func(int64), onDone func()) h
 
 // Regression for #468: exiting a live room on Android sends DELETE /api/v1/play/{id},
 // which must immediately tear down the core PlayScope, cancel the upstream HTTP-FLV
-// connection, and stop all background traffic for both Douyin and Huya/MyLive streams.
+// connection, and stop all background traffic for Huya/MyLive streams.
 func TestDeletePlaySessionStopsLiveFLVUpstreamTraffic(t *testing.T) {
 	avcFLV, err := os.ReadFile(filepath.Join("..", "..", "testdata", "flv", "avc_aac.flv"))
 	if err != nil {
@@ -133,7 +133,7 @@ func TestDeletePlaySessionStopsLiveFLVUpstreamTraffic(t *testing.T) {
 		mode Mode
 		flv  []byte
 	}{
-		{"douyin_live_flv", ModeDouyin, avcFLV},
+		{"avc_live_flv", ModeLive, avcFLV},
 		{"huya_live_flv", ModeLive, huyaHEVCFLV},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -292,7 +292,7 @@ func TestCanceledPlayRequestReleasesLiveSession(t *testing.T) {
 	streamOpened := make(chan struct{})
 
 	c := startCore(t, Config{})
-	c.modes[ModeDouyin] = &lazyMode{a: &stubLiveAdapter{
+	c.modes[ModeLive] = &lazyMode{a: &stubLiveAdapter{
 		playFn: func(ctx context.Context, scope *PlayScope, req PlayRequest) (PlaySession, error) {
 			u, err := scope.Stream(context.Background(), srv.URL+"/live.flv", media.StreamOptions{}, false)
 			if err != nil {
@@ -310,7 +310,7 @@ func TestCanceledPlayRequestReleasesLiveSession(t *testing.T) {
 	}}
 
 	reqCtx, cancel := context.WithCancel(context.Background())
-	req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, c.Info().APIBaseURL+"/api/v1/play", strings.NewReader(`{"source":"douyin","id":"room-cancel"}`))
+	req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, c.Info().APIBaseURL+"/api/v1/play", strings.NewReader(`{"source":"live","id":"room-cancel"}`))
 	req.Header.Set("Authorization", "Bearer "+c.Info().Token)
 	done := make(chan error, 1)
 	go func() {

@@ -56,7 +56,6 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.Shelf
-import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.ui.phone.CardMenuTarget
 import dev.margbug.mydouyin.tv.ui.phone.PhoneCardActionSheet
@@ -306,7 +305,6 @@ internal fun gridFeedAspect(
 ): Aspect = when {
     // Hongguo's 3:4 posters differ from the 9:16 episodes they open.
     mode == Mode.HONGGUO -> Aspect.PORTRAIT
-    mode == Mode.DOUYIN && tab.id == "picks" -> Aspect.LANDSCAPE
     items.isNotEmpty() && items.all { it.aspect == Aspect.LANDSCAPE } -> Aspect.LANDSCAPE
     isVerticalMode -> Aspect.VERTICAL
     items.isNotEmpty() -> items.first().aspect
@@ -324,16 +322,14 @@ internal fun hongguoColumns(width: Dp, isTv: Boolean, list: Boolean): Int {
 }
 
 /**
- * How many columns a channel's grid has. A phone's 9:16 grid has three unless [shortCoversLarge]:
- * Douyin's feed covers are 330 px on their short side, which two columns blew up past twice their size (#813).
+ * How many columns a channel's grid has. A phone's 9:16 grid has three columns when space permits.
  */
 internal fun feedGridColumns(
     mode: Mode, width: Dp, inset: Dp, aspect: Aspect, isTv: Boolean, hongguoList: Boolean, spacing: Dp,
-    shortCoversLarge: Boolean = false,
 ): Int = when {
     mode == Mode.HONGGUO -> hongguoColumns(width - inset * 2, isTv, hongguoList)
     isTv -> if (aspect == Aspect.LANDSCAPE) 4 else 6
-    aspect == Aspect.VERTICAL && !shortCoversLarge && width >= DenseShortGridMinWidth && width < CompactTouchWidth -> 3
+    aspect == Aspect.VERTICAL && width >= DenseShortGridMinWidth && width < CompactTouchWidth -> 3
     else -> touchGridColumns(width, aspect, spacing)
 }
 
@@ -458,7 +454,7 @@ private fun GridFeed(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val inset = if (compact) 0.dp else 6.dp
             val list = hongguo && vm.hongguoList
-            val columns = feedGridColumns(mode, maxWidth, inset, aspect, isTv, vm.hongguoList, if (hongguo) 12.dp else 16.dp, vm.shortCoversLarge)
+            val columns = feedGridColumns(mode, maxWidth, inset, aspect, isTv, vm.hongguoList, if (hongguo) 12.dp else 16.dp)
             val dense = !isTv && aspect == Aspect.VERTICAL && columns >= 3 && maxWidth < CompactTouchWidth
             val spacing = if (hongguo) 12.dp else if (dense) 8.dp else 16.dp
             val grid = rememberLazyGridState()
@@ -492,10 +488,6 @@ private fun GridFeed(
                             !isTv -> ({ menu = CardMenuTarget(card, items, key) })
                             card.cover.isNotBlank() || card.isHongguoReservation -> ({ vm.openCardMenu(card, focusKey, items, key) })
                             mode == Mode.HONGGUO && tab.id == "track" && state.filter["track"] == "recent" -> ({
-                                vm.openCardMenu(card, focusKey, items, key)
-                            })
-                            mode == Mode.DOUYIN && (tab.id == "recommend" || tab.id == "picks") &&
-                                !card.isLive && !card.isCollection -> ({
                                 vm.openCardMenu(card, focusKey, items, key)
                             })
                             else -> null
@@ -536,20 +528,6 @@ internal fun gridEmptyState(
     if (mode == Mode.BILI && tabId == "dynamic") {
         return GridEmptyState(
             message = if (filter["type"] == "video") "暂无关注 UP 主的新视频" else "暂无关注 UP 主的新动态",
-        )
-    }
-    if (mode == Mode.DOUYIN && tabId == "mine") {
-        return GridEmptyState(
-            message = when (filter["tab"].orEmpty()) {
-                "", "following" -> "还没有关注的创作者"
-                "likes" -> "还没有喜欢的视频"
-                "collect" -> "还没有收藏的视频"
-                "mix" -> "还没有收藏的合集"
-                "watch_later" -> "稍后再看还是空的"
-                "public_posts" -> "没有标记为公开的作品"
-                "posts" -> "还没有发布作品"
-                else -> "这里还没有内容"
-            },
         )
     }
     return GridEmptyState(message = "这里还没有内容")

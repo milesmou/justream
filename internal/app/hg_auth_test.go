@@ -330,7 +330,7 @@ func TestHGLoginDialogCloseCancelsAttempt(t *testing.T) {
 	a, tt := newHGAuthTestApp(t, acct)
 	a.hgOpenLogin()
 	waitUntil(t, a, tt, "qr shown", func() bool { return a.hg.auth.qrBmp != nil && tt.HasText("请使用红果短剧 App 扫码登录") })
-	a.switchMode(modeDouyin)
+	a.switchMode(modeBili)
 	if a.hg.auth.loginOpen {
 		t.Fatal("login dialog survived the mode switch")
 	}
@@ -419,7 +419,7 @@ func TestHGWebLoginCancelsOnExit(t *testing.T) {
 		{name: "QR tab", qr: true, exit: func(a *app, tt *ui.Tester) error { return tt.Click("扫码登录") }},
 		{name: "dialog close", exit: func(a *app, tt *ui.Tester) error { return tt.Click("关闭") }},
 		{name: "backdrop", exit: func(a *app, tt *ui.Tester) error { tt.ClickAt(15, 15); return nil }},
-		{name: "mode switch", exit: func(a *app, tt *ui.Tester) error { a.switchMode(modeDouyin); return nil }},
+		{name: "mode switch", exit: func(a *app, tt *ui.Tester) error { a.switchMode(modeBili); return nil }},
 		{name: "window close", exit: func(a *app, tt *ui.Tester) error { a.hgClose(); return nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

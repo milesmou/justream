@@ -26,7 +26,6 @@ func (h *Hub) AccountFollows(ctx context.Context) []live.AccountFollows {
 		{live.PlatformHuya, h.huyaFollows},
 		{live.PlatformDouyu, h.douyuFollows},
 		{live.PlatformBili, h.biliFollows},
-		{live.PlatformDouyin, h.douyinFollows},
 	}
 	out := make([]live.AccountFollows, len(asks))
 	var wg sync.WaitGroup
@@ -91,32 +90,6 @@ func (h *Hub) biliFollows(ctx context.Context) live.AccountFollows {
 		if !more {
 			break
 		}
-	}
-	return live.AccountFollows{Sync: live.FollowSynced, Rooms: rooms}
-}
-
-func (h *Hub) douyinFollows(ctx context.Context) live.AccountFollows {
-	if h.dy == nil || !h.dy.SignedIn() {
-		return live.AccountFollows{Sync: live.FollowSignedOut}
-	}
-	videos, err := h.dy.FollowLiveContext(ctx)
-	if err != nil {
-		return live.AccountFollows{Err: err}
-	}
-	now := time.Now()
-	rooms := make([]live.RoomStatus, 0, len(videos))
-	for _, v := range videos {
-		rooms = append(rooms, live.RoomStatus{
-			Platform:   live.PlatformDouyin,
-			RoomID:     v.Live.WebRID,
-			RealRoomID: v.Live.RoomID,
-			Title:      v.Desc,
-			Anchor:     v.Author,
-			Cover:      v.Cover,
-			Avatar:     v.Avatar,
-			State:      live.StateLive,
-			CheckedAt:  now,
-		})
 	}
 	return live.AccountFollows{Sync: live.FollowSynced, Rooms: rooms}
 }

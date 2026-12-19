@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/dy"
 	livepkg "douyin/internal/live"
 )
 
@@ -39,7 +38,6 @@ func (s *liveAccountFollows) update(res []livepkg.AccountFollows, groups []strin
 	s.synced, s.results, s.channels = true, res, nil
 	for _, f := range res {
 		if f.Sync == livepkg.FollowFailed {
-			// The request URL is left out: Douyin's carries its msToken.
 			err := f.Err
 			if uerr := (*url.Error)(nil); errors.As(err, &uerr) {
 				err = uerr.Err
@@ -130,9 +128,7 @@ func liveFollowErrText(err error) string {
 	switch {
 	case err == nil:
 		return "未知错误"
-	case errors.Is(err, dy.ErrVerify), errors.Is(err, dy.ErrVerifyPassport):
-		return "抖音要求先完成安全验证，请在抖音里刷一下再试"
-	case errors.Is(err, dy.ErrNeedLogin), strings.Contains(err.Error(), "未登陆"), strings.Contains(err.Error(), "未登录"), strings.Contains(err.Error(), "过期"):
+	case strings.Contains(err.Error(), "未登陆"), strings.Contains(err.Error(), "未登录"), strings.Contains(err.Error(), "过期"):
 		return "登录已失效，请点「账号」重新登录"
 	case errors.As(err, &uerr), errors.As(err, &nerr):
 		return "网络请求失败，如开着系统代理，请检查代理是否可用后点刷新"

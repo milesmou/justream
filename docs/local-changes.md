@@ -10,7 +10,7 @@
 
 ### 品牌与应用图标
 
-产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容模式仍可保留各自图标。桌面界面固定使用简体中文，私信未读和清零后的托盘提示使用「聚合视频」。核对 `TestDMNotificationTray`，并检查 `internal/app/applog.go`、`internal/core/diagnostics.html` 与 `ui/DiagnosticsDialog.kt` 的反馈链接都指向 `milesmou/JuStream`。
+产品中文名为「聚合视频」，英文品牌为 JuStream。Windows 可执行文件为 `JuStream.exe`。桌面、托盘、Android TV 图标和电视横幅使用 JuStream 资源，各内容频道可保留自己的频道图标。桌面界面固定使用简体中文，应用程序名、托盘提示和诊断反馈均使用 JuStream 品牌。用 `TestBrandLogoPerMode` 与 `TestJuStreamPolicy` 核对图标和品牌约定，并检查 `internal/app/applog.go`、`internal/core/diagnostics.html` 与 `ui/DiagnosticsDialog.kt` 的反馈链接都指向 `milesmou/JuStream`。
 
 主要文件有 `main.go`、`mygo.json`、`resources/icon.svg`、`resources/icon.png`、`internal/app/logo.go`、`internal/app/tray.png`、`internal/companion/firewall_script.go`、`docs/app-icon.png`、`tv/android/app/src/main/res/`。
 
@@ -41,32 +41,38 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 ### 上游选择性同步
 
-JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.24`（commit `19cf411524cc730941ebd0179a9d6c3584222daf`，2026-12-18），上次参考为 `v0.3.21`（commit `0988d16ef8d35924d35a4448853a668673f5e02a`，2026-12-17）。本次按平台取舍合入：红果合集搜索/详情/选集、多端进度最靠前优先与手动回看、追剧按剧合并与统一状态、榜单排序、发现预取与刷新、推荐题材筛选与游标分页、自动连播加载提示延迟、弹幕抽屉计数但未下发说明和播放器重建保留系列画面；懂片帝搜索卡按上次进度续播；抖音直播匿名 `ttwid` 限流回退、扫码最后一页超时、验证后刷新隐藏页、点赞回复定位楼中楼、手机搜索验证、分享/私信后台顺序投递与未确认状态、私信未读按会话持久化、隐藏群聊静默、作者作品导航、向上加载最新作品、图文首尾提示与返回重播；B 站 `v_voucher` 风控与首页刷新游标去重；桌面与共享核心的进度上报顺序、历史刷新、Windows 分片 MP4 `moov` 上限、Media Foundation 关闭等待、长按音量/倍速连续步进、Windows 倍速 3× 上限、窗口最大化/普通尺寸恢复、小窗残影修复、便携模式后台迁移、TVBox HTTPS 防降级/错误脱敏/容器 HOME/Linux unidbg 脚本；Android 的更新重检回退、安装会话超时切换 `ACTION_VIEW`、旧 WebView 版本识别、竖屏 1080P 解码降档、悬浮窗方向死循环修复、播放服务前台启动竞态、诊断日志保留 40 行、统一 2× 倍速徽标和电视竖屏弹幕全屏。上游推荐频道在本地对应原有「推荐/发现」网格，不恢复上游另设的「刷剧」频道、手机整页或三栏布局；涉及手机页面的逻辑仅做数据层接入并按本仓库设计最小适配。跳过插件运行时与插件市场、微信读书、小红书、番茄、喜马拉雅、YouTube/TikTok/SABR/Twitch 海外代理、iOS/Web 客户端、NAS 转码，以及上游新 UI/功能（抖音三栏网格、网格比例、手势、音量增益、界面缩放、全局静音、自定义快捷键、评论查找/自动滚动、相关推荐过滤和无关重构）；纯测试目录清理和上游品牌、版本、发布、更新配置及基础设施也不引入。需要同步时先比较最近一次参考提交与目标任务标签或提交，仅吸收符合本仓库取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化；只带入所需依赖、翻译与测试，跳过无关新功能、无关重构、UI 改版、已退役功能（YouTube、TikTok、SABR、外部播放器、分屏、AI 字幕、在线字幕搜索、投屏等）和上游品牌、基础设施、发布配置。保留 JuStream 品牌、版本号、发布与更新配置，UI 改动按本仓库设计最小适配，无法拆分的暂缓合入并记录原因。每次同步在同一次提交中更新 `README.md` 的「上游参考与选择性同步」和本节，记录参考标签或提交、日期、合入内容及跳过范围，并运行受影响平台构建与测试。核对方法：`go test -short . -run TestJuStreamPolicy`。
+JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.24`（commit `19cf411524cc730941ebd0179a9d6c3584222daf`，2026-12-18），上次参考为 `v0.3.21`（commit `0988d16ef8d35924d35a4448853a668673f5e02a`，2026-12-17）。当前仍生效的合入内容包括红果合集搜索、详情与选集，多端进度最靠前优先与手动回看，追剧合并与统一状态，榜单与发现预取刷新，推荐题材筛选与游标分页，自动切集加载提示，弹幕抽屉与播放器重建行为；懂片帝搜索卡按进度续播；B 站 `v_voucher` 风控与首页刷新游标去重；通用进度上报与历史刷新；Windows 媒体解码和窗口修复；TVBox HTTPS 防降级与错误脱敏；Android 的更新、安装、WebView、解码降档、播放服务和诊断修复。上游推荐频道在本地对应原有推荐或发现网格，不恢复上游另设的频道、手机整页或三栏布局。`v0.3.24` 曾吸收的抖音专属数据与交互已随抖音模块退役，当前同步不再保留或恢复这些能力。
+
+同步时先比较最近一次参考提交与目标任务标签或提交，仅吸收符合 JuStream 平台取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化。跳过插件运行时与插件市场、微信读书、小红书、番茄、喜马拉雅、YouTube、TikTok、SABR、Twitch 海外代理、iOS 与 Web 客户端、NAS 转码、无关重构和未按本地设计吸收的 UI 改版；已退役的抖音能力同样跳过。保留 JuStream 品牌、版本号、发布与更新配置，只带入所需依赖、翻译与测试。每次同步在同一次提交中更新 `README.md` 的「上游参考与选择性同步」和本节，记录参考标签或提交、日期、当前仍生效的合入内容、跳过范围，并运行受影响平台的构建与测试。核对方法：`go test -short . -run TestJuStreamPolicy`。
 
 ## 内容模式与桌面交互
 
 ### 内容模式和代理取舍
 
-2026-12-18 起，桌面、Android 手机、平板、TV 和伴侣服务移除番茄小说与喜马拉雅。旧书架、订阅和登录文件保留在原位置，不再参与同步。核对桌面频道菜单、聚合搜索、手机资料库、TV 频道选择器及伴侣账号列表，确认旧频道无法打开。
+2026-12-18 起，桌面、Android 手机、平板、TV 和伴侣服务移除番茄小说与喜马拉雅，旧书架、订阅和登录文件保留在原位置，不再参与同步。桌面、Android 手机、平板、TV、共享核心、直播入口和伴侣服务现已同时移除抖音模块及其专属数据、消息、互动、直播和登录功能。旧频道无法打开，旧抖音历史只作为升级数据保留，不再进入同步、聚合搜索、续看或平台选择。
 
-桌面和伴侣服务通过 `internal/settingscompat` 过滤旧阅读器、朗读服务（含密钥）、章节服务、快捷键及频道偏好。读取旧设置、恢复备份或直接导出伴侣配置时即过滤，下次保存时从设置文件移除，保留无关扩展字段。WebDAV 忽略旧书架同步开关。Android 沿用原通知频道 ID，以保留“后台播放”的通知偏好。运行 `go test -short ./internal/app ./internal/core ./internal/companiond ./internal/settingscompat -run "TestRetiredSettings|TestClean"` 核对旧文件导出和备份恢复。
+桌面和伴侣服务通过 `internal/settingscompat` 过滤已退役的频道、抖音设置与快捷键、旧阅读器、朗读服务（含密钥）和章节服务。读取旧设置、恢复备份或直接导出伴侣配置时即过滤，下次保存时从设置文件移除，保留无关扩展字段。Android 核心读取旧设置时同样清理退役频道，恢复后的默认频道不会落在已移除平台。运行 `go test -short ./internal/app ./internal/core ./internal/companiond ./internal/settingscompat -run "TestRetired|TestClean"` 核对旧文件导出和备份恢复。
 
-JuStream 固定保留 6 个频道：红果、B 站、人人、MyTV/TVBox、抖音与聚合直播。桌面端、共享核心、伴侣服务与 Android TV 不再提供动态频道、站点插件市场、插件安装/卸载、远程插件图标、AI 找片或插件管理入口；旧配置与旧事件中的已下线频道只做最小解析，打开时拒绝并回退到首个可见频道。`internal/plugin/`、`internal/app/plugin_*.go`、`internal/core/mode_plugin.go`、`internal/core/plugin_market.go`、`internal/companiond/plugins.go`、`internal/tvbox/plugin_site.go` 以及 Android 的插件市场与 AI 搜索页面均已删除。通用 JS 运行时已随 `moejs`、`moego` 依赖一并移除，`go.mod`、`go.sum` 与 `NOTICE` 不再包含相关条目。
+JuStream 固定保留 5 个频道：红果、B 站、人人、MyTV/TVBox 与聚合直播。桌面端、共享核心、伴侣服务与 Android 继续移除动态频道，不提供站点插件市场、插件安装或卸载、远程插件图标、AI 找片或插件管理入口。旧配置与旧事件中的已下线频道只做升级兼容解析，打开时拒绝并回退到首个可见频道。`internal/plugin/`、`internal/app/plugin_*.go`、`internal/core/mode_plugin.go`、`internal/core/plugin_market.go`、`internal/companiond/plugins.go`、`internal/tvbox/plugin_site.go` 以及 Android 的插件市场与 AI 搜索页面均已删除。通用 JS 运行时已随 `moejs`、`moego` 依赖一并移除，`go.mod`、`go.sum` 与 `NOTICE` 不再包含相关条目。
 
-Windows 与 Android TV 下线 YouTube、TikTok 并固定保留上述 6 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/Panes.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示 YouTube 画质/布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
+Windows、Android 手机、平板与 TV 固定保留上述 5 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/Panes.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示已退役平台的画质或布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
 - 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
 
 海外网页代理随平台一起跳过。2026-12-17 已彻底移除 YouTube、TikTok 与 SABR 链路：`internal/yt`、`internal/tiktok`、`internal/media/sabr*.go` 及 Android 对应页面、图标均已删除；历史配置键（如 `tiktokRegion`）只在保存时清理，旧链接在打开时直接拒绝，YouTube/TikTok 仅作为退役来源出现在兼容校验中。搜索、快捷键、配置备份和伴侣管理页都不再提供这些入口。
 
-### 抖音、B 站与消息
+### 退役抖音模块与兼容边界
 
-抖音直播遇到限流时改用匿名 `ttwid` 重试；扫码登录最后一页请求超时，以及需要网页验证时，错误信息会说明是哪一页失败。Android 抖音搜索共用本地搜索卡片并提示「已完成验证」，验证通过后刷新隐藏的抖音页再读取被拦截的回复；回复点赞按回复 ID 定位楼中楼，不误点到主评论。图文作品在首尾给出边界提示，退出后再次进入按本地逻辑从头重播。展开「TA 的作品」直接进入作者作品浏览；在作品中向上加载可连续取到最新一批作品。
+桌面端、Android 手机和平板、TV、共享核心与伴侣服务不再提供抖音频道。桌面端的抖音推荐、账号、私信、通知、评论发布、扫码或验证网页、签名、过滤器与专属直播页面均已删除；共享核心不再注册抖音适配器，伴侣账号页、聚合搜索、历史、直播平台校验和 WebDAV 账号备份均不再接受或展示抖音。Android 不再显示抖音模式入口、精选分类、账号、私信、验证、登录或专属直播功能，旧事件中的抖音 ID 仍可被模型解析，但不能成为可选频道。`internal/dy/`、`internal/sign/`、`internal/core/mode_douyin.go` 与对应测试已删除，不得为兼容旧功能恢复这些包。
 
-私信和分享在后台按顺序投递，分享失败或未确认时保留未确认状态供重试；私信未读按会话持久化到 `dm-unread.json`，进入会话列表不清零，打开具体会话才清零；隐藏群聊保持静默并可从设置手动恢复。B 站搜索在触发 `v_voucher` 风控时按其要求处理，首页刷新使用游标并在翻页时去重，避免重复卡片。
+红果与 B 站的播放、下载、历史、弹幕等共用能力继续保留。桌面下载类型仍名 `dyDownloads`，持久文件仍为 `douyin-downloads.json`，因为其中保存红果和 B 站的现有任务；这些内部名称不影响界面渠道。Android 核心启动时由 `internal/core/downloads.go` 的 `openDownloads` 按当前模式过滤索引，旧抖音任务不再出现在下载列表，也不能通过本地文件接口播放；索引会被重写，既有磁盘媒体文件仍原样保留。B 站搜索的 `v_voucher` 风控、首页刷新游标和翻页去重继续保留。
 
-主要文件有 `internal/dy/client.go`、`internal/dy/write.go`、`internal/dy/live_ws.go`、`internal/bili/client.go`、`internal/core/mode_douyin.go`、`internal/core/mode_bili.go`、`internal/app/dy_outbox.go`、`internal/app/dm_hide.go`、`internal/app/dm_notifications.go`、`internal/app/hub_providers.go`、`ui/AppViewModel.kt`、`ui/Panes.kt`、`ui/phone/PhoneAuthSheets.kt`。核对 `internal/dy/live_throttle_947_test.go`、`share_993_test.go`、`internal/core/mode_douyin_qr970_test.go`、`mode_bili_1034_test.go`、`internal/bili/search_voucher_test.go`、`internal/app/dy_outbox_test.go`、`dm_hide_test.go`、`dm_notifications_test.go`、`works_playing_test.go`，以及 Android 的 `DouyinSearchVerify970Test`、`DouyinReplyVerifyTest`。
+以下名称和路径属于升级兼容接口，移除抖音功能时刻意保留：配置根目录 `Douyin/`，`MYDOUYIN_*` 环境变量，命令与容器名 `mydouyin-companion`，Go module 路径 `douyin/internal/...`，Android 源码包及 JVM 命名空间 `dev.margbug.mydouyin.tv`，原生库 `libmydouyin_core.so`，以及 `mydouyin-settings.json`、`mydouyin-accounts.enc.json`、`mydouyin-tvbox-state.json`、`mydouyin-live-follows.json` 等 WebDAV 文件、既有媒体路径和下载文件名。Android application ID 仍以 `com.tv.justream` 发布，兼容命名不表示恢复抖音频道或品牌文案。
+
+读取旧数据和同步时，`internal/settingscompat` 删除退役频道与设置，`internal/hub` 保留旧日志文件但不把退役来源送入续看或搜索。`internal/core/remote.go` 的手机助手打开链路拒绝 `douyin.com`、`iesdouyin.com` 与 `amemv.com` 及其子域，不再把旧抖音链接当成 MyTV 链接发送给客户端。`internal/core/companion.go` 与 `internal/app/companion_client.go` 拒绝旧抖音 Cookie、账号、设备、风控、不感兴趣、本地视频、推荐去重和旧平台文件；`internal/davsync/accounts.go` 同样拒绝退役平台账号。旧文件不会为了清理而强制删除，只有被正常设置保存或历史重写等流程写出后才更新。移动平台入口见 `internal/app/mode.go`、`internal/core/mode.go`、`internal/app/dy_download.go`、`ui/AppViewModel.kt` 与 `core/Models.kt`。
+
+核对方法：运行 `go test -short ./internal/app ./internal/core ./internal/companiond ./internal/settingscompat ./internal/hub ./internal/davsync -run "TestRetired|TestOpenDownloadsDropsRetiredSourcesButKeepsTheirFiles|TestParseOpen|TestClean|TestOnlyLogins|TestSourcesAreFixed|TestRejectRetired|TestHubRejectsRemovedPlatformItem"`，并运行 Android 的 `ContractJsonTest.retiredSourcesCannotBeSelected`。检查各平台频道选择器只剩 5 个频道，旧抖音历史不会出现在续看、搜索或下载列表，旧媒体文件仍在原位，旧设置经保存后不再含抖音字段。
 
 ### Windows 媒体回环代理绕过
 
@@ -84,9 +90,9 @@ TVBox 订阅只在 HTTPS 下加载并拒绝重定向到非 HTTPS，错误返回�
 
 ### Windows 导航栏与频道切换
 
-左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。B 站侧栏的显隐、排序与恢复默认使用 `BiliDockOrder` / `HiddenBiliDock`，在 `internal/app/bili_ui.go` 核对「稍后再看」下方仍显示「下载」，点击可打开下载列表。抖音精选页签的显隐与恢复默认使用「精选分类管理」（`HiddenDouyinPickTabs`）；红果、抖音移除「引力场」入口，分别默认进入「发现」「精选」。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。首页、搜索页和播放页均不启用左缘频道浮窗。核对 `internal/app/mode.go` 和 `internal/app/ui.go`，鼠标停在左缘不会弹出跨频道菜单。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、TV、抖音、聚合直播（懂片帝作为 MyTV 内置站点，不再单独占频道）。
+左侧导航嵌入页面并固定为窄栏，图标下显示菜单名称。「下载列表」简写为「下载」。B 站侧栏的显隐、排序与恢复默认使用 `BiliDockOrder` / `HiddenBiliDock`，在 `internal/app/bili_ui.go` 核对「稍后再看」下方仍显示「下载」，点击可打开下载列表。红果移除「引力场」入口并默认进入发现页。视频网格滚动后，回顶按钮固定在侧栏底部并为菜单留出空间。首页、搜索页和播放页均不启用左缘频道浮窗。核对 `internal/app/mode.go` 和 `internal/app/ui.go`，鼠标停在左缘不会弹出跨频道菜单。左上角模式菜单为每频道一张卡片、每行三张，不合并分组。窗口标题、主页模式菜单和频道设置统一使用频道短名，顺序为红果、B站、人人、TV、聚合直播（懂片帝作为 MyTV 内置站点，不再单独占频道）。
 
-主要文件有 `internal/app/ui.go`、`internal/app/mode.go`、`internal/app/dy_dock.go`、`internal/app/dock_back_to_top_test.go`、`internal/app/dock_away_test.go`、`internal/app/hub_ui.go`、`internal/app/hub_providers.go`、`internal/app/mode_test.go`。
+主要文件有 `internal/app/ui.go`、`internal/app/mode.go`、`internal/app/dock_layout.go`、`internal/app/hub_ui.go`、`internal/app/hub_providers.go` 和 `internal/app/mode_test.go`。
 
 ### 桌面设置与固定简体中文
 
@@ -212,7 +218,7 @@ Android 设置「外观 → 界面模式」提供「自动 / 电视 / 移动端�
 
 ### 手机和平板浏览与全屏播放
 
-`ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐和抖音先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。不提供嵌入式滑动流的侧栏全屏按钮。触控热区见 `ui/Components.kt`。
+`ui/AppRoot.kt`、`ui/phone/PhoneBrowseScreen.kt` 的网格、短视频和分栏频道复用 TV 的 `ui/BrowsePanes.kt`，保留触控菜单。红果推荐先显示封面，点击封面或标题进入独立播放器，长按打开卡片菜单。返回后恢复频道列表。不提供嵌入式滑动流的侧栏全屏按钮。触控热区见 `ui/Components.kt`。
 
 `ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。横屏锁定时退出全屏保持横屏并在原位切换详情，AUTO 退出则回到竖屏。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。宽屏横屏退出全屏后，视频保持比例居中留在左侧，简介或评论以固定宽度侧栏显示在右侧；窄横屏仍是视频在上、信息在下。`ui/phone/PhoneLongOverviewTab.kt` 的线路和选集在可用宽度内自动换行，不再横向滚动。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。分屏或悬浮小窗中播放器不请求改变方向，横屏按钮改为窗口内原位全屏，退出共享窗口后才按方向偏好旋转或恢复；手机短视频和长视频在按住倍速时只显示一个统一的「▶▶ 2× 倍速中」徽标。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest`、`ShortProgressUiTest` 和 `MultiWindowOrientation969Test` 核对。
 
@@ -222,7 +228,7 @@ Android 设置「外观 → 界面模式」提供「自动 / 电视 / 移动端�
 
 ### 短视频播放菜单
 
-电视短视频播放信息只在操作菜单展开且未清屏时显示。操作菜单顶部保留进度文字与进度条，操作项保持胶囊按钮样式，不再提供快退、快进、下载封面、定时和切换平台按钮；`shortFeedButtons` 不再生成这些菜单项，下载封面、定时与切换平台能力分别保留在详情页、长视频抽屉、设置和平台选择器等既有入口。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签、验证弹窗与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态与抖音精选分类过滤。
+电视短视频播放信息只在操作菜单展开且未清屏时显示。操作菜单顶部保留进度文字与进度条，操作项保持胶囊按钮样式，不再提供快退、快进、下载封面、定时和切换平台按钮；`shortFeedButtons` 不再生成这些菜单项，下载封面、定时与切换平台能力分别保留在详情页、长视频抽屉、设置和平台选择器等既有入口。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态。
 
 主要文件有 `internal/core/model.go`、`internal/core/mode_hongguo.go`、`core/Models.kt`、`ui/AppViewModel.kt`、`ui/DetailScreen.kt`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt`、`player/ShortProgressUiTest.kt` 和 `player/TvPortraitDanmakuWidth1017Test.kt`。
 
@@ -255,6 +261,8 @@ Android 后台音频服务在系统拒绝后台启动时改用前台启动，并
 点播左右键基础步长为 10 秒。长按方向键时按遥控器重复次数加速预览，第 10 次重复起每步 30 秒，第 30 次重复起每步 60 秒。松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 10 秒。触屏长视频双击两侧快退、快进保持 10 秒。短视频操作菜单顶部保留进度显示与进度条，不再提供快退、快进、下载封面、定时和切换平台按钮。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
 
 正常播放静置 4 秒后隐藏进度条和右上角时钟。短视频与短剧自动切集、缓冲或恢复播放不重新显示已隐藏的控件，遥控器或指针操作可以唤起。播放时间显示可选「随操作显示」或「不显示」，旧版「始终显示」回退到「随操作显示」。用 `PlayerClockAndOrientationTest` 和 `ShortProgressUiTest` 核对时钟设置、自动连播和按键唤起。
+
+TV 上打开红果选集抽屉后，当前集直接成为可移动的初始焦点。季选择器和集分组标头与剧集单元位于同一个 `LazyVerticalGrid`，初始可见项索引会计入这些全宽标头并定位到当前集，因此遗漏在屏幕外的当前集也能获得焦点，打开抽屉后直接按方向键即可移到相邻集，无需先按确定键。实现位于 `player/PlayerScreens.kt`，用 `ShortProgressUiTest.tvHongguoDrawerMovesFromCurrentEpisodeWithoutConfirm` 核对“当前集已聚焦，随即按右键切换到下一集”。
 
 触屏设备外接方向键仍按触控方向偏好显示，按菜单可打开短视频面板，手指触屏收起面板，鼠标点击不切换输入方式。用 `MainActivity.kt`、`FocusStyleTest` 和 `TouchImmersiveSystemBarsRobolectricTest` 核对。
 
@@ -315,15 +323,14 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/app/settings_backup.go` 经本地无代理的伴侣接口恢复 WebDAV 账号。运行 `go test -short ./internal/app -run "NowPlaying|WebDAV"` 核对媒体控制和账号恢复。
 
 - `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
-- `internal/app/dm_hide_test.go` 在 `loadSettings` 后显式切到 `modeDouyin`（JuStream 默认频道为红果）。同样处理 `danmaku_mode_771_test.go`、`reveal_on_switch_765_test.go`、`dy_hot_753_test.go`、`dy_clear_danmaku_902_test.go` 和 `dy_filter_test.go`，隐藏推荐后首个可见页为精选。`hg_discover_fill_test.go` 按本地按需加载行为先加载三个发现页签，再验证竞态刷新。`TvNavigationAndModalTest.kt` 通过焦点区分手动配对与 WebDAV 输入框。
-- `internal/app/mode_search_test.go` 按本地频道分组快捷键映射测试 `Cmd+2`（B 站）与 `Cmd+4`（抖音）。
-- `internal/app/dy_693_crop_test.go` 在缩放按钮点击后推进测试时钟清除底部居中 Toast，避免固定窄栏布局下遮挡「左」平移按钮。
-- `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试；`internal/core/mode_renren_test.go` 仅保留人人详情与评论回复测试；Android `ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示，`ui/DouyinPicksUiTest.kt` 在打开设置分类后先等待 Compose 完成重组，再核对精选栏目目录的按需加载。
+- `hg_discover_fill_test.go` 按本地按需加载行为先加载三个发现页签，再验证竞态刷新。`TvNavigationAndModalTest.kt` 通过焦点区分手动配对与 WebDAV 输入框。`newHGTestApp` 从 B 站测试夹具开始，使测试切到红果时执行完整的进入流程；离开红果会取消延迟搜索联想并清空暂存结果。
+- `internal/app/mode_search_test.go` 验证在搜索输入中按频道快捷键切到 B 站或人人时保留搜索文字；顶层分组快捷键只覆盖保留的 4 组频道。
+- `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试；`internal/core/mode_renren_test.go` 仅保留人人详情与评论回复测试；Android `ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示。
 - `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗下工具栏与订阅栏开关按钮重叠。
 - `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
 - `internal/app/companion_test.go` 的导出测试统一经 `useConfigHome(t)` 隔离 `HOME`、`AppData` 与 `XDG_CONFIG_HOME`；Windows 上只设 `HOME`/`XDG_CONFIG_HOME` 仍会读到真实的 `AppData` 配置，账号导出会误触发 WebView 读取。
 - `internal/core` 的 `Start` 在 Windows 上同时把 `APPDATA` 与 `LOCALAPPDATA` 指向传入的 `dataDir` 与 `cacheDir`，避免核心与配对端到端测试通过 `os.UserConfigDir` 写入真实用户配置；用 `TestStartRedirectsWindowsUserDirs` 核对。
-- `internal/app/bili_dock_test.go` 按本地短标签点击「显示 下载」；`internal/app/dy_pick_tabs_test.go` 在两次 `loadSettings` 后显式切到 `modeDouyin`，避免默认首个可见频道为红果导致精选分类断言失败；`internal/app/skip_live_test.go` 用 `clickScrolled` 点击「跳过广告带货开关」，适应新增精选分类管理后变长的抖音设置页。
+- `internal/app/bili_dock_test.go` 按本地短标签点击「显示 下载」。退役抖音相关设置与页签测试不恢复，保留的频道测试只断言当前 5 个频道及其可访问入口。
 - `internal/core/mode_tvbox_local_test.go` 的配对电脑离线回退用例关闭 `enableTVBoxBuiltinDefaults`，避免本地默认 CineFlow 订阅掩盖无本机引擎场景。
 - `internal/media/wininet_windows_test.go` 用 `InternetQueryOptionA` 读取代理并验证清除进程覆盖后恢复系统值，适配 Windows 11 26H2 的 WinINet 行为；对应实现在 `internal/media/wininet_windows.go` 恢复系统代理选项。
 

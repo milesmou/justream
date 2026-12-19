@@ -80,10 +80,10 @@ class PlayerClockAndOrientationTest {
     }
 
     private fun play(source: Mode, id: String) {
-        if (source == Mode.DOUYIN) vm.intent(UiIntent.PlayShort) else vm.intent(UiIntent.PlayLong(live = false))
+        if (source == Mode.HONGGUO) vm.intent(UiIntent.PlayShort) else vm.intent(UiIntent.PlayLong(live = false))
         val session = PlaySession(id, source, id, streamUrl = "", title = "长标题".repeat(50))
         vm.playback.applyOpenedState(session, PlayRequest(source, id))
-        vm.playback.onVideoSize(if (source == Mode.DOUYIN) VideoSize(720, 1280) else VideoSize(1280, 720))
+        vm.playback.onVideoSize(if (source == Mode.HONGGUO) VideoSize(720, 1280) else VideoSize(1280, 720))
     }
 
     private fun renderPlayer(tv: Boolean) {
@@ -104,12 +104,12 @@ class PlayerClockAndOrientationTest {
 
     @Test fun rotationButtonOnlyOverridesTheCurrentVideo() {
         vm.chooseTouchOrientation(TouchScreenOrientation.LANDSCAPE)
-        play(Mode.DOUYIN, "1")
+        play(Mode.HONGGUO, "1")
         renderPlayer(tv = false)
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         compose.onNodeWithText("竖屏").performClick()
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        compose.runOnIdle { play(Mode.DOUYIN, "2") }
+        compose.runOnIdle { play(Mode.HONGGUO, "2") }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         compose.runOnIdle {
             vm.chooseTouchOrientation(TouchScreenOrientation.PORTRAIT)
@@ -172,7 +172,7 @@ class PlayerClockAndOrientationTest {
         val title = compose.onNodeWithText("长标题", substring = true).fetchSemanticsNode().boundsInRoot
         assertTrue(title.right < bounds.left)
         assertTrue(bounds.top <= title.bottom)
-        compose.runOnIdle { play(Mode.DOUYIN, "2") }
+        compose.runOnIdle { play(Mode.HONGGUO, "2") }
         assertEquals(bounds.topRight, clock.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.topRight)
         compose.runOnIdle { vm.chooseTvPlayerClockMode(TvPlayerClockMode.OFF) }
         clock.assertDoesNotExist()

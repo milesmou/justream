@@ -22,26 +22,23 @@ type keyCombo struct {
 }
 
 // keyScope is where an action's keys work. Two actions can share a key only
-// where their scopes do not overlap, as 抖音's X and 红果's.
+// where their scopes do not overlap, as 红果's and B 站's do not.
 type keyScope uint8
 
 const (
-	scopePlayer     keyScope = iota // every player
-	scopeDouyin                     // 抖音's short videos
-	scopeDouyinOnly                 // 抖音 only
-	scopeHG                         // 红果短剧's episodes
-	scopeBili                       // MyBili's videos and live rooms
-	scopeSearch                     // window search shortcuts
-	scopeWindow                     // the window, whatever it shows: 循环切换模式
-	scopeGlobal                     // system wide, the app focused or not: 老板键
+	scopePlayer keyScope = iota // every player
+	scopeHG                     // 红果短剧's episodes
+	scopeBili                   // MyBili's videos and live rooms
+	scopeSearch                 // window search shortcuts
+	scopeWindow                 // the window, whatever it shows: 循环切换模式
+	scopeGlobal                 // system wide, the app focused or not: 老板键
 )
 
 func (s keyScope) overlaps(o keyScope) bool {
 	if s == o || s == scopeGlobal || o == scopeGlobal || s == scopeWindow || o == scopeWindow {
 		return true
 	}
-	return s == scopeSearch || o == scopeSearch || s == scopePlayer || o == scopePlayer ||
-		s == scopeDouyin && o == scopeDouyinOnly || s == scopeDouyinOnly && o == scopeDouyin
+	return s == scopeSearch || o == scopeSearch || s == scopePlayer || o == scopePlayer
 }
 
 type keyActionID int
@@ -59,18 +56,8 @@ const (
 	actSpeedUp
 	actSpeedDown
 	actSpeedReset
-	actLike
-	actComments
-	actCollect
-	actAuthor
-	actFollow
-	actLater
-	actAutoNext
-	actDanmaku
 	actHGComments
 	actBoss
-	actNotInterested
-	actRecommend
 	actRotateVideo
 	actResetRotation
 	actHGNextDrama
@@ -78,9 +65,6 @@ const (
 	actHGEpisodes
 	actHGSeason
 	actCycleMode
-	actDownload
-	actLocalCategory
-	actLocalTrash
 	actHGDownload
 	actBiliDrawer
 	actBiliFullscreen
@@ -111,7 +95,7 @@ type keyAction struct {
 	scope keyScope
 	what  string
 	keys  []keyCombo
-	run   func(a *app, s *slot) // s is the short video showing, nil elsewhere
+	run   func(a *app)
 }
 
 func key1(k ui.Key) []keyCombo { return []keyCombo{{0, k}} }
@@ -128,101 +112,47 @@ var keyActions = [actCount]keyAction{
 	actSeekBack:    {"seekBack", scopePlayer, "后退 10 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyLeft}, {0, ui.KeyA}}, nil},
 	actSeekForward: {"seekForward", scopePlayer, "前进 10 秒，长按方向键加速预览，松开跳转", []keyCombo{{0, ui.KeyRight}, {0, ui.KeyD}}, nil},
 	actSeekStart:   {"seekStart", scopePlayer, "回到开头", key1(ui.Key0), nil},
-	actClear: {"clear", scopePlayer, "清屏", key1(ui.KeyJ), func(a *app, _ *slot) {
+	actClear: {"clear", scopePlayer, "清屏", key1(ui.KeyJ), func(a *app) {
 		a.setClear(!a.clear)
 		if a.clear {
 			a.biliCloseChapters()
 		}
 	}},
-	actFullscreen: {"fullscreen", scopePlayer, "全屏", key1(ui.KeyH), func(a *app, _ *slot) { a.toggleFullScreen() }},
-	actTheater:    {"theater", scopePlayer, "网页全屏", key1(ui.KeyY), func(a *app, _ *slot) { a.toggleTheater() }},
-	actVolumeUp:   {"volumeUp", scopePlayer, "增大音量", []keyCombo{{ui.Shift, ui.KeyEqual}}, func(a *app, _ *slot) { a.nudgeVolume(a.volumeKeyDelta()) }},
-	actVolumeDown: {"volumeDown", scopePlayer, "减小音量", []keyCombo{{ui.Shift, ui.KeyMinus}}, func(a *app, _ *slot) { a.nudgeVolume(-a.volumeKeyDelta()) }},
-	actSpeedUp:    {"speedUp", scopePlayer, "加速", key1(ui.KeyBracketRight), func(a *app, _ *slot) { a.nudgeSpeed(1) }},
-	actSpeedDown:  {"speedDown", scopePlayer, "减速", key1(ui.KeyBracketLeft), func(a *app, _ *slot) { a.nudgeSpeed(-1) }},
-	actSpeedReset: {"speedReset", scopePlayer, "恢复 1 倍速", key1(ui.KeyBackslash), func(a *app, _ *slot) { a.resetSpeed() }},
+	actFullscreen: {"fullscreen", scopePlayer, "全屏", key1(ui.KeyH), func(a *app) { a.toggleFullScreen() }},
+	actTheater:    {"theater", scopePlayer, "网页全屏", key1(ui.KeyY), func(a *app) { a.toggleTheater() }},
+	actVolumeUp:   {"volumeUp", scopePlayer, "增大音量", []keyCombo{{ui.Shift, ui.KeyEqual}}, func(a *app) { a.nudgeVolume(a.volumeKeyDelta()) }},
+	actVolumeDown: {"volumeDown", scopePlayer, "减小音量", []keyCombo{{ui.Shift, ui.KeyMinus}}, func(a *app) { a.nudgeVolume(-a.volumeKeyDelta()) }},
+	actSpeedUp:    {"speedUp", scopePlayer, "加速", key1(ui.KeyBracketRight), func(a *app) { a.nudgeSpeed(1) }},
+	actSpeedDown:  {"speedDown", scopePlayer, "减速", key1(ui.KeyBracketLeft), func(a *app) { a.nudgeSpeed(-1) }},
+	actSpeedReset: {"speedReset", scopePlayer, "恢复 1 倍速", key1(ui.KeyBackslash), func(a *app) { a.resetSpeed() }},
 
-	actLike: {"like", scopeDouyin, "点赞", key1(ui.KeyZ), func(a *app, s *slot) {
-		if s.v.Live == nil {
-			a.like(s)
-		}
-	}},
-	actNotInterested: {"notInterested", scopeDouyinOnly, "不感兴趣（抖音推荐）", []keyCombo{{ui.Alt, ui.KeyR}}, func(a *app, s *slot) {
-		a.sendVideoFeedback(s, feedbackNotInterested)
-	}},
-	actRecommend: {"recommend", scopeDouyinOnly, "推荐给朋友 / 取消推荐（抖音）", key1(ui.KeyP), func(a *app, s *slot) {
-		a.sendVideoFeedback(s, feedbackRecommend)
-	}},
-	actComments: {"comments", scopeDouyin, "打开/关闭评论", key1(ui.KeyX), func(a *app, s *slot) {
-		a.toggleVideoSheet(s, sheetTabComments)
-	}},
-	actCollect: {"collect", scopeDouyin, "收藏", key1(ui.KeyC), func(a *app, s *slot) {
-		if s.v.Live == nil && !s.saving {
-			a.collect(s)
-		}
-	}},
-	actAuthor: {"author", scopeDouyin, "打开或关闭 TA 的作品", key1(ui.KeyF), func(a *app, s *slot) {
-		if s.v.Live != nil {
-			a.openAuthorHandle(a.cur(), s.v.Author, s.v.AuthorID, s.v.AuthorHandle)
-			return
-		}
-		a.toggleVideoSheet(s, sheetTabAuthor)
-	}},
-	actFollow: {"follow", scopeDouyin, "关注/取消关注", key1(ui.KeyG), func(a *app, s *slot) {
-		a.toggleFollow(s.v.AuthorID, s.v.AuthorUID, s.v.Author, s.v.AuthorFollow)
-	}},
-	actLater:    {"later", scopeDouyin, "稍后再看", key1(ui.KeyL), func(a *app, s *slot) { a.toggleLater(s.v) }},
-	actDownload: {"download", scopeDouyin, "下载当前视频/图文到「下载」", key1(ui.KeyV), func(a *app, s *slot) { a.downloadKey(s) }},
-	actLocalCategory: {"localCategory", scopeDouyin, "本地视频：打开/关闭分类菜单，打开时按 1～9 勾选分类", key1(ui.KeyE), func(a *app, _ *slot) {
-		if a.clear { // the menu is beside the rail
-			a.setClear(false)
-		}
-		a.lv.catOpen = !a.lv.catOpen
-	}},
-	actLocalTrash: {"localTrash", scopeDouyin, "本地视频：移入废纸篓/回收站（再按一次确认）", []keyCombo{{0, ui.KeyDelete}, {ui.Cmd, ui.KeyBackspace}}, func(a *app, s *slot) { a.askTrashLocal(s) }},
-	actAutoNext: {"autoNext", scopeDouyin, "自动连播", key1(ui.KeyK), func(a *app, _ *slot) {
-		a.autoNext = !a.autoNext
-		a.toast = onOff(a.autoNext, "已开启连播", "已关闭连播")
-	}},
-	actDanmaku: {"danmaku", scopeDouyin, "开启/关闭弹幕", key1(ui.KeyB), func(a *app, s *slot) {
-		if s.v.IsAlbum() {
-			a.indicate("图文不支持弹幕", "")
-			return
-		}
-		a.toggleStageDanmaku(a.shortMode())
-		if s.v.Live != nil {
-			s.clearDanmaku()
-		}
-		a.toast = onOff(a.dmShows(a.shortMode()), "已开启弹幕", "已关闭弹幕")
-	}},
+	actRotateVideo:   {"rotateVideo", scopePlayer, "顺时针旋转画面 90°", key1(ui.KeyR), func(a *app) { a.videoRotation.rotate(false) }},
+	actResetRotation: {"resetRotation", scopePlayer, "画面回正", []keyCombo{{ui.Shift, ui.KeyR}}, func(a *app) { a.videoRotation.rotate(true) }},
 
-	actRotateVideo:   {"rotateVideo", scopePlayer, "顺时针旋转画面 90°", key1(ui.KeyR), func(a *app, _ *slot) { a.videoRotation.rotate(false) }},
-	actResetRotation: {"resetRotation", scopePlayer, "画面回正", []keyCombo{{ui.Shift, ui.KeyR}}, func(a *app, _ *slot) { a.videoRotation.rotate(true) }},
-
-	actHGComments:  {"hgComments", scopeHG, "打开/关闭评论", key1(ui.KeyX), func(a *app, _ *slot) { a.hgToggleComments(a.hg.player) }},
-	actHGNextDrama: {"hgNextDrama", scopeHG, "换一部（刷剧里的下一部，别处进入刷剧）", key1(ui.KeyN), func(a *app, _ *slot) { a.hgNextDrama() }},
-	actHGFavorite: {"hgFavorite", scopeHG, "追剧/取消追剧", key1(ui.KeyC), func(a *app, _ *slot) {
+	actHGComments:  {"hgComments", scopeHG, "打开/关闭评论", key1(ui.KeyX), func(a *app) { a.hgToggleComments(a.hg.player) }},
+	actHGNextDrama: {"hgNextDrama", scopeHG, "换一部（刷剧里的下一部，别处进入刷剧）", key1(ui.KeyN), func(a *app) { a.hgNextDrama() }},
+	actHGFavorite: {"hgFavorite", scopeHG, "追剧/取消追剧", key1(ui.KeyC), func(a *app) {
 		if s := a.hg.player.series; s.ID != "" {
 			a.hgToggleFavorite(s)
 		}
 	}},
-	actHGEpisodes: {"hgEpisodes", scopeHG, "选集：方向键挑、回车播放、Esc 关闭", key1(ui.KeyE), func(a *app, _ *slot) { a.hg.player.togglePicker() }},
-	actHGSeason:   {"hgSeason", scopeHG, "选季：换到下一季", []keyCombo{{ui.Shift, ui.KeyE}}, func(a *app, _ *slot) { a.hgNextSeason(a.hg.player) }},
-	actHGDownload: {"hgDownload", scopeHG, "下载这一集到「下载」", key1(ui.KeyV), func(a *app, _ *slot) { a.hgDownload(a.hg.player, a.hg.player.epIdx) }},
+	actHGEpisodes: {"hgEpisodes", scopeHG, "选集：方向键挑、回车播放、Esc 关闭", key1(ui.KeyE), func(a *app) { a.hg.player.togglePicker() }},
+	actHGSeason:   {"hgSeason", scopeHG, "选季：换到下一季", []keyCombo{{ui.Shift, ui.KeyE}}, func(a *app) { a.hgNextSeason(a.hg.player) }},
+	actHGDownload: {"hgDownload", scopeHG, "下载这一集到「下载」", key1(ui.KeyV), func(a *app) { a.hgDownload(a.hg.player, a.hg.player.epIdx) }},
 
-	actBiliDrawer:     {"biliDrawer", scopeBili, "打开/收起侧栏（评论、选集等）", key1(ui.KeyX), func(a *app, _ *slot) { a.biliToggleDrawer() }},
-	actBiliFullscreen: {"biliFullscreen", scopeBili, "全屏（B 站）", key1(ui.KeyF), func(a *app, _ *slot) { a.toggleFullScreen() }},
-	actBiliTheater:    {"biliTheater", scopeBili, "网页全屏 / 宽屏（B 站）", []keyCombo{{ui.Shift, ui.KeyT}}, func(a *app, _ *slot) { a.toggleTheater() }},
-	actBiliLike:       {"biliLike", scopeBili, "点赞 / 取消点赞", key1(ui.KeyQ), func(a *app, _ *slot) { a.biliShortcutLike() }},
-	actBiliTriple:     {"biliTriple", scopeBili, "一键三连", []keyCombo{{ui.Shift, ui.KeyQ}}, func(a *app, _ *slot) { a.biliShortcutTriple() }},
-	actBiliCoin:       {"biliCoin", scopeBili, "投币", key1(ui.KeyC), func(a *app, _ *slot) { a.biliShortcutCoin() }},
-	actBiliFav:        {"biliFav", scopeBili, "收藏", key1(ui.KeyE), func(a *app, _ *slot) { a.biliShortcutFav() }},
-	actBiliDanmaku:    {"biliDanmaku", scopeBili, "开启/关闭弹幕", key1(ui.KeyB), func(a *app, _ *slot) { a.biliShortcutDanmaku() }},
-	actBiliMute:       {"biliMute", scopeBili, "静音 / 取消静音（B 站）", []keyCombo{{ui.Shift, ui.KeyM}}, func(a *app, _ *slot) { a.biliShortcutMute() }},
-	actBiliLater:      {"biliLater", scopeBili, "添加到稍后再看", key1(ui.KeyL), func(a *app, _ *slot) { a.biliShortcutLater() }},
-	actBiliFollow:     {"biliFollow", scopeBili, "关注 / 取消关注 UP 主", key1(ui.KeyG), func(a *app, _ *slot) { a.biliShortcutFollow() }},
-	actBiliPrev:       {"biliPrev", scopeBili, "上一集 / 播放列表上一条", []keyCombo{{0, ui.KeyP}, {0, ui.KeyPageUp}}, func(a *app, _ *slot) { a.biliStepPart(-1) }},
-	actBiliNext:       {"biliNext", scopeBili, "下一集 / 播放列表下一条", []keyCombo{{0, ui.KeyN}, {0, ui.KeyPageDown}}, func(a *app, _ *slot) { a.biliStepPart(1) }},
+	actBiliDrawer:     {"biliDrawer", scopeBili, "打开/收起侧栏（评论、选集等）", key1(ui.KeyX), func(a *app) { a.biliToggleDrawer() }},
+	actBiliFullscreen: {"biliFullscreen", scopeBili, "全屏（B 站）", key1(ui.KeyF), func(a *app) { a.toggleFullScreen() }},
+	actBiliTheater:    {"biliTheater", scopeBili, "网页全屏 / 宽屏（B 站）", []keyCombo{{ui.Shift, ui.KeyT}}, func(a *app) { a.toggleTheater() }},
+	actBiliLike:       {"biliLike", scopeBili, "点赞 / 取消点赞", key1(ui.KeyQ), func(a *app) { a.biliShortcutLike() }},
+	actBiliTriple:     {"biliTriple", scopeBili, "一键三连", []keyCombo{{ui.Shift, ui.KeyQ}}, func(a *app) { a.biliShortcutTriple() }},
+	actBiliCoin:       {"biliCoin", scopeBili, "投币", key1(ui.KeyC), func(a *app) { a.biliShortcutCoin() }},
+	actBiliFav:        {"biliFav", scopeBili, "收藏", key1(ui.KeyE), func(a *app) { a.biliShortcutFav() }},
+	actBiliDanmaku:    {"biliDanmaku", scopeBili, "开启/关闭弹幕", key1(ui.KeyB), func(a *app) { a.biliShortcutDanmaku() }},
+	actBiliMute:       {"biliMute", scopeBili, "静音 / 取消静音（B 站）", []keyCombo{{ui.Shift, ui.KeyM}}, func(a *app) { a.biliShortcutMute() }},
+	actBiliLater:      {"biliLater", scopeBili, "添加到稍后再看", key1(ui.KeyL), func(a *app) { a.biliShortcutLater() }},
+	actBiliFollow:     {"biliFollow", scopeBili, "关注 / 取消关注 UP 主", key1(ui.KeyG), func(a *app) { a.biliShortcutFollow() }},
+	actBiliPrev:       {"biliPrev", scopeBili, "上一集 / 播放列表上一条", []keyCombo{{0, ui.KeyP}, {0, ui.KeyPageUp}}, func(a *app) { a.biliStepPart(-1) }},
+	actBiliNext:       {"biliNext", scopeBili, "下一集 / 播放列表下一条", []keyCombo{{0, ui.KeyN}, {0, ui.KeyPageDown}}, func(a *app) { a.biliStepPart(1) }},
 	actBiliBack:       {"biliBack", scopeBili, "返回上一页", biliDefaultBackKeys(), nil},
 
 	actFocusSearch: {"focusSearch", scopeSearch, "聚焦搜索栏", []keyCombo{{ui.Cmd, ui.KeyF}}, nil},
@@ -289,13 +219,11 @@ var keyGroups = []struct {
 		{"?", "快捷键列表"},
 	}, []keyActionID{actPlayPause, actSeekBack, actSeekForward, actSeekStart, actClear, actFullscreen, actTheater, actVolumeUp, actVolumeDown, actSpeedUp, actSpeedDown, actSpeedReset, actRotateVideo, actResetRotation}},
 	{"窗口", []fixedKey{
-		{onOff(runtime.GOOS == "darwin", "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5", "Ctrl + 1 / 2 / 3 / 4 / 5"), "切换红果短剧 / 视频社区 / 影视剧集 / 短视频 / 聚合直播（同组再按切换子频道）"},
+		{onOff(runtime.GOOS == "darwin", "⌘1 / ⌘2 / ⌘3 / ⌘4", "Ctrl + 1 / 2 / 3 / 4"), "切换红果短剧 / 视频社区 / 影视剧集 / 聚合直播（同组再按切换子频道）"},
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
 	}, []keyActionID{actCycleMode, actFocusSearch, actBoss, actStealth, actGlobalPlay}},
-	{"抖音", nil, []keyActionID{actLike, actComments, actCollect, actAuthor, actFollow, actLater, actDownload, actAutoNext, actDanmaku, actNotInterested, actRecommend}},
-	{"本地视频", nil, []keyActionID{actLocalCategory, actLocalTrash}},
 	{"红果短剧", nil, []keyActionID{actHGComments, actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason, actHGDownload}},
 	{"哔哩哔哩", []fixedKey{{"F5", "刷新首页、动态等当前列表或搜索结果"}}, []keyActionID{
 		actBiliDrawer, actBiliFullscreen, actBiliTheater,
@@ -311,7 +239,7 @@ var keyGroups = []struct {
 		{"F5", "立即刷新全部关注主播开播状态"},
 	}, nil},
 	{"窗口", []fixedKey{
-		{onOff(runtime.GOOS == "darwin", "⌘1 / ⌘2 / ⌘4 / ⌘7 / ⌘9", "Ctrl + 1 / 2 / 4 / 6 / 7 / 9"), "切换抖音 / 红果短剧 / 哔哩哔哩 / 人人视频 / MyTV / 聚合直播"},
+		{onOff(runtime.GOOS == "darwin", "⌘1 – ⌘4", "Ctrl + 1 – 4"), "切换红果短剧 / 哔哩哔哩 / 影视剧集 / 聚合直播"},
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
@@ -486,9 +414,9 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 	}
 	// Existing custom bindings take precedence over defaults added later.
 	for _, id := range []keyActionID{
-		actSeekStart, actNotInterested, actRecommend, actRotateVideo, actResetRotation,
+		actSeekStart, actRotateVideo, actResetRotation,
 		actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason,
-		actFocusSearch, actCycleMode, actDownload, actLocalCategory, actLocalTrash, actHGDownload,
+		actFocusSearch, actCycleMode, actHGDownload,
 		actBiliFullscreen, actBiliTheater, actBiliLike, actBiliTriple,
 		actBiliCoin, actBiliFav, actBiliDanmaku, actBiliMute,
 		actBiliLater, actBiliFollow, actBiliPrev, actBiliNext, actBiliBack,
@@ -671,8 +599,6 @@ func (a *app) searchKeys(c *ui.Context, textFocused bool) {
 func (a *app) focusSearch(c *ui.Context, mode appMode) {
 	var box *ui.Handle
 	switch mode {
-	case modeDouyin:
-		box = &a.searchBox
 	case modeHongguo:
 		box = &a.hg.searchBox
 	case modeBili:
@@ -808,26 +734,9 @@ func (a *app) rateOf(m appMode) float64 {
 	return a.speedOf(m)
 }
 
-// shownVideo is the short video the player shows, nil over covers.
-func (a *app) shownVideo() *slot {
-	if a.mode != modeDouyin || len(a.pages) == 0 {
-		return nil
-	}
-	p := a.cur()
-	if !p.plays() || p.idx >= len(p.list) {
-		return nil
-	}
-	return p.list[p.idx]
-}
-
-// Capture playback state before seeking: a seek can finish a playing video
 // or clear its finished flag. Finished videos still accept ← and Home.
 func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 	switch a.mode {
-	case modeDouyin:
-		if s := a.shownVideo(); s != nil && s.v.Live == nil && !s.v.IsAlbum() {
-			return func(d time.Duration) { a.seek(s, s.at()+d) }, a.paused && (s.dec != nil || s.live != nil), false
-		}
 	case modeHongguo:
 		if a.hgPlaying() && a.hg.player != nil {
 			hp := a.hg.player
@@ -856,12 +765,6 @@ func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 // start before the stream loads, but a jump needs a player ready to seek.
 func (a *app) seekStart(c *ui.Context, pip bool) {
 	switch a.mode {
-	case modeDouyin:
-		s := a.shownVideo()
-		if s == nil || (s.dec == nil && s.live == nil) {
-			return
-		}
-		a.seek(s, 0)
 	case modeHongguo:
 		if a.hg.player.pl.vp == nil {
 			return
@@ -894,7 +797,7 @@ func (a *app) seekStart(c *ui.Context, pip bool) {
 // full screen in the main window, minimized behind it.
 var pipActs = map[keyActionID]bool{
 	actVolumeUp: true, actVolumeDown: true, actSpeedUp: true, actSpeedDown: true, actSpeedReset: true,
-	actClear: true, actDanmaku: true, actAutoNext: true, actHGNextDrama: true,
+	actClear: true, actHGNextDrama: true,
 	actBiliDanmaku: true, actBiliMute: true, actBiliPrev: true, actBiliNext: true,
 }
 
@@ -971,8 +874,7 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 		}
 	}
 	scope := scopePlayer // the players without keys of their own
-	s := a.shownVideo()
-	live := false // MyLive: its cells' sound and R (刷新) are its own keys'
+	live := false        // MyLive: its cells' sound and R (刷新) are its own keys'
 	switch {
 	case a.hgPlaying() && a.hg.player != nil:
 		scope = scopeHG
@@ -980,8 +882,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	case (a.tvPlaying() || a.tvLivePlaying()) && a.tv.player != nil:
 	case a.biliPlaying() || a.biliLivePlaying():
 		scope = scopeBili
-	case s != nil:
-		scope = scopeDouyin
 	case a.mode == modeLive && a.livePlaying():
 		live = true
 	default:
@@ -990,34 +890,18 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	if !pip {
 		c.OnShortcut(ui.Shift, ui.KeySlash, func() { a.openSettings(settingsKeys) })
 	}
-	if s != nil && len(s.photos()) > 1 { // the seek keys go through a 图文 post's pictures
-		for id, d := range map[keyActionID]int{actSeekBack: -1, actSeekForward: 1} {
-			for _, k := range a.bound(id).combos {
-				c.OnShortcut(k.mods, k.key, func() { a.stepPhoto(s, d) })
-			}
-		}
-	}
 	for id := range actCount {
 		run, in := keyActions[id].run, keyActions[id].scope
 		active := in == scopePlayer || in == scope
 		switch id {
-		case actNotInterested:
-			active = a.canMarkNotInterested(s)
-		case actRecommend:
-			active = a.canRecommend(s)
 		case actRotateVideo, actResetRotation:
 			active = a.videoRotation.player != nil
-		case actLocalCategory, actLocalTrash:
-			active = false // over a local video alone, below
-		}
-		if s != nil && isLocalVideo(s.v) && (in == scopeDouyin || in == scopeDouyinOnly) {
-			active = localKeys[id]
 		}
 		if run == nil || !active || pip && !pipActs[id] || live && liveOwnActs[id] {
 			continue
 		}
 		for _, k := range a.bound(id).combos {
-			c.OnShortcut(k.mods, k.key, a.onKey(c, id, func() { run(a, s) }))
+			c.OnShortcut(k.mods, k.key, a.onKey(c, id, func() { run(a) }))
 		}
 	}
 	if seek == nil {
@@ -1057,10 +941,6 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 // one that takes them now.
 func (a *app) playPause(blocked, shortVideoBlocked bool) func() {
 	switch {
-	case a.isShortVideo():
-		if !shortVideoBlocked {
-			return a.toggle
-		}
 	case blocked:
 	case a.hgPlaying():
 		return a.hgTogglePlay
@@ -1109,17 +989,7 @@ func (a *app) playSpeedStep() float64 {
 // liveShowing reports whether the player showing plays a live stream, which
 // keeps to 1x whatever the speed.
 func (a *app) liveShowing() bool {
-	if s := a.shownVideo(); s != nil && s.v.Live != nil {
-		return true
-	}
 	return a.biliLivePlaying() || a.tvLivePlaying() || (a.mode == modeLive && a.livePlaying())
-}
-
-// albumShowing reports whether the player showing shows a 图文 post,
-// which has no speed.
-func (a *app) albumShowing() bool {
-	s := a.shownVideo()
-	return s != nil && s.v.IsAlbum()
 }
 
 // noSpeed says why the speed keys do nothing here, if they do nothing.
@@ -1127,8 +997,6 @@ func (a *app) noSpeed() bool {
 	switch {
 	case a.liveShowing():
 		a.indicate("直播不能调倍速", "")
-	case a.albumShowing():
-		a.indicate("图文不能调倍速", "")
 	default:
 		return false
 	}

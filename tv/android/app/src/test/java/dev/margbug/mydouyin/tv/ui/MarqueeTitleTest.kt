@@ -29,7 +29,7 @@ class MarqueeTitleTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun focusedCardWithLongCaptionScrollsALineWithinTheLayerLimit() {
-        val caption = "关注的博主发布了新作品，记录生活里的每一个瞬间 #抖音热门 #日常vlog ".repeat(12)
+        val caption = "关注的博主发布了新作品，记录生活里的每一个瞬间 #短剧热门 #日常vlog ".repeat(12)
         val short = "短标题"
         lateinit var measurer: TextMeasurer
         lateinit var style: TextStyle
@@ -37,7 +37,7 @@ class MarqueeTitleTest {
             CompositionLocalProvider(LocalIsTv provides true) {
                 measurer = rememberTextMeasurer()
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                MediaCardView(MediaCard(Mode.DOUYIN, "v1", title = caption), Aspect.VERTICAL, onClick = {}, restoreFocus = true)
+                MediaCardView(MediaCard(Mode.HONGGUO, "v1", title = caption), Aspect.VERTICAL, onClick = {}, restoreFocus = true)
             }
         }
         compose.waitForIdle()

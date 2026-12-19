@@ -19,19 +19,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -366,7 +363,7 @@ internal fun PhoneSearchScreen(vm: AppViewModel) {
 }
 
 /** Built-in platforms whose core adapter has a hot-search list (`Hot` in internal/core). */
-private val HotSearchModes = listOf(Mode.DOUYIN, Mode.BILI, Mode.HONGGUO, Mode.RENREN)
+private val HotSearchModes = listOf(Mode.BILI, Mode.HONGGUO, Mode.RENREN)
 
 @Composable
 private fun RecentSearchSection(

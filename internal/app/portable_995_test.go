@@ -35,7 +35,7 @@ func TestPortableToggleMigratesOffUIThread995(t *testing.T) {
 		return "已开启便携数据模式并迁移现有数据，重启聚合视频后生效", nil
 	}
 
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	a := &app{posted: make(chan func(), 8)}
 	var sub string
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.portableModeRow(c, func(_, note string, control func()) {

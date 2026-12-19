@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode"
 
-	"douyin/internal/dy"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,7 +83,7 @@ func (b dmBullet) mapKey() any {
 	c := normalizeDanmakuColor(b.Color)
 	m := dmEffectiveMode(b.Mode)
 	if c == 0 && m == 0 && b.Seq == 0 {
-		return dy.Danmaku{At: b.At, Text: b.Text}
+		return playbackDanmaku{At: b.At, Text: b.Text}
 	}
 	return dmBullet{At: b.At, Text: b.Text, Color: c, Mode: m, Seq: b.Seq}
 }
@@ -93,7 +92,7 @@ func dmBulletFromKey(k any) dmBullet {
 	switch v := k.(type) {
 	case dmBullet:
 		return v
-	case dy.Danmaku:
+	case playbackDanmaku:
 		return dmBullet{At: v.At, Text: v.Text}
 	default:
 		return dmBullet{}
@@ -354,7 +353,7 @@ type dmField struct {
 	tail          []laneTail            // per lane, as many as the layer's height holds (sizeLanes)
 	topPin        []pinTail
 	botPin        []pinTail
-	own           dy.Danmaku // the user's last sent: shown even when the lanes are full
+	own           playbackDanmaku // the user's last sent: shown even when the lanes are full
 	ownBullet     dmBullet
 	hasOwnBullet  bool
 	flight        time.Duration // flight duration used when these lanes were computed
@@ -834,13 +833,13 @@ func (a *app) dmFold(f *dmField, g *dmGroup, at time.Duration, w float32, flight
 }
 
 // place assigns d a lane using the default flight duration.
-func (f *dmField) place(d dy.Danmaku, tw, w float32) int {
+func (f *dmField) place(d playbackDanmaku, tw, w float32) int {
 	return f.placeIn(d, tw, w, flight, dmLanes)
 }
 
 // placeIn gives a comment setting off at at, tw wide, the topmost lane where it
 // keeps clear of the last one: -1 when none, as Douyin's drops a crowd's excess.
-func (f *dmField) placeIn(d dy.Danmaku, tw, w float32, flightDur time.Duration, maxLanes int) int {
+func (f *dmField) placeIn(d playbackDanmaku, tw, w float32, flightDur time.Duration, maxLanes int) int {
 	return f.placeBulletIn(dmBullet{At: d.At, Text: d.Text}, tw, w, flightDur, maxLanes)
 }
 
@@ -931,7 +930,7 @@ func dmPinnedLaneY(mode uint8, l, lanes, laneH int, h float32) float32 {
 // dmFlying is a bullet comment where it is at a moment, in the layer, how
 // many identical ones it stands for, and whether the pointer holds it still.
 type dmFlying struct {
-	d      dy.Danmaku
+	d      playbackDanmaku
 	bullet dmBullet
 	x, y   float32
 	n      int
@@ -940,20 +939,20 @@ type dmFlying struct {
 
 // flyDanmaku returns the VOD comments of list, in time order, flying at at over
 // a video w wide, using the playback-speed-compensated flight duration.
-func flyDanmaku[D any](a *app, f *dmField, list []D, key func(D) dy.Danmaku, at time.Duration, w float32) (out []dmFlying, next time.Duration) {
+func flyDanmaku[D any](a *app, f *dmField, list []D, key func(D) playbackDanmaku, at time.Duration, w float32) (out []dmFlying, next time.Duration) {
 	return flyDanmakuIn(a, f, list, key, at, w, 0, a.dmVideoFlight(), dmPointer{})
 }
 
 // flyDanmakuArea returns the VOD comments flying at at over a video w×h,
 // sizing the number of lanes to the user's configured display area.
-func flyDanmakuArea[D any](a *app, f *dmField, list []D, key func(D) dy.Danmaku, at time.Duration, w, h float32, pt dmPointer) (out []dmFlying, next time.Duration) {
+func flyDanmakuArea[D any](a *app, f *dmField, list []D, key func(D) playbackDanmaku, at time.Duration, w, h float32, pt dmPointer) (out []dmFlying, next time.Duration) {
 	return flyDanmakuIn(a, f, list, key, at, w, h, a.dmVideoFlight(), pt)
 }
 
 // flyDanmakuAreaForRate is flyDanmakuArea with an explicit playback rate so
 // independent players (such as Bilibili child windows) scale flight duration
 // and detect implicit seeks against their own rate instead of a.rate() (#475).
-func flyDanmakuAreaForRate[D any](a *app, f *dmField, list []D, key func(D) dy.Danmaku, at time.Duration, w, h float32, rate float64, pt dmPointer) (out []dmFlying, next time.Duration) {
+func flyDanmakuAreaForRate[D any](a *app, f *dmField, list []D, key func(D) playbackDanmaku, at time.Duration, w, h float32, rate float64, pt dmPointer) (out []dmFlying, next time.Duration) {
 	if rate <= 0 {
 		rate = 1
 	}
@@ -964,7 +963,7 @@ func flyDanmakuAreaForRate[D any](a *app, f *dmField, list []D, key func(D) dy.D
 }
 
 // flyDanmakuIn returns the comments of list flying at at over a video w×h.
-func flyDanmakuIn[D any](a *app, f *dmField, list []D, key func(D) dy.Danmaku, at time.Duration, w, h float32, flightDur time.Duration, pt dmPointer) (out []dmFlying, next time.Duration) {
+func flyDanmakuIn[D any](a *app, f *dmField, list []D, key func(D) playbackDanmaku, at time.Duration, w, h float32, flightDur time.Duration, pt dmPointer) (out []dmFlying, next time.Duration) {
 	return flyDanmakuBulletsBy(a, f, list, func(item D) dmBullet {
 		d := key(item)
 		return dmBullet{At: d.At, Text: d.Text}
@@ -1223,7 +1222,7 @@ func flyDanmakuBulletsByRate[D any](a *app, f *dmField, list []D, key func(D) dm
 	}
 	laneH := a.dmLaneHeight()
 	fly := func(b dmBullet, mk any, l int, age time.Duration) {
-		d := dy.Danmaku{At: b.At, Text: b.Text}
+		d := playbackDanmaku{At: b.At, Text: b.Text}
 		mode := dmEffectiveMode(b.Mode)
 		if mode != 0 {
 			if age < pinDur {
@@ -1259,7 +1258,7 @@ func flyDanmakuBulletsByRate[D any](a *app, f *dmField, list []D, key func(D) dm
 			if mode != 0 {
 				if age < pinDur {
 					out = append(out, dmFlying{
-						d:      dy.Danmaku{At: c.bullet.At, Text: c.bullet.Text},
+						d:      playbackDanmaku{At: c.bullet.At, Text: c.bullet.Text},
 						bullet: c.bullet,
 						x:      (w - a.danmakuWidth(c.bullet.Text, c.n)) / 2,
 						y:      dmPinnedLaneY(mode, c.lane, lanes, laneH, h),
@@ -1272,7 +1271,7 @@ func flyDanmakuBulletsByRate[D any](a *app, f *dmField, list []D, key func(D) dm
 			x := w - float32(age)/float32(flightDur)*(w+c.tw)
 			if x+c.room > 0 {
 				out = append(out, dmFlying{
-					d:      dy.Danmaku{At: c.bullet.At, Text: c.bullet.Text},
+					d:      playbackDanmaku{At: c.bullet.At, Text: c.bullet.Text},
 					bullet: c.bullet,
 					x:      x,
 					y:      float32(dmTop + c.lane*laneH),
@@ -1915,8 +1914,7 @@ func (a *app) danmakuTextSized(text string, size float32) *dmShaped {
 	if shape := a.dmShapes.get(key, st.Stroke); shape != nil {
 		return shape
 	}
-	a.emojiSpans(text, st.Size, st.Weight)
-	e := a.emojiCache[key]
+	e := emojiCached{spans: []ui.Span{{Text: text, Size: st.Size, Weight: st.Weight}}}
 	var (
 		shadow   ui.TextShadow
 		offsets  [][2]float32
@@ -1956,13 +1954,9 @@ func (a *app) danmakuTextSized(text string, size float32) *dmShaped {
 		outline:  outline,
 		offsets:  offsets,
 		outColor: outColor,
-		pics:     make([]string, len(e.refs)),
 		stroke:   st.Stroke,
 	}
 	sh.w, sh.h = l.Size()
-	for i, r := range e.refs {
-		sh.pics[i] = r.url
-	}
 	a.dmShapes.put(key, sh)
 	return sh
 }
@@ -2009,8 +2003,6 @@ func (a *app) toggleStageDanmaku(m appMode) {
 		a.setDanmakuHidden(m, false)
 	}
 }
-
-func (a *app) shortMode() appMode { return modeDouyin }
 
 // danmakuLayer paints over the video the bullet comments fly gives for the
 // layer's size and, while they move, where the pointer is over it, the one it

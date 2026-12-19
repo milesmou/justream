@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"douyin/internal/dy"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -26,7 +25,7 @@ import (
 type picViewer struct {
 	open       bool
 	img        *images
-	pics       []dy.CommentPic
+	pics       []commentPic
 	idx        int
 	zoom       float32
 	panX, panY float32
@@ -52,11 +51,11 @@ func picLong(bw, bh, stageW, stageH float32) bool {
 	return bw > 0 && bh > 0 && bw*stageH/bh < 0.4*min(stageW, picReadWidth)
 }
 
-func (a *app) openPicViewer(img *images, pics []dy.CommentPic, idx int) {
+func (a *app) openPicViewer(img *images, pics []commentPic, idx int) {
 	a.picViewer.show(img, pics, idx)
 }
 
-func (v *picViewer) show(img *images, pics []dy.CommentPic, idx int) {
+func (v *picViewer) show(img *images, pics []commentPic, idx int) {
 	if len(pics) == 0 || img == nil {
 		return
 	}
@@ -64,37 +63,6 @@ func (v *picViewer) show(img *images, pics []dy.CommentPic, idx int) {
 		idx = 0
 	}
 	*v = picViewer{open: true, img: img, pics: pics, idx: idx, zoom: 1, saving: v.saving}
-}
-
-func (a *app) collectCommentSticker(v *picViewer, pic dy.CommentPic) {
-	if !a.signedIn {
-		a.openActiveLogin()
-		return
-	}
-	client, gen := a.c, a.acctGen
-	if client == nil {
-		a.toast = "无法添加此表情"
-		return
-	}
-	v.collecting = true
-	go func() {
-		err := client.CollectCommentSticker(pic)
-		a.post(func() {
-			v.collecting = false
-			if gen != a.acctGen {
-				return
-			}
-			if err != nil {
-				a.toast = err.Error()
-				if errors.Is(err, dy.ErrNeedLogin) && a.mode == modeDouyin {
-					a.openLogin()
-				}
-				return
-			}
-			a.favoriteStickers = nil
-			a.toast = "已添加到表情"
-		})
-	}()
 }
 
 func (v *picViewer) step(delta int) {
@@ -216,9 +184,6 @@ func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Windo
 			if toolBtn("zoom-in", iconZoomIn, "放大") {
 				v.setZoom(v.zoom + 0.25)
 			}
-			if a.mode == modeDouyin && v == &a.picViewer && v.img == a.img && pic.CanCollectSticker() && toolBtn("collect-sticker", iconStar, "添加到表情") && !v.collecting {
-				a.collectCommentSticker(v, pic)
-			}
 			if toolBtn("copy-pic", iconCopy, "复制图片") {
 				a.copyCommentPic(v.img, fullURL, setToast)
 			}
@@ -253,7 +218,7 @@ func (a *app) picViewerDialogFor(c *ui.Context, v *picViewer, parent *mygo.Windo
 					if long = picLong(bw, bh, stageW, stageH); long {
 						fit = min(stageW, picReadWidth) / bw
 					}
-					if fit > 1 && !pic.Sticker {
+					if fit > 1 && !false {
 						fit = min(fit, 2)
 					}
 					drawW, drawH = bw*fit*v.zoom, bh*fit*v.zoom

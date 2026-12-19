@@ -1,31 +1,24 @@
 package dev.margbug.mydouyin.tv.ui
 
-import android.graphics.Bitmap
-import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -46,7 +39,6 @@ import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.SearchResponse
 import dev.margbug.mydouyin.tv.core.SearchSection
 import dev.margbug.mydouyin.tv.remote.UiIntent
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -60,7 +52,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
@@ -77,7 +68,7 @@ class CompactGridTest {
         assertEquals(Aspect.LANDSCAPE, sectionGridAspect(mixed))
         assertEquals(Aspect.LANDSCAPE, sectionGridAspect(mixed.copy(items = mixed.items.take(2))))
         assertEquals(Aspect.PORTRAIT, sectionGridAspect(mixed.copy(items = mixed.items.take(1))))
-        val vertical = listOf(videos[0], videos[1].copy(isVertical = true), videos[2].copy(source = Mode.DOUYIN))
+        val vertical = listOf(videos[0], videos[1].copy(isVertical = true), videos[2].copy(source = Mode.HONGGUO))
         assertEquals(Aspect.VERTICAL, sectionGridAspect(mixed.copy(items = vertical)))
     }
 
@@ -133,7 +124,6 @@ class CompactTouchLayoutAndGridTest {
                         } else videos
                         CoreJson.encodeToString(FeedPage.serializer(), FeedPage(items = cards))
                     }
-                    "/api/v1/auth/douyin/qr/start" -> """{"sessionId":"qr","qrUrl":"https://sso.douyin.com/login?a=1&b=2"}"""
                     "/api/v1/play" -> {
                         val requestBody = CoreJson.decodeFromString(PlayRequest.serializer(), request.body.readUtf8())
                         val id = requestBody.id
@@ -181,8 +171,8 @@ class CompactTouchLayoutAndGridTest {
     @Test fun longCreatorNameLeavesBothFollowButtonsVisibleAndTappable() {
         openBrowse()
         val session = PlaySession(
-            sessionId = "play", source = Mode.DOUYIN, id = "video", streamUrl = server.url("/video.mp4").toString(),
-            author = "这是很长的抖音作者昵称".repeat(5), authorId = "creator",
+            sessionId = "play", source = Mode.BILI, id = "video", streamUrl = server.url("/video.mp4").toString(),
+            author = "这是很长的短剧作者昵称".repeat(5), authorId = "creator",
             actions = PlayActions(canLike = true, canCollect = true, canFollow = true),
         )
         compose.runOnIdle {
@@ -197,29 +187,6 @@ class CompactTouchLayoutAndGridTest {
         compose.onNodeWithContentDescription("已关注").assertIsDisplayed().performClick()
         awaitResponse { vm.playback.session?.actions?.followed == false }
         compose.onNodeWithContentDescription("关注").assertIsDisplayed()
-    }
-
-    @Test fun phoneCanGoFromWebLoginToTheDouyinAppWithoutWaitingForQrFailure() {
-        openBrowse()
-        compose.runOnIdle { vm.startLogin(Mode.DOUYIN, preferWeb = true) }
-        compose.onNodeWithText("扫码 / App 登录").assertIsDisplayed().performClick()
-        awaitResponse { vm.login?.start is Load.Ready }
-        for (label in listOf("网页登录", "桌面伴侣同步")) compose.onNodeWithText(label).assertIsDisplayed()
-        compose.onNodeWithText("打开抖音 App 确认登录").assertIsDisplayed().performClick()
-        val app = shadowOf(compose.activity.application)
-        awaitResponse { app.peekNextStartedActivity()?.data?.scheme == "snssdk1128" }
-        val intent = app.nextStartedActivity
-        assertEquals("com.ss.android.ugc.aweme", intent.`package`)
-        assertEquals("https://sso.douyin.com/login?a=1&b=2", intent.data?.getQueryParameter("url"))
-        compose.runOnIdle { vm.closeLogin() }
-    }
-
-    @Test fun imageQrOpensTheEncodedAddressInsideDouyin() {
-        val target = "https://sso.douyin.com/login?from=qr&next=%2F"
-        val png = ByteArrayOutputStream()
-        requireNotNull(qrBitmap(target, 480)).asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, png)
-        val code = "data:image/png;base64," + Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
-        assertEquals(target, douyinLoginUri(code)?.getQueryParameter("url"))
     }
 
     @Test fun modeDeckBottomSheetDismissesOnBackdropAndSwitchesChannelsAndModes() {

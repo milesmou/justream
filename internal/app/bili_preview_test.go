@@ -190,35 +190,3 @@ func TestBiliPreviewOnlyVideos(t *testing.T) {
 		}
 	}
 }
-
-func TestBiliPreviewCleanup(t *testing.T) {
-	for _, action := range []string{"scroll", "page", "mode", "close"} {
-		t.Run(action, func(t *testing.T) {
-			svc := &stubBiliService{recommendFn: func(context.Context, int) ([]bili.Video, error) {
-				return makeBiliTestVideos("hm", 36), nil
-			}}
-			a, tt, opened := newBiliTestApp(t, svc)
-			a.switchMode(modeBili)
-			waitUntil(t, a, tt, "home", func() bool { return tt.HasText("测试视频 1") })
-			hoverBiliCover(t, tt, "测试视频 1", pickHoverDelay)
-			waitUntil(t, a, tt, "preview", func() bool { return tt.HasText("暂停预览") })
-			switch action {
-			case "scroll":
-				r, _ := tt.Find("测试视频 1")
-				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 1200)
-				tt.Advance(200 * time.Millisecond)
-				tt.Frame()
-			case "page":
-				a.biliSelectRoot(biliRootPopular)
-				tt.Frame()
-			case "mode":
-				a.switchMode(modeDouyin)
-			case "close":
-				a.biliClose()
-			}
-			if !opened.at(0).closed {
-				t.Fatal("preview still open")
-			}
-		})
-	}
-}

@@ -73,7 +73,6 @@ private fun menuIcon(id: String, label: String): ImageVector = when {
     id == "follow" -> PhoneIcons.Heart
     id == "download_cover" -> PhoneIcons.Download
     id == "creator" -> PhoneIcons.User
-    id == "dislike" -> PhoneIcons.EyeOff
     id == "remove_history" || id == "delete_hongguo_reservation" -> PhoneIcons.Trash
     id == "refresh" -> PhoneIcons.Refresh
     id == "search_mode" -> PhoneIcons.Search

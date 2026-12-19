@@ -32,22 +32,22 @@ class TabletSidebar894Test {
     private val core = PhoneTestCore(compose)
     private lateinit var vm: AppViewModel
 
-    private val cards = List(4) { MediaCard(Mode.DOUYIN, "d$it", "抖音$it", author = "作者$it", aspect = Aspect.VERTICAL, isVertical = true) }
+    private val cards = List(4) { MediaCard(Mode.HONGGUO, "d$it", "短剧$it", author = "作者$it", aspect = Aspect.VERTICAL, isVertical = true) }
 
     @Before fun setUp() {
         core.start()
         core.route = { req, _ ->
             val path = req.requestUrl!!.encodedPath
             when {
-                path == "/api/v1/modes/douyin/channels" ->
+                path == "/api/v1/modes/hongguo/channels" ->
                     PhoneTestCore.json("""{"channels":[{"id":"recommend","title":"推荐","kind":"short_feed"},{"id":"hot","title":"热门","kind":"grid"}]}""")
-                path == "/api/v1/modes/douyin/feed" -> PhoneTestCore.json(CoreJson.encodeToString(FeedPage(items = cards)))
+                path == "/api/v1/modes/hongguo/feed" -> PhoneTestCore.json(CoreJson.encodeToString(FeedPage(items = cards)))
                 // No media here: players fail fast instead of holding a stream open.
                 path.endsWith(".mp4") -> PhoneTestCore.json("", code = 404)
                 else -> null
             }
         }
-        vm = core.readyVm(Mode.DOUYIN)
+        vm = core.readyVm(Mode.HONGGUO)
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         core.await { vm.currentChannel()?.id == "recommend" }
     }

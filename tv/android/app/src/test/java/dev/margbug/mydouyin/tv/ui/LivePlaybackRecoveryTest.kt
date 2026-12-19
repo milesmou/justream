@@ -52,8 +52,8 @@ class LivePlaybackRecoveryTest {
     private val playRequests = CopyOnWriteArrayList<PlayRequest>()
     private var nextSessionSeq = 0
 
-    private val room1Card = MediaCard(source = Mode.DOUYIN, id = "live:room1", title = "LOL 排位", author = "主播1", isLive = true)
-    private val room2Card = MediaCard(source = Mode.DOUYIN, id = "live:room2", title = "绝地求生", author = "主播2", isLive = true)
+    private val room1Card = MediaCard(source = Mode.LIVE, id = "live:room1", title = "LOL 排位", author = "主播1", isLive = true)
+    private val room2Card = MediaCard(source = Mode.LIVE, id = "live:room2", title = "绝地求生", author = "主播2", isLive = true)
 
     private fun liveSessionFor(req: PlayRequest): PlaySession {
         val tiers = listOf("原画", "蓝光", "超清", "高清")
@@ -269,13 +269,13 @@ class LivePlaybackRecoveryTest {
         try {
             val sess = PlaySession(
                 sessionId = "blw-1",
-                source = Mode.DOUYIN,
+                source = Mode.LIVE,
                 id = "live:r1",
                 isLive = true,
                 streamUrl = "http://127.0.0.1/live.m3u8",
                 streamType = "hls",
             )
-            controller.applyOpenedState(sess, PlayRequest(Mode.DOUYIN, "live:r1"))
+            controller.applyOpenedState(sess, PlayRequest(Mode.LIVE, "live:r1"))
 
             val blw = PlaybackException("behind", null, PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW)
             repeat(3) {

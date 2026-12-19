@@ -84,7 +84,7 @@ func TestImageRefusesLocalAndPrivateTargets(t *testing.T) {
 		"http://[fc00::1]/", "http://[fd00:ec2::254]/", "http://[fe80::1]/",
 		"http://[::ffff:127.0.0.1]" + port + "/",
 	} {
-		for _, m := range []Mode{"", ModeDouyin, ModeBili, ModeLive} {
+		for _, m := range []Mode{"", ModeHongguo, ModeBili, ModeLive} {
 			wantImageBlocked(t, c, m, target)
 		}
 	}
@@ -99,7 +99,7 @@ func TestImageRefusesNamesResolvingToPrivateAddresses(t *testing.T) {
 	port := srv.URL[strings.LastIndexByte(srv.URL, ':'):]
 	for _, answer := range []string{"127.0.0.1", "192.168.1.20", "8.8.8.8,10.1.2.3", "fc00::7", "169.254.169.254"} {
 		fakeImageDNS(t, answer)
-		wantImageBlocked(t, c, ModeDouyin, "http://covers.example"+port+"/a.jpg")
+		wantImageBlocked(t, c, ModeHongguo, "http://covers.example"+port+"/a.jpg")
 	}
 	if hits.Load() != 0 {
 		t.Fatalf("fetched %d times", hits.Load())
@@ -116,7 +116,7 @@ func TestImageDialPinsCheckedAddresses(t *testing.T) {
 		return a == netip.MustParseAddr("203.0.113.7") || !a.IsLoopback() && !a.IsPrivate()
 	})
 	fakeImageDNS(t, "203.0.113.7", "127.0.0.1")
-	wantImageBlocked(t, c, ModeDouyin, "http://rebind.example"+port+"/a.jpg")
+	wantImageBlocked(t, c, "", "http://rebind.example"+port+"/a.jpg")
 	if hits.Load() != 0 {
 		t.Fatalf("rebound name was fetched %d times", hits.Load())
 	}
@@ -153,12 +153,12 @@ func TestImageRedirectsAreCheckedPerHop(t *testing.T) {
 	})
 	originPort := origin.URL[strings.LastIndexByte(origin.URL, ':'):]
 	for _, path := range []string{"/internal", "/literal", "/scheme"} {
-		code, body := imageStatus(t, c, ModeDouyin, "http://cdn.example"+originPort+path)
+		code, body := imageStatus(t, c, "", "http://cdn.example"+originPort+path)
 		if code != http.StatusBadRequest {
 			t.Fatalf("redirect %s: %d %s, want 400", path, code, body)
 		}
 	}
-	code, _ := imageStatus(t, c, ModeDouyin, "http://cdn.example"+originPort+"/loop")
+	code, _ := imageStatus(t, c, "", "http://cdn.example"+originPort+"/loop")
 	if code != http.StatusBadRequest || hops.Load() != maxImageRedirects {
 		t.Fatalf("redirect loop: %d after %d hops, want 400 after %d", code, hops.Load(), maxImageRedirects)
 	}

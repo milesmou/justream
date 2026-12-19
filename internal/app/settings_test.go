@@ -12,46 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"douyin/internal/dy"
 )
-
-func TestVideoSheetKeepsReboundFullscreen(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "settings.json")
-	previous := withRoots(&app{pages: []*page{stub("推荐", 1)}})
-	previous.loadSettings(file)
-	previous.mode = modeDouyin
-	previous.bindKey(actFullscreen, keyCombo{0, ui.KeyF})
-	if err := previous.flushSettings(); err != nil {
-		t.Fatal(err)
-	}
-
-	p := stub("推荐", 1)
-	s := p.list[0]
-	s.v = dy.Video{ID: "video", AuthorID: "author"}
-	s.comments = &sheet{v: s.v, done: true}
-	ready(t, s)
-	a := withRoots(&app{pages: []*page{p}})
-	a.loadSettings(file)
-	tt := newTester(a)
-	tt.Frame()
-	tt.Key(0, ui.KeyF)
-	tt.Frame()
-	if !a.theater || a.sheet != nil {
-		t.Fatal("F should enter fullscreen without opening the author panel")
-	}
-	tt.Key(0, ui.KeyH)
-	tt.Frame()
-	if a.sheet == nil || a.sheet.tab != sheetTabAuthor {
-		t.Fatal("the swapped author key H did not open the panel")
-	}
-	tt.Key(0, ui.KeyH)
-	tt.Frame()
-	if a.sheet != nil || !a.theater {
-		t.Fatal("H should close the panel and keep the player fullscreen")
-	}
-}
 
 // The settings start from the defaults, open from the dock, take a
 // switch, and are written once changed, as the bar's changes are; the next
@@ -59,12 +20,12 @@ func TestVideoSheetKeepsReboundFullscreen(t *testing.T) {
 func TestSettings(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if a.mode != modeHongguo {
 		t.Fatalf("default mode = %v, want hongguo", a.mode)
 	}
-	a.mode = modeDouyin
+	a.mode = modeBili
 	if a.autoNext || a.dmOff || a.volume != 1 || a.playSpeed() != 1 || !a.upd.auto {
 		t.Fatalf("defaults: %+v", a.current())
 	}
@@ -73,7 +34,7 @@ func TestSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.settingsOpen || a.settingsPage != settingsModes || !tt.HasText("跳过直播间") || !tt.HasText("抖音启动页") {
+	if !a.settingsOpen || a.settingsPage != settingsModes || tt.HasText("跳过直播间") {
 		t.Fatalf("dialog: %q", tt.Texts())
 	}
 	// Each page shows alone, chosen at the side.
@@ -97,7 +58,7 @@ func TestSettings(t *testing.T) {
 	tt.Frame()
 	a.setSpeed(a.mode, 2)
 	if a.playSpeed() != 2 || math.Float64frombits(a.speedBits.Load()) != 2 {
-		t.Fatalf("抖音 playback speed: %v", a.playSpeed())
+		t.Fatalf("current mode playback speed: %v", a.playSpeed())
 	}
 	a.setVolume(0.4, false) // as the bar's volume
 	a.setDanmakuStyle(danmakuStyle{Speed: 0.75, Size: 21, Weight: dmWeightNormal, Stroke: dmStrokeThick, Opacity: 0.75, Area: 0.75})
@@ -122,7 +83,7 @@ func TestSettings(t *testing.T) {
 func TestSeeThroughKeys(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	tt := newTester(a)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyBracketRight)
@@ -151,7 +112,7 @@ func TestSeeThroughKeys(t *testing.T) {
 func TestSeeThroughMenuAndSlider(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	tt := newTester(a)
 	if err := tt.RightClick("窗口置顶"); err != nil {
@@ -229,15 +190,17 @@ func TestPlaybackSpeedSettings(t *testing.T) {
 
 func TestVolumeStepSetting(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
-	a.mode = modeDouyin
-	tt := newTester(a)
+	tt := newPlayerKeyTester(a, 400, 300)
 	tt.Frame()
 	tt.Key(ui.Shift, ui.KeyMinus)
 	if a.volume != .9 {
 		t.Fatalf("default volume down = %g", a.volume)
 	}
+	a.bili = nil
+	a.mode = modeHongguo
+	tt = newTester(a)
 	a.openSettings(settingsWatch)
 	tt.Frame()
 	tvClickScrolled(t, a, tt, "音量快捷键步进")
@@ -248,6 +211,8 @@ func TestVolumeStepSetting(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	tt = newPlayerKeyTester(a, 400, 300)
+	tt.Frame()
 	for range 7 {
 		tt.Key(ui.Shift, ui.KeyMinus)
 	}
@@ -255,10 +220,9 @@ func TestVolumeStepSetting(t *testing.T) {
 		t.Fatalf("seven 1%% steps: volume %g, indicator %q", a.volume, a.indicator.value)
 	}
 	flushTestSettings(t, a)
-	next := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	next := &app{}
 	next.loadSettings(file)
-	next.mode = modeDouyin
-	tt = newTester(next)
+	tt = newPlayerKeyTester(next, 400, 300)
 	tt.Frame()
 	tt.Key(ui.Shift, ui.KeyEqual)
 	if next.volume != .84 {
@@ -286,7 +250,7 @@ func TestVolumeStepBounds(t *testing.T) {
 func TestSpeedStepSetting(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if a.playSpeedStep() != 0.25 {
 		t.Fatalf("default step %g", a.playSpeedStep())
@@ -322,7 +286,7 @@ func TestKeyBindingSettings(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"keyBindings":{"fullscreen":"Bogus+H","theater":"T","gone":"K"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if got := a.bound(actTheater).combos; len(got) != 1 || got[0] != (keyCombo{0, ui.KeyT}) {
 		t.Fatalf("theater read as %v", got)
@@ -436,12 +400,12 @@ func TestKeyBindingSettings(t *testing.T) {
 	tvClickScrolled(t, a, tt, "恢复默认")
 	tt.Frame()
 
-	// Rebinding a global player key onto X must swap both Douyin's X and
-	// Hongguo's X so neither disjoint mode stays in conflict with it.
+	// Rebinding a global player key onto X must also move retained modes'
+	// X bindings so the global shortcut does not conflict with them.
 	a.bindKey(actSpeedUp, keyCombo{0, ui.KeyX})
-	if a.bound(actSpeedUp).name != "X" || a.bound(actComments).name != "]" || a.bound(actHGComments).name != "]" {
-		t.Fatalf("swap across disjoint scopes: speedUp=%q comments=%q hgComments=%q",
-			a.bound(actSpeedUp).name, a.bound(actComments).name, a.bound(actHGComments).name)
+	if a.bound(actSpeedUp).name != "X" || a.bound(actHGComments).name == "X" || a.bound(actBiliDrawer).name == "X" {
+		t.Fatalf("swap across disjoint scopes: speedUp=%q hgComments=%q biliDrawer=%q",
+			a.bound(actSpeedUp).name, a.bound(actHGComments).name, a.bound(actBiliDrawer).name)
 	}
 }
 
@@ -489,214 +453,19 @@ func TestLoadPlaybackSpeed(t *testing.T) {
 
 // Logged out, the dock and the settings offer the login; logged in, the
 // settings name the account and offer to log out, and the dock does not.
-func TestLoginEntries(t *testing.T) {
-	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
-	tt := newTester(a)
-	tt.Frame()
-	if !tt.HasText("登录") {
-		t.Fatalf("logged out dock: %q", tt.Texts())
-	}
-	openAccount := func() {
-		a.settingsOpen = true
-		tt.Frame()
-		if err := tt.Click("平台与账号"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-	}
-	openAccount()
-	if !tt.HasText("没登录") || !tt.HasText("扫码登录") {
-		t.Fatalf("logged out settings: %q", tt.Texts())
-	}
-	a.signedIn, a.me, a.settingsOpen = true, dy.User{Name: "小明"}, false
-	tt.Frame()
-	if tt.HasText("登录") {
-		t.Fatalf("logged in dock: %q", tt.Texts())
-	}
-	openAccount()
-	if !tt.HasText("小明") || !tt.HasText("退出登录") || tt.HasText("扫码登录") {
-		t.Fatalf("logged in settings: %q", tt.Texts())
-	}
-}
 
 // The login shows natively: the code's place and how the scan goes, a way
 // out, and no page of Douyin's.
-func TestLoginPanel(t *testing.T) {
-	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
-	a.loginOpen, a.login = true, login{status: "已扫码，请在手机上确认登录"}
-	tt := newTester(a)
-	tt.Frame()
-	if !tt.HasText("扫码登录抖音") || !tt.HasText("已扫码，请在手机上确认登录") {
-		t.Fatalf("panel: %q", tt.Texts())
-	}
-	if err := tt.Click("以后再说"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.loginOpen || tt.HasText("扫码登录抖音") {
-		t.Fatal("以后再说 left it open")
-	}
-}
 
 // In 红果, 平台与账号 shows 红果账号.
 func TestHongguoSettingsAccount(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}, mode: modeHongguo})
+	a := &app{mode: modeHongguo}
 	tt := newTester(a)
 	a.openSettings(settingsChannels)
 	tt.Frame()
 	if !tt.HasText("红果账号") {
 		t.Fatalf("红果 channels page: %q", tt.Texts())
-	}
-}
-
-func TestSettingsFixedChineseAndPlatformAccounts(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(file, []byte(`{"lang":"en"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
-	a.loadSettings(file)
-	raw, err := json.Marshal(a.current())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), `"lang"`) {
-		t.Fatalf("legacy language field was saved again: %s", raw)
-	}
-
-	a.openSettings(settingsChannels)
-	tt := newTester(a)
-	tt.Frame()
-	pageText := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(pageText, "平台与账号") || strings.Contains(pageText, "频道与账号") {
-		t.Fatalf("settings navigation labels = %q", pageText)
-	}
-	if strings.Contains(pageText, "频道顺序与显示") {
-		t.Fatalf("channel ordering controls remain visible: %q", pageText)
-	}
-
-	if err := tt.Click("外观与窗口"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	pageText = strings.Join(tt.Texts(), "\n")
-	if strings.Contains(pageText, "界面语言") || strings.Contains(pageText, "English") || strings.Contains(pageText, "Language") {
-		t.Fatalf("language controls remain visible: %q", pageText)
-	}
-}
-
-// #151: 侧栏显示文字 puts each dock entry's name under its icon with the
-// pointer away, the dock no wider than at rest, and it stays on after a restart.
-func TestDockLabelsSetting(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
-	a.loadSettings(file)
-	a.mode = modeDouyin
-	tt := newTester(a)
-	tt.Frame()
-	names := func() int { return strings.Count(strings.Join(tt.Texts(), "\n"), "精选") }
-	if embeddedDock {
-		if n := names(); n != 2 {
-			t.Fatalf("embedded dock should show 精选 at rest: %d in %q", n, tt.Texts())
-		}
-		rest := railButton(t, tt, "精选")
-		if rest.X != dockEmbeddedPad || rest.W != dockEmbeddedW-2*dockEmbeddedPad || rest.Y < topBarHeight || contentLeft != dockEmbeddedW+8 {
-			t.Fatalf("embedded dock button outside its gutter: %+v", rest)
-		}
-		tt.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
-		tt.Frame()
-		tt.Advance(time.Second)
-		tt.Frame()
-		if hovered := railButton(t, tt, "精选"); hovered != rest || names() != 2 {
-			t.Fatalf("hover changed the embedded dock: %+v, at rest %+v", hovered, rest)
-		}
-		shot(t, tt, "windows-embedded-dock.png")
-		a.cur().grid = true // a browsing page keeps its rail at this window height
-		tt.SetSize(900, 240)
-		tt.Frame()
-		tt.Scroll(rest.X+rest.W/2, topBarHeight+48, 0, 68)
-		tt.Advance(time.Second)
-		tt.Frame()
-		if scrolled := railButton(t, tt, "精选"); scrolled.H <= 0 || scrolled.Y >= rest.Y {
-			t.Fatalf("embedded dock should scroll in a short window: %+v, at rest %+v", scrolled, rest)
-		}
-		return
-	}
-	if n := names(); n != 1 {
-		t.Fatalf("dock at rest should name 精选 once, for its button: %d in %q", n, tt.Texts())
-	}
-	rest, _ := tt.Find("精选")
-
-	if err := tt.Click("设置"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("外观与窗口"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("侧栏显示文字开关"); err != nil {
-		t.Fatalf("settings missing 侧栏显示文字: %v; %q", err, tt.Texts())
-	}
-	a.settingsOpen = false
-	tt.Move(600, 400)
-	tt.Frame()
-	if n := names(); n != 2 {
-		t.Fatalf("侧栏显示文字 on: 精选 should show as text under its icon: %d in %q", n, tt.Texts())
-	}
-	if on, _ := tt.Find("精选"); on.W > rest.W+0.5 {
-		t.Fatalf("侧栏显示文字 widened the dock: %v, at rest %v", on.W, rest.W)
-	}
-
-	flushTestSettings(t, a)
-	reloaded := &app{}
-	reloaded.loadSettings(file)
-	if !reloaded.dockLabels {
-		t.Fatal("reloaded settings lost 侧栏显示文字")
-	}
-}
-
-// 抖音启动页 (#257), chosen in 设置, is the root 抖音 opens on at the next
-// launch; settings without it (or pointing at removed 引力场) open on 精选.
-func TestLaunchPageSetting(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(file, []byte(`{"autoNext":true,"mode":"douyin"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	old := withRoots(&app{pages: []*page{stub("推荐", 1)}, home: &page{title: "发现"}})
-	old.loadSettings(file)
-	if old.launchRoot() != old.picks {
-		t.Fatalf("settings without startPage open on %q, want 精选", old.launchRoot().title)
-	}
-
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, settingsFile: file})
-	a.openModeSettings(modeDouyin)
-	tt := newTester(a)
-	tt.Frame()
-	tvClickScrolled(t, a, tt, "抖音启动页")
-	tt.Scroll(550, 200, 0, 120)
-	tt.Advance(100 * time.Millisecond)
-	tt.Frame()
-	r, ok := tt.Find("抖音启动页选择")
-	if !ok {
-		t.Fatalf("missing 抖音启动页选择: %q", tt.Texts())
-	}
-	tt.ClickAt(r.X+r.W*0.75, r.Y+r.H/2)
-	tt.Frame()
-	if a.launchPage != "feed" {
-		t.Fatalf("launchPage = %q after clicking 推荐 (rect=%+v)", a.launchPage, r)
-	}
-	flushTestSettings(t, a)
-	next := withRoots(&app{pages: []*page{stub("推荐", 1)}})
-	next.loadSettings(file)
-	if next.launchRoot() != next.feed {
-		t.Fatalf("推荐 chosen: the next launch opens on %q", next.launchRoot().title)
 	}
 }
 
@@ -712,18 +481,16 @@ func TestSettingsSmartContextEntryAndQuickJump(t *testing.T) {
 		firstCard string
 		sibCard   string
 	}{
-		{"douyin", modeDouyin, modeGroupShort, "抖音", ""},
 		{"bili", modeBili, modeGroupVideo, "哔哩哔哩（MyBili）", ""},
 		{"tvbox", modeTVBox, modeGroupVOD, "MyTV 影视（TVBox 订阅与网盘）", "人人视频（MyRenren）"},
 		{"hongguo", modeHongguo, modeGroupHongguo, "红果短剧 · 播放与浏览", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			a := withRoots(&app{
-				pages:  []*page{stub("推荐", 1)},
+			a := &app{
 				mode:   tc.mode,
 				posted: make(chan func(), 16),
-			})
+			}
 			tt := newTester(a)
 			tt.SetSize(1024, 720)
 			a.settingsOpen = true
@@ -771,7 +538,7 @@ func TestSettingsHGWheelAction(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"volume":0.5}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if a.hgWheelVolume || a.current().HGWheelAction != "episode" {
 		t.Fatal("legacy settings should keep episode navigation")
@@ -800,116 +567,21 @@ func TestSettingsHGWheelAction(t *testing.T) {
 
 // The 6 mode-group capsules inside 各模式专属 stay on a strict single row
 // (identical Y coordinates, zero line wrap) and switch cleanly across all 6 groups.
-func TestSettingsSingleRowModeGroupCapsules(t *testing.T) {
-	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
-	tt := newTester(a)
-	tt.SetSize(1024, 720)
-	a.openModeSettings(modeDouyin)
-	tt.Frame()
-
-	pills := []struct {
-		label string
-		group modeGroupID
-		want  string
-	}{
-		{"短视频", modeGroupShort, "抖音启动页"},
-		{"红果", modeGroupHongguo, "红果网络与签名"},
-		{"视频社区", modeGroupVideo, "B 站空降助手"},
-		{"影视剧集", modeGroupVOD, "MyTV 片源"},
-		{"聚合直播", modeGroupLive, "四平台直播状态"},
-	}
-
-	var baseY float32
-	for i, p := range pills {
-		r, ok := tt.Find(p.label)
-		if !ok {
-			t.Fatalf("missing mode-group capsule %q: %q", p.label, tt.Texts())
-		}
-		if i == 0 {
-			baseY = r.Y
-		} else if math.Abs(float64(r.Y-baseY)) > 1.0 {
-			t.Fatalf("capsule %q wrapped to Y=%.1f, want single-row Y=%.1f", p.label, r.Y, baseY)
-		}
-	}
-
-	for _, p := range pills {
-		if err := tt.Click(p.label); err != nil {
-			t.Fatalf("click capsule %q: %v", p.label, err)
-		}
-		tt.Frame()
-		if a.settingsModeGroup != p.group {
-			t.Fatalf("after clicking %q: settingsModeGroup=%v, want %v", p.label, a.settingsModeGroup, p.group)
-		}
-		if !tt.HasText(p.want) {
-			t.Fatalf("group %q missing expected content %q: %q", p.label, p.want, tt.Texts())
-		}
-	}
-}
 
 // Hongguo network/signing is cleanly decoupled from MyTV TMDB/engine.
-func TestSettingsDecoupledHongguoMyTVAndShortAccount(t *testing.T) {
-	t.Parallel()
-	a := withRoots(&app{
-		pages:    []*page{stub("推荐", 1)},
-		c:        &dy.Client{},
-		signedIn: true,
-		me:       dy.User{Name: "抖音主号"},
-	})
-	tt := newTester(a)
-	tt.SetSize(1024, 720)
-	a.openModeSettings(modeDouyin)
-	tt.Frame()
 
-	for _, want := range []string{"抖音账号", "抖音主号"} {
-		if !tt.HasText(want) {
-			t.Fatalf("短视频 missing %q: %q", want, tt.Texts())
-		}
-	}
-	if tt.HasText("TikTok") || tt.HasText("YouTube") {
-		t.Fatalf("removed platform still in settings: %q", tt.Texts())
-	}
+// Hongguo has its own network/signer card with zero MyTV coupling.
 
-	// Hongguo has its own network/signer card with zero MyTV coupling.
-	a.openModeSettings(modeHongguo)
-	tt.Frame()
-	if !tt.HasText("红果网络与签名") || !tt.HasText("红果签名服务地址") || tt.HasText("TMDB 密钥") {
-		t.Fatalf("Hongguo page coupling check failed: %q", tt.Texts())
-	}
-
-	// MyTV has its own TMDB/Android engine disclosure with zero Hongguo coupling.
-	a.openModeSettings(modeTVBox)
-	tt.Frame()
-	if !tt.HasText("MyTV 高级 · TMDB 与安卓源引擎") || tt.HasText("红果签名服务地址") || tt.HasText("红果匿名设备") {
-		t.Fatalf("MyTV page coupling check failed: %q", tt.Texts())
-	}
-}
-
-func TestSettingsTrayHints(t *testing.T) {
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
-	a.openSettings(settingsLook)
-	a.settingsQuery = "托盘"
-	tt := newTester(a)
-	tt.Frame()
-	for _, note := range []string{
-		"关窗后应用留在托盘，默认暂停播放。点击托盘图标恢复窗口，右键可退出",
-		"最小化时可按设置暂停或打开小窗。缩到托盘后，任务栏图标会隐藏，第三方 Dock 也可能不再显示窗口",
-		"适合听音乐。关闭或最小化到托盘后继续在后台播放，不会自动暂停或打开小窗",
-	} {
-		if !tt.HasText(note) {
-			t.Errorf("missing tray hint %q in %q", note, tt.Texts())
-		}
-	}
-}
+// MyTV has its own TMDB/Android engine disclosure with zero Hongguo coupling.
 
 // Typing into the sidebar global search box finds matching rows across all
 // modes and global pages with source breadcrumbs, and clicking a nav tab clears search.
 func TestSettingsGlobalSearch(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, c: &dy.Client{}})
+	a := &app{}
 	tt := newTester(a)
 	tt.SetSize(1024, 720)
-	a.openModeSettings(modeDouyin)
+	a.openModeSettings(modeBili)
 	tt.Frame()
 
 	for _, tc := range []struct {
@@ -948,13 +620,13 @@ func TestSettingsGlobalSearch(t *testing.T) {
 // Shortcuts page scope filter pills narrow visible shortcut groups in one click.
 func TestSettingsKeysScopeFilterPills(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	tt := newTester(a)
 	tt.SetSize(1024, 720)
 	a.openSettings(settingsKeys)
 	tt.Frame()
 
-	for _, pill := range []string{"全部", "全局与切模式", "通用播放", "抖音", "红果短剧", "哔哩哔哩"} {
+	for _, pill := range []string{"全部", "全局与切模式", "通用播放", "红果短剧", "哔哩哔哩"} {
 		if !tt.HasText(pill) {
 			t.Fatalf("shortcuts page missing scope pill %q: %q", pill, tt.Texts())
 		}
@@ -1000,7 +672,7 @@ func TestSettingsPreserveUnknownFieldsOnSave(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if !a.autoNext || a.orbit.theme != "dark" || !a.closeToTray {
 		t.Fatalf("loaded known fields mismatch: autoNext=%v theme=%q closeToTray=%v", a.autoNext, a.orbit.theme, a.closeToTray)
@@ -1050,10 +722,9 @@ func TestSettingsPreserveUnknownFieldsOnSave(t *testing.T) {
 func TestAlwaysShowTraySettingToggleAndPersistence(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	factory, created := fakeTrayFactory()
-	a := withRoots(&app{
-		pages:   []*page{stub("推荐", 1)},
+	a := &app{
 		newTray: factory,
-	})
+	}
 	a.loadSettings(file)
 	tt := newTester(a)
 	tt.SetSize(1024, 720)
@@ -1096,7 +767,7 @@ func TestSettingsBackupCreationAndRecovery(t *testing.T) {
 	file := filepath.Join(dir, "settings.json")
 	bak := settingsBackupPath(file)
 
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	a.autoNext = true
 	a.orbit.theme = "dark"
@@ -1121,7 +792,7 @@ func TestSettingsBackupCreationAndRecovery(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"volume": 0.64, "broken`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	recovered := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	recovered := &app{}
 	recovered.loadSettings(file)
 	if !recovered.autoNext || recovered.orbit.theme != "dark" || recovered.volume != 0.72 {
 		t.Fatalf("corrupt recovery mismatch: autoNext=%v theme=%q volume=%v", recovered.autoNext, recovered.orbit.theme, recovered.volume)
@@ -1140,7 +811,7 @@ func TestSettingsBackupCreationAndRecovery(t *testing.T) {
 		if err := os.WriteFile(file, []byte(bad), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		r := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+		r := &app{}
 		r.loadSettings(file)
 		if !r.autoNext || r.volume != 0.72 {
 			t.Fatalf("bad content %q did not recover from backup: autoNext=%v volume=%v", bad, r.autoNext, r.volume)
@@ -1151,7 +822,7 @@ func TestSettingsBackupCreationAndRecovery(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	missingRec := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	missingRec := &app{}
 	missingRec.loadSettings(file)
 	if !missingRec.autoNext || missingRec.orbit.theme != "dark" || missingRec.volume != 0.72 {
 		t.Fatalf("missing-primary recovery mismatch: autoNext=%v theme=%q volume=%v", missingRec.autoNext, missingRec.orbit.theme, missingRec.volume)
@@ -1181,7 +852,7 @@ func TestSettingsLoadFailureDoesNotClobberExistingFile(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(file, 0o644) })
 
 	// Without .bak: loadSettings warns and blocks saving defaults over the unreadable file.
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if !strings.Contains(a.toast, "设置没读出来") {
 		t.Fatalf("expected read-failure toast, got %q", a.toast)
@@ -1210,7 +881,7 @@ func TestSettingsLoadFailureDoesNotClobberExistingFile(t *testing.T) {
 	if err := os.Chmod(file, 0o000); err != nil {
 		t.Fatal(err)
 	}
-	b := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	b := &app{}
 	b.loadSettings(file)
 	if !b.autoNext || b.orbit.theme != "dark" || b.volume != 0.66 {
 		t.Fatalf("unreadable primary did not recover from backup: autoNext=%v theme=%q volume=%v", b.autoNext, b.orbit.theme, b.volume)

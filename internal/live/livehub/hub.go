@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/live"
 	"douyin/internal/live/douyu"
 	"douyin/internal/live/huya"
@@ -26,34 +25,22 @@ type BiliSuperChatFetcher interface {
 	LiveSuperChats(ctx context.Context, roomID int64) ([]bili.LiveEvent, error)
 }
 
-type DouyinWSSigner func(ctx context.Context, realRoomID, userUniqueID, stub string) (string, error)
-
-// DouyinChatSender posts text to the Douyin room webRID as the signed-in user.
-// Douyin signs the request inside its own room page, so the app supplies it.
-type DouyinChatSender func(ctx context.Context, webRID, text string) (dy.LiveMessage, error)
-
 type Config struct {
 	HTTPClient   *http.Client
 	FollowsPath  string
 	HuyaCookies  func() string
 	DouyuCookies func() string
 	Bili         bili.Service
-	Douyin       *dy.Client
-	DouyinWSSign DouyinWSSigner
-	DouyinChat   DouyinChatSender
 }
 
 type Hub struct {
-	httpClient   *http.Client
-	follows      *live.FollowStore
-	huya         *huya.Provider
-	huyaCookies  func() string
-	douyu        *douyu.Client
-	twitch       *twitch.Client
-	bili         bili.Service
-	dy           *dy.Client
-	douyinWSSign DouyinWSSigner
-	douyinChat   DouyinChatSender
+	httpClient  *http.Client
+	follows     *live.FollowStore
+	huya        *huya.Provider
+	huyaCookies func() string
+	douyu       *douyu.Client
+	twitch      *twitch.Client
+	bili        bili.Service
 
 	providers map[live.Platform]live.Provider
 
@@ -78,22 +65,18 @@ func New(cfg Config) (*Hub, error) {
 	dyuCli := douyu.NewClient(hc, cfg.DouyuCookies)
 
 	h := &Hub{
-		httpClient:   hc,
-		follows:      follows,
-		huya:         hyProv,
-		huyaCookies:  cfg.HuyaCookies,
-		douyu:        dyuCli,
-		twitch:       twitch.NewClient(hc),
-		bili:         cfg.Bili,
-		dy:           cfg.Douyin,
-		douyinWSSign: cfg.DouyinWSSign,
-		douyinChat:   cfg.DouyinChat,
+		httpClient:  hc,
+		follows:     follows,
+		huya:        hyProv,
+		huyaCookies: cfg.HuyaCookies,
+		douyu:       dyuCli,
+		twitch:      twitch.NewClient(hc),
+		bili:        cfg.Bili,
 	}
 	h.providers = map[live.Platform]live.Provider{
 		live.PlatformHuya:   hyProv,
 		live.PlatformDouyu:  &douyuProvider{c: dyuCli},
 		live.PlatformBili:   &biliProvider{h: h},
-		live.PlatformDouyin: &douyinProvider{h: h},
 		live.PlatformTwitch: h.twitch,
 	}
 	return h, nil
@@ -149,13 +132,11 @@ func (h *Hub) ConnectDanmaku(ctx context.Context, platform live.Platform, roomID
 }
 
 // CanSendDanmaku reports whether SendDanmaku can post to platform's rooms now:
-// Bilibili, Douyin, Huya and Douyu while signed in. Twitch only receives.
+// Bilibili, Huya and Douyu while signed in. Twitch only receives.
 func (h *Hub) CanSendDanmaku(platform live.Platform) bool {
 	switch platform {
 	case live.PlatformBili:
 		return h.bili != nil && h.bili.LoggedIn()
-	case live.PlatformDouyin:
-		return h.douyinChat != nil && h.dy.SignedIn()
 	case live.PlatformHuya:
 		return h.huya.CanChat()
 	case live.PlatformDouyu:
@@ -197,25 +178,6 @@ func (h *Hub) SendDanmaku(ctx context.Context, platform live.Platform, roomID, t
 			return live.DanmakuMsg{}, err
 		}
 		return live.DanmakuMsg{Platform: platform, Text: text, At: time.Now()}, nil
-	case live.PlatformDouyin:
-		if h.douyinChat == nil {
-			break
-		}
-		if !h.dy.SignedIn() {
-			return live.DanmakuMsg{}, live.ErrChatSignedOut
-		}
-		if roomID == "" {
-			return live.DanmakuMsg{}, errors.New("livehub: missing Douyin room ID")
-		}
-		sent, err := h.douyinChat(ctx, roomID, text)
-		if err != nil {
-			return live.DanmakuMsg{}, err
-		}
-		msg := live.DanmakuMsg{Platform: platform, User: sent.User, Text: firstNonEmpty(sent.Text, text), At: time.Now()}
-		if sent.ID != 0 {
-			msg.ID = strconv.FormatUint(sent.ID, 10)
-		}
-		return msg, nil
 	}
 	return live.DanmakuMsg{}, fmt.Errorf("livehub: sending danmaku is not supported on %s", platform)
 }
@@ -703,285 +665,6 @@ func (p *biliProvider) ConnectDanmaku(ctx context.Context, roomID string, onMsg 
 	}
 	backfillWG.Wait()
 	return ctx.Err()
-}
-
-type douyinProvider struct {
-	h *Hub
-}
-
-func (p *douyinProvider) Platform() live.Platform { return live.PlatformDouyin }
-
-func (p *douyinProvider) CheckStatus(ctx context.Context, roomID string) (live.RoomStatus, error) {
-	if p.h.dy == nil {
-		return live.RoomStatus{}, errors.New("livehub: Douyin client not configured")
-	}
-	v, err := p.h.dy.LiveRoom(ctx, strings.TrimSpace(roomID))
-	if errors.Is(err, dy.ErrLiveEnded) {
-		return live.RoomStatus{
-			Platform:  live.PlatformDouyin,
-			RoomID:    roomID,
-			Title:     v.Desc,
-			Anchor:    v.Author,
-			Cover:     v.Cover,
-			Avatar:    v.Avatar,
-			State:     live.StateOffline,
-			CheckedAt: time.Now(),
-		}, nil
-	}
-	if err != nil {
-		return live.RoomStatus{}, err
-	}
-	realID := roomID
-	if v.Live != nil && v.Live.RoomID != "" {
-		realID = v.Live.RoomID
-	}
-	return live.RoomStatus{
-		Platform:   live.PlatformDouyin,
-		RoomID:     roomID,
-		RealRoomID: realID,
-		Title:      v.Desc,
-		Anchor:     v.Author,
-		Cover:      v.Cover,
-		Avatar:     v.Avatar,
-		State:      live.StateLive,
-		CheckedAt:  time.Now(),
-	}, nil
-}
-
-func (p *douyinProvider) ResolveStream(ctx context.Context, req live.StreamRequest) (live.StreamPlan, error) {
-	if p.h.dy == nil {
-		return live.StreamPlan{}, errors.New("livehub: Douyin client not configured")
-	}
-	webRID := strings.TrimSpace(req.RoomID)
-	v, err := p.h.dy.LiveRoom(ctx, webRID)
-	referer := "https://live.douyin.com/"
-	headers := map[string]string{"Referer": referer, "User-Agent": live.DesktopUA}
-	// Only Douyin saying the room ended is 未开播: a request it refused or
-	// that failed says nothing of the room, and stays an error to retry (#947).
-	if err != nil && !errors.Is(err, dy.ErrLiveEnded) {
-		return live.StreamPlan{}, err
-	}
-	if err != nil || v.Live == nil || v.Live.Ended {
-		return live.StreamPlan{
-			Platform: live.PlatformDouyin,
-			RoomID:   webRID,
-			Title:    v.Desc,
-			Anchor:   v.Author,
-			State:    live.StateOffline,
-			Referer:  referer,
-			Headers:  headers,
-		}, nil
-	}
-
-	streams := make([]dy.LiveStream, 0, len(v.Live.Streams))
-	for _, st := range v.Live.Streams {
-		if !req.SupportsHEVC && strings.EqualFold(st.Codec, "hevc") && !st.H264 {
-			continue
-		}
-		streams = append(streams, st)
-	}
-	if len(streams) == 0 {
-		streams = v.Live.Streams
-	}
-	if len(streams) == 0 {
-		return live.StreamPlan{
-			Platform:   live.PlatformDouyin,
-			RoomID:     webRID,
-			RealRoomID: v.Live.RoomID,
-			Title:      v.Desc,
-			Anchor:     v.Author,
-			State:      live.StateLive,
-			HlsURL:     v.Live.HLS,
-			Referer:    referer,
-			Headers:    headers,
-		}, nil
-	}
-
-	selectedIdx := 0
-	if req.QualityID != "" {
-		for i, st := range streams {
-			id := firstNonEmpty(st.SDKKey, st.Name)
-			if strings.EqualFold(id, req.QualityID) || st.Name == req.QualityID {
-				selectedIdx = i
-				break
-			}
-		}
-	} else if !req.AutoHighest && len(streams) > 1 {
-		selectedIdx = min(1, len(streams)-1)
-	}
-
-	qs := make([]live.Quality, 0, len(streams))
-	for i, st := range streams {
-		id := firstNonEmpty(st.SDKKey, st.Name)
-		label := firstNonEmpty(st.Name, st.SDKKey)
-		qs = append(qs, live.Quality{
-			ID:     id,
-			Label:  label,
-			Active: i == selectedIdx,
-		})
-	}
-
-	sel := streams[selectedIdx]
-	codec := firstNonEmpty(sel.Codec, "h264")
-	type cand struct {
-		id, label, url, proto string
-	}
-	var cands []cand
-	if sel.FLV != "" {
-		cands = append(cands, cand{"flv", "极速 FLV 主线", sel.FLV, "flv"})
-	}
-	if sel.BackupFLV != "" {
-		cands = append(cands, cand{"flv-backup", "极速 FLV 备线", sel.BackupFLV, "flv"})
-	}
-	if sel.URL != "" {
-		cands = append(cands, cand{"hls", "稳定 HLS 主线", sel.URL, "hls"})
-	}
-	if sel.BackupURL != "" {
-		cands = append(cands, cand{"hls-backup", "稳定 HLS 备线", sel.BackupURL, "hls"})
-	}
-
-	activeLine := 0
-	for i, c := range cands {
-		if req.LineID != "" && c.id == req.LineID {
-			activeLine = i
-			break
-		}
-	}
-	lines := make([]live.Line, 0, len(cands))
-	for i, c := range cands {
-		lines = append(lines, live.Line{
-			ID:       c.id,
-			Label:    c.label,
-			URL:      c.url,
-			Protocol: c.proto,
-			Codec:    codec,
-			Headers:  headers,
-			Active:   i == activeLine,
-		})
-	}
-
-	flvPrimary := sel.FLV
-	flvFallback := sel.BackupFLV
-	hlsPrimary := firstNonEmpty(sel.URL, v.Live.HLS)
-	if activeLine < len(cands) {
-		picked := cands[activeLine]
-		if picked.proto == "flv" {
-			flvPrimary = picked.url
-		} else {
-			hlsPrimary = picked.url
-			flvPrimary = ""
-		}
-	}
-	if req.SupportsHEVC && req.LineID == "" && sel.OriginalFLV != "" && flvPrimary == sel.FLV {
-		// The anchor's own push before Douyin's H.264 re-encode of it (#888).
-		flvPrimary, flvFallback = sel.OriginalFLV, sel.FLV
-	}
-
-	return live.StreamPlan{
-		Platform:       live.PlatformDouyin,
-		RoomID:         webRID,
-		RealRoomID:     v.Live.RoomID,
-		Title:          v.Desc,
-		Anchor:         v.Author,
-		State:          live.StateLive,
-		FlvURL:         flvPrimary,
-		FlvFallbackURL: flvFallback,
-		HlsURL:         hlsPrimary,
-		Referer:        referer,
-		Headers:        headers,
-		Qualities:      qs,
-		Lines:          lines,
-	}, nil
-}
-
-func (p *douyinProvider) ConnectDanmaku(ctx context.Context, roomID string, onMsg func(live.DanmakuMsg)) error {
-	if p.h.dy == nil {
-		return errors.New("livehub: Douyin client not configured")
-	}
-	v, err := p.h.dy.LiveRoom(ctx, strings.TrimSpace(roomID))
-	if err != nil {
-		return err
-	}
-	if v.Live == nil || v.Live.RoomID == "" {
-		return errors.New("livehub: Douyin room offline")
-	}
-
-	emitBatch := func(msgs []dy.LiveMessage) {
-		now := time.Now()
-		for _, m := range msgs {
-			if m.GiftCount > 0 || strings.TrimSpace(m.Text) == "" {
-				continue
-			}
-			onMsg(live.DanmakuMsg{
-				ID:       strconv.FormatUint(m.ID, 10),
-				Platform: live.PlatformDouyin,
-				User:     m.User,
-				Text:     m.Text,
-				At:       now,
-			})
-		}
-	}
-
-	runSignedInPoll := func() error {
-		poll := p.h.dy.LivePoll(*v.Live)
-		reportedOnline := false
-		for {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			msgs, wait, perr := poll(ctx)
-			if perr != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				live.NotifyDanmakuStatus(ctx, false, perr)
-				reportedOnline = false
-				wait = 3 * time.Second
-			} else {
-				if !reportedOnline {
-					reportedOnline = true
-					live.NotifyDanmakuStatus(ctx, true, nil)
-				}
-				emitBatch(msgs)
-			}
-			if wait <= 0 {
-				wait = 1500 * time.Millisecond
-			}
-			t := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return ctx.Err()
-			case <-t.C:
-			}
-		}
-	}
-
-	// Signed-in Douyin sessions use pure-Go HTTP protobuf polling directly with
-	// zero WebView overhead (same path as MyDouyin's native live room).
-	if p.h.dy.SignedIn() {
-		return runSignedInPoll()
-	}
-
-	if p.h.douyinWSSign != nil {
-		stop, err := p.h.dy.LiveConnectWS(ctx, dy.LiveWSConfig{
-			RoomID: v.Live.RoomID,
-			WebRID: v.Live.WebRID,
-			Sign:   p.h.douyinWSSign,
-		}, emitBatch)
-		if err == nil {
-			live.NotifyDanmakuStatus(ctx, true, nil)
-			<-ctx.Done()
-			if stop != nil {
-				stop()
-			}
-			return ctx.Err()
-		}
-		live.NotifyDanmakuStatus(ctx, false, err)
-		return err
-	}
-
-	return runSignedInPoll()
 }
 
 func mapBiliLiveState(status int) live.LiveState {

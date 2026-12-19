@@ -53,7 +53,7 @@ type xtChannel struct {
 	room            live.Channel
 }
 
-var xtNames = []string{"Douyin", "Bilibili", "Huya", "Douyu", "我的关注", "自选频道"}
+var xtNames = []string{"Bilibili", "Huya", "Douyu", "我的关注", "自选频道"}
 
 func xtreamPath(p string) bool {
 	return p == "/player_api.php" || p == "/xmltv.php" || p == "/get.php" || strings.HasPrefix(p, "/live/")
@@ -136,7 +136,7 @@ func (x *xtream) channels(r *http.Request) []xtChannel {
 		seen[id] = true
 		cat := "6"
 		if hotGroup(ch.Group) {
-			cat = map[live.Platform]string{live.PlatformDouyin: "1", live.PlatformBili: "2", live.PlatformHuya: "3", live.PlatformDouyu: "4"}[ch.Platform]
+			cat = map[live.Platform]string{live.PlatformBili: "2", live.PlatformHuya: "3", live.PlatformDouyu: "4"}[ch.Platform]
 		} else if strings.HasSuffix(ch.Group, "关注") {
 			cat = "5"
 		}
@@ -232,7 +232,7 @@ func (x *xtream) serve(w http.ResponseWriter, r *http.Request) {
 		case "get_live_categories":
 			var cats []map[string]any
 			for i, n := range xtNames {
-				cats = append(cats, map[string]any{"category_id": strconv.Itoa(i + 1), "category_name": n, "parent_id": 0})
+				cats = append(cats, map[string]any{"category_id": strconv.Itoa(i + 2), "category_name": n, "parent_id": 0})
 			}
 			writeAdminJSON(w, 200, cats)
 			return
@@ -258,7 +258,7 @@ func (x *xtream) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "#EXTM3U")
 		for _, c := range channels {
 			idx, _ := strconv.Atoi(c.Category)
-			fmt.Fprintf(w, "#EXTINF:-1 tvg-id=%q group-title=%q,%s\n%s/live/%s/%s/%d.ts\n", c.EPG, xtNames[idx-1], c.Name, base, user, pass, c.ID)
+			fmt.Fprintf(w, "#EXTINF:-1 tvg-id=%q group-title=%q,%s\n%s/live/%s/%s/%d.ts\n", c.EPG, xtNames[idx-2], c.Name, base, user, pass, c.ID)
 		}
 		return
 	}

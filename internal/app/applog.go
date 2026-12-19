@@ -326,8 +326,6 @@ func feedbackPlatformLabel(goos, goarch string) string {
 
 func feedbackModeLabel(m appMode) string {
 	switch m {
-	case modeDouyin:
-		return "抖音"
 	case modeHongguo:
 		return "红果短剧（MyHongguo）"
 	case modeBili:

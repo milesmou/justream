@@ -26,7 +26,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -227,16 +230,16 @@ class ShortProgressUiTest {
         setter.invoke(pb, player)
     }
 
-    private fun douyinSession(
+    private fun clipSession(
         id: String = "dy-1",
         durationSec: Int = 180,
         resumeSec: Int = 45,
         live: Boolean = false,
     ) = PlaySession(
         sessionId = "s-$id-$live",
-        source = Mode.DOUYIN,
+        source = Mode.HONGGUO,
         id = id,
-        title = "抖音长视频测试",
+        title = "短剧长视频测试",
         author = "作者甲",
         streamUrl = "http://127.0.0.1/$id.mp4",
         isLive = live,
@@ -325,7 +328,7 @@ class ShortProgressUiTest {
         // The middle tap plays or pauses at once under 单击暂停 (#868).
         vm.pinTapToPause(TapToPause.SINGLE)
         val player = FakePlayerState(45_000L, 180_000L)
-        val session = if (short) douyinSession() else douyinSession().copy(source = Mode.BILI, isVertical = false)
+        val session = if (short) clipSession() else clipSession().copy(source = Mode.BILI, isVertical = false)
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) }
         }
@@ -376,12 +379,12 @@ class ShortProgressUiTest {
 
     @Test
     @Config(qualifiers = "sw412dp-w412dp-h915dp-port-xhdpi")
-    fun phoneDouyinFeedShowsOneSpeedBadgeWhileHeld() = assertOneSpeedBadge(tv = false, short = true, douyinSession())
+    fun phoneClipShowsOneSpeedBadgeWhileHeld() = assertOneSpeedBadge(tv = false, short = true, clipSession())
 
     @Test
     @Config(qualifiers = "sw412dp-w412dp-h915dp-port-xhdpi")
     fun phoneLongPlayerShowsOneSpeedBadgeWhileHeld() =
-        assertOneSpeedBadge(tv = false, short = false, douyinSession().copy(source = Mode.BILI, isVertical = false))
+        assertOneSpeedBadge(tv = false, short = false, clipSession().copy(source = Mode.BILI, isVertical = false))
 
     @Test
     fun tvShortFeedShowsOneSpeedBadgeWhileHeld() = assertOneSpeedBadge(tv = true, short = true, hongguoSession())
@@ -408,16 +411,16 @@ class ShortProgressUiTest {
 
     @Test
     @Config(qualifiers = "sw1136dp-w1704dp-h1136dp-land-xhdpi")
-    fun landscapeTabletSeeksHorizontallyAndSwipesBetweenDouyinVideos() {
+    fun landscapeTabletSeeksHorizontallyAndSwipesBetweenClips() {
         val app = RuntimeEnvironment.getApplication()
         Shadows.shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_TOUCHSCREEN, true)
         val vm = createReadyVm()
         val player = FakePlayerState(45_000L, 180_000L)
-        val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.DOUYIN, it, isVertical = true) }
+        val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.HONGGUO, it, isVertical = true) }
         composeRule.runOnIdle {
             vm.openCard(cards.first(), cards)
             attachPlayer(vm.playback, player.asExoPlayer())
-            vm.playback.applyOpenedState(douyinSession(), PlayRequest(Mode.DOUYIN, "dy-1"))
+            vm.playback.applyOpenedState(clipSession(), PlayRequest(Mode.HONGGUO, "dy-1"))
         }
         val tv = mutableStateOf(detectIsTvDevice(app))
         assertFalse("Both APKs start in touch mode on tablets", tv.value)
@@ -467,7 +470,7 @@ class ShortProgressUiTest {
         var controlTaps = 0
         composeRule.runOnIdle {
             attachPlayer(pb, player.asExoPlayer())
-            pb.applyOpenedState(douyinSession(), PlayRequest(Mode.DOUYIN, "dy-1"))
+            pb.applyOpenedState(clipSession(), PlayRequest(Mode.HONGGUO, "dy-1"))
         }
         composeRule.setContent {
             Box(Modifier.fillMaxSize()) {
@@ -498,7 +501,7 @@ class ShortProgressUiTest {
         val vm = createReadyVm()
         assertEquals(TapToPause.DOUBLE, vm.settings.tapToPause)
         val player = FakePlayerState(45_000L, 180_000L, playing = true)
-        val session = douyinSession().copy(source = Mode.BILI, isVertical = false)
+        val session = clipSession().copy(source = Mode.BILI, isVertical = false)
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         composeRule.runOnIdle {
             attachPlayer(vm.playback, player.asExoPlayer())
@@ -542,7 +545,7 @@ class ShortProgressUiTest {
         val steps = mutableListOf<Int>()
         val seeks = mutableListOf<Long>()
         val pb = vm.playback
-        composeRule.runOnIdle { pb.applyOpenedState(douyinSession(), PlayRequest(Mode.DOUYIN, "dy-1")) }
+        composeRule.runOnIdle { pb.applyOpenedState(clipSession(), PlayRequest(Mode.HONGGUO, "dy-1")) }
         composeRule.setContent {
             Box(Modifier.fillMaxSize()) {
                 TouchStageGestures(pb, shortFeed = true, live = pb.session!!.isLive, tapToPause = TapToPause.DOUBLE,
@@ -563,7 +566,7 @@ class ShortProgressUiTest {
         composeRule.runOnIdle {
             assertEquals(listOf(1), steps)
             assertEquals(listOf(52_500L), seeks)
-            pb.applyOpenedState(douyinSession(live = true), PlayRequest(Mode.DOUYIN, "dy-1"))
+            pb.applyOpenedState(clipSession(live = true), PlayRequest(Mode.HONGGUO, "dy-1"))
         }
         stage.performTouchInput {
             down(center)
@@ -574,12 +577,12 @@ class ShortProgressUiTest {
     }
 
     @Test
-    fun touchShortFeedShowsSeekBarForDouyinAndHongguoHidesForLiveAndSeeksOnDrag() {
+    fun touchShortFeedShowsSeekBarForClipsAndHongguoHidesForLiveAndSeeksOnDrag() {
         val vm = createReadyVm()
         val fakePlayer = FakePlayerState(positionMs = 45_000L, durationMs = 180_000L)
-        val dy = douyinSession(durationSec = 180, resumeSec = 45)
+        val dy = clipSession(durationSec = 180, resumeSec = 45)
         val hg = hongguoSession(durationSec = 600, resumeSec = 120)
-        val live = douyinSession(id = "dy-live", durationSec = 180, resumeSec = 0, live = true)
+        val live = clipSession(id = "dy-live", durationSec = 180, resumeSec = 0, live = true)
 
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides false) {
@@ -589,11 +592,11 @@ class ShortProgressUiTest {
             }
         }
 
-        // 1. Non-live Douyin video shows interactive seek bar and mm:ss / mm:ss readout.
+        // 1. Non-live clip shows interactive seek bar and mm:ss / mm:ss readout.
         composeRule.runOnIdle {
             attachPlayer(vm.playback, fakePlayer.asExoPlayer())
             vm.intent(UiIntent.PlayShort)
-            vm.playback.applyOpenedState(dy, PlayRequest(Mode.DOUYIN, dy.id), startAtSec = 45, origin = MediaCard(Mode.DOUYIN, dy.id, isVertical = true))
+            vm.playback.applyOpenedState(dy, PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 45, origin = MediaCard(Mode.HONGGUO, dy.id, isVertical = true))
         }
         composeRule.waitForIdle()
 
@@ -628,7 +631,7 @@ class ShortProgressUiTest {
         composeRule.runOnIdle {
             fakePlayer.positionMs = 0L
             fakePlayer.durationMs = 180_000L
-            vm.playback.applyOpenedState(live, PlayRequest(Mode.DOUYIN, live.id), startAtSec = 0)
+            vm.playback.applyOpenedState(live, PlayRequest(Mode.HONGGUO, live.id), startAtSec = 0)
         }
         composeRule.waitForIdle()
 
@@ -678,12 +681,38 @@ class ShortProgressUiTest {
     }
 
     @Test
+    fun tvHongguoDrawerMovesFromCurrentEpisodeWithoutConfirm() {
+        val vm = createReadyVm()
+        val hg = hongguoSession(id = "hg-tv").copy(
+            episodes = List(60) { Episode(index = it, id = "ep-$it", title = "第${it + 1}集") },
+            currentEpisodeIndex = 58,
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(LocalIsTv provides true) {
+                Box(Modifier.size(800.dp, 360.dp)) { AppRoot(vm) }
+            }
+        }
+        composeRule.runOnIdle {
+            vm.intent(UiIntent.PlayShort)
+            vm.playback.applyOpenedState(hg, PlayRequest(Mode.HONGGUO, hg.id, episodeIndex = 58), startAtSec = 0)
+            vm.onKey(KeyInput(RemoteKey.MENU))
+        }
+        composeRule.onNode(hasText("选集") and hasClickAction()).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("选集 · 第2季 · 共 60 集").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("59").assertIsFocused()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNodeWithText("60").assertIsFocused()
+    }
+
+    @Test
     fun tvShortFeedShowsProgressAndSeeksFromActionDockWithoutBreakingFeedKeys() {
         val vm = createReadyVm()
         val fakePlayer = FakePlayerState(positionMs = 60_000L, durationMs = 300_000L)
-        val dy = douyinSession(id = "dy-tv", durationSec = 300, resumeSec = 60)
+        val dy = clipSession(id = "dy-tv", durationSec = 300, resumeSec = 60)
         val hg = hongguoSession(id = "hg-tv", durationSec = 600, resumeSec = 150)
-        val live = douyinSession(id = "dy-tv-live", durationSec = 300, resumeSec = 0, live = true)
+        val live = clipSession(id = "dy-tv-live", durationSec = 300, resumeSec = 0, live = true)
 
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides true) {
@@ -697,7 +726,7 @@ class ShortProgressUiTest {
         composeRule.runOnIdle {
             attachPlayer(vm.playback, fakePlayer.asExoPlayer())
             vm.intent(UiIntent.PlayShort)
-            vm.playback.applyOpenedState(dy, PlayRequest(Mode.DOUYIN, dy.id), startAtSec = 60)
+            vm.playback.applyOpenedState(dy, PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 60)
         }
         composeRule.waitForIdle()
 
@@ -713,7 +742,7 @@ class ShortProgressUiTest {
         assertTrue("expected seek near 150s, got ${fakePlayer.seeks.last()}ms", fakePlayer.seeks.last() in 140_000L..160_000L)
         composeRule.runOnIdle {
             fakePlayer.positionMs = 60_000L
-            vm.playback.applyOpenedState(dy.copy(sessionId = "s-dy-tv-reset"), PlayRequest(Mode.DOUYIN, dy.id), startAtSec = 60)
+            vm.playback.applyOpenedState(dy.copy(sessionId = "s-dy-tv-reset"), PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 60)
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
@@ -739,7 +768,7 @@ class ShortProgressUiTest {
         fun nextItem(id: String, buffering: Boolean) {
             composeRule.runOnIdle {
                 if (buffering) vm.playback.prepareSwitch()
-                vm.playback.applyOpenedState(dy.copy(sessionId = id), PlayRequest(Mode.DOUYIN, dy.id), startAtSec = 60)
+                vm.playback.applyOpenedState(dy.copy(sessionId = id), PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 60)
             }
             assertHidden()
             composeRule.runOnIdle { listener.onIsPlayingChanged(true) }
@@ -842,7 +871,7 @@ class ShortProgressUiTest {
         composeRule.runOnIdle {
             fakePlayer.positionMs = 0L
             fakePlayer.durationMs = 300_000L
-            vm.playback.applyOpenedState(live, PlayRequest(Mode.DOUYIN, live.id), startAtSec = 0)
+            vm.playback.applyOpenedState(live, PlayRequest(Mode.HONGGUO, live.id), startAtSec = 0)
             vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
         }
         composeRule.waitForIdle()

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"testing"
 
-	"douyin/internal/dy"
 	"douyin/internal/media"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -164,26 +163,3 @@ func TestNativeSurfaceRetireDefersCloseAndBoundsRapidSwipes(t *testing.T) {
 
 // #558: rapid consecutive swipes must still preload upcoming video posters even
 // while the current slot has not finished opening its video stream yet.
-func TestRapidSwipePreloadsUpcomingPosters(t *testing.T) {
-	t.Parallel()
-	im := newImages(func(string) ([]byte, error) {
-		return nil, errors.New("stub")
-	}, func(func()) {})
-	p := &page{title: "推荐", done: true, list: []*slot{
-		{v: dy.Video{ID: "0", Poster: "https://example.test/p0.jpg"}, loading: true},
-		{v: dy.Video{ID: "1", Poster: "https://example.test/p1.jpg"}},
-		{v: dy.Video{ID: "2", Poster: "https://example.test/p2.jpg"}},
-		{v: dy.Video{ID: "3", Poster: "https://example.test/p3.jpg"}},
-	}}
-	a := withRoots(&app{pages: []*page{p}, img: im})
-	a.preloadNextVideo(p)
-
-	for _, want := range []string{"https://example.test/p0.jpg", "https://example.test/p1.jpg", "https://example.test/p2.jpg"} {
-		if im.m[want] == nil {
-			t.Fatalf("poster %q was not queued for preload while current slot is still loading", want)
-		}
-	}
-	if im.m["https://example.test/p3.jpg"] != nil {
-		t.Fatal("poster 3 steps ahead should not be eagerly fetched")
-	}
-}

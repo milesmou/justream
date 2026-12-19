@@ -44,13 +44,9 @@ func contractFixtures() map[string]any {
 	}
 	settings := defaultSettings
 	settings.DanmakuBlock = []string{"剧透"}
-	settings.PreferredQuality = "1080P"
 	settings.BiliAudioQuality = "flac"
 	settings.AllowAdSources = true
 	settings.DefaultSpeed = 2.5
-	settings.HiddenDouyinChannels = []string{"picks"}
-	settings.HiddenDouyinPickTabs = []int{0}
-	settings.HideDouyinHot = true
 	settings.HiddenModes = []Mode{ModeRenren}
 	settings.NewModesDisabled = true
 	settings.KnownModes = append([]Mode(nil), AllModes...)
@@ -77,17 +73,6 @@ func contractFixtures() map[string]any {
 				Code:    "need_login",
 				Message: "需要登录哔哩哔哩后查看动态",
 				Action:  ActionLogin,
-			},
-		},
-		"errorVerifyBody": map[string]any{
-			"error": Error{
-				Code:    "need_verify",
-				Message: "抖音要求先完成验证",
-				Action:  ActionCompanion,
-				Verify: &VerifyChallenge{
-					PageURL:  "https://www.douyin.com/user/self",
-					ProbeURL: "https://www.douyin.com/aweme/v1/web/comment/list/reply/?device_platform=webapp&aid=6383&channel=channel_pc_web&item_id=1&comment_id=2&cut_version=1&cursor=0&count=20&item_type=0",
-				},
 			},
 		},
 		"modeInfo": ModeInfo{
@@ -128,19 +113,6 @@ func contractFixtures() map[string]any {
 				{ID: "discover", Title: "发现", Kind: "shelves"},
 				{ID: "picks", Title: "精选", Kind: "grid"},
 				{ID: "live", Title: "直播", Kind: "live"},
-			},
-		},
-		"dmInbox": DMInbox{Conversations: []DMConversation{
-			{ID: "0:1:111:222", Name: "小明", Avatar: "http://127.0.0.1:43210/api/v1/image?source=douyin&url=a", LastText: "看这个", LastAt: 1765764000000, Unread: 2},
-			{ID: "group-1", Name: "家人群", Group: true, LastText: "妈妈：吃饭了", LastAt: 1765763000000},
-		}},
-		"dmThread": DMThread{
-			Conversation: DMConversation{ID: "0:1:111:222", Name: "小明", LastText: "看这个", LastAt: 1765764000000},
-			Messages: []DMMessage{
-				{Kind: "text", Text: "在吗", At: 1765763900000},
-				{Kind: "text", Mine: true, Text: "在", At: 1765763950000},
-				{Kind: "share", Text: "看这个", At: 1765764000000, Share: &MediaCard{Source: ModeDouyin, ID: "v42", Title: "猫猫视频", Aspect: Aspect9x16, IsVertical: true}},
-				{Kind: "tip", Text: "对方回复或关注你之前，只能发送一条文字消息", At: 1765764001000},
 			},
 		},
 		"feedPage": FeedPage{
@@ -316,8 +288,6 @@ func contractFixtures() map[string]any {
 		"commentPostRequest": CommentPostRequest{ID: "BV1xx411c7mD", Text: "回复一下", ReplyID: "c1", ReplyToReplyID: "r1"},
 		"commentLikeRequest": CommentLikeRequest{ID: "BV1xx411c7mD", CommentID: "c1", Like: true},
 		"commentLikeResult":  map[string]bool{"liked": true},
-		"liveCommentRequest": LiveCommentRequest{Source: ModeLive, ID: "douyin:123456", Text: "主播好"},
-		"liveCommentResult":  LiveCommentResult{Item: DanmakuItem{Text: "主播好", User: "我", Mode: 1}},
 		"emotePanel": map[string]any{
 			"packages": []EmotePackage{
 				{ID: "1", Title: "小黄脸", Icon: "https://example.com/icon.png", Emotes: []Emote{{Text: "[doge]", URL: "https://example.com/doge.png"}}},
@@ -350,20 +320,15 @@ func contractFixtures() map[string]any {
 			Account:  "",
 			Message:  "等待扫码",
 		},
-		"settings": settingsResponse{settings, []FilterOption{{Value: "", Label: "全部"}, {Value: "100000", Label: "公开课"}}},
+		"settings": settings,
 		"eventRemoteSearch": Event{
 			Type:    EvRemoteSearch,
 			Payload: map[string]any{"query": "三体", "mode": "all"},
 		},
 		"bridgeRequest": bridgeRequest{
 			ID:     "req-1",
-			Method: "webview.eval",
-			Params: map[string]any{
-				"url":       "https://www.douyin.com/robots.txt",
-				"js":        "1+1",
-				"timeoutMs": 15000,
-				"blank":     true,
-			},
+			Method: "spider.init",
+			Params: map[string]any{},
 		},
 		"bridgeReply": bridgeReply{
 			ID:     "req-1",
@@ -430,7 +395,7 @@ func contractFixtures() map[string]any {
 		"eventDownloadUpdated": Event{
 			Type: EvDownloadUpdated,
 			Payload: DownloadItem{
-				JobID: "dl-2", Source: ModeDouyin, ID: "7300000000000000001", Title: "短视频", MediaType: "video",
+				JobID: "dl-2", Source: ModeHongguo, ID: "7300000000000000001", Title: "短视频", MediaType: "video",
 				StreamType: "hls", Status: DownloadDownloading, Progress: 0.42, BytesDone: 4200, BytesTotal: 10000,
 				CreatedAt: "2026-12-03T18:00:00Z", UpdatedAt: "2026-12-03T18:01:00Z",
 			},
@@ -452,10 +417,6 @@ func contractFixtures() map[string]any {
 				ModeLive: {SignedIn: false, Account: "", CanQR: false, CanImport: true},
 			},
 		},
-		"authAccounts": accountsResponse{Accounts: []SavedAccount{
-			{ID: "dev-a", Name: "Alice", Handle: "@alice", Avatar: "http://127.0.0.1:43210/api/v1/image?url=a", Active: true},
-			{ID: "dev-b", Name: "Bob"},
-		}},
 		"companionPeers": map[string]any{
 			"peers": []map[string]any{
 				{"id": "peer-1", "name": "书房电脑", "host": "192.168.1.10", "port": 43220, "ver": "1"},

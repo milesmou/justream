@@ -253,9 +253,7 @@ func (v *Layer) PlaceInFit(window uintptr, picture, clip ui.Rect, fit ui.Fit, ra
 // the pointer goes through. The view spans the window above the web views,
 // where only the surface's holes let the pointer reach it. A plain NSView
 // answers hitTest: there, even with its picture hidden, and WebKit then takes
-// its page as covered and drops every mouse move (the click still lands), so
-// Douyin's captcha sees clicks without one move and fails as [5014][502]
-// (#363, #300).
+// its page as covered and drops every mouse move (the click still lands).
 var videoHostClass = sync.OnceValues(func() (objc.Class, error) {
 	return objc.RegisterClass("MyDouyinVideoHostView", objc.GetClass("NSView"), nil, nil, []objc.MethodDef{{
 		Cmd: sel("hitTest:"),

@@ -319,8 +319,8 @@ class RemoteMachineTest {
     fun okOnACardPicksTheRightLayer() {
         fun card(source: Mode, live: Boolean = false, vertical: Boolean = false, episodes: Int = 0, id: String = "x") =
             MediaCard(source = source, id = id, isLive = live, isVertical = vertical, totalEpisodes = episodes)
-        assertEquals(OpenAction.CREATOR, openActionFor(card(Mode.DOUYIN, id = "user:sec-1")))
-        assertEquals(OpenAction.LIVE_PLAYER, openActionFor(card(Mode.DOUYIN, live = true)))
+        assertEquals(OpenAction.CREATOR, openActionFor(card(Mode.HONGGUO, id = "user:sec-1")))
+        assertEquals(OpenAction.LIVE_PLAYER, openActionFor(card(Mode.HONGGUO, live = true)))
         assertEquals(OpenAction.LIVE_PLAYER, openActionFor(card(Mode.BILI, live = true)))
         assertEquals(OpenAction.LIVE_PLAYER, openActionFor(card(Mode.LIVE)))
         assertEquals(OpenAction.SHORT_FEED, openActionFor(card(Mode.HONGGUO)))

@@ -29,9 +29,6 @@ type arrowTimeline struct {
 }
 
 func (a *app) arrowTimeline() arrowTimeline {
-	if s := a.shownVideo(); s != nil && !s.v.IsAlbum() && s.v.Live == nil {
-		return arrowTimeline{s, s.at(), slotDuration(s)}
-	}
 	sp, ok := a.playback(a.mode)
 	if !ok || sp.live || sp.seek == nil {
 		return arrowTimeline{}

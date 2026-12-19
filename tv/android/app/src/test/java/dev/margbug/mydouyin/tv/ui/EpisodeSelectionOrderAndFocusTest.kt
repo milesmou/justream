@@ -102,7 +102,7 @@ class EpisodeSelectionOrderAndFocusTest {
                     "/api/v1/play" -> {
                         val req = CoreJson.decodeFromString(PlayRequest.serializer(), request.body.readUtf8())
                         recordedPlayRequests.add(req)
-                        val single = req.source == Mode.DOUYIN && req.routeId.isEmpty()
+                        val single = req.source == Mode.HONGGUO && req.routeId.isEmpty()
                         val session = PlaySession(
                             sessionId = "s-${req.episodeIndex}",
                             source = req.source,
@@ -216,25 +216,6 @@ class EpisodeSelectionOrderAndFocusTest {
         waitForCondition { composeRule.onAllNodes(hasText("评论 series1:ep2")).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("评论 series1:ep1").assertDoesNotExist()
         composeRule.onNodeWithText("评论 series1:ep2").assertIsDisplayed()
-    }
-
-    @Test
-    fun douyinShortDrawerStartsCollectionFromPlayingVideo() {
-        val vm = createReadyVm()
-        composeRule.setContent { CompositionLocalProvider(LocalIsTv provides true) { AppRoot(vm) } }
-        composeRule.runOnIdle { vm.openCard(MediaCard(Mode.DOUYIN, "501")) }
-        waitForCondition { vm.playback.session?.id == "501" }
-        composeRule.runOnIdle { vm.openShortDrawer(ShortDrawerTab.COMMENTS) }
-        pumpFrames()
-        composeRule.onNode(hasText("从本集连播 · 短剧") and hasClickAction()).assertIsDisplayed().performClick()
-        waitForCondition { recordedPlayRequests.size >= 2 }
-        assertEquals("501", recordedPlayRequests[1].id)
-        assertEquals("mix:12", recordedPlayRequests[1].routeId)
-    }
-
-    @Test
-    fun douyinCollectionPlaysAllAndAdvancesToTheSecondVideo() {
-        checkCollection(Mode.DOUYIN, "mix:12", resume = false, tv = true)
     }
 
     @Test

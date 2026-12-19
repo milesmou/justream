@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /**
- * #874: the core drops its Douyin pagers on a memory trim (the app going to the background), so
+ * #874: the core drops its pagers on a memory trim (the app going to the background), so
  * the next page's cursor comes back 410 cursor_expired. The feed starts over instead of saying
  * 正在加载更多 for good.
  */
@@ -43,7 +43,7 @@ class FeedCursorExpired874Test {
     private val cursors = CopyOnWriteArrayList<String>()
     private val firstPages = AtomicInteger()
 
-    private fun cards(prefix: String) = List(3) { MediaCard(Mode.DOUYIN, "$prefix$it", "视频 $prefix$it", aspect = Aspect.VERTICAL, isVertical = true) }
+    private fun cards(prefix: String) = List(3) { MediaCard(Mode.HONGGUO, "$prefix$it", "视频 $prefix$it", aspect = Aspect.VERTICAL, isVertical = true) }
 
     @Before
     fun setUp() {
@@ -52,7 +52,7 @@ class FeedCursorExpired874Test {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = requireNotNull(request.requestUrl)
-                if (url.encodedPath != "/api/v1/modes/douyin/feed") return MockResponse().setBody("{}")
+                if (url.encodedPath != "/api/v1/modes/hongguo/feed") return MockResponse().setBody("{}")
                 val cursor = url.queryParameter("cursor").orEmpty()
                 cursors.add(cursor)
                 if (cursor == "trimmed") {
@@ -93,16 +93,16 @@ class FeedCursorExpired874Test {
             isAccessible = true
             set(vm, CoreClient(CoreEndpoint(apiBaseUrl = server.url("/").toString(), token = "t")))
         }
-        val key = vm.feedKey(Mode.DOUYIN, "recommend")
+        val key = vm.feedKey(Mode.HONGGUO, "recommend")
         compose.runOnIdle {
             AppViewModel::class.java.getDeclaredMethod("loadFeed", Mode::class.java, String::class.java, Map::class.java).apply {
                 isAccessible = true
-                invoke(vm, Mode.DOUYIN, "recommend", emptyMap<String, String>())
+                invoke(vm, Mode.HONGGUO, "recommend", emptyMap<String, String>())
             }
         }
         awaitCondition { vm.feeds[key]?.load?.valueOrNull != null }
 
-        compose.runOnIdle { vm.loadMore(Mode.DOUYIN, "recommend") }
+        compose.runOnIdle { vm.loadMore(Mode.HONGGUO, "recommend") }
         awaitCondition { vm.feeds[key]?.load?.valueOrNull?.nextCursor == "fresh" }
 
         val state = vm.feeds.getValue(key)

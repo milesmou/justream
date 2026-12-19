@@ -19,22 +19,6 @@
     "password": "secret",
     "token": ""
   },
-  "authAccounts": {
-    "accounts": [
-      {
-        "id": "dev-a",
-        "name": "Alice",
-        "handle": "@alice",
-        "avatar": "http://127.0.0.1:43210/api/v1/image?url=a",
-        "active": true
-      },
-      {
-        "id": "dev-b",
-        "name": "Bob",
-        "active": false
-      }
-    ]
-  },
   "authStatus": {
     "modes": {
       "bili": {
@@ -61,13 +45,8 @@
   },
   "bridgeRequest": {
     "id": "req-1",
-    "method": "webview.eval",
-    "params": {
-      "blank": true,
-      "js": "1+1",
-      "timeoutMs": 15000,
-      "url": "https://www.douyin.com/robots.txt"
-    }
+    "method": "spider.init",
+    "params": {}
   },
   "channelsResponse": {
     "all": [
@@ -334,82 +313,6 @@
       }
     ]
   },
-  "dmInbox": {
-    "conversations": [
-      {
-        "id": "0:1:111:222",
-        "name": "小明",
-        "avatar": "http://127.0.0.1:43210/api/v1/image?source=douyin\u0026url=a",
-        "lastText": "看这个",
-        "lastAt": 1765764000000,
-        "unread": 2
-      },
-      {
-        "id": "group-1",
-        "name": "家人群",
-        "avatar": "",
-        "group": true,
-        "lastText": "妈妈：吃饭了",
-        "lastAt": 1765763000000,
-        "unread": 0
-      }
-    ]
-  },
-  "dmThread": {
-    "conversation": {
-      "id": "0:1:111:222",
-      "name": "小明",
-      "avatar": "",
-      "lastText": "看这个",
-      "lastAt": 1765764000000,
-      "unread": 0
-    },
-    "messages": [
-      {
-        "kind": "text",
-        "text": "在吗",
-        "at": 1765763900000
-      },
-      {
-        "kind": "text",
-        "mine": true,
-        "text": "在",
-        "at": 1765763950000
-      },
-      {
-        "kind": "share",
-        "text": "看这个",
-        "share": {
-          "source": "douyin",
-          "id": "v42",
-          "title": "猫猫视频",
-          "subtitle": "",
-          "author": "",
-          "authorId": "",
-          "cover": "",
-          "coverFormat": "",
-          "aspect": "9:16",
-          "badge": "",
-          "score": "",
-          "durationSec": 0,
-          "progressSec": 0,
-          "episode": 0,
-          "totalEpisodes": 0,
-          "ref": 0,
-          "isLive": false,
-          "isVertical": true,
-          "watchedAt": null,
-          "extra": null
-        },
-        "at": 1765764000000
-      },
-      {
-        "kind": "tip",
-        "text": "对方回复或关注你之前，只能发送一条文字消息",
-        "at": 1765764001000
-      }
-    ]
-  },
   "downloadRequest": {
     "source": "bili",
     "id": "BV1xx411c7mD",
@@ -551,22 +454,11 @@
       "action": "login"
     }
   },
-  "errorVerifyBody": {
-    "error": {
-      "code": "need_verify",
-      "message": "抖音要求先完成验证",
-      "action": "companion",
-      "verify": {
-        "pageUrl": "https://www.douyin.com/user/self",
-        "probeUrl": "https://www.douyin.com/aweme/v1/web/comment/list/reply/?device_platform=webapp\u0026aid=6383\u0026channel=channel_pc_web\u0026item_id=1\u0026comment_id=2\u0026cut_version=1\u0026cursor=0\u0026count=20\u0026item_type=0"
-      }
-    }
-  },
   "eventDownloadUpdated": {
     "type": "download.updated",
     "payload": {
       "jobId": "dl-2",
-      "source": "douyin",
+      "source": "hongguo",
       "id": "7300000000000000001",
       "title": "短视频",
       "subtitle": "",
@@ -662,21 +554,6 @@
     "authorId": "12345",
     "action": "like",
     "on": true
-  },
-  "liveCommentRequest": {
-    "source": "live",
-    "id": "douyin:123456",
-    "text": "主播好"
-  },
-  "liveCommentResult": {
-    "item": {
-      "timeSec": 0,
-      "text": "主播好",
-      "color": "",
-      "mode": 1,
-      "size": 0,
-      "user": "我"
-    }
   },
   "liveGroups": {
     "groups": [
@@ -992,7 +869,6 @@
   "settings": {
     "theme": "dark",
     "tvboxLocalT3": false,
-    "skipLive": false,
     "allowAdSources": true,
     "autoNext": true,
     "danmaku": true,
@@ -1013,7 +889,6 @@
     "loudnessNorm": true,
     "defaultSpeed": 2.5,
     "defaultMode": "hongguo",
-    "preferredQuality": "1080P",
     "hongguoResolution": 0,
     "biliAudioQuality": "flac",
     "hiddenModes": [
@@ -1025,28 +900,10 @@
       "bili",
       "hongguo",
       "renren",
-      "douyin",
       "live"
     ],
-    "hiddenDouyinChannels": [
-      "picks"
-    ],
-    "hiddenDouyinPickTabs": [
-      0
-    ],
-    "hideDouyinHot": true,
     "tapToPause": "single",
-    "backgroundPlayback": true,
-    "douyinPickTabs": [
-      {
-        "value": "",
-        "label": "全部"
-      },
-      {
-        "value": "100000",
-        "label": "公开课"
-      }
-    ]
+    "backgroundPlayback": true
   },
   "startCoreConfig": {
     "deviceId": "android-tv-uuid",

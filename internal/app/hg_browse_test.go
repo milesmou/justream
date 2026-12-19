@@ -275,15 +275,18 @@ func (s *stubHGService) Reconfigure(hg.Config) error                   { return 
 func newHGTestApp(t *testing.T, svc hg.Service) (*app, *ui.Tester) {
 	t.Helper()
 	dir := t.TempDir()
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
+	a := &app{
 		posted:       make(chan func(), 64),
+		mode:         testInactiveMode,
 		settingsFile: filepath.Join(dir, "settings.json"),
 		newHGService: func(hg.Config) (hg.Service, error) {
 			return svc, nil
 		},
-	})
-	return a, newTester(a)
+	}
+	cleanupTestApp(t, a)
+	t.Cleanup(a.hgClose)
+	tt := newTester(a)
+	return a, tt
 }
 
 func waitUntil(t *testing.T, a *app, tt *ui.Tester, desc string, cond func() bool) {
@@ -301,7 +304,7 @@ func waitUntil(t *testing.T, a *app, tt *ui.Tester, desc string, cond func() boo
 	}
 }
 
-func TestHGLazyDiscoverHotSearchAndThemes(t *testing.T) {
+func TestHGDiscoverHotSearchAndThemes(t *testing.T) {
 	t.Parallel()
 	svc := &stubHGService{
 		discoverFn: func(_ context.Context, channel, cursor string) (hg.Page[hg.Series], error) {
@@ -323,11 +326,6 @@ func TestHGLazyDiscoverHotSearchAndThemes(t *testing.T) {
 	}
 
 	a, tt := newHGTestApp(t, svc)
-	tt.Frame()
-	if a.hg != nil {
-		t.Fatal("expected lazy HG init to stay nil in Douyin mode")
-	}
-
 	a.switchMode(modeHongguo)
 	a.hgSelectRoot(hgRootDiscover)
 	tt.Frame()
@@ -653,7 +651,7 @@ func TestSearchSuggestionsCancelOnModeSwitch(t *testing.T) {
 			requests = append(requests, q)
 			return []string{q + "第二季"}, nil
 		}}
-		a := withRoots(&app{mode: modeHongguo, pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+		a := &app{mode: modeHongguo, posted: make(chan func(), 16)}
 		a.hg = &hgApp{svc: svc}
 		for _, ch := range "搜索联想连续输入" {
 			a.query += string(ch)
@@ -665,7 +663,7 @@ func TestSearchSuggestionsCancelOnModeSwitch(t *testing.T) {
 			t.Fatalf("before the UI drains: requests=%v, window updates=%d", requests, len(a.posted))
 		}
 		result := <-a.posted
-		a.switchMode(modeDouyin)
+		a.switchMode(modeBili)
 		result()
 		if len(a.hg.sugs) != 0 {
 			t.Fatalf("stale suggestions after leaving Hongguo: %v", a.hg.sugs)

@@ -11,7 +11,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
@@ -21,7 +20,6 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +27,6 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Comment
 import dev.margbug.mydouyin.tv.core.CommentPage
@@ -109,7 +106,7 @@ class BiliLongPlayerCommentsTest {
                         }
                         MockResponse().setHeader("Content-Type", "image/png").setBody(png)
                     }
-                    "/api/v1/modes/douyin/comments" -> {
+                    "/api/v1/modes/hongguo/comments" -> {
                         val page = if (url.queryParameter("id") == "empty") CommentPage() else
                             CommentPage(listOf(Comment("short", text = "短视频评论")))
                         MockResponse().setBody(CoreJson.encodeToString(page))
@@ -414,10 +411,10 @@ class BiliLongPlayerCommentsTest {
         val vm = createReadyVm()
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         fun open(id: String) {
-            val session = PlaySession(sessionId = id, source = Mode.DOUYIN, id = id, streamUrl = server.url("/video.mp4").toString())
+            val session = PlaySession(sessionId = id, source = Mode.HONGGUO, id = id, streamUrl = server.url("/video.mp4").toString())
             composeRule.runOnIdle {
                 vm.intent(UiIntent.PlayShort)
-                vm.playback.applyOpenedState(session, PlayRequest(Mode.DOUYIN, id), startAtSec = 0)
+                vm.playback.applyOpenedState(session, PlayRequest(Mode.HONGGUO, id), startAtSec = 0)
                 vm.openShortDrawer(ShortDrawerTab.COMMENTS)
             }
             // The phone sheet loads its own thread; wait for what it shows.
@@ -437,7 +434,7 @@ class BiliLongPlayerCommentsTest {
 
     private fun openPhotoComments(tv: Boolean): AppViewModel {
         val vm = createReadyVm()
-        val source = if (tv) Mode.BILI else Mode.DOUYIN
+        val source = if (tv) Mode.BILI else Mode.HONGGUO
         val session = PlaySession("photos", source, "BVphotos", streamUrl = server.url("/video.mp4").toString())
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides tv) { AppRoot(vm) } }
         composeRule.runOnIdle {

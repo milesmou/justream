@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"douyin/internal/dy"
 )
 
 // #366: 下载位置 picked in 设置 takes every download, 红果's episodes into
@@ -18,7 +16,7 @@ func TestDownloadDir(t *testing.T) {
 	t.Cleanup(func() { setDownloadDir("") })
 	file := filepath.Join(t.TempDir(), "settings.json")
 	dir := filepath.Join(t.TempDir(), "剧", "下载")
-	a := withRoots(&app{pages: []*page{stub("推荐", 3)}})
+	a := &app{}
 	a.loadSettings(file)
 	sys, err := systemDownloadsDir()
 	if err != nil {
@@ -43,11 +41,6 @@ func TestDownloadDir(t *testing.T) {
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		t.Fatalf("the folder picked was not made: %v", err)
 	}
-	v, err := downloadDst("抖音", dy.Video{ID: "7", Author: "a"})
-	if want := filepath.Join(dir, "抖音-a-7.mp4"); err != nil || v != want {
-		t.Fatalf("抖音 video goes to %q (%v), want %q", v, err, want)
-	}
-
 	raw, err := next.settingsBackupJSON(time.Now())
 	if err != nil {
 		t.Fatal(err)

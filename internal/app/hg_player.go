@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/media"
 )
@@ -1059,7 +1058,6 @@ func (a *app) hgPlayEpisode(idx int) {
 	if hp.seriesComments == nil || hp.seriesComments.seriesID != hp.series.ID {
 		hp.seriesComments = newHGCommentFeed(hp.series.ID, "")
 	}
-	a.ensureEmojis()
 
 	if readyPL.vp != nil {
 		warm.Close()
@@ -2397,7 +2395,7 @@ func (a *app) hgSendDanmaku(hp *hgPlayer) {
 	at := hp.at()
 	d := hg.Danmaku{At: at + 300*time.Millisecond, Text: text}
 	hp.danmaku = slices.Insert(hp.danmaku, sort.Search(len(hp.danmaku), func(i int) bool { return hp.danmaku[i].At > d.At }), d)
-	hp.dm.own = dy.Danmaku{At: d.At, Text: d.Text}
+	hp.dm.own = playbackDanmaku{At: d.At, Text: d.Text}
 	hp.dmDraft, hp.dmSending = "", true
 	a.setDanmakuHidden(modeHongguo, false)
 	api, gen, seriesID := h.auth.api, hp.dmGen, hp.series.ID
@@ -2965,8 +2963,7 @@ const (
 )
 
 // hgBarWidth is how much of the bar each takes with the gap before it, as
-// laid out (measured 2026-11-29; the definition's as barWidth's, 1080P; the
-// 弹幕 input as Douyin's barInput).
+// laid out at 1080P.
 var hgBarWidth = [hgBarItems]float32{70, 49, 36, 49, 36, 49, 76, 34, 73, 36, 270, 36, 36, rotationButtonSize + 4}
 
 // hgBarBase is what the bar always shows: padding, play, the time, the
@@ -3092,12 +3089,12 @@ func (a *app) hgProgress(c *ui.Context, hp *hgPlayer, at, dur time.Duration) {
 // late as danmakuLayer gives it.
 func (a *app) hgFly(hp *hgPlayer, w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
 	if hp.seeking && hp.isSeeking() {
-		flying, _ := flyDanmakuArea(a, &hp.dm, hp.danmaku, func(d hg.Danmaku) dy.Danmaku { return dy.Danmaku{At: d.At, Text: d.Text} }, hp.seekTarget, w, h, dmPointer{})
+		flying, _ := flyDanmakuArea(a, &hp.dm, hp.danmaku, func(d hg.Danmaku) playbackDanmaku { return playbackDanmaku{At: d.At, Text: d.Text} }, hp.seekTarget, w, h, dmPointer{})
 		return flying, seekPollEvery
 	}
 	rate := a.rateOf(modeHongguo)
 	at := hp.at() - time.Duration(float64(late)*rate)
-	flying, next := flyDanmakuArea(a, &hp.dm, hp.danmaku, func(d hg.Danmaku) dy.Danmaku { return dy.Danmaku{At: d.At, Text: d.Text} }, at, w, h, pt)
+	flying, next := flyDanmakuArea(a, &hp.dm, hp.danmaku, func(d hg.Danmaku) playbackDanmaku { return playbackDanmaku{At: d.At, Text: d.Text} }, at, w, h, pt)
 	if next > 0 {
 		next = time.Duration(float64(next) / rate)
 	}

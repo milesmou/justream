@@ -271,7 +271,7 @@ func TestDevProfileIsolationDoesNotModifyReleaseConfig(t *testing.T) {
 	}
 
 	// Running and saving settings in the debug build leaves the release settings untouched.
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(settingsFile())
 	a.autoNext = false
 	a.setVolume(0.85, false)
@@ -786,7 +786,7 @@ func TestPortableModeRowDisplaysDataDirAndOpensFolder(t *testing.T) {
 
 	defSettings := settingsFile()
 	defDir := filepath.Dir(defSettings)
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	a := &app{posted: make(chan func(), 8)}
 	a.loadSettings(defSettings)
 	a.setVolume(0.73, false)
 

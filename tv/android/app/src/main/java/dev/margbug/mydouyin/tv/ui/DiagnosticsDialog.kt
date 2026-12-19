@@ -80,7 +80,6 @@ internal fun androidBugPlatformLabel(isTv: Boolean): String =
     if (isTv) "Android TV" else "Android（手机 / 平板）"
 
 internal fun androidBugModeLabel(mode: Mode): String = when (mode) {
-    Mode.DOUYIN -> "抖音（MyDouyin）"
     Mode.HONGGUO -> "红果短剧（MyHongguo）"
     Mode.BILI -> "哔哩哔哩（MyBili）"
     Mode.RENREN -> "人人视频（MyRenren）"

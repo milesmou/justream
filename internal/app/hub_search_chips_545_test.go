@@ -1,14 +1,10 @@
 package app
 
 import (
-	"errors"
 	"image/color"
 	"math"
-	"net/http"
-	"net/url"
 	"testing"
 
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 )
 
@@ -17,29 +13,17 @@ import (
 // preserves click-to-search, per-chip delete, and clear-all without losing
 // search focus.
 func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
-	dt := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = dt })
-	http.DefaultTransport = &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return nil, errors.New("offline") }}
-	dc, err := dy.New()
-	if err != nil {
-		t.Fatal(err)
-	}
 	a := newHubApp(t)
-	a.c = dc
-	a.hot = []dy.Hot{
-		{Word: "热搜第一", Value: 1200000},
-		{Word: "热搜第二", Value: 980000},
-	}
 
 	// Record 13 searches across multiple sources (oldest first; newest appear first).
 	entries := []struct {
 		text string
 		src  hub.Source
 	}{
-		{"老词十三", hub.Douyin},
+		{"老词十三", hub.TVBox},
 		{"老词十二", hub.Bili},
 		{"老词十一", hub.Hongguo},
-		{"自然风光", hub.Douyin},
+		{"自然风光", hub.TVBox},
 		{"人人美剧", hub.Renren},
 		{"游戏直播", hub.Live},
 		{"影视混剪", hub.Bili},
@@ -47,7 +31,7 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 		{"人人新剧", hub.Renren},
 		{"生活纪录片", hub.Bili},
 		{"B站鬼畜", hub.Bili},
-		{"抖音萌宠", hub.Douyin},
+		{"影视大全", hub.TVBox},
 		{"极客评测", hub.Bili},
 	}
 	for _, e := range entries {
@@ -82,7 +66,7 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 	// Verify horizontal wrapping: first two short chips share a row (same Y, second to the right),
 	// and later chips wrap onto lower rows (strictly greater Y).
 	r0, ok0 := tt.Find("极客评测")
-	r1, ok1 := tt.Find("抖音萌宠")
+	r1, ok1 := tt.Find("影视大全")
 	r9, ok9 := tt.Find("自然风光")
 	if !ok0 || !ok1 || !ok9 {
 		t.Fatalf("missing chips: ok0=%v ok1=%v ok9=%v", ok0, ok1, ok9)
@@ -121,8 +105,9 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 	for _, theme := range []string{"dark", "light"} {
 		a.orbit.theme = theme
 		tt.Frame()
-		if !hasSourcePixel("抖音萌宠", color.RGBA{R: douyinAccent.R, G: douyinAccent.G, B: douyinAccent.B, A: 255}) {
-			t.Fatalf("%s: Douyin chip missing Douyin crimson source dot pixel", theme)
+		tvCol := hubSourceColor(hub.TVBox)
+		if !hasSourcePixel("影视大全", color.RGBA{R: tvCol.R, G: tvCol.G, B: tvCol.B, A: 255}) {
+			t.Fatalf("%s: TVBox chip missing source dot pixel", theme)
 		}
 		if !hasSourcePixel("B站鬼畜", color.RGBA{R: biliAccent.R, G: biliAccent.G, B: biliAccent.B, A: 255}) {
 			t.Fatalf("%s: Bilibili chip missing Bilibili pink source dot pixel", theme)
@@ -161,14 +146,14 @@ func TestHubRecentSearchChipsWrapColorAndExpand(t *testing.T) {
 	}
 
 	// Per-chip delete keeps focus and removes only that term.
-	if err := tt.Click("删除 抖音萌宠"); err != nil {
+	if err := tt.Click("删除 影视大全"); err != nil {
 		t.Fatalf("delete single chip: %v", err)
 	}
 	tt.Frame()
 	if !tt.Focused("搜索") {
 		t.Fatal("deleting a chip dropped focus from search box")
 	}
-	if tt.HasText("抖音萌宠") || !tt.HasText("B站鬼畜") {
+	if tt.HasText("影视大全") || !tt.HasText("B站鬼畜") {
 		t.Fatalf("after single delete: %q", tt.Texts())
 	}
 

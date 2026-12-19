@@ -113,10 +113,8 @@ class PhoneNavStackTest {
         val routes = mapOf(
             MediaCard(Mode.BILI, "BV9", totalEpisodes = 12) to PhoneCardRoute.LONG_PLAYER,
             MediaCard(Mode.TVBOX, "v1") to PhoneCardRoute.LONG_PLAYER,
-            MediaCard(Mode.DOUYIN, "7001") to PhoneCardRoute.SHORT_FEED,
             MediaCard(Mode.HONGGUO, "drama") to PhoneCardRoute.SHORT_FEED,
-            MediaCard(Mode.DOUYIN, "mix:1") to PhoneCardRoute.DETAIL,
-            MediaCard(Mode.DOUYIN, "user:abc") to PhoneCardRoute.CREATOR,
+            MediaCard(Mode.BILI, "user:abc") to PhoneCardRoute.CREATOR,
             MediaCard(Mode.BILI, "dyn:1") to PhoneCardRoute.DYNAMIC_POST,
             MediaCard(Mode.BILI, "room", isLive = true) to PhoneCardRoute.LIVE_PLAYER,
             MediaCard(Mode.LIVE, "huya:1") to PhoneCardRoute.LIVE_PLAYER,
@@ -158,6 +156,7 @@ class PhoneNavStackTest {
         assertEquals(DeepLink.Library, parseDeepLink(Uri.parse("MYDOUYIN://library")))
         assertEquals(DeepLink.Settings, parseDeepLink(Uri.parse("mydouyin://settings")))
         assertNull(parseDeepLink(Uri.parse("mydouyin://mode")))
+        assertNull(parseDeepLink(Uri.parse("mydouyin://mode/douyin")))
         assertNull(parseDeepLink(Uri.parse("https://example.com/search")))
 
         vm.setTouchRouting(true)

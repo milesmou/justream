@@ -114,7 +114,6 @@ func CLIUsage() string {
   JuStream hg [关键词...]            切到红果短剧；带关键词时自动搜索并直接开播（默认续播/第 1 集）
     -s, --search                     仅打开红果搜索结果页，不自动开播
     -e, --ep <N>                     指定播放第 N 集（1 起算）
-  JuStream dy [关键词...]            切到抖音并搜索（支持别名 douyin、/dy）
   JuStream bili [关键词|BV号|链接]    切到 B 站搜索或直开视频/链接（支持别名 bilibili、/bili）
   JuStream rr [关键词...]            切到人人视频并搜索（支持别名 renren、/rr）
   JuStream tv [关键词...]            切到 MyTV 并搜索（支持别名 mytv、tvbox、/tv）
@@ -264,13 +263,11 @@ func filterSystemArgs(args []string) []string {
 func parseCLIMode(token string) (appMode, bool) {
 	key := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(token, "/")))
 	if key == "" {
-		return modeDouyin, false
+		return modeHongguo, false
 	}
 	switch key {
 	case "hg", "hongguo", "红果":
 		return modeHongguo, true
-	case "dy", "douyin", "mydouyin", "抖音":
-		return modeDouyin, true
 	case "bili", "bilibili", "b站":
 		return modeBili, true
 	case "rr", "renren", "rrtv", "rrsp", "人人":
@@ -280,7 +277,7 @@ func parseCLIMode(token string) (appMode, bool) {
 	case "live", "mylive", "livehub", "直播":
 		return modeLive, true
 	}
-	return modeDouyin, false
+	return modeHongguo, false
 }
 
 func parseCLIControl(token string) (cliControl, bool) {
@@ -507,10 +504,6 @@ func (a *app) cliRunMode(cmd CLICommand) {
 	switch cmd.Mode {
 	case modeHongguo:
 		a.cliRunHongguo(cmd)
-	case modeDouyin:
-		if cmd.Query != "" {
-			a.search(cmd.Query)
-		}
 	case modeBili:
 		if cmd.Query != "" {
 			a.biliSearch(cmd.Query)
@@ -649,10 +642,6 @@ func (a *app) cliPause() {
 
 func (a *app) cliStep(delta int) {
 	switch {
-	case a.isShortVideo():
-		if p := a.cur(); p != nil && p.plays() {
-			a.stepVideo(p, delta, a.clockNow())
-		}
 	case a.hgPlaying():
 		a.hg.player.lastNav = time.Time{}
 		a.hgStepEpisode(delta)

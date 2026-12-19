@@ -21,8 +21,7 @@ import (
 
 // imageReferer is the Referer each built-in site's image CDN wants.
 var imageReferer = map[Mode]string{
-	ModeBili:   "https://www.bilibili.com/",
-	ModeDouyin: "https://www.douyin.com/",
+	ModeBili: "https://www.bilibili.com/",
 }
 
 const maxImageBytes = 12 << 20

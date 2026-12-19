@@ -63,7 +63,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,12 +71,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import dev.margbug.mydouyin.tv.R
 import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.CompanionPeer
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.SavedCompanion
 import dev.margbug.mydouyin.tv.core.SearchResponse
 import dev.margbug.mydouyin.tv.core.SearchSection
@@ -85,9 +82,7 @@ import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.TvUpdate
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
-import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.isUserCard
-import dev.margbug.mydouyin.tv.core.pickId
 import dev.margbug.mydouyin.tv.player.DANMAKU_LINES
 import dev.margbug.mydouyin.tv.player.MOBILE_DATA_MAX_HEIGHTS
 import dev.margbug.mydouyin.tv.player.danmakuLinesLabel
@@ -361,19 +356,14 @@ internal fun LazyListScope.searchResultItems(
         }
         if (section.error.isNotEmpty()) {
             item(key = "sec-err:$secKey") {
-                val verify = section.source == Mode.DOUYIN && section.errorCode == "need_companion"
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (verify && !isTv) "请在抖音网页完成验证，点「已完成验证」后重试。" else section.error,
+                        section.error,
                         style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (verify && !isTv) {
-                            PillButton("去抖音验证", { vm.startLogin(Mode.DOUYIN, preferWeb = true, searchQuery = submission.query) })
-                        } else if (verify) {
-                            PillButton("连接桌面伴侣", { vm.showPage(Page.COMPANION) })
-                        } else if (section.errorCode == "need_login") {
-                            PillButton("登录", { vm.startLogin(section.source, preferWeb = !isTv) })
+                        if (section.errorCode == "need_login") {
+                            PillButton("登录", { vm.startLogin(section.source) })
                         } else if (section.errorCode == NEED_LOCAL_T3) {
                             PillButton("本机解析 T3", { vm.enableLocalT3(vm::retrySearch) })
                         }
@@ -617,39 +607,12 @@ private val biliAudioTiers = linkedMapOf(
 internal fun biliAudioTierLabel(tier: String) = biliAudioTiers[tier] ?: biliAudioTiers.getValue("")
 internal fun nextBiliAudioTier(tier: String) = cycle(biliAudioTiers.keys.toList(), tier)
 
-/** Settings.PreferredQuality's values (internal/core qualityRank), "" for 自动 (Douyin's 智能). */
-private val PREFERRED_QUALITIES = listOf("", "4K", "2K", "1080P", "720P", "540P")
 private val HONGGUO_RESOLUTIONS = listOf(0, 1080, 720, 540, 480, 360)
 
 internal enum class SettingsCategory(val title: String) {
     GENERAL("通用与播放"),
     DANMAKU_SUBTITLE("弹幕与字幕"),
     PLATFORM_ACCOUNTS("平台与账号"),
-}
-
-internal data class PlatformSettingsVisibility(
-    val showShortVideoQuality: Boolean,
-    val showShortVideoSkipLive: Boolean,
-    val showDouyinOptions: Boolean,
-    val accountModes: List<Mode>,
-)
-
-internal fun platformSettingsVisibility(
-    hiddenModes: Set<Mode>,
-): PlatformSettingsVisibility {
-    val douyinVisible = Mode.DOUYIN !in hiddenModes
-    val shortVideoVisible = douyinVisible
-    return PlatformSettingsVisibility(
-        showShortVideoQuality = shortVideoVisible,
-        showShortVideoSkipLive = shortVideoVisible,
-        showDouyinOptions = douyinVisible,
-        accountModes = accountSettingsModes(hiddenModes),
-    )
-}
-
-internal fun shortVideoSettingsHeader(hiddenModes: Set<Mode>): String = when {
-    Mode.DOUYIN !in hiddenModes -> "抖音"
-    else -> ""
 }
 
 internal fun nextDefaultMode(
@@ -919,62 +882,7 @@ private fun LazyListScope.platformAccountSettingsItems(
     picksExpanded: Boolean,
     togglePicks: () -> Unit,
 ) {
-    val vis = platformSettingsVisibility(hidden)
-    if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinOptions) {
-        item { SettingsHeader(shortVideoSettingsHeader(hidden)) }
-        if (vis.showShortVideoQuality) {
-            item {
-                SettingRow("短视频偏好分辨率", s.preferredQuality.ifEmpty { "自动" }) {
-                    set { it.copy(preferredQuality = cycle(PREFERRED_QUALITIES, it.preferredQuality)) }
-                }
-            }
-        }
-        if (vis.showShortVideoSkipLive) {
-            item { SettingRow("刷视频时跳过直播", onOff(s.skipLive)) { set { it.copy(skipLive = !it.skipLive) } } }
-        }
-        if (!isTv && vis.showShortVideoQuality) {
-            item {
-                SettingRow(
-                    "短视频封面大小",
-                    if (vm.shortCoversLarge) "大图（2 列）" else "紧凑（3 列）",
-                ) { vm.toggleShortCoversSize() }
-            }
-        }
-        if (vis.showDouyinOptions) {
-            item {
-                LaunchedEffect(Unit) { vm.loadDouyinChannelCatalog() }
-                SettingRow("抖音热搜榜", onOff(!s.hideDouyinHot)) {
-                    set { it.copy(hideDouyinHot = !it.hideDouyinHot) }
-                }
-            }
-            items(vm.douyinChannelCatalog, key = { "douyin-tab:${it.id}" }) { tab ->
-                SettingRow("抖音「${tab.title}」栏目", onOff(tab.id !in s.hiddenDouyinChannels)) {
-                    vm.toggleDouyinChannel(tab.id)
-                }
-            }
-            if (s.douyinPickTabs.isNotEmpty()) {
-                item {
-                    SettingRow(
-                        stringResource(R.string.pick_tabs_manage),
-                        stringResource(if (picksExpanded) R.string.pick_tabs_collapse else R.string.pick_tabs_expand),
-                        onClick = togglePicks,
-                    )
-                }
-                if (picksExpanded) {
-                    item {
-                        SettingRow(stringResource(R.string.pick_tabs_reset), "") {
-                            set { it.copy(hiddenDouyinPickTabs = emptyList()) }
-                        }
-                    }
-                    items(s.douyinPickTabs, key = { "douyin-pick:${it.value}" }) { tab ->
-                        SettingRow(tab.label, onOff(tab.pickId !in s.hiddenDouyinPickTabs)) {
-                            vm.toggleDouyinPickTab(tab.pickId)
-                        }
-                    }
-                }
-            }
-        }
-    }
+    val accountModes = accountSettingsModes(hidden)
     if (Mode.HONGGUO !in hidden) {
         item { SettingsHeader("红果短剧") }
         item {
@@ -993,16 +901,15 @@ private fun LazyListScope.platformAccountSettingsItems(
         }
     }
     if (Mode.TVBOX !in hidden) item { LocalT3Setting(vm) }
-    if (vis.accountModes.isNotEmpty()) {
+    if (accountModes.isNotEmpty()) {
         item { SettingsHeader("平台账号") }
-        items(vis.accountModes, key = { "acct-${it.id}" }) { m -> // MyTV has no account
+        items(accountModes, key = { "acct-${it.id}" }) { m -> // MyTV has no account
             val st = vm.auth.modes[m.id]
             val info = vm.modeInfo(m)
             val signedIn = st?.signedIn ?: info.signedIn
             val action = when {
                 signedIn -> listOfNotNull("已登录", st?.account?.takeIf { it.isNotBlank() }, "管理").joinToString(" · ")
                 m == Mode.LIVE -> "未导入 · 用手机导入虎牙/斗鱼 Cookie"
-                !isTv && WebLoginSite.forMode(m) != null -> "未登录 · 网页登录"
                 !modeSupportsQrLogin(m) -> "未登录 · 手机导入 / 桌面伴侣"
                 isTv -> "未登录 · OK 扫码"
                 else -> "未登录 · 扫码登录"
@@ -1011,9 +918,8 @@ private fun LazyListScope.platformAccountSettingsItems(
                 when {
                     signedIn -> vm.openAccount(m)
                     m == Mode.LIVE -> vm.openPhoneRemote()
-                    !isTv && WebLoginSite.forMode(m) != null -> vm.startLogin(m, preferWeb = true)
                     !modeSupportsQrLogin(m) -> vm.openPhoneRemote(m)
-                    else -> vm.startLogin(m, preferWeb = !isTv)
+                    else -> vm.startLogin(m)
                 }
             }
         }
@@ -1279,7 +1185,7 @@ fun CompanionPane(vm: AppViewModel) {
     ) {
         Text("桌面 / NAS 伴侣", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
         Text(
-            "电脑上的聚合视频打开「客厅伴侣服务」后，电视可以一键同步订阅、登录与观看记录，并把 抖音签名和 MyTV 引擎交给电脑来跑。配对过的伴侣会自动保存离线配置，方便在多台电脑 / NAS 之间随时切换。",
+            "电脑上的聚合视频打开「客厅伴侣服务」后，电视可以一键同步订阅、登录与观看记录，并把 MyTV 引擎交给电脑来跑。配对过的伴侣会自动保存离线配置，方便在多台电脑 / NAS 之间随时切换。",
             style = MaterialTheme.typography.bodyMedium,
             color = TvColors.textDim,
         )

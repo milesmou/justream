@@ -14,8 +14,8 @@ import (
 )
 
 func TestIPTV(t *testing.T) {
-	v := iptv{key: "test", expires: time.Now().Add(time.Minute), rooms: []live.Channel{{Platform: live.PlatformDouyin, RoomID: "123", Name: "a\n#EXTINF:bad", Group: "抖音热门"}, {Platform: live.PlatformDouyin, RoomID: "123", Group: "抖音热门"}, {Platform: live.PlatformBili, RoomID: "88"}}}
-	for list, want := range map[string]int{"all.m3u": 2, "follow.m3u": 1, "douyin.m3u": 1} {
+	v := iptv{key: "test", expires: time.Now().Add(time.Minute), rooms: []live.Channel{{Platform: live.PlatformHuya, RoomID: "123", Name: "a\n#EXTINF:bad", Group: "虎牙热门"}, {Platform: live.PlatformHuya, RoomID: "123", Group: "虎牙热门"}, {Platform: live.PlatformBili, RoomID: "88"}}}
+	for list, want := range map[string]int{"all.m3u": 2, "follow.m3u": 1, "huya.m3u": 1} {
 		r := httptest.NewRequest("GET", "http://nas/iptv/", nil)
 		r.SetPathValue("list", list)
 		w := httptest.NewRecorder()
@@ -76,9 +76,9 @@ func TestIPTVFirstSaveAndScope(t *testing.T) {
 	defer v.close()
 	v.sources = nil
 	w := httptest.NewRecorder()
-	v.settings(w, httptest.NewRequest("PUT", "/", strings.NewReader(`{"rooms":"douyin 12 example"}`)))
+	v.settings(w, httptest.NewRequest("PUT", "/", strings.NewReader(`{"rooms":"huya 12 example"}`)))
 	var data struct{ Paths map[string]string }
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil || len(data.Paths) != 7 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil || len(data.Paths) != 6 {
 		t.Fatal(w.Code)
 	}
 	if _, err = os.Stat(filepath.Join(v.dir, "iptv-rooms.json")); err != nil {
@@ -107,14 +107,14 @@ func TestIPTVFirstSaveAndScope(t *testing.T) {
 		}
 		next.ctx, next.cancel = context.WithCancel(t.Context())
 		next.sources = nil
-		r := httptest.NewRequest("GET", "https://nas"+data.Paths["douyin.m3u"], nil)
+		r := httptest.NewRequest("GET", "https://nas"+data.Paths["huya.m3u"], nil)
 		expected := "https://nas"
 		if base != "" {
 			r.TLS = nil
 			expected = base
 		}
 		r.Header.Set("X-Forwarded-Proto", "http")
-		r.SetPathValue("list", "douyin.m3u")
+		r.SetPathValue("list", "huya.m3u")
 		r.SetPathValue("key", strings.Split(r.URL.Path, "/")[2])
 		w = httptest.NewRecorder()
 		next.playlist(w, r)
@@ -157,8 +157,8 @@ func TestIPTVRefreshLifecycle(t *testing.T) {
 }
 
 func TestIPTVFailedRefresh(t *testing.T) {
-	v := &iptv{dir: t.TempDir(), ctx: t.Context(), batches: [][]live.Channel{{{Group: "抖音热门"}, {Group: "抖音关注"}}}, sources: []func(context.Context) []live.Channel{func(context.Context) []live.Channel { return nil }}}
-	if got := v.channels(t.Context()); len(got) != 1 || got[0].Group != "抖音热门" {
+	v := &iptv{dir: t.TempDir(), ctx: t.Context(), batches: [][]live.Channel{{{Group: "虎牙热门"}, {Group: "哔哩哔哩关注"}}}, sources: []func(context.Context) []live.Channel{func(context.Context) []live.Channel { return nil }}}
+	if got := v.channels(t.Context()); len(got) != 1 || got[0].Group != "虎牙热门" {
 		t.Fatal(got)
 	}
 }

@@ -468,7 +468,7 @@ internal fun TouchShortSeekBar(positionMs: Long, durationMs: Long, preview: Muta
     }
 }
 
-/** Non-interactive Douyin-style bottom progress hairline shown while short-feed controls are hidden. */
+/** Non-interactive bottom progress hairline shown while short-feed controls are hidden. */
 @Composable
 internal fun AmbientProgressBar(positionMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
     val fraction = (positionMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)

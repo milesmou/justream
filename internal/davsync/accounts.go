@@ -78,10 +78,9 @@ func IsAccountPath(rel string) bool {
 		return false
 	}
 	switch rel {
-	case "Douyin/ximalaya-session.json", "Douyin/fanqie-session.json":
+	case "Douyin/cookies.json", "Douyin/douyin-accounts-cookies.json", "Douyin/ximalaya-session.json", "Douyin/fanqie-session.json":
 		return false
-	case "Douyin/cookies.json", "TikTok/cookies.json",
-		"Douyin/bilibili-device.json", "Douyin/hongguo-device.json":
+	case "Douyin/bilibili-device.json", "Douyin/hongguo-device.json":
 		return true
 	}
 	name, ok := strings.CutPrefix(rel, "Douyin/")

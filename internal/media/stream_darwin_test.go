@@ -42,13 +42,13 @@ func TestVideoStream(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.Header.Get("Referer") != "https://www.douyin.com/" {
+		if r.Header.Get("Referer") != "https://example.com/" {
 			t.Error("missing referer")
 		}
 		http.ServeFile(w, r, path)
 	}))
 	defer srv.Close()
-	l, err := OpenVideo(t.Context(), srv.URL+"/v.mp4", map[string]string{"Referer": "https://www.douyin.com/"})
+	l, err := OpenVideo(t.Context(), srv.URL+"/v.mp4", map[string]string{"Referer": "https://example.com/"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,13 +127,13 @@ func TestPreloadedAssetOpensWithoutPixelOutput(t *testing.T) {
 		case requested <- struct{}{}:
 		default:
 		}
-		if r.Header.Get("Referer") != "https://www.douyin.com/" {
+		if r.Header.Get("Referer") != "https://example.com/" {
 			t.Error("preload lost its playback headers")
 		}
 		http.ServeFile(w, r, path)
 	}))
 	defer srv.Close()
-	warm := PreloadVideo(srv.URL+"/clip.mp4", map[string]string{"Referer": "https://www.douyin.com/"})
+	warm := PreloadVideo(srv.URL+"/clip.mp4", map[string]string{"Referer": "https://example.com/"})
 	if warm == nil {
 		t.Fatal("could not preload the video")
 	}

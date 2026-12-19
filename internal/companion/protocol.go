@@ -1,7 +1,7 @@
 // Package companion is the LAN link between the desktop MyDouyin (the
 // companion server, "客厅伴侣服务") and the Android TV core (its client):
 // discovery, pairing by a 6-digit code, config and session export, watch
-// history sync, offloaded Douyin page scripts, the desktop's TVBox T3
+// history sync, the desktop's TVBox T3
 // engine, and handoff of what plays to the TV.
 //
 // Pairing agrees a key by X25519, so no later request carries a secret: each
@@ -49,7 +49,6 @@ const (
 const (
 	CapExport   = "export"
 	CapHistory  = "history"
-	CapWebEval  = "web-eval"
 	CapTVEngine = "tvbox-engine"
 	CapHandoff  = "handoff"
 )
@@ -111,37 +110,6 @@ type File struct {
 // in, the merged timeline out.
 type HistorySync struct {
 	Items []hub.Item `json:"items"`
-}
-
-// Web ops: eval runs JS (the body of an async function) in the page, load
-// goes to URL, cookies reads the page's cookies.
-const (
-	OpEval    = "eval"
-	OpLoad    = "load"
-	OpCookies = "cookies"
-)
-
-// WebEvalRequest runs on the desktop's Douyin page.
-type WebEvalRequest struct {
-	Platform string `json:"platform"` // douyin
-	Op       string `json:"op"`
-	URL      string `json:"url"`
-	JS       string `json:"js"`
-}
-
-type WebCookie struct {
-	Name     string `json:"name"`
-	Value    string `json:"value"`
-	Domain   string `json:"domain"`
-	Path     string `json:"path"`
-	Expires  int64  `json:"expires,omitempty"`
-	Secure   bool   `json:"secure,omitempty"`
-	HTTPOnly bool   `json:"httpOnly,omitempty"`
-}
-
-type WebEvalResult struct {
-	Value   json.RawMessage `json:"value"`
-	Cookies []WebCookie     `json:"cookies"`
 }
 
 // Event is one frame the desktop pushes to a TV.

@@ -117,12 +117,12 @@ func TestOpenSettingsNewModesDisabledReconcilesUnseenModes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tv-settings.json")
 
-	// Simulate an installation that previously knew 6 modes and enabled NewModesDisabled.
-	previousKnown := AllModes[:6]
-	unseen := AllModes[6:] // ModeFanqie, ModeXimalaya
+	// Simulate an installation that previously knew 4 modes and enabled NewModesDisabled.
+	previousKnown := AllModes[:4]
+	unseen := AllModes[4:]
 	raw, err := json.Marshal(Settings{
 		DefaultMode:      ModeBili,
-		HiddenModes:      []Mode{ModeDouyin},
+		HiddenModes:      []Mode{ModeRenren},
 		NewModesDisabled: true,
 		KnownModes:       previousKnown,
 	})
@@ -142,8 +142,8 @@ func TestOpenSettingsNewModesDisabledReconcilesUnseenModes(t *testing.T) {
 			t.Errorf("unseen mode %s should be recorded in KnownModes, got %v", m, got.KnownModes)
 		}
 	}
-	if !slices.Contains(got.HiddenModes, ModeDouyin) {
-		t.Errorf("existing hidden mode douyin lost: %v", got.HiddenModes)
+	if !slices.Contains(got.HiddenModes, ModeRenren) {
+		t.Errorf("existing hidden mode renren lost: %v", got.HiddenModes)
 	}
 	if got.DefaultMode != ModeBili {
 		t.Errorf("DefaultMode = %s, want bili", got.DefaultMode)
@@ -152,7 +152,7 @@ func TestOpenSettingsNewModesDisabledReconcilesUnseenModes(t *testing.T) {
 	// When NewModesDisabled=false, unseen modes are added to KnownModes but remain enabled.
 	rawEnabled, err := json.Marshal(Settings{
 		DefaultMode:      ModeBili,
-		HiddenModes:      []Mode{ModeDouyin},
+		HiddenModes:      []Mode{ModeRenren},
 		NewModesDisabled: false,
 		KnownModes:       previousKnown,
 	})
@@ -204,13 +204,13 @@ func TestSettingsPatchHiddenModesValidationAndDefaultFallback(t *testing.T) {
 	// Deduplicates HiddenModes and falls back DefaultMode when DefaultMode is hidden.
 	var s Settings
 	st := call(t, c, "PUT", "/api/v1/settings", map[string]any{
-		"hiddenModes":      []string{"hongguo", "douyin", "hongguo"},
+		"hiddenModes":      []string{"hongguo", "renren", "hongguo"},
 		"newModesDisabled": true,
 	}, &s)
 	if st != 200 {
 		t.Fatalf("status = %d, want 200", st)
 	}
-	wantHidden := []Mode{ModeHongguo, ModeDouyin}
+	wantHidden := []Mode{ModeHongguo, ModeRenren}
 	if !slices.Equal(s.HiddenModes, wantHidden) {
 		t.Fatalf("HiddenModes = %v, want %v", s.HiddenModes, wantHidden)
 	}
@@ -228,7 +228,7 @@ func TestSettingsPatchHiddenModesValidationAndDefaultFallback(t *testing.T) {
 	// from hiddenModes, and the rest still saves (#879).
 	var stale Settings
 	if st := call(t, c, "PUT", "/api/v1/settings", map[string]any{
-		"hiddenModes":  []string{"hongguo", "bogus", "douyin"},
+		"hiddenModes":  []string{"hongguo", "douyin", "renren"},
 		"defaultSpeed": 1.5,
 	}, &stale); st != 200 {
 		t.Fatalf("stale hidden mode: status=%d", st)

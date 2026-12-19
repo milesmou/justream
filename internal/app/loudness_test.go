@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/media"
 )
 
@@ -36,7 +35,7 @@ func TestLoudnessNormSettingsPersistence(t *testing.T) {
 	}
 
 	file := filepath.Join(dir, "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	tt := newTester(a)
 	if err := tt.Click("设置"); err != nil {
@@ -56,9 +55,6 @@ func TestLoudnessNormSettingsPersistence(t *testing.T) {
 	tt.Frame()
 	if !a.loudnessNorm || !loudnessNormNow.Load() {
 		t.Fatalf("clicking 音量均衡开关: loudnessNorm=%v now=%v, want both on", a.loudnessNorm, loudnessNormNow.Load())
-	}
-	if opts := a.vodOptions(dy.Video{}); !opts.LoudnessNorm {
-		t.Fatal("a video opened after turning 音量均衡 on does not level")
 	}
 	flushTestSettings(t, a)
 	b, err := os.ReadFile(file)
@@ -89,19 +85,6 @@ func TestLoudnessNormSettingsPersistence(t *testing.T) {
 
 // A Douyin or TikTok video opens, or preloads, with the loudness the service
 // measured for it.
-func TestLoudnessDouyinVideoOptions(t *testing.T) {
-	resetLoudnessNorm(t)
-	meta := media.NewLoudnessMeta(-21.5, -3)
-	a := &app{}
-	a.setLoudnessNorm(true)
-	opts := a.vodOptions(dy.Video{ID: "v1", Loudness: meta})
-	if opts.Loudness != meta || !opts.LoudnessNorm {
-		t.Fatalf("vodOptions = %+v, want Loudness %+v with LoudnessNorm", opts, meta)
-	}
-	if opts.Headers["Referer"] != videoHeaders["Referer"] {
-		t.Fatalf("vodOptions lost Douyin's headers: %v", opts.Headers)
-	}
-}
 
 // A Bilibili video opens with the loudness playurl gave for it.
 func TestLoudnessBiliVideoOptions(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 func BenchmarkLog(b *testing.B) {
 	items := make([]Item, maxWatched*2)
 	for i := range items {
-		items[i] = Item{Source: Douyin, ID: strconv.Itoa(i), WatchedAt: at(0).Add(time.Duration(i) * time.Second)}
+		items[i] = Item{Source: Renren, ID: strconv.Itoa(i), WatchedAt: at(0).Add(time.Duration(i) * time.Second)}
 	}
 	b.Run("Sync2000", func(b *testing.B) {
 		b.ReportAllocs()
@@ -43,7 +43,7 @@ func BenchmarkLog(b *testing.B) {
 		}
 	})
 	for i := range maxSearches {
-		l.RecordSearch(strconv.Itoa(i), Douyin)
+		l.RecordSearch(strconv.Itoa(i), Renren)
 	}
 	b.Run("Searches60Limit12", func(b *testing.B) {
 		b.ReportAllocs()

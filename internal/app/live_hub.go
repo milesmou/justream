@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,7 +19,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/dy"
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/livehub"
 	"douyin/internal/netproxy"
@@ -90,13 +88,12 @@ var livePlatforms = []livepkg.Platform{
 	livepkg.PlatformHuya,
 	livepkg.PlatformDouyu,
 	livepkg.PlatformBili,
-	livepkg.PlatformDouyin,
 	livepkg.PlatformTwitch,
 }
 
-// liveAccountPlatforms are those with an account to sign in to (账号 n/4):
+// liveAccountPlatforms are those with an account to sign in to (账号 n/3):
 // Twitch plays and shows its chat without one.
-var liveAccountPlatforms = livePlatforms[:4:4]
+var liveAccountPlatforms = livePlatforms[:3:3]
 
 func liveHasAccount(p livepkg.Platform) bool {
 	return slices.Contains(liveAccountPlatforms, p)
@@ -110,8 +107,6 @@ func livePlatformLabel(p livepkg.Platform) string {
 		return "斗鱼"
 	case livepkg.PlatformBili:
 		return "B站"
-	case livepkg.PlatformDouyin:
-		return "抖音"
 	case livepkg.PlatformTwitch:
 		return "Twitch"
 	default:
@@ -133,8 +128,6 @@ func livePlatformLogo(p livepkg.Platform) *ui.Bitmap {
 		return platDouyuLogo
 	case livepkg.PlatformBili:
 		return platBiliLogo
-	case livepkg.PlatformDouyin:
-		return platDouyinLogo
 	case livepkg.PlatformTwitch:
 		return platTwitchLogo
 	default:
@@ -147,7 +140,6 @@ func livePlatformBadge(c *ui.Context, p livepkg.Platform, size float32) ui.Eleme
 	box := ui.Box(c).Size(size, size).Radius(r).Shrink(0)
 	box.Children(func() {
 		ui.Image(c, livePlatformLogo(p)).Size(size, size).Fit(ui.Contain)
-		// Crisp hairline rim so dark-ground icons (Douyin) separate cleanly from dark cards.
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(r).
 			Border(1, ui.RGBA(255, 255, 255, 0.12)).PassThrough()
 	})
@@ -197,8 +189,6 @@ func livePlatformColor(p livepkg.Platform) ui.Color {
 		return ui.Hex("#ff5d23")
 	case livepkg.PlatformBili:
 		return biliAccent
-	case livepkg.PlatformDouyin:
-		return douyinAccent
 	case livepkg.PlatformTwitch:
 		return ui.Hex("#9146ff")
 	default:
@@ -274,7 +264,6 @@ type liveApp struct {
 	danmakuOn              bool
 	dmSettingsOpen         bool
 	chatOpen               bool
-	dyChat                 *liveWebPage // the signed-in Douyin room page the last send opened
 	pipSlot                int          // the cell 小窗 plays, -1 for none
 	cells                  [4]*liveCell // Moving a room keeps its player and in-flight callbacks together.
 
@@ -315,17 +304,14 @@ type liveApp struct {
 	editingChanBox   ui.Handle
 	editingChanGroup string
 
-	// Cross-platform live search results (Huya + Douyu + Bilibili + Douyin)
-	discoverOpen       bool
-	discoverBusy       bool
-	discoverGen        int
-	discoverKeyword    string
-	discoverErr        string
-	discoverNeedVerify bool
-	discoverNeedLogin  bool
-	discoverVerifiedKw string
-	discoverResults    []livepkg.SearchRoom
-	discoverList       ui.ListState
+	// Cross-platform live search results (Huya + Douyu + Bilibili + Twitch)
+	discoverOpen    bool
+	discoverBusy    bool
+	discoverGen     int
+	discoverKeyword string
+	discoverErr     string
+	discoverResults []livepkg.SearchRoom
+	discoverList    ui.ListState
 
 	// Drag-to-partition state
 	drag liveChanDragTrack
@@ -399,13 +385,13 @@ func parseCookieHeaderFromBytes(raw []byte) (header string, loggedIn bool) {
 	if trimmed == "" {
 		return "", false
 	}
-	var list []dy.Cookie
+	var list []livepkg.Cookie
 	if json.Unmarshal([]byte(trimmed), &list) == nil && len(list) > 0 {
 		return formatCookiePairs(list)
 	}
 	var env struct {
-		Cookie  string      `json:"cookie"`
-		Cookies []dy.Cookie `json:"cookies"`
+		Cookie  string           `json:"cookie"`
+		Cookies []livepkg.Cookie `json:"cookies"`
 	}
 	if json.Unmarshal([]byte(trimmed), &env) == nil {
 		if len(env.Cookies) > 0 {
@@ -421,7 +407,7 @@ func parseCookieHeaderFromBytes(raw []byte) (header string, loggedIn bool) {
 	return "", false
 }
 
-func formatCookiePairs(list []dy.Cookie) (string, bool) {
+func formatCookiePairs(list []livepkg.Cookie) (string, bool) {
 	seen := make(map[string]bool, len(list))
 	parts := make([]string, 0, len(list))
 	for _, ck := range list {
@@ -485,8 +471,6 @@ func (a *app) livePlatformLoggedIn(l *liveApp, p livepkg.Platform) bool {
 		return l.douyuLoggedIn
 	case livepkg.PlatformBili:
 		return a.bili != nil && a.bili.svc != nil && a.bili.svc.LoggedIn()
-	case livepkg.PlatformDouyin:
-		return a.signedIn || (a.c != nil && a.c.SignedIn())
 	default:
 		return false
 	}
@@ -525,13 +509,6 @@ func (a *app) ensureLive() *liveApp {
 		HuyaCookies:  l.huyaCookies,
 		DouyuCookies: l.douyuCookies,
 		Bili:         biliSvc,
-		Douyin:       a.c,
-		DouyinWSSign: func(ctx context.Context, _, _, stub string) (string, error) {
-			return a.signGuestLiveStub(ctx, stub)
-		},
-		DouyinChat: func(ctx context.Context, webRID, text string) (dy.LiveMessage, error) {
-			return a.liveSendDouyinChat(ctx, l, webRID, text)
-		},
 	}
 	newHub := a.newLiveHub
 	if newHub == nil {
@@ -554,12 +531,6 @@ func (a *app) ensureLive() *liveApp {
 		l.follows = st
 	}
 	l.initImages(a)
-	if a.c != nil && a.c.SignedIn() {
-		a.signedIn = true
-		if a.win != nil {
-			a.web.warm()
-		}
-	}
 	a.ml = l
 	return l
 }
@@ -586,8 +557,6 @@ func (l *liveApp) initImages(a *app) {
 				req.Header.Set("Referer", "https://www.huya.com/")
 			case strings.Contains(host, "douyu"):
 				req.Header.Set("Referer", "https://www.douyu.com/")
-			case strings.Contains(host, "douyin") || strings.Contains(host, "byteimg"):
-				req.Header.Set("Referer", "https://livepkg.douyin.com/")
 			}
 		}
 		resp, err := hc.Do(req)
@@ -670,9 +639,6 @@ func (a *app) liveClose() {
 		}
 		if a.ml.follows != nil {
 			_ = a.ml.follows.Save()
-		}
-		if a.ml.dyChat != nil {
-			a.ml.dyChat.closeWeb()
 		}
 	}
 	a.ml = nil
@@ -973,11 +939,6 @@ func (a *app) liveRunSearch(keyword string) {
 	l.discoverOpen = true
 	l.discoverBusy = true
 	l.discoverErr = ""
-	l.discoverNeedVerify = false
-	l.discoverNeedLogin = false
-	if l.discoverKeyword != kw {
-		l.discoverVerifiedKw = ""
-	}
 	l.discoverKeyword = kw
 	l.discoverGen++
 	gen := l.discoverGen
@@ -995,18 +956,7 @@ func (a *app) liveRunSearch(keyword string) {
 			l.discoverResults = rooms
 			l.discoverList = ui.ListState{}
 
-			switch {
-			case errors.Is(err, dy.ErrVerify):
-				l.discoverNeedVerify = true
-				if a.win != nil && l.discoverVerifiedKw != kw {
-					l.discoverVerifiedKw = kw
-					a.verify(dy.SearchLiveVerifyPath(kw), func() {
-						a.liveRunSearch(kw)
-					})
-				}
-			case errors.Is(err, dy.ErrNeedLogin):
-				l.discoverNeedLogin = true
-			case err != nil && len(rooms) == 0:
+			if err != nil && len(rooms) == 0 {
 				l.discoverErr = err.Error()
 			}
 		})
@@ -1830,7 +1780,7 @@ func (a *app) liveSidebar(c *ui.Context, l *liveApp) {
 						emptySub = "点击上方「仅看开播」可查看全部已关注主播"
 					} else if activeFilterKw != "" || l.platformFilter != "" || (l.groupFilter != "" && l.groupFilter != "全部") {
 						emptyTitle = "没有匹配的订阅直播间"
-						emptySub = "按回车可直接在虎牙、斗鱼、B站、抖音、Twitch 搜索该关键词"
+						emptySub = "按回车可直接在虎牙、斗鱼、B站、Twitch 搜索该关键词"
 					}
 					ui.Text(c, tl(emptyTitle)).FontSize(13.5).FontWeight(600).TextColor(pal.muted).TextAlign(ui.Center)
 					ui.Text(c, tl(emptySub)).FontSize(12).TextColor(pal.faint).TextAlign(ui.Center).MaxLines(3)
@@ -1884,7 +1834,7 @@ func (a *app) liveSidebar(c *ui.Context, l *liveApp) {
 				Label(tl("平台账号"))
 			accBtn.Children(func() {
 				ui.Icon(c, iconUser).Size(12, 12).TextColor(onOff(loggedCnt > 0, pal.accent, pal.muted))
-				ui.Text(c, tl(fmt.Sprintf("账号 %d/4", loggedCnt))).FontSize(11.5).FontWeight(500).TextColor(pal.text).SingleLine()
+				ui.Text(c, tl(fmt.Sprintf("账号 %d/%d", loggedCnt, len(liveAccountPlatforms)))).FontSize(11.5).FontWeight(500).TextColor(pal.text).SingleLine()
 			})
 			if accBtn.Clicked() {
 				a.liveOpenAuthDialog(a.liveAuthTarget(l))
@@ -1905,44 +1855,14 @@ func livePlatformIconTile(c *ui.Context, p livepkg.Platform, isLive bool) {
 	})
 }
 
-func (a *app) liveDiscoverDouyinNotice(c *ui.Context, l *liveApp) {
-	if !l.discoverNeedVerify && !l.discoverNeedLogin {
-		return
-	}
-	ui.Row(c.Key("live-disc-dy-notice")).Margin(6, 8, 0, 8).Padding(7, 9).Gap(7).Radius(8).
-		AlignItems(ui.Center).Background(pal.bg.Alpha(0.55)).Border(1, pal.cardBorder).Children(func() {
-		livePlatformBadge(c, livepkg.PlatformDouyin, 18)
-		msg := onOff(l.discoverNeedVerify, "抖音搜索需完成安全验证", "登录抖音账号后可搜索抖音直播间")
-		ui.Text(c, tl(msg)).FontSize(11.5).TextColor(pal.muted).Grow(1).Shrink(1).MinWidth(0)
-		actLbl := onOff(l.discoverNeedVerify, "立即验证", "扫码登录")
-		actBtn := ui.ButtonBase(c.Key("live-disc-dy-act")).Height(24).PaddingX(8).Radius(6).Center().
-			Shrink(0).FocusRing(false).Background(pal.accent.Alpha(0.18)).Border(1, pal.accent.Alpha(0.5)).
-			Label(tl(actLbl))
-		actBtn.Children(func() {
-			ui.Text(c, tl(actLbl)).FontSize(11).FontWeight(600).TextColor(pal.accent).SingleLine()
-		})
-		if actBtn.Clicked() {
-			kw := l.discoverKeyword
-			if l.discoverNeedVerify {
-				a.verify(dy.SearchLiveVerifyPath(kw), func() {
-					a.liveRunSearch(kw)
-				})
-			} else {
-				a.liveOpenAuthDialog(livepkg.PlatformDouyin)
-			}
-		}
-	})
-}
-
 func (a *app) liveDiscoverShelf(c *ui.Context, l *liveApp) {
 	if l.discoverBusy {
 		ui.Column(c.Key("live-disc-loading")).Grow(1).Center().Padding(20).Gap(8).Children(func() {
 			ui.Spinner(c).Size(22, 22).TextColor(pal.accent).Label(tl("正在搜索直播间"))
-			ui.Text(c, tl("正在搜索虎牙、斗鱼、B站、抖音、Twitch 直播…")).FontSize(12).TextColor(pal.muted)
+			ui.Text(c, tl("正在搜索虎牙、斗鱼、B站、Twitch 直播…")).FontSize(12).TextColor(pal.muted)
 		})
 		return
 	}
-	a.liveDiscoverDouyinNotice(c, l)
 	if len(l.discoverResults) == 0 {
 		ui.Column(c.Key("live-disc-empty")).Grow(1).Center().Padding(20).Gap(6).Children(func() {
 			ui.Text(c, tl("未找到相关直播间")).FontSize(13.5).FontWeight(600).TextColor(pal.muted)
@@ -2263,7 +2183,7 @@ func (a *app) liveConfirmBtn(c *ui.Context, l *liveApp, key string, icon *ui.SVG
 	b := ui.ButtonBase(c.Key(key)).Height(size).Radius(size / 2).Center().FocusRing(false)
 	if armed {
 		c.After(left)
-		b.PaddingX(7).Background(douyinAccent).Label(tl("确认删除")).Tooltip(tl("再点一次确认删除"))
+		b.PaddingX(7).Background(brandAccent).Label(tl("确认删除")).Tooltip(tl("再点一次确认删除"))
 		b.Children(func() {
 			ui.Text(c, tl("确认")).FontSize(10.5).FontWeight(700).TextColor(white).SingleLine()
 		})

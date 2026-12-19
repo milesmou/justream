@@ -14,7 +14,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 	"douyin/internal/media"
 	"douyin/internal/rr"
@@ -2206,15 +2205,15 @@ func (a *app) rrProgress(c *ui.Context, rp *rrPlayer, at, dur time.Duration) {
 // late as danmakuLayer gives it.
 func (a *app) rrFly(rp *rrPlayer, w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
 	if rp.seeking && rp.isSeeking() {
-		flying, _ := flyDanmakuArea(a, &rp.dm, rp.danmaku, func(d rr.Danmaku) dy.Danmaku {
-			return dy.Danmaku{At: d.At, Text: d.Text}
+		flying, _ := flyDanmakuArea(a, &rp.dm, rp.danmaku, func(d rr.Danmaku) playbackDanmaku {
+			return playbackDanmaku{At: d.At, Text: d.Text}
 		}, rp.seekTo, w, h, dmPointer{})
 		return flying, seekPollEvery
 	}
 	rate := a.rateOf(modeRenren)
 	t := rp.at() - time.Duration(float64(late)*rate)
-	flying, next := flyDanmakuArea(a, &rp.dm, rp.danmaku, func(d rr.Danmaku) dy.Danmaku {
-		return dy.Danmaku{At: d.At, Text: d.Text}
+	flying, next := flyDanmakuArea(a, &rp.dm, rp.danmaku, func(d rr.Danmaku) playbackDanmaku {
+		return playbackDanmaku{At: d.At, Text: d.Text}
 	}, t, w, h, pt)
 	if next > 0 {
 		next = time.Duration(float64(next) / rate)

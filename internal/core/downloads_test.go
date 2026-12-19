@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,80 @@ func listDownloads(t *testing.T, c *Core) []DownloadItem {
 		t.Fatalf("list HTTP %d", code)
 	}
 	return l.Items
+}
+
+func TestOpenDownloadsDropsRetiredSourcesButKeepsTheirFiles(t *testing.T) {
+	data := t.TempDir()
+	dir := filepath.Join(data, "downloads")
+	if err := os.MkdirAll(filepath.Join(dir, "old-job"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldFile := filepath.Join(dir, "old-job", "video.mp4")
+	if err := os.WriteFile(oldFile, []byte("saved before retirement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := nowRFC3339()
+	jobs := []*dlJob{
+		{
+			Item: DownloadItem{
+				JobID: "old-job", Source: Mode("douyin"), ID: "old", Title: "旧下载",
+				Status: DownloadCompleted, CreatedAt: now, UpdatedAt: now,
+			},
+			Req:  DownloadRequest{Source: Mode("douyin"), ID: "old"},
+			File: "old-job/video.mp4",
+		},
+		{
+			Item: DownloadItem{
+				JobID: "kept-job", Source: ModeBili, ID: fakeBV, Title: "保留的下载",
+				Status: DownloadCompleted, CreatedAt: now, UpdatedAt: now,
+			},
+			Req:  DownloadRequest{Source: ModeBili, ID: fakeBV},
+			File: "kept.mp4",
+		},
+	}
+	raw, err := json.Marshal(jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kept.mp4"), []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := Start(data, t.TempDir(), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+
+	items := listDownloads(t, c)
+	if len(items) != 1 || items[0].JobID != "kept-job" {
+		t.Fatalf("downloads after reload = %+v", items)
+	}
+	resp, err := http.Get(c.env.apiBase + "/api/v1/downloads/old-job/file?token=" + url.QueryEscape(c.env.token))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("retired download playback HTTP %d, want 404", resp.StatusCode)
+	}
+	if got, err := os.ReadFile(oldFile); err != nil || string(got) != "saved before retirement" {
+		t.Fatalf("retired download file = %q, %v; want it retained on disk", got, err)
+	}
+	raw, err = os.ReadFile(filepath.Join(dir, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []*dlJob
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 || stored[0].Item.JobID != "kept-job" {
+		t.Fatalf("stored downloads after reload = %+v", stored)
+	}
 }
 
 // waitOffline waits for job to reach a status other than queued or

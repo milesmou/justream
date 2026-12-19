@@ -1374,7 +1374,7 @@ func (a *app) biliPlayLocalFile(dst, title, author, bvid string) {
 	bp.loading = true
 	bp.loadGen++
 	gen := bp.loadGen
-	playURL := a.lv.files.playURL(dst)
+	playURL := a.localFiles.playURL(dst)
 	native := a.win != nil && media.NativeAvailable
 	openFn := a.biliStreamOpener("")
 	pauseOnOpen := a.pauseOnOpen()

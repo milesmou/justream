@@ -16,7 +16,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.MediaCard
-import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.ProgressReport
@@ -29,8 +28,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the phone's audio lane plays: an album's episodes, or a short feed's videos as sound (听抖音). */
-internal enum class AudioLaneKind { ALBUM, FEED }
+/** What the phone's audio lane plays: an album's episodes, or a short feed's videos as sound (听音频). */
+internal enum class AudioLaneKind { ALBUM }
 
 /** One thing the lane can play, with what the lock screen shows for it. */
 internal data class AudioTrack(
@@ -59,7 +58,7 @@ internal data class AudioLaneHandBack(val queue: AudioLaneQueue, val positionMs:
 /**
  * The phone's audio lane (iOS `AudioPlaybackManager`): its own audio-only ExoPlayer next to the
  * video [PlaybackController], so an album left playing in the background, or a short feed
- * being listened to (听抖音 / 听音频), survives while videos play, tabs change and the screen locks.
+ * being listened to (听音频), survives while videos play, tabs change and the screen locks.
  * It resolves every track through the core and closes its sessions itself, steps to the next track
  * at the end, holds audio focus, and publishes a [Player] for [AudioPlaybackService]'s MediaSession
  * whose next/previous move through [queue]. [onStartedPlaying] lets the video player step aside.
@@ -274,7 +273,7 @@ internal class PhoneAudioManager(
     private fun trackEnded() {
         reportProgress(finished = true, flush = true)
         val q = queue ?: return
-        val moveOn = q.kind == AudioLaneKind.FEED || autoplayNext()
+        val moveOn = autoplayNext()
         val next = q.step(1)
         if (stopAtTrackEnd() || !moveOn || next == null) {
             player?.playWhenReady = false
@@ -444,29 +443,6 @@ internal fun albumQueue(session: PlaySession, request: PlayRequest, origin: Medi
     }
     val at = session.episodes.indexOfFirst { it.index == session.currentEpisodeIndex }.coerceAtLeast(0)
     return AudioLaneQueue(AudioLaneKind.ALBUM, tracks, at)
-}
-
-/** A short feed's videos as lane tracks (听抖音 / 听音频): live rooms and dramas are left out. */
-internal fun feedQueue(
-    cards: List<MediaCard>,
-    index: Int,
-    feedKey: String?,
-    request: (MediaCard) -> PlayRequest,
-    artwork: (MediaCard) -> String,
-): AudioLaneQueue? {
-    val playable = cards.filter { listenTitleFor(it) != null }
-    val current = cards.getOrNull(index) ?: return null
-    val at = playable.indexOf(current).takeIf { it >= 0 } ?: return null
-    val label = listenTitleFor(current).orEmpty()
-    val tracks = playable.map { AudioTrack(request(it), it.title.ifBlank { label }, it.author, label, artwork(it), it) }
-    return AudioLaneQueue(AudioLaneKind.FEED, tracks, at, feedKey)
-}
-
-/** 听抖音 for Douyin; nothing for live rooms or other sources (iOS `listenTitle(for:)`). */
-internal fun listenTitleFor(card: MediaCard): String? = when {
-    card.isLive -> null
-    card.source == Mode.DOUYIN -> "听抖音"
-    else -> null
 }
 
 @OptIn(UnstableApi::class)

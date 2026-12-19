@@ -11,13 +11,12 @@ import org.junit.Test
 /** Mode picker groups all 6 channels into Scheme B's 5 cards with remembered sub-modes and symmetrical rows. */
 class ModePickerTest {
     @Test
-    fun schemeBSixGroupsCoverAllEightChannelsWithoutDuplicatesOrOmissions() {
+    fun modeGroupsCoverAllChannelsWithoutDuplicatesOrOmissions() {
         val groups = ModeGroup.entries
-        assertEquals(5, groups.size)
-        assertEquals(6, Mode.entries.size)
+        assertEquals(4, groups.size)
+        assertEquals(5, Mode.entries.size)
         assertEquals(
             listOf(
-                ModeGroup.SHORT_VIDEO,
                 ModeGroup.HONGGUO,
                 ModeGroup.VIDEO_COMMUNITY,
                 ModeGroup.VOD_DRAMA,
@@ -37,7 +36,6 @@ class ModePickerTest {
         }
 
         assertEquals(listOf(Mode.RENREN, Mode.TVBOX), ModeGroup.VOD_DRAMA.modes)
-        assertNull(ModeGroup.SHORT_VIDEO.siblingOf(Mode.DOUYIN))
         assertNull(ModeGroup.VIDEO_COMMUNITY.siblingOf(Mode.BILI))
         assertEquals(Mode.TVBOX, ModeGroup.VOD_DRAMA.siblingOf(Mode.RENREN))
         assertEquals(Mode.RENREN, ModeGroup.VOD_DRAMA.siblingOf(Mode.TVBOX))
@@ -52,7 +50,7 @@ class ModePickerTest {
     }
 
     @Test
-    fun tvViewportsFitAllAvailableModesInTwoFourByTwoRowsWithinViewportWidth() {
+    fun tvViewportsFitAllAvailableModesInTwoRowsWithinViewportWidth() {
         val modes = modePickerVisibleModes()
         assertEquals(Mode.available.size, modes.size)
         assertFalse(Mode.of("fanqie") in modes)
@@ -63,7 +61,7 @@ class ModePickerTest {
             assertEquals("viewport=$viewportWidth", 2, rows.size)
             assertEquals("viewport=$viewportWidth row0", 4, rows[0].size)
             assertEquals("viewport=$viewportWidth first row order", listOf(Mode.HONGGUO, Mode.BILI, Mode.RENREN, Mode.TVBOX), rows[0])
-            assertEquals("viewport=$viewportWidth row1", 2, rows[1].size)
+            assertEquals("viewport=$viewportWidth row1", 1, rows[1].size)
             assertEquals("viewport=$viewportWidth flatten", modes, rows.flatten())
             assertEquals("viewport=$viewportWidth last mode present", modes.last(), rows.last().last())
             val maxRowWidth = rows.maxOf { row ->
@@ -99,10 +97,10 @@ class ModePickerTest {
 
     @Test
     fun visibleModesFilterHiddenAndFallbackWhenAllHidden() {
-        val filtered = modePickerVisibleModes(setOf(Mode.DOUYIN, Mode.of("ximalaya")))
-        assertFalse(Mode.DOUYIN in filtered)
+        val filtered = modePickerVisibleModes(setOf(Mode.of("douyin"), Mode.of("ximalaya")))
+        assertFalse(Mode.of("douyin") in filtered)
         assertFalse(Mode.of("ximalaya") in filtered)
-        assertEquals(Mode.available.size - 1, filtered.size)
+        assertEquals(Mode.available.size, filtered.size)
 
         val fallback = modePickerVisibleModes(Mode.entries.toSet())
         assertEquals(modePickerVisibleModes(), fallback)
@@ -112,7 +110,6 @@ class ModePickerTest {
     fun rememberedSubModeDefaultsCleanlyUpdatesAcrossSiblingsAndRoundTripsPersistence() {
         val fresh = ModeGroupMemory()
         // Defaults to each group's first mode when current mode is elsewhere.
-        assertEquals(Mode.DOUYIN, fresh.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.HONGGUO))
         assertEquals(Mode.BILI, fresh.primaryMode(ModeGroup.VIDEO_COMMUNITY, currentMode = Mode.HONGGUO))
         assertEquals(Mode.RENREN, fresh.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO))
 
@@ -135,13 +132,12 @@ class ModePickerTest {
         assertEquals(updated, restored)
 
         val sanitized = ModeGroupMemory.decode("SHORT_VIDEO=tiktok,BAD_GROUP=bili,VOD_DRAMA=douyin,READ_LISTEN=ximalaya,malformed")
-        assertEquals(Mode.DOUYIN, sanitized.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.HONGGUO))
         assertEquals(Mode.RENREN, sanitized.primaryMode(ModeGroup.VOD_DRAMA, currentMode = Mode.HONGGUO))
     }
 
     @Test
     fun hidingModesFiltersGroupsCollapsesMultiGroupsAndSkipsHiddenRememberedModes() {
-        val hidden = setOf(Mode.DOUYIN, Mode.of("fanqie"), Mode.of("ximalaya"), Mode.LIVE, Mode.TVBOX)
+        val hidden = setOf(Mode.of("douyin"), Mode.of("fanqie"), Mode.of("ximalaya"), Mode.LIVE, Mode.TVBOX)
 
         // Fully hidden groups disappear; partially hidden multi-mode groups stay visible with remaining siblings.
         val visibleGroups = ModeGroup.visibleGroups(hidden)
@@ -153,7 +149,6 @@ class ModePickerTest {
             ),
             visibleGroups,
         )
-        assertTrue(ModeGroup.SHORT_VIDEO.visibleModes(hidden).isEmpty())
 
         // 2-mode VOD_DRAMA with TVBOX hidden leaves only RENREN visible.
         assertEquals(listOf(Mode.RENREN), ModeGroup.VOD_DRAMA.visibleModes(hidden))

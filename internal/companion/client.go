@@ -495,13 +495,6 @@ func (c *Client) SyncHistory(ctx context.Context, items []hub.Item) ([]hub.Item,
 	return out.Items, err
 }
 
-// WebEval runs on the desktop's Douyin page.
-func (c *Client) WebEval(ctx context.Context, req WebEvalRequest) (WebEvalResult, error) {
-	var out WebEvalResult
-	err := c.call(ctx, http.MethodPost, "/companion/v1/offload/web/eval", req, &out)
-	return out, err
-}
-
 // EngineURL is the base URL of the desktop's TVBox engine for this TV, ""
 // when not paired.
 func (c *Client) EngineURL() string {

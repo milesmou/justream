@@ -28,7 +28,7 @@ func TestHubShot(t *testing.T) {
 	now := time.Now()
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	seed := []hub.Item{
-		{Source: hub.Douyin, ID: "d1", Title: "猫猫大战扫地机器人，全程高能", Author: "喵星日常", Cover: "tall:#e07a5f", Duration: 45 * time.Second, Progress: 20 * time.Second, WatchedAt: ago(2 * time.Minute)},
+		{Source: hub.Renren, ID: "d1", Title: "猫猫大战扫地机器人，全程高能", Author: "喵星日常", Cover: "tall:#e07a5f", Duration: 45 * time.Second, Progress: 20 * time.Second, WatchedAt: ago(2 * time.Minute)},
 		{Source: hub.Hongguo, ID: "h1", Title: "总裁的替嫁新娘", Cover: "poster:#9b5de5", Episode: 12, Duration: 6 * time.Minute, Progress: 2 * time.Minute, WatchedAt: ago(10 * time.Minute)},
 		{Source: hub.Bili, ID: "BV1xx", Title: "【4K】这可能是今年最好的动画短片，看完久久不能平静", Author: "动画研究所", Cover: "wide:#3d5a80", Duration: 12 * time.Minute, Progress: 3 * time.Minute, WatchedAt: ago(40 * time.Minute)},
 		{Source: hub.Bili, ID: "ss4321", Ref: 99, Title: "葬送的芙莉莲", Episode: 5, Cover: "wide:#2a9d8f", Duration: 24 * time.Minute, Progress: 24 * time.Minute, WatchedAt: ago(70 * time.Minute)},
@@ -50,7 +50,7 @@ func TestHubShot(t *testing.T) {
 	drainPost(t, a)
 	// What 观看历史 on the server adds, with no time: after the timed ones.
 	a.hubUI.items = hub.Merge(a.hubUI.items, []hub.Item{
-		{Source: hub.Douyin, ID: "srv1", Title: "账号里更早看过的一条抖音", Author: "旅行日记", Cover: "tall:#457b9d", Duration: 61 * time.Second},
+		{Source: hub.Renren, ID: "srv1", Title: "账号里更早看过的一条视频", Author: "旅行日记", Cover: "tall:#457b9d", Duration: 61 * time.Second},
 	})
 	a.hubUI.itemsRev++
 	for _, h := range []*images{a.hubImages(hub.Hongguo), a.hubImages(hub.Bili)} {
@@ -62,11 +62,11 @@ func TestHubShot(t *testing.T) {
 	settle(tt, pics)
 	shoot(t, tt, filepath.Join(dir, "hub-history-narrow.png"))
 	tt.SetSize(1280, 820)
-	if err := tt.Click("抖音"); err != nil {
+	if err := tt.Click("人人视频"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt, pics)
-	shoot(t, tt, filepath.Join(dir, "hub-history-douyin.png"))
+	shoot(t, tt, filepath.Join(dir, "hub-history-renren.png"))
 	if err := tt.Click("清空观看历史"); err != nil { // the confirmation, wide and narrow
 		t.Fatal(err)
 	}
@@ -83,14 +83,13 @@ func TestHubShot(t *testing.T) {
 	a.hubUI.mode, a.hubUI.query = hubPanelSearch, "猫"
 	a.hubUI.pending = map[hub.Source]bool{hub.Bili: true}
 	a.hubUI.sections = []hub.Section{
-		{Source: hub.Douyin, Items: []hub.Item{
-			{Source: hub.Douyin, ID: "s1", Title: "猫咪的一百种睡姿", Author: "喵星日常", Cover: "tall:#ef476f", Duration: 30 * time.Second},
-			{Source: hub.Douyin, ID: "s2", Title: "猫 vs 黄瓜，经典名场面", Author: "沙雕日常", Cover: "tall:#ffd166", Duration: 18 * time.Second},
+		{Source: hub.Renren, Items: []hub.Item{
+			{Source: hub.Renren, ID: "s1", Title: "猫咪的一百种睡姿", Author: "喵星日常", Cover: "tall:#ef476f", Duration: 30 * time.Second},
+			{Source: hub.Renren, ID: "s2", Title: "猫 vs 黄瓜，经典名场面", Author: "沙雕日常", Cover: "tall:#ffd166", Duration: 18 * time.Second},
 		}},
 		{Source: hub.Hongguo, Items: []hub.Item{
 			{Source: hub.Hongguo, ID: "s3", Title: "小猫娘", Author: "张三 李四", Cover: "poster:#06d6a0"},
 		}},
-		{Source: hub.Renren},
 		{Source: hub.Bili},
 		{Source: hub.TVBox, Err: "请求超时"},
 	}

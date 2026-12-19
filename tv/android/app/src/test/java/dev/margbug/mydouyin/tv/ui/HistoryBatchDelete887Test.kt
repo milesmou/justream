@@ -69,7 +69,7 @@ class HistoryBatchDelete887Test {
                 return when {
                     url.encodedPath == "/api/v1/hub/history" && request.method == "GET" -> MockResponse().setBody(
                         """{"items":[""" +
-                            """{"source":"douyin","id":"h1","title":"历史一","progressSec":5,"durationSec":100},""" +
+                            """{"source":"hongguo","id":"h1","title":"历史一","progressSec":5,"durationSec":100},""" +
                             """{"source":"bili","id":"h2","title":"历史二","progressSec":5,"durationSec":100},""" +
                             """{"source":"hongguo","id":"h3","title":"历史三","progressSec":5,"durationSec":100}""" +
                             """]}""",
@@ -78,7 +78,7 @@ class HistoryBatchDelete887Test {
                         deleted += "${url.queryParameter("source")}:${url.queryParameter("id")}"
                         MockResponse().setResponseCode(204)
                     }
-                    url.encodedPath == "/api/v1/modes/douyin/channels" ->
+                    url.encodedPath == "/api/v1/modes/hongguo/channels" ->
                         MockResponse().setBody("""{"channels":[{"id":"recommend","title":"推荐","kind":"grid"}]}""")
                     url.encodedPath == "/api/v1/auth/status" -> MockResponse().setBody("""{"modes":{}}""")
                     url.encodedPath == "/api/v1/update" -> MockResponse().setBody("""{"current":"0.3.0","latest":"0.3.0","newer":false}""")
@@ -114,7 +114,7 @@ class HistoryBatchDelete887Test {
             isAccessible = true
             invoke(vm, CoreUi.Ready)
         }
-        vm.selectMode(Mode.DOUYIN)
+        vm.selectMode(Mode.HONGGUO)
         return vm
     }
 
@@ -162,7 +162,7 @@ class HistoryBatchDelete887Test {
         pumpFrames()
         composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         pumpFrames()
-        assertEquals(setOf("douyin:h1", "bili:h2"), vm.historyPicks)
+        assertEquals(setOf("hongguo:h1", "bili:h2"), vm.historyPicks)
         assertNull("OK in 批量删除 must not open the card", vm.playback.session)
         composeRule.onAllNodesWithText("✓").assertCountEquals(2)
 
@@ -176,7 +176,7 @@ class HistoryBatchDelete887Test {
             vm.history.valueOrNull?.size == 1
         }
         pumpFrames()
-        assertEquals(listOf("douyin:h1", "bili:h2"), deleted.toList())
+        assertEquals(listOf("hongguo:h1", "bili:h2"), deleted.toList())
         assertEquals("hongguo:h3", vm.history.valueOrNull?.single()?.let { "${it.source.id}:${it.id}" })
         assertNull("批量删除 ends once the picked are deleted", vm.historyPicks)
         assertEquals("focus stays in the page, not the rail", RemoteState.BrowseContent, vm.remote)
@@ -200,7 +200,7 @@ class HistoryBatchDelete887Test {
 
         composeRule.onNode(hasText("全选") and hasClickAction()).performClick()
         pumpFrames()
-        assertEquals(setOf("douyin:h1", "bili:h2", "hongguo:h3"), vm.historyPicks)
+        assertEquals(setOf("hongguo:h1", "bili:h2", "hongguo:h3"), vm.historyPicks)
         composeRule.onNode(hasText("全不选") and hasClickAction()).performClick()
         pumpFrames()
         assertEquals(emptySet<String>(), vm.historyPicks)

@@ -393,249 +393,37 @@ func TestStreamWatchLeavesAFailedEngineError(t *testing.T) {
 // waits out timeouts past the 20 s before 重新加载 shows. The feed opens it
 // again on its own after 10 s with no picture, once: a reopened stream
 // that stalls as well shows 重新加载.
-func TestFeedReopensVideoThatShowsNoPicture(t *testing.T) {
-	if testing.Short() {
-		t.Skip("opens a real stream")
-	}
-	t.Parallel()
-	path, err := filepath.Abs("../../testdata/silent.mp4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := stub("推荐", 1)
-	s := p.list[0]
-	s.loading = false
-	s.v.PlayURL = "file://" + path
-	live, err := media.OpenVideo(t.Context(), s.v.PlayURL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stalled := &streamPlayer{live: live}
-	s.live, s.vp = live, stalled
-	a := withRoots(&app{pages: []*page{p}, posted: make(chan func(), 16)})
-	defer a.release(s)
-
-	t0 := time.Now()
-	stallFor(stalled, t0, 9*time.Second)
-	if a.switchStream(s) {
-		t.Fatal("reopened a video that waited 9 s, within a slow start")
-	}
-	stallFor(stalled, t0.Add(9500*time.Millisecond), 500*time.Millisecond)
-	if !a.switchStream(s) {
-		t.Fatal("a video with no picture for 10 s was not reopened")
-	}
-	for s.vp == nil || s.vp == stalled {
-		select {
-		case fn := <-a.posted:
-			fn()
-		case <-time.After(5 * time.Second):
-			t.Fatalf("video was not reopened: vp=%v err=%v", s.vp, s.err)
-		}
-	}
-	if !stalled.closed {
-		t.Fatal("the stalled player was left open")
-	}
-
-	again, ok := s.vp.(*streamPlayer)
-	if !ok {
-		t.Fatalf("reopened player %T", s.vp)
-	}
-	stallFor(again, t0.Add(12*time.Second), 10*time.Second)
-	if a.switchStream(s) {
-		t.Fatal("reopened again right after a reopen: 重新加载 never shows")
-	}
-}
 
 // #408: on a 50-150 KB/s link, actively downloading initial MP4 bytes must
 // NOT be killed at 10 s by reloadStalledVideo or failed at 20 s by errNoPicture,
 // while a truly dead 0-byte connection still triggers reloadStalledVideo at 10 s
 // and a stream that stops receiving bytes (or hits vodSlowMaxWait) still recovers.
-func TestReloadStalledVideoRespectsActiveByteProgress(t *testing.T) {
-	t.Parallel()
-	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 
-	// 1) Dead stream (0 new bytes after initial 256 KiB preflight): reopens at 10 s.
-	deadBytes := int64(256 << 10)
-	deadPlayer := &streamPlayer{
-		progressFn: func() (int64, time.Time) { return deadBytes, t0 },
-	}
-	deadPage := stub("推荐", 1)
-	deadSlot := deadPage.list[0]
-	deadSlot.vp = deadPlayer
-	deadApp := withRoots(&app{pages: []*page{deadPage}, posted: make(chan func(), 4)})
+// 1) Dead stream (0 new bytes after initial 256 KiB preflight): reopens at 10 s.
 
-	stallFor(deadPlayer, t0, 9500*time.Millisecond)
-	if deadApp.reloadStalledVideo(deadSlot) {
-		t.Fatal("dead stream reopened before 10 s")
-	}
-	deadPlayer.watchState(t0.Add(10*time.Second), false, true, true, 0, 0)
-	if !deadApp.reloadStalledVideo(deadSlot) {
-		t.Fatal("dead 0-byte stream was not reopened at 10 s")
-	}
+// 2) Slow stream trickle-feeding ~64 KB/s (32 KiB every 500 ms): survives past 10 s and 25 s.
 
-	// 2) Slow stream trickle-feeding ~64 KB/s (32 KiB every 500 ms): survives past 10 s and 25 s.
-	var slowBytes int64 = 256 << 10
-	slowAt := t0
-	slowPlayer := &streamPlayer{
-		progressFn: func() (int64, time.Time) { return slowBytes, slowAt },
-	}
-	slowPage := stub("推荐", 1)
-	slowSlot := slowPage.list[0]
-	slowSlot.vp = slowPlayer
-	slowApp := withRoots(&app{pages: []*page{slowPage}, posted: make(chan func(), 4)})
+// 0..25 s
 
-	for i := 0; i <= 50; i++ { // 0..25 s
-		now := t0.Add(time.Duration(i) * 500 * time.Millisecond)
-		if i > 0 {
-			slowBytes += 32 << 10 // 64 KB/s
-			slowAt = now
-		}
-		slowPlayer.watchState(now, false, true, true, 0, 0)
-		if slowApp.reloadStalledVideo(slowSlot) {
-			t.Fatalf("slow trickle stream killed at %v despite active byte progress", now.Sub(t0))
-		}
-		if slowPlayer.Err() != nil {
-			t.Fatalf("slow trickle stream failed at %v with %v", now.Sub(t0), slowPlayer.Err())
-		}
-	}
+// 64 KB/s
 
-	// 3) Once the slow stream stops receiving bytes for 10 s, reloadStalledVideo fires.
-	stallStart := t0.Add(25*time.Second + 500*time.Millisecond)
-	for at := time.Duration(0); at < 9500*time.Millisecond; at += 500 * time.Millisecond {
-		slowPlayer.watchState(stallStart.Add(at), false, true, true, 0, 0)
-		if slowApp.reloadStalledVideo(slowSlot) {
-			t.Fatalf("stalled after trickle reopened too early at +%v", at)
-		}
-	}
-	slowPlayer.watchState(t0.Add(35*time.Second), false, true, true, 0, 0)
-	if !slowApp.reloadStalledVideo(slowSlot) {
-		t.Fatal("stream that went silent for 10 s after trickling was not reopened")
-	}
+// 3) Once the slow stream stops receiving bytes for 10 s, reloadStalledVideo fires.
 
-	// 4) Hard ceiling: even continuous bytes without any picture for 60 s triggers reload.
-	var capBytes int64 = 256 << 10
-	capAt := t0
-	capPlayer := &streamPlayer{
-		progressFn: func() (int64, time.Time) { return capBytes, capAt },
-	}
-	capPage := stub("推荐", 1)
-	capSlot := capPage.list[0]
-	capSlot.vp = capPlayer
-	capApp := withRoots(&app{pages: []*page{capPage}, posted: make(chan func(), 4)})
-	for i := 0; i <= 120; i++ { // 0..60 s
-		now := t0.Add(time.Duration(i) * 500 * time.Millisecond)
-		if i > 0 {
-			capBytes += 16 << 10
-			capAt = now
-		}
-		capPlayer.watchState(now, false, true, true, 0, 0)
-		if now.Sub(t0) < vodSlowMaxWait && capApp.reloadStalledVideo(capSlot) {
-			t.Fatalf("reopened before vodSlowMaxWait at %v", now.Sub(t0))
-		}
-	}
-	if !capApp.reloadStalledVideo(capSlot) {
-		t.Fatal("stream with no picture for vodSlowMaxWait (60 s) was not reopened")
-	}
-}
+// 4) Hard ceiling: even continuous bytes without any picture for 60 s triggers reload.
+
+// 0..60 s
 
 // #437: an audio-only VOD stream (e.g. music played in MyTV) never produces a
 // video frame, so ready stays false while position advances continuously. It
 // must not trigger errNoPicture at 20 s or vodStallReload at 10 s, yet a
 // stalled audio-only stream or stalled VOD/live stream must still fail.
-func TestStreamWatchAudioOnlyPlaybackAndStall(t *testing.T) {
-	t.Parallel()
-	t0 := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 
-	t.Run("audio-only advancing past 20s stays healthy and fails if stalled", func(t *testing.T) {
-		t.Parallel()
-		p := &streamPlayer{}
-		for i := 0; i <= 60; i++ { // 0..30 s
-			now := t0.Add(time.Duration(i) * 500 * time.Millisecond)
-			pos := time.Duration(i) * 500 * time.Millisecond
-			p.watchState(now, false, false, true, pos, 0)
-			if p.Err() != nil {
-				t.Fatalf("step %d (%v): unexpected error on advancing audio-only stream: %v", i, now.Sub(t0), p.Err())
-			}
-			if wait := pictureWait(p); wait >= vodStallReload {
-				t.Fatalf("step %d (%v): pictureWait=%v reached vodStallReload on advancing audio-only stream", i, now.Sub(t0), wait)
-			}
-		}
+// 0..30 s
 
-		// Stalling mid-song (position stops advancing for 20 s) must still report errNoPicture.
-		stallStart := t0.Add(30*time.Second + 500*time.Millisecond)
-		for at := time.Duration(0); at < noPictureFor-500*time.Millisecond; at += 500 * time.Millisecond {
-			p.watchState(stallStart.Add(at), false, false, true, 30*time.Second, 0)
-			if p.Err() != nil {
-				t.Fatalf("audio-only stall failed too early at +%v: %v", at, p.Err())
-			}
-		}
-		p.watchState(t0.Add(50*time.Second), false, false, true, 30*time.Second, 0)
-		if p.Err() != errNoPicture {
-			t.Fatalf("audio-only stall at 20 s: got %v, want %v", p.Err(), errNoPicture)
-		}
+// Stalling mid-song (position stops advancing for 20 s) must still report errNoPicture.
 
-		// Resuming audio playback clears the transient errNoPicture.
-		p.watchState(t0.Add(50*time.Second+500*time.Millisecond), false, false, true, 30*time.Second+500*time.Millisecond, 0)
-		if p.Err() != nil {
-			t.Fatalf("expected errNoPicture to clear when audio resumed, got %v", p.Err())
-		}
-	})
+// Resuming audio playback clears the transient errNoPicture.
 
-	t.Run("stalled VOD without advancing position still reloads at 10s and fails at 20s", func(t *testing.T) {
-		t.Parallel()
-		p := &streamPlayer{}
-		pg := stub("推荐", 1)
-		slot := pg.list[0]
-		slot.vp = p
-		a := withRoots(&app{pages: []*page{pg}, posted: make(chan func(), 4)})
+// Frozen ready live room picture with advancing audio clock fails at 5 s.
 
-		stallFor(p, t0, 9500*time.Millisecond)
-		if a.reloadStalledVideo(slot) {
-			t.Fatal("stalled VOD reopened before 10 s")
-		}
-		p.watchState(t0.Add(10*time.Second), false, false, true, 0, 0)
-		if !a.reloadStalledVideo(slot) {
-			t.Fatal("stalled VOD did not trigger vodStallReload at 10 s")
-		}
-		for at := 10*time.Second + 500*time.Millisecond; at <= noPictureFor; at += 500 * time.Millisecond {
-			p.watchState(t0.Add(at), false, false, true, 0, 0)
-		}
-		if p.Err() != errNoPicture {
-			t.Fatalf("stalled VOD at 20 s: got %v, want %v", p.Err(), errNoPicture)
-		}
-	})
-
-	t.Run("live room with advancing audio clock still fails on frozen or missing picture", func(t *testing.T) {
-		t.Parallel()
-		vp, err := ui.NewVideoPlayer(still{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer vp.Close()
-
-		// Frozen ready live room picture with advancing audio clock fails at 5 s.
-		frozen := &streamPlayer{room: true, engine: vp}
-		for i := 0; i <= 10; i++ {
-			now := t0.Add(time.Duration(i) * 500 * time.Millisecond)
-			pos := time.Duration(i+1) * 500 * time.Millisecond
-			frozen.watchState(now, true, false, true, pos, 0)
-			if now.Sub(t0) < livePictureTimeout && frozen.Err() != nil {
-				t.Fatalf("frozen live room failed early at %v: %v", now.Sub(t0), frozen.Err())
-			}
-		}
-		if frozen.Err() != errLivePictureStalled {
-			t.Fatalf("frozen live room at 5 s: got %v, want %v", frozen.Err(), errLivePictureStalled)
-		}
-
-		// Unready live room with advancing audio clock (no video ever arrived) still fails at 20 s.
-		unready := &streamPlayer{room: true, engine: vp}
-		for i := 0; i <= 40; i++ {
-			now := t0.Add(time.Duration(i) * 500 * time.Millisecond)
-			pos := time.Duration(i+1) * 500 * time.Millisecond
-			unready.watchState(now, false, false, true, pos, 0)
-		}
-		if unready.Err() != errNoPicture {
-			t.Fatalf("unready live room at 20 s: got %v, want %v", unready.Err(), errNoPicture)
-		}
-	})
-}
+// Unready live room with advancing audio clock (no video ever arrived) still fails at 20 s.

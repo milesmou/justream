@@ -17,13 +17,25 @@ func at(min int) time.Time {
 	return time.Date(2026, 11, 30, 10, min, 0, 0, time.UTC)
 }
 
+func TestRetiredSourceNotRestoredBySync(t *testing.T) {
+	log, err := OpenLog("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.Record(Item{Source: "douyin", ID: "old"})
+	log.RecordSearch("old", "douyin")
+	if len(log.Recent(0)) != 0 || len(log.Searches(0)) != 0 || len(log.Visible([]Item{{Source: "douyin", ID: "old"}})) != 0 {
+		t.Fatal("retired history returned")
+	}
+}
+
 func TestRecordUpsertsByKey(t *testing.T) {
 	l, err := OpenLog("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Record(Item{Source: Douyin, ID: "a", Title: "旧标题", Cover: "c1", Progress: 3 * time.Second})
-	l.Record(Item{Source: Douyin, ID: "a", Progress: 9 * time.Second})
+	l.Record(Item{Source: Renren, ID: "a", Title: "旧标题", Cover: "c1", Progress: 3 * time.Second})
+	l.Record(Item{Source: Renren, ID: "a", Progress: 9 * time.Second})
 	got := l.Recent(0)
 	if len(got) != 1 {
 		t.Fatalf("want one entry, got %d", len(got))
@@ -73,7 +85,7 @@ func TestRecordSeekBackOverwritesProgress(t *testing.T) {
 
 func TestRecentNewestFirst(t *testing.T) {
 	l, _ := OpenLog("")
-	l.Record(Item{Source: Douyin, ID: "a", WatchedAt: at(1)})
+	l.Record(Item{Source: Renren, ID: "a", WatchedAt: at(1)})
 	l.Record(Item{Source: Bili, ID: "b", WatchedAt: at(3)})
 	l.Record(Item{Source: Hongguo, ID: "c", WatchedAt: at(2)})
 	got := l.Recent(0)
@@ -90,11 +102,11 @@ func TestRecentNewestFirst(t *testing.T) {
 
 func TestMergeKeepsBothSides(t *testing.T) {
 	local := []Item{
-		{Source: Douyin, ID: "a", Title: "标题", Progress: 20 * time.Second, WatchedAt: at(5)},
+		{Source: Renren, ID: "a", Title: "标题", Progress: 20 * time.Second, WatchedAt: at(5)},
 		{Source: Bili, ID: "b", Title: "本地", WatchedAt: at(1)},
 	}
 	server := []Item{
-		{Source: Douyin, ID: "a", Title: "服务端标题", Author: "作者", Progress: 40 * time.Second, WatchedAt: at(9)},
+		{Source: Renren, ID: "a", Title: "服务端标题", Author: "作者", Progress: 40 * time.Second, WatchedAt: at(9)},
 		{Source: Bili, ID: "c", Title: "服务端", WatchedAt: at(7)},
 	}
 	got := Merge(local, server)
@@ -119,12 +131,12 @@ func TestMergeKeepsBothSides(t *testing.T) {
 func TestMergeUndatedServerGoesLast(t *testing.T) {
 	local := []Item{
 		{Source: Hongguo, ID: "h", WatchedAt: at(9)},
-		{Source: Douyin, ID: "seen", WatchedAt: at(3)},
+		{Source: Renren, ID: "seen", WatchedAt: at(3)},
 	}
 	server := []Item{
-		{Source: Douyin, ID: "z-old"},
-		{Source: Douyin, ID: "seen", Title: "服务端标题"},
-		{Source: Douyin, ID: "a-older"},
+		{Source: Renren, ID: "z-old"},
+		{Source: Renren, ID: "seen", Title: "服务端标题"},
+		{Source: Renren, ID: "a-older"},
 	}
 	got := Merge(local, server)
 	var ids []string
@@ -156,13 +168,13 @@ func TestRecordNextEpisodeTakesItsProgress(t *testing.T) {
 
 func TestRecordSearchDedupesAndCaps(t *testing.T) {
 	l, _ := OpenLog("")
-	l.RecordSearch("  猫  ", Douyin)
+	l.RecordSearch("  猫  ", Renren)
 	l.RecordSearch("猫", Bili)
 	if got := l.Searches(0); len(got) != 1 || got[0].Source != Bili {
 		t.Fatalf("repeat should move to front with the new source: %+v", got)
 	}
 	for i := 0; i < maxSearches+5; i++ {
-		l.RecordSearch(string(rune('a'+i%26))+string(rune('0'+i/26)), Douyin)
+		l.RecordSearch(string(rune('a'+i%26))+string(rune('0'+i/26)), Renren)
 	}
 	if got := l.Searches(0); len(got) != maxSearches {
 		t.Fatalf("cap = %d, want %d", len(got), maxSearches)
@@ -175,7 +187,7 @@ func TestRecordSearchDedupesAndCaps(t *testing.T) {
 
 func TestForgetSearch(t *testing.T) {
 	l, _ := OpenLog("")
-	l.RecordSearch("猫", Douyin)
+	l.RecordSearch("猫", Renren)
 	l.RecordSearch("狗", Bili)
 	l.ForgetSearch("猫")
 	if got := l.Searches(0); len(got) != 1 || got[0].Text != "狗" {
@@ -196,16 +208,16 @@ func TestClearHidesUpToNow(t *testing.T) {
 	l, _ := OpenLog(path)
 	now := at(10)
 	l.now = func() time.Time { return now }
-	l.Record(Item{Source: Douyin, ID: "d1", WatchedAt: at(5)})
+	l.Record(Item{Source: Renren, ID: "d1", WatchedAt: at(5)})
 	l.Record(Item{Source: Bili, ID: "b1", WatchedAt: at(6)})
-	l.Clear(Douyin)
+	l.Clear(Renren)
 	if got := l.Recent(0); len(got) != 1 || got[0].ID != "b1" {
 		t.Fatalf("after clearing 抖音: %+v", got)
 	}
 	server := []Item{
-		{Source: Douyin, ID: "old", WatchedAt: at(9)},
-		{Source: Douyin, ID: "undated"},
-		{Source: Douyin, ID: "new", WatchedAt: at(11)},
+		{Source: Renren, ID: "old", WatchedAt: at(9)},
+		{Source: Renren, ID: "undated"},
+		{Source: Renren, ID: "new", WatchedAt: at(11)},
 		{Source: Bili, ID: "b2", WatchedAt: at(8)},
 	}
 	if got := ids(l.Visible(server)); got != "new b2" {
@@ -253,8 +265,8 @@ func TestLogRecoversCorruptHistory(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("damaged file still at original path: %v", err)
 	}
-	l.Record(Item{Source: Douyin, ID: "new", Progress: time.Minute})
-	l.RecordSearch("history", Douyin)
+	l.Record(Item{Source: Renren, ID: "new", Progress: time.Minute})
+	l.RecordSearch("history", Renren)
 	if err := l.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +274,7 @@ func TestLogRecoversCorruptHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it, ok := again.Get(Douyin, "new"); !ok || it.Progress != time.Minute {
+	if it, ok := again.Get(Renren, "new"); !ok || it.Progress != time.Minute {
 		t.Fatalf("missing watch after restart: %+v", it)
 	}
 	if q := again.Searches(0); len(q) != 1 || q[0].Text != "history" {
@@ -387,9 +399,9 @@ func (f fakeProvider) Search(context.Context, string) ([]Item, error) {
 
 func TestSearchAllGroupsAndClips(t *testing.T) {
 	ps := []Provider{
-		fakeProvider{src: Douyin, search: []Item{{Source: Douyin, ID: "1"}, {Source: Douyin, ID: "2"}, {Source: Douyin, ID: "3"}}},
+		fakeProvider{src: Renren, search: []Item{{Source: Renren, ID: "1"}, {Source: Renren, ID: "2"}, {Source: Renren, ID: "3"}}},
 		fakeProvider{src: Bili, searchE: errors.New("boom")},
-		fakeProvider{src: Renren},
+		fakeProvider{src: Hongguo},
 	}
 	secs := map[Source]Section{}
 	var mu sync.Mutex
@@ -401,14 +413,14 @@ func TestSearchAllGroupsAndClips(t *testing.T) {
 	if len(secs) != 3 {
 		t.Fatalf("sections = %d", len(secs))
 	}
-	if len(secs[Douyin].Items) != 2 {
-		t.Fatalf("clip = %d, want 2", len(secs[Douyin].Items))
+	if len(secs[Renren].Items) != 2 {
+		t.Fatalf("clip = %d, want 2", len(secs[Renren].Items))
 	}
 	if secs[Bili].Err == "" {
 		t.Fatal("error not reported")
 	}
-	if len(secs[Renren].Items) != 0 || secs[Renren].Err != "" {
-		t.Fatalf("empty source = %+v", secs[Renren])
+	if len(secs[Hongguo].Items) != 0 || secs[Hongguo].Err != "" {
+		t.Fatalf("empty source = %+v", secs[Hongguo])
 	}
 }
 
@@ -431,7 +443,7 @@ func TestSearchAllEndsSitesThatIgnoreTheDeadline(t *testing.T) {
 
 func TestRecentAllKeepsGoingPastFailures(t *testing.T) {
 	ps := []Provider{
-		fakeProvider{src: Douyin, recentE: errors.New("no login")},
+		fakeProvider{src: Renren, recentE: errors.New("no login")},
 		fakeProvider{src: Bili, recent: []Item{{Source: Bili, ID: "v"}}},
 	}
 	items, errs := RecentAll(context.Background(), ps)
@@ -455,13 +467,13 @@ func TestItemUnfinishedAndFinished(t *testing.T) {
 		},
 		{
 			name:       "zero progress",
-			it:         Item{Source: Douyin, ID: "z", Progress: 0, Duration: 30 * time.Second},
+			it:         Item{Source: Renren, ID: "z", Progress: 0, Duration: 30 * time.Second},
 			unfinished: false,
 			finished:   false,
 		},
 		{
 			name:       "negative progress",
-			it:         Item{Source: Douyin, ID: "neg", Progress: -time.Second, Duration: 30 * time.Second},
+			it:         Item{Source: Renren, ID: "neg", Progress: -time.Second, Duration: 30 * time.Second},
 			unfinished: false,
 			finished:   false,
 		},
@@ -510,7 +522,7 @@ func TestItemUnfinishedAndFinished(t *testing.T) {
 
 func TestForgetItemPersistsTombstoneAndReappearsOnRewatch(t *testing.T) {
 	var nilLog *Log
-	if nilLog.Forget(Douyin, "x") {
+	if nilLog.Forget(Renren, "x") {
 		t.Fatal("nil log should return false")
 	}
 
@@ -519,14 +531,14 @@ func TestForgetItemPersistsTombstoneAndReappearsOnRewatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Forget(Douyin, "") {
+	if l.Forget(Renren, "") {
 		t.Fatal("empty id should return false")
 	}
 
 	l.now = func() time.Time { return at(10) }
 	l.Record(Item{Source: Bili, ID: "b1", Title: "视频1", WatchedAt: at(5)})
 	l.Record(Item{Source: Bili, ID: "b2", Title: "视频2", WatchedAt: at(6)})
-	l.Record(Item{Source: Douyin, ID: "d1", Title: "抖音1", WatchedAt: at(7)})
+	l.Record(Item{Source: Renren, ID: "d1", Title: "抖音1", WatchedAt: at(7)})
 
 	if !l.Forget(Bili, "b1") {
 		t.Fatal("Forget returned false")
@@ -646,8 +658,8 @@ func TestLiveSourceAndMerge(t *testing.T) {
 	}
 }
 
-func TestSourcesAreFixedToSixChannels(t *testing.T) {
-	want := []Source{Douyin, Hongguo, Bili, Renren, TVBox, Live}
+func TestSourcesAreFixedToFiveChannels(t *testing.T) {
+	want := []Source{Hongguo, Bili, Renren, TVBox, Live}
 	if got := Sources(); !slices.Equal(got, want) {
 		t.Fatalf("Sources() = %v, want %v", got, want)
 	}

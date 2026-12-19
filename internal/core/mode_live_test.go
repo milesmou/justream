@@ -223,7 +223,7 @@ func TestLiveChannelsFeedSortingAndRecommendations(t *testing.T) {
 	for _, tab := range chResp.Channels {
 		gotIDs = append(gotIDs, tab.ID)
 	}
-	for _, want := range []string{"live", "all", "huya", "douyu", "bilibili", "douyin", "rec_bili", "rec_dy", "group:LOL", "group:户外", "group:娱乐"} {
+	for _, want := range []string{"live", "all", "huya", "douyu", "bilibili", "rec_bili", "group:LOL", "group:户外", "group:娱乐"} {
 		if !slices.Contains(gotIDs, want) {
 			t.Fatalf("channels = %v, missing %q", gotIDs, want)
 		}
@@ -506,7 +506,7 @@ func TestLivePlayRemuxesHTTPFLVToFMP4HLSAndSwitchesH264FallbackRoute(t *testing.
 	}
 }
 
-func TestLiveDanmakuWSColorFramesAndDouyinWSSignBridge(t *testing.T) {
+func TestLiveDanmakuWSColorFrames(t *testing.T) {
 	fb := &fakeLiveBili{
 		roomInfos: map[int64]bili.LiveRoom{
 			6: {RoomID: 6, Title: "B站彩色弹幕间", UName: "主播", LiveStatus: 1},
@@ -543,64 +543,12 @@ func TestLiveDanmakuWSColorFramesAndDouyinWSSignBridge(t *testing.T) {
 		t.Fatalf("second SC danmaku = %+v, want [SC ¥30] #FBBF24", second)
 	}
 
-	// Verify DouyinWSSign prefers paired companion WebEval, else falls back to TV NativeReverseBridge on https://live.douyin.com/robots.txt.
-	a, err := c.mode(ModeLive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lm := a.(*liveMode)
-
-	// Without companion or bridge, signDouyinWS errors cleanly so livehub falls back to LivePoll.
-	if _, err := lm.signDouyinWS(ctx, "1", "2", "stub-abc"); err == nil {
-		t.Fatal("expected error when neither companion nor bridge is connected")
-	}
-
-	bridgeConn := dialWS(t, c, "/api/v1/native/bridge")
-	var gotBridgeURL string
-	var gotBlank bool
-	go func() {
-		for {
-			var req bridgeRequest
-			if err := wsjson.Read(context.Background(), bridgeConn, &req); err != nil {
-				return
-			}
-			p := req.Params.(map[string]any)
-			gotBridgeURL, _ = p["url"].(string)
-			gotBlank, _ = p["blank"].(bool)
-			_ = wsjson.Write(context.Background(), bridgeConn, map[string]any{
-				"id":     req.ID,
-				"result": map[string]any{"value": `"DFSzswBridgeBogus123"`, "cookies": ""},
-			})
-		}
-	}()
-	for !c.env.bridge.Connected() {
-		time.Sleep(10 * time.Millisecond)
-	}
-	sig, err := lm.signDouyinWS(ctx, "1", "2", "stub-abc")
-	if err != nil || sig != "DFSzswBridgeBogus123" {
-		t.Fatalf("bridge signDouyinWS = %q, %v", sig, err)
-	}
-	if gotBridgeURL != "https://live.douyin.com/robots.txt" || !gotBlank {
-		t.Fatalf("bridge eval target = %q blank=%v, want https://live.douyin.com/robots.txt blank=true", gotBridgeURL, gotBlank)
-	}
-
-	// When paired companion is online, DouyinWSSign prefers companion.WebEval before touching TV WebView.
-	c.env.setOffload(fakeCompanionOffloader{val: `"DFSzswCompanionBogus999"`})
-	t.Cleanup(func() { c.env.setOffload(nil) })
-	compSig, err := lm.signDouyinWS(ctx, "1", "2", "stub-xyz")
-	if err != nil || compSig != "DFSzswCompanionBogus999" {
-		t.Fatalf("companion signDouyinWS = %q, %v", compSig, err)
-	}
 }
 
 type fakeCompanionOffloader struct {
-	val string
 }
 
 func (f fakeCompanionOffloader) Online() bool { return true }
-func (f fakeCompanionOffloader) WebEval(_ context.Context, _, _, _, _ string) (WebResult, error) {
-	return WebResult{Value: []byte(f.val)}, nil
-}
 
 func TestPhoneRemoteLiveFollowAndPlayAndCookieImport(t *testing.T) {
 	swap(t, &newLiveHTTPClient, func() *http.Client {

@@ -63,7 +63,7 @@ class AudioPlaybackServiceStartTest {
     fun stoppingRightAfterAStartNeverLeavesAForegroundStartPending() {
         val context = RecordingContext(RuntimeEnvironment.getApplication(), refuseBackgroundStart = false)
 
-        assertTrue(AudioPlaybackService.startOrUpdate(context, "测试视频", "抖音作者", isPlaying = true, canSkip = true))
+        assertTrue(AudioPlaybackService.startOrUpdate(context, "测试视频", "短剧作者", isPlaying = true, canSkip = true))
         AudioPlaybackService.stop(context)
 
         assertEquals(listOf("startService", "stopService"), context.calls)

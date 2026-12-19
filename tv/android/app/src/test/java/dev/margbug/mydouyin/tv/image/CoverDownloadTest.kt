@@ -257,7 +257,7 @@ class CoverDownloadTest {
 
     @Test
     fun coverAloneEnablesLongPlayerActionsButNotTheShortDock() {
-        val video = PlaySession("session", Mode.DOUYIN, "1", streamUrl = "", cover = path)
+        val video = PlaySession("session", Mode.BILI, "1", streamUrl = "", cover = path)
         assertTrue(DrawerTab.INTERACT in drawerTabs(video))
         assertFalse(shortFeedButtons(video, false).any { it.label == "下载封面" })
         val blank = video.copy(cover = " ")

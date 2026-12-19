@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"sync"
 
-	"douyin/internal/dy"
 	"douyin/internal/hub"
 	"douyin/internal/media"
 )
@@ -40,21 +39,9 @@ type env struct {
 	subtitles map[string]subtitleEntry
 }
 
-// offloader is the paired desktop's heavy work: its Douyin pages. Online is
-// false while it does not answer.
 type offloader interface {
 	Online() bool
-	WebEval(ctx context.Context, platform, op, pageURL, js string) (WebResult, error)
 }
-
-// WebResult is what a page answered: the JSON its script returned and the
-// page's cookies.
-type WebResult struct {
-	Value   []byte
-	Cookies []webCookie
-}
-
-type webCookie = dy.Cookie
 
 // companion is the offloader when one is paired and answering, else nil.
 func (e *env) companion() offloader {

@@ -50,9 +50,9 @@ class TvPortraitDanmakuWidth1017Test {
     }
 
     @Test fun portraitVideoDanmakuSpanTheWholeTvScreen() {
-        val vm = core.readyVm(Mode.DOUYIN).also { vm = it }
+        val vm = core.readyVm(Mode.HONGGUO).also { vm = it }
         val portrait = PlaySession(
-            "portrait", Mode.DOUYIN, "video", streamUrl = "", isVertical = true, aspectRatio = 9f / 16f,
+            "portrait", Mode.HONGGUO, "video", streamUrl = "", isVertical = true, aspectRatio = 9f / 16f,
             danmaku = DanmakuInfo(supported = true, mode = DanmakuMode.VOD),
         )
         compose.runOnIdle {

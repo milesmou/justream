@@ -24,7 +24,7 @@ class ShortRailMetricsTest {
         assertTrue(landscapePhone.spacing < splitWindow.spacing && splitWindow.spacing < portrait.spacing)
         // Avatar, five items (icon + ~16 dp count + 8 dp padding) and the listen badge, with gaps.
         val m = landscapePhone
-        val railHeight = m.avatar + 6.dp + (m.icon + 25.dp) * 5 + m.listen + m.spacing * 6
+        val railHeight = m.avatar + 6.dp + (m.icon + 25.dp) * 5 + m.spacing * 5
         // 412 dp less the time line and scrubber under the rail (~50 dp).
         assertTrue("rail $railHeight must fit a 412 dp landscape phone with chrome", railHeight < 360.dp)
     }

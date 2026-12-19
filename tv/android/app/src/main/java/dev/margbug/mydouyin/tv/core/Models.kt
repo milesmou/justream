@@ -3,8 +3,6 @@ package dev.margbug.mydouyin.tv.core
 import androidx.annotation.DrawableRes
 import dev.margbug.mydouyin.tv.R
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -89,12 +87,11 @@ class Mode private constructor(
         val BILI: Mode = builtin("bili", "MyBili", "哔哩哔哩", 0xFFFB7299, false, R.drawable.mode_bili)
         val HONGGUO: Mode = builtin("hongguo", "MyHongguo", "红果短剧", 0xFFFF4D3D, true, R.drawable.mode_hongguo)
         val RENREN: Mode = builtin("renren", "MyRenren", "人人视频", 0xFF0A84FF, false, R.drawable.mode_renren)
-        val DOUYIN: Mode = builtin("douyin", "MyDouyin", "抖音", 0xFFFE2C55, true, R.drawable.mode_douyin)
         val LIVE: Mode = builtin("live", "MyLive", "聚合直播", 0xFF10B981, false, R.drawable.mode_live)
 
         /** Canonical built-in mode list in default order. */
         val entries: List<Mode> = listOf(
-            TVBOX, BILI, HONGGUO, RENREN, DOUYIN, LIVE,
+            TVBOX, BILI, HONGGUO, RENREN, LIVE,
         )
 
         /** Channels offered by JuStream. */
@@ -178,7 +175,6 @@ data class MediaCard(
     val extra: JsonObject = EmptyExtra,
 ) {
     val isCollection: Boolean get() =
-        (source == Mode.DOUYIN && id.startsWith("mix:")) ||
             (source == Mode.BILI && (id.startsWith("ugc_season:") || id.startsWith("fav_folder:")))
 }
 
@@ -193,62 +189,16 @@ enum class ChannelKind {
     @SerialName("disk") DISK,
 }
 
-/** A 抖音私信 conversation as its list shows it (#703); [lastAt] is Unix ms. */
-@Serializable
-data class DmConversation(
-    val id: String,
-    val name: String = "",
-    val avatar: String = "",
-    val group: Boolean = false,
-    val lastText: String = "",
-    val lastAt: Long = 0,
-    val unread: Int = 0,
-)
-
-@Serializable
-enum class DmKind {
-    @SerialName("text") TEXT,
-    @SerialName("tip") TIP,
-    @SerialName("sticker") STICKER,
-    @SerialName("share") SHARE,
-    @SerialName("picture") PICTURE,
-}
-
-/** One 私信: [image] a sticker's, [share] the work a share opens (#703). */
-@Serializable
-data class DmMessage(
-    val kind: DmKind = DmKind.TEXT,
-    val mine: Boolean = false,
-    val sender: String = "",
-    val senderAvatar: String = "",
-    val text: String = "",
-    val image: String = "",
-    val share: MediaCard? = null,
-    val at: Long = 0,
-)
-
-@Serializable
-data class DmInbox(val conversations: List<DmConversation> = emptyList())
-
-/** A conversation's messages, oldest first. */
-@Serializable
-data class DmThread(val conversation: DmConversation, val messages: List<DmMessage> = emptyList())
-
 @Serializable
 data class ChannelTab(val id: String, val title: String, val kind: ChannelKind = ChannelKind.SHELVES)
 
 @Serializable
 data class ChannelsResponse(
     val channels: List<ChannelTab> = emptyList(),
-    /** Every tab, hidden ones too, for 设置 to offer; only 抖音 sends it (#753). */
-    val all: List<ChannelTab> = emptyList(),
 )
 
 @Serializable
 data class FilterOption(val value: String, val label: String)
-
-/** The Picks feed represents 全部 with an empty filter value, settings with ID 0. */
-val FilterOption.pickId: Int get() = value.ifEmpty { "0" }.toInt()
 
 @Serializable
 data class FilterGroup(val key: String, val label: String, val options: List<FilterOption> = emptyList())
@@ -502,13 +452,9 @@ data class ProgressReport(
     val episodeId: String = "",
 )
 
-internal val PlaySession.isDouyinShortVideo: Boolean
-    get() = source == Mode.DOUYIN && !isLive && episodes.size <= 1 && !id.startsWith("mix:")
-
 @Serializable
 enum class InteractAction {
     @SerialName("like") LIKE,
-    @SerialName("dislike") DISLIKE,
     @SerialName("collect") COLLECT,
     @SerialName("follow") FOLLOW,
     @SerialName("coin") COIN,
@@ -705,7 +651,7 @@ data class DanmakuItem(
 /** The 1-based episode number a card carries (0 = none) as the 0-based index [PlayRequest] wants. */
 val MediaCard.episodeIndex: Int get() = (episode - 1).coerceAtLeast(0)
 
-/** True when this card represents a creator/user profile (e.g. Douyin user search). */
+/** True when this card represents a creator/user profile. */
 val MediaCard.isUserCard: Boolean
     get() = extra["kind"]?.jsonPrimitive?.contentOrNull == "user" || id.startsWith("user:")
 
@@ -713,7 +659,7 @@ val MediaCard.isUserCard: Boolean
 val MediaCard.isDynamicPostCard: Boolean
     get() = extra["kind"]?.jsonPrimitive?.contentOrNull == "dynamic" || id.startsWith("dyn:")
 
-/** Creator identifier (`sec_uid` for Douyin) carried by a video, live, or user card. */
+/** Creator identifier carried by a video, live, or user card. */
 val MediaCard.creatorAuthorId: String
     get() = authorId.ifEmpty { if (id.startsWith("user:")) id.removePrefix("user:") else "" }
 
@@ -778,14 +724,6 @@ data class SeekPreview(
 
 /** One seek preview frame: [x], [y], [width], [height] in pixels of a [sheetWidth]-wide sheet at [url]. */
 data class SeekFrame(val url: String, val x: Int, val y: Int, val width: Int, val height: Int, val sheetWidth: Int)
-
-/** `POST /api/v1/live/comment`: a plain-text comment for the Douyin live room [id] of [source] (#864). */
-@Serializable
-data class LiveCommentRequest(val source: Mode, val id: String, val text: String)
-
-/** The comment as Douyin took it, for the room's chat. */
-@Serializable
-data class LiveCommentResult(val item: DanmakuItem)
 
 @Serializable
 data class HistoryResponse(val items: List<MediaCard> = emptyList())
@@ -884,25 +822,10 @@ data class AuthModeStatus(
     val signedIn: Boolean = false,
     val account: String = "",
     val needsLogin: Boolean = false,
-    /** The mode keeps several logins (`/auth/{mode}/accounts`); a QR login while signed in adds one. */
-    val multiAccount: Boolean = false,
     val canQr: Boolean = false,
     /** Whether `POST /auth/{mode}/import` takes cookies. */
     val canImport: Boolean = false,
 )
-
-/** One login a mode keeps (`GET /auth/{mode}/accounts`). */
-@Serializable
-data class SavedAccount(
-    val id: String,
-    val name: String = "",
-    val handle: String = "",
-    val avatar: String = "",
-    val active: Boolean = false,
-)
-
-@Serializable
-data class AccountsResponse(val accounts: List<SavedAccount> = emptyList())
 
 @Serializable
 data class AuthStatus(val modes: Map<String, AuthModeStatus> = emptyMap())
@@ -960,14 +883,7 @@ data class TvSettings(
     @SerialName("oledBlack") val oledPureBlack: Boolean = false,
     val shortVideoScale: VideoScaleMode = VideoScaleMode.FIT_CENTER,
     val tvboxLocalT3: Boolean = false,
-    val skipLive: Boolean = false,
     val allowAdSources: Boolean = false,
-    /** 抖音 tabs, by channel id, left out of its top bar; one always stays (#753). */
-    val hiddenDouyinChannels: List<String> = emptyList(),
-    val hiddenDouyinPickTabs: List<Int> = emptyList(),
-    val douyinPickTabs: List<FilterOption> = emptyList(),
-    /** 抖音's search shows no 热搜 (#753). */
-    val hideDouyinHot: Boolean = false,
     @SerialName("autoNext") val autoplayNext: Boolean = true,
     @SerialName("danmaku") val danmakuEnabled: Boolean = true,
     val danmakuDensity: Float = 0.6f,
@@ -984,8 +900,6 @@ data class TvSettings(
     val loudnessNorm: Boolean = true,
     val defaultSpeed: Float = 1f,
     val defaultMode: Mode = Mode.HONGGUO,
-    /** The definition Douyin videos play in unless picked in the player; "" is 智能. */
-    val preferredQuality: String = "",
     val hongguoResolution: Int = 0,
     val biliAudioQuality: String = "",
     /** Platforms hidden by the user; always leaves at least one platform visible. */
@@ -1121,16 +1035,7 @@ data class ErrorDetail(
     val code: String = "",
     val message: String = "",
     val action: ErrorAction = ErrorAction.NONE,
-    /** With code `need_verify`: a verification this device can show itself (#761). */
-    val verify: VerifyChallenge? = null,
 )
-
-/**
- * A read the platform held back for its verification (internal/core/errors.go VerifyChallenge): show [pageUrl],
- * fetch [probeUrl] from it until the answer is no longer held back, then `POST /auth/{mode}/verified` and retry.
- */
-@Serializable
-data class VerifyChallenge(val pageUrl: String = "", val probeUrl: String = "")
 
 @Serializable
 data class ErrorBody(val error: ErrorDetail = ErrorDetail())

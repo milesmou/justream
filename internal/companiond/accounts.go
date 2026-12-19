@@ -26,7 +26,6 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/live"
 	"douyin/internal/live/huya"
@@ -87,7 +86,6 @@ var allPlatforms = []platformSpec{
 	{id: "bili", label: "哔哩哔哩", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/bilibili-session.json"},
 	{id: "huya", label: "虎牙直播", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/huya-cookies.json"},
 	{id: "douyu", label: "斗鱼直播", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/douyu-cookies.json"},
-	{id: "douyin", label: "抖音", supportsQR: false, supportsCookie: true, relSessionPath: "Douyin/cookies.json"},
 	{id: "hongguo", label: "红果短剧", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/hongguo-session.json"},
 	{id: "renren", label: "人人视频", supportsQR: true, supportsCookie: true, relSessionPath: "Douyin/renren-session.json"},
 }
@@ -260,7 +258,7 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 			view.UpdatedAt = modTime
 		}
 	case "huya":
-		var cs []dy.Cookie
+		var cs []live.Cookie
 		if json.Unmarshal(raw, &cs) == nil && hasLivePlatformAuth("huya", cs) {
 			view.LoggedIn = true
 			nick := cookieVal(cs, "udb_n")
@@ -271,7 +269,7 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 			view.UpdatedAt = modTime
 		}
 	case "douyu":
-		var cs []dy.Cookie
+		var cs []live.Cookie
 		if json.Unmarshal(raw, &cs) == nil && hasLivePlatformAuth("douyu", cs) {
 			view.LoggedIn = true
 			nick := cookieVal(cs, "acf_nickname")
@@ -279,13 +277,6 @@ func (m *accountManager) inspectAccount(spec platformSpec) AccountView {
 				nick = u
 			}
 			view.Username = firstNonEmpty(nick, cookieVal(cs, "acf_uid"), "已导入 Cookie")
-			view.UpdatedAt = modTime
-		}
-	case "douyin":
-		var cs []dy.Cookie
-		if json.Unmarshal(raw, &cs) == nil && dy.LoggedIn(cs) {
-			view.LoggedIn = true
-			view.Username = firstNonEmpty(cookieVal(cs, "uid_tt"), "已导入 Cookie")
 			view.UpdatedAt = modTime
 		}
 	case "hongguo":
@@ -547,7 +538,7 @@ func (m *accountManager) PollQR(ctx context.Context, platform, qrID string) (QRP
 			return QRPollView{State: "scanned", Message: "已扫码，请在手机确认", Account: m.inspectAccount(spec)}, nil
 		case huya.QRConfirmed:
 			m.deleteQR(qrID)
-			list := httpCookiesToDY(cookies, ".huya.com")
+			list := httpCookiesToStored(cookies, ".huya.com")
 			if !hasLivePlatformAuth("huya", list) {
 				return QRPollView{}, errors.New("虎牙已确认扫码，但未返回有效登录 Cookie")
 			}
@@ -576,7 +567,7 @@ func (m *accountManager) PollQR(ctx context.Context, platform, qrID string) (QRP
 			return QRPollView{State: "expired", Message: firstNonEmpty(msg, "斗鱼二维码已过期"), Account: m.inspectAccount(spec)}, nil
 		case "confirmed":
 			m.deleteQR(qrID)
-			list := httpCookiesToDY(cookies, ".douyu.com")
+			list := httpCookiesToStored(cookies, ".douyu.com")
 			if !hasLivePlatformAuth("douyu", list) {
 				return QRPollView{}, errors.New("斗鱼已确认扫码，但未返回有效登录 Cookie")
 			}
@@ -702,24 +693,6 @@ func (m *accountManager) ImportCookie(ctx context.Context, platform, rawInput st
 		}
 		if !hasLivePlatformAuth("douyu", cs) {
 			return AccountView{}, errBadInput("未检测到斗鱼登录凭据（需包含 acf_auth / acf_uid / wan_auth37wan）")
-		}
-		data, err := json.MarshalIndent(cs, "", "  ")
-		if err != nil {
-			return AccountView{}, err
-		}
-		if err := writeAtomic0600(m.sessionAbsPath(spec), data); err != nil {
-			return AccountView{}, err
-		}
-		return m.inspectAccount(spec), nil
-
-	case "douyin":
-		cs, err := parseDomainCookies(trimmed, "douyin.com", ".douyin.com")
-		if err != nil {
-			return AccountView{}, errBadInput("抖音 Cookie 格式错误：" + err.Error())
-		}
-		cs = ensureSessionIDAlias(cs)
-		if !dy.LoggedIn(cs) {
-			return AccountView{}, errBadInput("未检测到抖音登录凭据（缺少 sessionid）")
 		}
 		data, err := json.MarshalIndent(cs, "", "  ")
 		if err != nil {
@@ -970,8 +943,8 @@ func normalizeBiliImportInput(trimmed string) (string, bili.Session, bool) {
 
 // parseDomainCookies parses Cookie-Editor JSON arrays, {"cookies":[...]} or
 // {"cookie":"..."} wrappers, Netscape cookies.txt, Copy-as-cURL commands, or
-// raw Cookie header strings into []dy.Cookie.
-func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, error) {
+// raw Cookie header strings into []live.Cookie.
+func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]live.Cookie, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return nil, errors.New("空 Cookie")
@@ -997,7 +970,7 @@ func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, er
 		return d == m || strings.HasSuffix(d, "."+m)
 	}
 
-	var parsed []dy.Cookie
+	var parsed []live.Cookie
 	switch {
 	case strings.HasPrefix(s, "["):
 		var arr []rawJSONCookie
@@ -1012,7 +985,7 @@ func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, er
 			if exp == 0 {
 				exp = r.ExpirationDate
 			}
-			parsed = append(parsed, dy.Cookie{
+			parsed = append(parsed, live.Cookie{
 				Name:     strings.TrimSpace(r.Name),
 				Value:    strings.TrimSpace(r.Value),
 				Domain:   strings.TrimSpace(r.Domain),
@@ -1043,7 +1016,7 @@ func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, er
 			return nil, err
 		}
 		for k, v := range flat {
-			parsed = append(parsed, dy.Cookie{Name: strings.TrimSpace(k), Value: strings.TrimSpace(v)})
+			parsed = append(parsed, live.Cookie{Name: strings.TrimSpace(k), Value: strings.TrimSpace(v)})
 		}
 
 	case strings.HasPrefix(strings.ToLower(s), "curl ") || strings.HasPrefix(strings.ToLower(s), "curl.exe "):
@@ -1077,7 +1050,7 @@ func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, er
 					continue
 				}
 				exp, _ := strconv.ParseInt(strings.TrimSpace(cols[4]), 10, 64)
-				parsed = append(parsed, dy.Cookie{
+				parsed = append(parsed, live.Cookie{
 					Domain:   strings.TrimSpace(cols[0]),
 					Path:     strings.TrimSpace(cols[2]),
 					Secure:   strings.EqualFold(strings.TrimSpace(cols[3]), "true"),
@@ -1097,7 +1070,7 @@ func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, er
 				if !ok {
 					continue
 				}
-				parsed = append(parsed, dy.Cookie{
+				parsed = append(parsed, live.Cookie{
 					Name:  strings.TrimSpace(k),
 					Value: strings.Trim(strings.TrimSpace(v), `"`),
 				})
@@ -1107,7 +1080,7 @@ func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, er
 
 	defaultExp := time.Now().Add(90 * 24 * time.Hour).Unix()
 	seen := make(map[string]int, len(parsed))
-	out := make([]dy.Cookie, 0, len(parsed))
+	out := make([]live.Cookie, 0, len(parsed))
 	for _, ck := range parsed {
 		ck.Name = strings.TrimSpace(ck.Name)
 		ck.Value = strings.TrimSpace(ck.Value)
@@ -1136,21 +1109,7 @@ func parseDomainCookies(raw, matchDomain, defaultDomain string) ([]dy.Cookie, er
 	return out, nil
 }
 
-func ensureSessionIDAlias(cs []dy.Cookie) []dy.Cookie {
-	if dy.LoggedIn(cs) {
-		return cs
-	}
-	for _, ck := range cs {
-		if (ck.Name == "sessionid_ss" || ck.Name == "sid_tt") && ck.Value != "" {
-			alias := ck
-			alias.Name = "sessionid"
-			return append(cs, alias)
-		}
-	}
-	return cs
-}
-
-func hasLivePlatformAuth(platform string, cs []dy.Cookie) bool {
+func hasLivePlatformAuth(platform string, cs []live.Cookie) bool {
 	for _, ck := range cs {
 		name := strings.ToLower(strings.TrimSpace(ck.Name))
 		val := strings.TrimSpace(ck.Value)
@@ -1171,10 +1130,10 @@ func hasLivePlatformAuth(platform string, cs []dy.Cookie) bool {
 	return false
 }
 
-func httpCookiesToDY(cookies []*http.Cookie, defaultDomain string) []dy.Cookie {
+func httpCookiesToStored(cookies []*http.Cookie, defaultDomain string) []live.Cookie {
 	defaultExp := time.Now().Add(90 * 24 * time.Hour).Unix()
 	seen := make(map[string]int, len(cookies))
-	out := make([]dy.Cookie, 0, len(cookies))
+	out := make([]live.Cookie, 0, len(cookies))
 	for _, ck := range cookies {
 		if ck == nil || ck.MaxAge < 0 {
 			continue
@@ -1188,7 +1147,7 @@ func httpCookiesToDY(cookies []*http.Cookie, defaultDomain string) []dy.Cookie {
 		if !ck.Expires.IsZero() {
 			exp = ck.Expires.Unix()
 		}
-		d := dy.Cookie{
+		d := live.Cookie{
 			Name:     name,
 			Value:    val,
 			Domain:   firstNonEmpty(ck.Domain, defaultDomain),
@@ -1207,7 +1166,7 @@ func httpCookiesToDY(cookies []*http.Cookie, defaultDomain string) []dy.Cookie {
 	return out
 }
 
-func cookieVal(cs []dy.Cookie, name string) string {
+func cookieVal(cs []live.Cookie, name string) string {
 	for _, ck := range cs {
 		if strings.EqualFold(ck.Name, name) && strings.TrimSpace(ck.Value) != "" {
 			return strings.TrimSpace(ck.Value)

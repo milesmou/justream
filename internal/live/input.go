@@ -2,7 +2,6 @@ package live
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +23,6 @@ var (
 const (
 	maxShortLinkHops  = 8
 	maxShortHTMLBytes = 2 << 20
-	douyinReflowAPI   = "https://webcast.amemv.com/webcast/room/reflow/info/"
 )
 
 type ParsedInput struct {
@@ -45,25 +43,16 @@ var (
 	bareDomainRe = regexp.MustCompile(`(?i)^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|cn|net|org|tv|io|me|cc|co|app|dev|xyz|top|vip|gov|edu|hk|tw|jp|uk|de|fr|ai|gg|fm|ly|im|live|video|news|wiki|info|biz|pro|site|online|club|fun)(?::\d{2,5})?(?:[/?#][^\s"'<>]*)?$`)
 	localhostRe  = regexp.MustCompile(`(?i)^(?:localhost|127\.0\.0\.1)(?::\d{2,5})?(?:[/?#][^\s"'<>]*)?$`)
 	httpURLRe    = regexp.MustCompile(`(?i)https?://[^\s"'<>，。；！]+`)
-	embeddedRe   = regexp.MustCompile(`(?i)(?:[a-z0-9-]+\.)?(?:huya\.com|douyu\.com|douyucdn\.cn|live\.bilibili\.com|bilibili\.com|b23\.tv|live\.douyin\.com|v\.douyin\.com|douyin\.com|iesdouyin\.com|webcast\.amemv\.com)[^\s"'<>，。；！]*`)
+	embeddedRe   = regexp.MustCompile(`(?i)(?:[a-z0-9-]+\.)?(?:huya\.com|douyu\.com|douyucdn\.cn|live\.bilibili\.com|bilibili\.com|b23\.tv)[^\s"'<>，。；！]*`)
 	shareTitleRe = regexp.MustCompile(`【([^【】]{1,28})】`)
-	shareCleanRe = regexp.MustCompile(`(?i)的(?:斗鱼|虎牙|抖音|B站)?直播间?$`)
-	prefixCmdRe  = regexp.MustCompile(`(?i)^(huya|hy|虎牙|douyu|dy|斗鱼|bilibili|bl|b站|bili|douyin|dyin|抖音|twitch|ttv|tw)(?:直播间?|房间号?|房号)?(?:[\s:：/#]+([a-zA-Z0-9_.-]+)|([0-9][a-zA-Z0-9_.-]*))$`)
+	shareCleanRe = regexp.MustCompile(`(?i)的(?:斗鱼|虎牙|B站)?直播间?$`)
+	prefixCmdRe  = regexp.MustCompile(`(?i)^(huya|hy|虎牙|douyu|dy|斗鱼|bilibili|bl|b站|bili|twitch|ttv|tw)(?:直播间?|房间号?|房号)?(?:[\s:：/#]+([a-zA-Z0-9_.-]+)|([0-9][a-zA-Z0-9_.-]*))$`)
 	bareRoomIDRe = regexp.MustCompile(`^[0-9]{1,20}$`)
 
 	douyuURLRidRe   = regexp.MustCompile(`[?&](?:rid|roomId|room_id)=(\d+)`)
 	douyuHTMLRid1Re = regexp.MustCompile(`"rid"\s*:\s*(\d+)`)
 	douyuHTMLRid2Re = regexp.MustCompile(`room_id["']?\s*[:=]\s*["']?(\d+)`)
 	douyuHTMLRid3Re = regexp.MustCompile(`\$ROOM\.room_id\s*=\s*(\d+)`)
-
-	douyinWebRidParamRe = regexp.MustCompile(`[?&]web_rid=(\d+)`)
-	douyinLivePathRidRe = regexp.MustCompile(`live\.douyin\.com/(\d+)`)
-	douyinReflowRidRe   = regexp.MustCompile(`/reflow/(\d+)`)
-	douyinShareRidRe    = regexp.MustCompile(`/share/live/(\d+)`)
-	douyinRoomIDParamRe = regexp.MustCompile(`[?&]room_id=(\d+)`)
-	douyinHTMLWebRid1Re = regexp.MustCompile(`"web_rid"\s*:\s*"(\d+)"`)
-	douyinHTMLWebRid2Re = regexp.MustCompile(`web_rid=(\d+)`)
-	douyinPlazaRootRe   = regexp.MustCompile(`(?i)live\.douyin\.com/?(?:\?|$)`)
 )
 
 func trimTrailingURLPunct(s string) string {
@@ -154,14 +143,6 @@ func SuggestWebSiteName(rawURL string) string {
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 	path := strings.ToLower(u.Path)
 	switch {
-	case host == "douyin.com" || strings.HasSuffix(host, ".douyin.com"):
-		if strings.HasPrefix(path, "/video/") {
-			return "抖音视频"
-		}
-		if strings.HasPrefix(path, "/user/") {
-			return "抖音主页"
-		}
-		return "抖音"
 	case host == "bilibili.com" || strings.HasSuffix(host, ".bilibili.com"):
 		if strings.HasPrefix(path, "/video/") {
 			return "B站视频"
@@ -258,8 +239,6 @@ func mapPrefixPlatform(rawPrefix string) Platform {
 		return PlatformDouyu
 	case "bilibili", "bl", "b站", "bili":
 		return PlatformBili
-	case "douyin", "dyin", "抖音":
-		return PlatformDouyin
 	case "twitch", "ttv", "tw":
 		return PlatformTwitch
 	default:
@@ -286,7 +265,7 @@ func ParseInput(raw string, fallback Platform) ParsedInput {
 		if normalized == "" {
 			return ParsedInput{
 				OK:     false,
-				Reason: "请输入有效网址，例如 https://www.douyin.com 或 bilibili.com",
+				Reason: "请输入有效网址，例如 bilibili.com",
 			}
 		}
 		name := suggestedName
@@ -480,85 +459,6 @@ func ParseInput(raw string, fallback Platform) ParsedInput {
 			}
 		}
 
-		if host == "v.douyin.com" || strings.HasSuffix(host, ".v.douyin.com") ||
-			strings.Contains(host, "iesdouyin.com") || strings.Contains(host, "webcast.amemv.com") {
-			return ParsedInput{
-				OK:                false,
-				NeedsShortResolve: true,
-				ShortURL:          extractedURL,
-				PlatformHint:      PlatformDouyin,
-				SuggestedName:     suggestedName,
-				Reason:            "正在解析抖音分享短链...",
-			}
-		}
-
-		if strings.Contains(host, "douyin.com") {
-			q := u.Query()
-			queryRoomID := firstNonEmpty(q.Get("web_rid"), q.Get("room_id"), q.Get("roomId"))
-			if strings.Contains(host, "live.douyin.com") {
-				if len(segments) >= 3 && segments[0] == "webcast" && segments[1] == "reflow" {
-					return ParsedInput{
-						OK:                false,
-						NeedsShortResolve: true,
-						ShortURL:          extractedURL,
-						PlatformHint:      PlatformDouyin,
-						SuggestedName:     suggestedName,
-						Reason:            "正在解析抖音直播间地址...",
-					}
-				}
-				roomID := ""
-				if len(segments) > 0 {
-					roomID = segments[0]
-				}
-				if roomID == "" {
-					roomID = queryRoomID
-				}
-				if roomID == "" {
-					roomID = "home"
-				}
-				name := suggestedName
-				if roomID == "home" && name == "" {
-					name = "抖音直播广场"
-				}
-				return ParsedInput{
-					OK:            true,
-					Platform:      PlatformDouyin,
-					RoomID:        roomID,
-					URL:           CanonicalURL(PlatformDouyin, roomID),
-					SuggestedName: name,
-				}
-			}
-
-			for i := 0; i+1 < len(segments); i++ {
-				if segments[i] == "live" && segments[i+1] != "" {
-					roomID := segments[i+1]
-					return ParsedInput{
-						OK:            true,
-						Platform:      PlatformDouyin,
-						RoomID:        roomID,
-						URL:           CanonicalURL(PlatformDouyin, roomID),
-						SuggestedName: suggestedName,
-					}
-				}
-			}
-			if queryRoomID != "" {
-				return ParsedInput{
-					OK:            true,
-					Platform:      PlatformDouyin,
-					RoomID:        queryRoomID,
-					URL:           CanonicalURL(PlatformDouyin, queryRoomID),
-					SuggestedName: suggestedName,
-				}
-			}
-			return ParsedInput{
-				OK:            true,
-				Platform:      PlatformWeb,
-				RoomID:        BuildWebRoomID(extractedURL),
-				URL:           extractedURL,
-				SuggestedName: orFallback(suggestedName, SuggestWebSiteName(extractedURL)),
-			}
-		}
-
 		return ParsedInput{
 			OK:            true,
 			Platform:      PlatformWeb,
@@ -720,8 +620,7 @@ func ResolveInput(ctx context.Context, client *http.Client, raw string, fallback
 
 	for i := len(visitedURLs) - 1; i >= 0; i-- {
 		candidate := ParseInput(visitedURLs[i], initial.PlatformHint)
-		if candidate.OK && IsLivePlatform(candidate.Platform) &&
-			!(candidate.Platform == PlatformDouyin && candidate.RoomID == "home") {
+		if candidate.OK && IsLivePlatform(candidate.Platform) {
 			if candidate.SuggestedName == "" {
 				candidate.SuggestedName = initial.SuggestedName
 			}
@@ -754,66 +653,6 @@ func ResolveInput(ctx context.Context, client *http.Client, raw string, fallback
 		return res, errFromParsedInput(res)
 	}
 
-	if initial.PlatformHint == PlatformDouyin || anyURLContains(visitedURLs, "douyin", "iesdouyin", "amemv") {
-		var roomID, webRid string
-		for _, u := range visitedURLs {
-			if webRid == "" {
-				webRid = firstNonEmpty(
-					firstSubmatch(douyinWebRidParamRe, u),
-					firstSubmatch(douyinLivePathRidRe, u),
-				)
-			}
-			if roomID == "" {
-				roomID = firstNonEmpty(
-					firstSubmatch(douyinReflowRidRe, u),
-					firstSubmatch(douyinShareRidRe, u),
-					firstSubmatch(douyinRoomIDParamRe, u),
-				)
-			}
-		}
-
-		var nickname string
-		if roomID != "" {
-			if wr, nick := fetchDouyinReflowOwner(rctx, baseClient, roomID); wr != "" || nick != "" {
-				if wr != "" {
-					webRid = wr
-				}
-				nickname = nick
-			}
-		}
-		if webRid == "" && htmlText != "" {
-			webRid = firstNonEmpty(
-				firstSubmatch(douyinHTMLWebRid1Re, htmlText),
-				firstSubmatch(douyinHTMLWebRid2Re, htmlText),
-			)
-		}
-		if webRid != "" {
-			return ParsedInput{
-				OK:            true,
-				Platform:      PlatformDouyin,
-				RoomID:        webRid,
-				URL:           CanonicalURL(PlatformDouyin, webRid),
-				SuggestedName: firstNonEmpty(nickname, initial.SuggestedName),
-			}, nil
-		}
-
-		if hasHTTPScheme(finalURL) && !douyinPlazaRootRe.MatchString(finalURL) {
-			return ParsedInput{
-				OK:            true,
-				Platform:      PlatformWeb,
-				RoomID:        BuildWebRoomID(finalURL),
-				URL:           finalURL,
-				SuggestedName: orFallback(initial.SuggestedName, SuggestWebSiteName(finalURL)),
-			}, nil
-		}
-
-		res := ParsedInput{
-			OK:     false,
-			Reason: "该抖音分享链接已失效或主播已下播未返回房间号，请粘贴 live.douyin.com/房间号",
-		}
-		return res, errFromParsedInput(res)
-	}
-
 	if hasHTTPScheme(finalURL) {
 		return ParsedInput{
 			OK:            true,
@@ -833,35 +672,6 @@ func ResolveInput(ctx context.Context, client *http.Client, raw string, fallback
 		Reason: fmt.Sprintf("短链接未能解析出有效直播间（落地点：%s），请直接粘贴直播间地址或房间号", preview),
 	}
 	return res, errFromParsedInput(res)
-}
-
-func fetchDouyinReflowOwner(ctx context.Context, client *http.Client, internalRoomID string) (webRid, nickname string) {
-	apiURL := douyinReflowAPI + "?type_id=0&live_id=1&room_id=" + url.QueryEscape(internalRoomID) + "&app_id=1128"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
-	if err != nil {
-		return "", ""
-	}
-	req.Header.Set("User-Agent", MobileUA)
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", ""
-	}
-	defer resp.Body.Close()
-
-	var payload struct {
-		Data struct {
-			Room struct {
-				Owner struct {
-					WebRid   string `json:"web_rid"`
-					Nickname string `json:"nickname"`
-				} `json:"owner"`
-			} `json:"room"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
-		return "", ""
-	}
-	return strings.TrimSpace(payload.Data.Room.Owner.WebRid), strings.TrimSpace(payload.Data.Room.Owner.Nickname)
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -926,8 +736,8 @@ func IsDirectLinkOrCommand(raw string) bool {
 	}
 	low := strings.ToLower(trimmed)
 	for _, pfx := range []string{
-		"hy:", "huya:", "dy:", "douyu:", "bili:", "bilibili:", "douyin:", "twitch:", "ttv:", "tw:",
-		"虎牙:", "虎牙：", "斗鱼:", "斗鱼：", "b站:", "b站：", "抖音:", "抖音：",
+		"hy:", "huya:", "dy:", "douyu:", "bili:", "bilibili:", "twitch:", "ttv:", "tw:",
+		"虎牙:", "虎牙：", "斗鱼:", "斗鱼：", "b站:", "b站：",
 	} {
 		if strings.HasPrefix(low, pfx) {
 			return true

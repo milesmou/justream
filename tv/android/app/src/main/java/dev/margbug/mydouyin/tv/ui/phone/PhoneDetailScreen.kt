@@ -75,7 +75,6 @@ import androidx.compose.ui.unit.sp
 import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.CommentPage
 import dev.margbug.mydouyin.tv.core.CoreException
-import dev.margbug.mydouyin.tv.core.CoreJson
 import dev.margbug.mydouyin.tv.core.Detail
 import dev.margbug.mydouyin.tv.core.DownloadRequest
 import dev.margbug.mydouyin.tv.core.Episode
@@ -87,8 +86,6 @@ import dev.margbug.mydouyin.tv.core.Route
 import dev.margbug.mydouyin.tv.core.ToastLevel
 import dev.margbug.mydouyin.tv.core.creatorAuthorId
 import dev.margbug.mydouyin.tv.image.downloadCover
-import dev.margbug.mydouyin.tv.player.shareIntent
-import dev.margbug.mydouyin.tv.player.shareUrl
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.RemoteKey
@@ -255,7 +252,7 @@ private fun unitOf(source: Mode) = when (source) {
 }
 
 /**
- * The 46dp CTA's title (iOS `updatePrimaryActionTitle`). A [collection] (Douyin mix, Bilibili season)
+ * The 46dp CTA's title (iOS `updatePrimaryActionTitle`). A [collection] (Bilibili season)
  * plays its videos in a row from the CTA, which iOS has no page for, so it keeps Android's wording.
  */
 internal fun detailPrimaryLabel(source: Mode, det: Detail?, episodes: List<Episode>, upcoming: Boolean, collection: Boolean = false): String {
@@ -283,7 +280,7 @@ internal data class CastMember(val name: String, val role: String)
 /** `actors` as shelf tiles; a "角色 · 演员" entry shows the actor with the role under it. */
 internal fun castMembersOf(actors: List<String>, source: Mode): List<CastMember> {
     val defaultRole = when (source) {
-        Mode.DOUYIN, Mode.BILI -> "创作者"
+        Mode.BILI -> "创作者"
         else -> "主演"
     }
     return actors.map { it.trim() }.filter { it.isNotEmpty() }.map { raw ->
@@ -692,7 +689,7 @@ internal fun PhoneDetailScreen(
                 if (cast.isNotEmpty()) item("cast") {
                     CastShelf(
                         title = when (source) {
-                            Mode.DOUYIN, Mode.BILI -> "创作者"
+                            Mode.BILI -> "创作者"
                             else -> "主演"
                         },
                         members = cast,

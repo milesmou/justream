@@ -49,7 +49,7 @@ func writeToneWAV(t *testing.T, path string, secs float64) {
 func musicServer(t *testing.T, dir string) *httptest.Server {
 	files := http.FileServer(http.Dir(dir))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Referer") != "https://www.douyin.com/" {
+		if r.Header.Get("Referer") != "https://example.com/" {
 			http.Error(w, "no referer", http.StatusForbidden)
 			return
 		}
@@ -62,7 +62,7 @@ func musicServer(t *testing.T, dir string) *httptest.Server {
 	return srv
 }
 
-var musicOpts = StreamOptions{Headers: map[string]string{"Referer": "https://www.douyin.com/"}}
+var musicOpts = StreamOptions{Headers: map[string]string{"Referer": "https://example.com/"}}
 
 // watchLoop plays m for d and reports the furthest position seen and
 // whether it went back to the loop's start at least once.

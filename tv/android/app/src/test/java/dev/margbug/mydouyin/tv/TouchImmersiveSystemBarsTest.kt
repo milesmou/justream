@@ -34,7 +34,7 @@ class TouchImmersiveSystemBarsTest {
             add(RemoteState.LongPlayer(live = false, returnTo = RemoteState.BrowseContent, phase = phase))
             add(RemoteState.LongPlayer(live = true, returnTo = RemoteState.BrowseContent, phase = phase))
         }
-        // Short feed player (Douyin, Hongguo, vertical videos) across every phase.
+        // Short feed player (Hongguo, vertical videos) across every phase.
         ShortPhase.entries.forEach { phase ->
             add(RemoteState.ShortFeed(returnTo = RemoteState.BrowseContent, phase = phase))
         }
@@ -109,15 +109,15 @@ class TouchImmersiveSystemBarsTest {
             // Bilibili video & live (issue #568 primary reporter flows)
             MediaCard(source = Mode.BILI, id = "BV1xx411c7mD"),
             MediaCard(source = Mode.BILI, id = "live:22637261", isLive = true),
-            // LiveHub, TVBox live & VOD, Renren, Hongguo, Douyin video & live
+            // LiveHub, TVBox live & VOD, Renren, Hongguo, video & live
             MediaCard(source = Mode.LIVE, id = "huya:123", isLive = true),
             MediaCard(source = Mode.TVBOX, id = "cctv1", isLive = true),
             MediaCard(source = Mode.TVBOX, id = "movie-1"),
             MediaCard(source = Mode.RENREN, id = "movie-1"),
             MediaCard(source = Mode.RENREN, id = "drama-1"),
             MediaCard(source = Mode.HONGGUO, id = "hg-1", isVertical = true),
-            MediaCard(source = Mode.DOUYIN, id = "dy-1", isVertical = true),
-            MediaCard(source = Mode.DOUYIN, id = "dy-live-1", isLive = true),
+            MediaCard(source = Mode.HONGGUO, id = "dy-1", isVertical = true),
+            MediaCard(source = Mode.HONGGUO, id = "dy-live-1", isLive = true),
         )
 
         for (card in playbackCards) {

@@ -49,7 +49,7 @@ func hgDownloadApp(t *testing.T, svc hg.Service, episodes int) (*app, *hgPlayer)
 	for i := range episodes {
 		hp.episodes = append(hp.episodes, hg.Episode{ID: "e" + string(rune('1'+i)), Index: i + 1})
 	}
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 256)})
+	a := &app{posted: make(chan func(), 256)}
 	a.hg = &hgApp{svc: svc, player: hp}
 	a.dl.gap = time.Millisecond
 	return a, hp
@@ -365,12 +365,11 @@ func TestHGDetailSingleSeasonAndWholeSeriesDownloadWithSidecars(t *testing.T) {
 		},
 	}
 
-	a := withRoots(&app{
-		pages:        []*page{stub("推荐", 1)},
+	a := &app{
 		posted:       make(chan func(), 256),
 		settingsFile: filepath.Join(t.TempDir(), "settings.json"),
 		mode:         modeHongguo,
-	})
+	}
 	a.hg = &hgApp{svc: svc, img: newImages(func(string) ([]byte, error) { return nil, nil }, func(fn func()) { a.post(fn) })}
 	a.dl.gap = time.Millisecond
 	detailPage := &hgPage{

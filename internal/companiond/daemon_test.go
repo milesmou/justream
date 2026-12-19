@@ -654,7 +654,7 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 		"Content-Type":  "application/json",
 	}
 
-	// Verify GET /admin/api/accounts lists the eight fixed platforms.
+	// Verify GET /admin/api/accounts lists the supported platforms.
 	resp, raw := doAdminReq(t, nil, http.MethodGet, srv.AdminURL()+"/admin/api/accounts", authHdr, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET accounts status=%d body=%s", resp.StatusCode, raw)
@@ -662,11 +662,11 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 	var listResp struct {
 		Accounts []AccountView `json:"accounts"`
 	}
-	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 6 {
+	if err := json.Unmarshal(raw, &listResp); err != nil || len(listResp.Accounts) != 5 {
 		t.Fatalf("accounts count = %d, err=%v", len(listResp.Accounts), err)
 	}
 
-	// Test pure-Go QR flows (bili, ximalaya, huya, douyu): PNG data URL + poll lifecycle.
+	// Test pure-Go QR flows (bili, huya, douyu): PNG data URL + poll lifecycle.
 	for _, platform := range []string{"bili", "huya", "douyu"} {
 		resp, raw = doAdminReq(t, nil, http.MethodPost, srv.AdminURL()+"/admin/api/accounts/"+platform+"/qr/start", authHdr, "{}")
 		if resp.StatusCode != http.StatusOK {
@@ -733,11 +733,6 @@ func TestAccountsCookieImportsLogoutAndQRFlows(t *testing.T) {
 			platform: "douyu",
 			payload:  "# Netscape HTTP Cookie File\n.douyu.com\tTRUE\t/\tFALSE\t1893456000\tacf_uid\t600200\n#HttpOnly_.douyu.com\tTRUE\t/\tTRUE\t1893456000\tacf_auth\tdy_secret_tok\n",
 			relFile:  "Douyin/douyu-cookies.json",
-		},
-		{
-			platform: "douyin",
-			payload:  "Cookie: sessionid=dy_sess_12345; uid_tt=dy_user_99; ttwid=tw_1",
-			relFile:  "Douyin/cookies.json",
 		},
 		{
 			platform: "hongguo",
@@ -809,7 +804,7 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 		t.Fatalf("POST tvbox source status = %d", resp.StatusCode)
 	}
 	for platform, ck := range map[string]string{
-		"douyin": "sessionid=dy_e2e_sess; uid_tt=101",
+		"huya": "udb_uid=101; yyuid=101",
 	} {
 		resp, raw := doAdminReq(t, nil, http.MethodPost, srv.AdminURL()+"/admin/api/accounts/"+platform+"/cookie", authHdr, map[string]string{"cookie": ck})
 		if resp.StatusCode != http.StatusOK {
@@ -866,7 +861,7 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 			t.Errorf("ping capabilities %v missing %q", ping.Capabilities, wantCap)
 		}
 	}
-	for _, unwanted := range []string{companion.CapWebEval} {
+	for _, unwanted := range []string{"web-eval"} {
 		if slices.Contains(ping.Capabilities, unwanted) {
 			t.Errorf("headless capabilities %v must not advertise browser capability %q", ping.Capabilities, unwanted)
 		}
@@ -884,7 +879,7 @@ func TestEndToEndCompanionPairingExportHistoryAndForget(t *testing.T) {
 	for _, wantPath := range []string{
 		"Douyin/settings.json",
 		"Douyin/tvbox/tvbox-state.json",
-		"Douyin/cookies.json",
+		"Douyin/huya-cookies.json",
 	} {
 		if len(exported[wantPath]) == 0 {
 			t.Fatalf("Export missing %s (got keys: %v)", wantPath, slices.Collect(func(yield func(string) bool) {

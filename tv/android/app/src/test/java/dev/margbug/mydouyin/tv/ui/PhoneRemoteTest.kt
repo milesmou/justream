@@ -101,7 +101,7 @@ class PhoneRemoteTest {
         assertFalse(modeSupportsQrLogin(Mode.of("fanqie")))
         assertFalse(modeSupportsQrLogin(Mode.LIVE))
         assertTrue(modeSupportsQrLogin(Mode.BILI))
-        assertTrue(modeSupportsQrLogin(Mode.DOUYIN))
+        assertTrue(modeSupportsQrLogin(Mode.BILI))
         assertFalse(modeSupportsQrLogin(Mode.of("ximalaya")))
     }
 }

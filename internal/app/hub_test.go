@@ -2,15 +2,12 @@ package app
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	"douyin/internal/live/livehub"
@@ -26,9 +23,9 @@ func newHubApp(t *testing.T) *app {
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	file := filepath.Join(t.TempDir(), "settings.json")
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
-	a.mode = modeDouyin
+	a.mode = modeHongguo
 	a.openHubLog()
 	a.posted = make(chan func(), 64)
 	a.newHGService = func(hg.Config) (hg.Service, error) { return &fakeHGService{}, nil }
@@ -36,6 +33,7 @@ func newHubApp(t *testing.T) *app {
 	a.newRRService = func(rr.Config) rr.Service { return &stubRRService{} }
 	a.newTVService = func(tvbox.Config) tvbox.Service { return &fakeTVService{} }
 	a.newLiveService = func(livehub.Config, *livehub.Hub) liveService { return newStubLiveBackend() }
+	cleanupTestApp(t, a)
 	return a
 }
 
@@ -54,7 +52,7 @@ func drainPost(t *testing.T, a *app) {
 // the ready modes' own histories answer.
 func TestHubHistoryPanel(t *testing.T) {
 	a := newHubApp(t)
-	a.hub.Record(hub.Item{Source: hub.Douyin, ID: "v1", Title: "抖音看过的视频", Author: "阿三"})
+	a.hub.Record(hub.Item{Source: hub.Renren, ID: "v1", Title: "人人看过的视频", Author: "阿三"})
 	a.hub.Record(hub.Item{Source: hub.Hongguo, ID: "s1", Title: "红果看过的短剧", Episode: 3, Progress: 10 * time.Second})
 	tt := newTester(a)
 	tt.Frame()
@@ -65,23 +63,23 @@ func TestHubHistoryPanel(t *testing.T) {
 	if !a.hubUI.open || a.hubUI.mode != hubPanelHistory {
 		t.Fatal("历史 did not open the panel")
 	}
-	drainPost(t, a)
+	drain(t, a, func() bool { return !a.hubUI.loading && len(a.hubUI.items) >= 2 })
 	tt.Frame()
 	if got := a.hubUI.items; len(got) != 2 {
 		t.Fatalf("timeline = %+v", got)
 	}
-	if !tt.HasText("抖音看过的视频") || !tt.HasText("红果看过的短剧") {
+	if !tt.HasText("人人看过的视频") || !tt.HasText("红果看过的短剧") {
 		t.Fatalf("panel texts = %q", tt.Texts())
 	}
 	// The 红果 chip narrows the timeline to that source alone.
-	if err := tt.Click("红果"); err != nil {
+	if err := tt.Click("红果 1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.hubUI.filter != hub.Hongguo {
 		t.Fatalf("filter = %q", a.hubUI.filter)
 	}
-	if tt.HasText("抖音看过的视频") || !tt.HasText("红果看过的短剧") {
+	if tt.HasText("人人看过的视频") || !tt.HasText("红果看过的短剧") {
 		t.Fatalf("filtered texts = %q", tt.Texts())
 	}
 }
@@ -243,14 +241,14 @@ func TestHubHongguoAccountChangeDiscardsLateHistory(t *testing.T) {
 // chosen chip's source while one is chosen.
 func TestHubHistoryClear(t *testing.T) {
 	a := newHubApp(t)
-	a.hub.Record(hub.Item{Source: hub.Douyin, ID: "v1", Title: "抖音看过的视频"})
+	a.hub.Record(hub.Item{Source: hub.Renren, ID: "v1", Title: "人人看过的视频"})
 	a.hub.Record(hub.Item{Source: hub.Hongguo, ID: "s1", Title: "红果看过的短剧"})
 	tt := newTester(a)
 	tt.Frame()
 	if err := tt.Click("历史"); err != nil {
 		t.Fatal(err)
 	}
-	drainPost(t, a)
+	drain(t, a, func() bool { return !a.hubUI.loading && len(a.hubUI.items) >= 2 })
 	tt.Frame()
 	clear := func(label string) {
 		t.Helper()
@@ -263,7 +261,7 @@ func TestHubHistoryClear(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	if err := tt.Click("红果"); err != nil {
+	if err := tt.Click("红果 1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -271,59 +269,16 @@ func TestHubHistoryClear(t *testing.T) {
 	if tt.HasText("红果看过的短剧") || len(a.hub.Recent(0)) != 1 {
 		t.Fatalf("after clearing 红果: texts = %q", tt.Texts())
 	}
-	if err := tt.Click("全部"); err != nil {
+	if err := tt.Click("全部 1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("抖音看过的视频") {
-		t.Fatalf("抖音 went with 红果: %q", tt.Texts())
+	if !tt.HasText("人人看过的视频") {
+		t.Fatalf("人人 went with 红果: %q", tt.Texts())
 	}
 	clear("确认清空")
-	if tt.HasText("抖音看过的视频") || len(a.hub.Recent(0)) != 0 {
+	if tt.HasText("人人看过的视频") || len(a.hub.Recent(0)) != 0 {
 		t.Fatalf("after clearing all: texts = %q", tt.Texts())
-	}
-}
-
-func TestHubDouyinHistoryAutoNext(t *testing.T) {
-	a := newHubApp(t)
-	a.autoNext = true
-	a.c, _ = fakeDouyin(t, func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("aweme_id")
-		fmt.Fprintf(w, `{"status_code":0,"aweme_detail":{"aweme_id":%q,"desc":%q,"video":{"play_addr":{"url_list":["https://127.0.0.1:1/aweme/v1/play/?id=%s"]}}}}`, id, "视频"+id, id)
-	})
-	a.hubUI = hubUIState{open: true, items: []hub.Item{
-		{Source: hub.Douyin, ID: "3", Title: "第三集"},
-		{Source: hub.Bili, ID: "bv"},
-		{Source: hub.Douyin, ID: "live:3", Live: true},
-		{Source: hub.Douyin, ID: "2", Title: "从这里开始"},
-		{Source: hub.Douyin, ID: "1", Title: "第一集"},
-	}}
-	tt := newTester(a)
-	tt.Frame()
-	if err := tt.Click("从这里开始"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	drain(t, a, func() bool {
-		return a.toast != "" || len(a.pages) > 1 && a.cur().list[a.cur().idx].v.Desc == "视频2"
-	})
-	if a.toast != "" {
-		t.Fatal(a.toast)
-	}
-	p := a.cur()
-	s := p.list[p.idx]
-	a.release(s)
-	ready(t, s)
-	defer a.back()
-	s.lastAt = 30 * time.Second
-	tt.Frame()
-	drain(t, a, func() bool { return p.list[p.idx] != s && p.list[p.idx].resolve == nil })
-	if got := p.list[p.idx].v.ID; got != "3" || a.hasAutoNext(p) {
-		t.Fatalf("after first loop playing %q, want newest Douyin video 3 and no further autoplay", got)
-	}
-	a.stepVideo(p, 1, time.Now())
-	if got := p.list[p.idx].v.ID; got != "2" {
-		t.Fatalf("manual down moved to %q, want 2", got)
 	}
 }
 
@@ -332,28 +287,13 @@ func TestHubRejectsRemovedPlatformItem(t *testing.T) {
 	a := newHubApp(t)
 	a.hubUI.open = true
 	a.hubOpenItem(hub.Item{Source: hub.Source("tiktok"), ID: "v9"})
-	if !a.hubUI.open || a.mode != modeDouyin {
+	if !a.hubUI.open || a.mode != modeHongguo {
 		t.Fatal("a removed platform changed the current page")
 	}
 }
 
 // Watching keeps being told to the site when signed in, and lands on the
 // cross-mode timeline either way.
-func TestMarkWatchedRecordsWithoutLogin(t *testing.T) {
-	a := newHubApp(t)
-	a.markWatched(dy.Video{ID: "x1", Desc: "带字", Author: "作者", AuthorUID: "9", Cover: "c"})
-	got := a.hub.Recent(0)
-	if len(got) != 1 {
-		t.Fatalf("timeline = %+v", got)
-	}
-	it := got[0]
-	if it.Source != hub.Douyin || it.ID != "x1" || it.Title != "带字" || it.UID != "9" || it.Cover != "c" {
-		t.Fatalf("recorded = %+v", it)
-	}
-	if len(a.watched) != 0 {
-		t.Fatalf("signed out, queued to tell: %+v", a.watched)
-	}
-}
 
 // The search box's dropdown carries the searches every mode shares, and the
 // search itself puts its word in that list.
@@ -409,7 +349,7 @@ func TestHubSearchReachesModesNeverEntered(t *testing.T) {
 // words, and picking one searches it.
 func TestRecentSearchRowsAppearWhenEmpty(t *testing.T) {
 	a := newHubApp(t)
-	a.hub.RecordSearch("猫猫", hub.Douyin)
+	a.hub.RecordSearch("猫猫", hub.Renren)
 	tt := newTester(a)
 	if err := tt.Click("搜索"); err != nil {
 		t.Fatal(err)
@@ -446,7 +386,7 @@ func TestSearchTextFollowsModeSwitch(t *testing.T) {
 // dropdown stays open while doing so.
 func TestForgetRecentSearches(t *testing.T) {
 	a := newHubApp(t)
-	a.hub.RecordSearch("猫猫", hub.Douyin)
+	a.hub.RecordSearch("猫猫", hub.Renren)
 	a.hub.RecordSearch("狗狗", hub.Bili)
 	tt := newTester(a)
 	if err := tt.Click("搜索"); err != nil {
@@ -498,7 +438,7 @@ func TestBiliDockOpensHubHistory(t *testing.T) {
 // progress, and combines cleanly with the per-source chips.
 func TestHubContinueWatchingFilter(t *testing.T) {
 	a := newHubApp(t)
-	a.hub.Record(hub.Item{Source: hub.Douyin, ID: "d1", Title: "抖音无进度"})
+	a.hub.Record(hub.Item{Source: hub.Renren, ID: "d1", Title: "人人无进度"})
 	a.hub.Record(hub.Item{Source: hub.Hongguo, ID: "h1", Title: "红果未看完", Episode: 2, Progress: 12 * time.Second})
 	a.hub.Record(hub.Item{Source: hub.Bili, ID: "b1", Title: "B站看一半", Progress: 45 * time.Second, Duration: 5 * time.Minute})
 	a.hub.Record(hub.Item{Source: hub.Bili, ID: "b2", Title: "B站已看完", Progress: 4*time.Minute + 58*time.Second, Duration: 5 * time.Minute})
@@ -509,7 +449,7 @@ func TestHubContinueWatchingFilter(t *testing.T) {
 	if err := tt.Click("历史"); err != nil {
 		t.Fatal(err)
 	}
-	drainPost(t, a)
+	drain(t, a, func() bool { return !a.hubUI.loading && len(a.hubUI.items) >= 5 })
 	tt.Frame()
 
 	// Toggle 继续观看 on: only unfinished items appear.
@@ -523,12 +463,12 @@ func TestHubContinueWatchingFilter(t *testing.T) {
 	if !tt.HasText("红果未看完") || !tt.HasText("B站看一半") {
 		t.Fatalf("unfinished items missing: %q", tt.Texts())
 	}
-	if tt.HasText("抖音无进度") || tt.HasText("B站已看完") || tt.HasText("B站直播") {
+	if tt.HasText("人人无进度") || tt.HasText("B站已看完") || tt.HasText("B站直播") {
 		t.Fatalf("finished/non-resumable items leaked: %q", tt.Texts())
 	}
 
 	// Combine with B站 chip: only B站看一半 remains.
-	if err := tt.Click("B站"); err != nil {
+	if err := tt.Click("B站 1"); err != nil {
 		t.Fatalf("click B站: %v, texts = %q", err, tt.Texts())
 	}
 	tt.Frame()
@@ -537,18 +477,18 @@ func TestHubContinueWatchingFilter(t *testing.T) {
 	}
 
 	// Switching to a source with no unfinished items shows the unfinished empty state.
-	a.hubUI.filter = hub.Douyin
+	a.hubUI.filter = hub.Renren
 	tt.Frame()
 	if !tt.HasText("没有未看完的记录") {
 		t.Fatalf("expected unfinished empty state, got %q", tt.Texts())
 	}
 
-	// Toggle 继续观看 back off: 抖音无进度 reappears.
+	// Toggle 继续观看 back off: 人人无进度 reappears.
 	if err := tt.Click("继续观看"); err != nil {
 		t.Fatalf("toggle off 继续观看: %v", err)
 	}
 	tt.Frame()
-	if a.hubUI.unfinished || !tt.HasText("抖音无进度") {
+	if a.hubUI.unfinished || !tt.HasText("人人无进度") {
 		t.Fatalf("after toggle off: unfinished=%v texts=%q", a.hubUI.unfinished, tt.Texts())
 	}
 }
@@ -557,7 +497,7 @@ func TestHubContinueWatchingFilter(t *testing.T) {
 // affecting other entries.
 func TestHubForgetSingleItem(t *testing.T) {
 	a := newHubApp(t)
-	a.hub.Record(hub.Item{Source: hub.Douyin, ID: "v1", Title: "要删除的视频"})
+	a.hub.Record(hub.Item{Source: hub.Renren, ID: "v1", Title: "要删除的视频"})
 	a.hub.Record(hub.Item{Source: hub.Hongguo, ID: "s1", Title: "保留的短剧", Progress: 15 * time.Second})
 
 	tt := newTester(a)
@@ -565,7 +505,7 @@ func TestHubForgetSingleItem(t *testing.T) {
 	if err := tt.Click("历史"); err != nil {
 		t.Fatal(err)
 	}
-	drainPost(t, a)
+	drain(t, a, func() bool { return !a.hubUI.loading && len(a.hubUI.items) >= 2 })
 	tt.Frame()
 
 	if err := tt.Click("删除 要删除的视频"); err != nil {
@@ -583,20 +523,20 @@ func TestHubForgetSingleItem(t *testing.T) {
 		t.Fatalf("local log after single delete = %+v", got)
 	}
 	// Server copy of the forgotten item is hidden by the tombstone.
-	if vis := a.hub.Visible([]hub.Item{{Source: hub.Douyin, ID: "v1"}}); len(vis) != 0 {
+	if vis := a.hub.Visible([]hub.Item{{Source: hub.Renren, ID: "v1"}}); len(vis) != 0 {
 		t.Fatalf("server copy not hidden: %+v", vis)
 	}
 }
 
 func TestHubHidesOldRemovedPlatformHistory(t *testing.T) {
 	a := newHubApp(t)
-	a.hub.Record(hub.Item{Source: hub.Douyin, ID: "douyin", WatchedAt: time.Now()})
+	a.hub.Record(hub.Item{Source: hub.Source("douyin"), ID: "douyin", WatchedAt: time.Now()})
 	a.hub.Record(hub.Item{Source: hub.Source("tiktok"), ID: "tiktok", WatchedAt: time.Now()})
 	a.hub.Record(hub.Item{Source: hub.Source("youtube"), ID: "youtube", WatchedAt: time.Now()})
-	if got := a.hubHistoryNow(t.Context(), nil); len(got) != 1 || got[0].Source != hub.Douyin {
-		t.Fatalf("visible history: %+v", got)
+	if got := a.hubHistoryNow(t.Context(), nil); len(got) != 0 {
+		t.Fatalf("retired history became visible: %+v", got)
 	}
-	if got := a.hub.Recent(0); len(got) != 1 || got[0].Source != hub.Douyin {
-		t.Fatalf("stored history: %+v", got)
+	if got := a.hub.Recent(0); len(got) != 0 {
+		t.Fatalf("retired history was stored: %+v", got)
 	}
 }

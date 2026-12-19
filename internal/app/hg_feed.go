@@ -10,9 +10,9 @@ import (
 )
 
 // 刷剧 (#47) plays one drama after another, picked at random from 发现's
-// channels, as 抖音's feed plays videos: the wheel and ↑/↓ move to another
-// drama instead of another episode. h.feed is the dramas shown in order, so
-// that ↑ goes back to the one before; h.feed[h.feedIdx] is the one playing.
+// channels: the wheel and ↑/↓ move to another drama instead of another
+// episode. h.feed is the dramas shown in order, so that ↑ goes back to the one
+// before; h.feed[h.feedIdx] is the one playing.
 
 // hgFeedMinFresh is how many unseen dramas the pool keeps ahead before it
 // loads the next page of a channel.

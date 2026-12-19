@@ -23,14 +23,14 @@ class HongguoRelatedWorksTest {
 
     private fun douyinSession() = PlaySession(
         sessionId = "dy-1",
-        source = Mode.DOUYIN,
+        source = Mode.BILI,
         id = "v1",
-        title = "抖音视频",
+        title = "短剧视频",
         streamUrl = "http://127.0.0.1/dy.mp4",
     )
 
     @Test
-    fun hongguoActionDockExposesRelatedWorksWithCountAndDouyinStaysClean() {
+    fun hongguoActionDockExposesRelatedWorksWithCountAndOtherSourcesStayClean() {
         val hgDefault = shortFeedButtons(hgSession(), clean = false, speed = 1f, relatedCount = 0)
         val relatedBtn = hgDefault.firstOrNull { it.action == DockAction.RelatedWorks }
         assertTrue("Hongguo dock must expose 相关作品", relatedBtn != null)
@@ -39,8 +39,8 @@ class HongguoRelatedWorksTest {
         val hgLoaded = shortFeedButtons(hgSession(), clean = false, speed = 1f, relatedCount = 5)
         assertEquals("相关作品 (5)", hgLoaded.first { it.action == DockAction.RelatedWorks }.text)
 
-        val dyDefault = shortFeedButtons(douyinSession(), clean = false, speed = 1f, relatedCount = 0)
-        assertFalse("Douyin without related works should not add 相关作品", dyDefault.any { it.action == DockAction.RelatedWorks })
+        val clipDefault = shortFeedButtons(douyinSession(), clean = false, speed = 1f, relatedCount = 0)
+        assertFalse("A clip without related works should not add 相关作品", clipDefault.any { it.action == DockAction.RelatedWorks })
     }
 
     @Test

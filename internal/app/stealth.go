@@ -179,7 +179,7 @@ func (a *app) stealthApply(w stealthWindow, main stealthMain, p mygo.Point, hold
 }
 
 func (a *app) stealthPausePlayback() {
-	if a.stealth.resume == nil && (!a.isShortVideo() || (len(a.pages) > 0 && a.cur().plays())) {
+	if a.stealth.resume == nil {
 		a.stealth.resume = a.pausePlayback()
 	}
 }

@@ -163,12 +163,12 @@ class HongguoLandscape882Test {
 
     @Test fun landscapeSwipeDownFromTheTopEdgeKeepsTheEpisodeWhileTheStageStillSteps() {
         val vm = readyVm()
-        val cards = List(3) { MediaCard(Mode.DOUYIN, "v$it", "视频 $it", isVertical = true) }
+        val cards = List(3) { MediaCard(Mode.HONGGUO, "v$it", "视频 $it", isVertical = true) }
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         compose.runOnIdle {
-            vm.openCard(cards[1], cards, "douyin/recommend")
-            val s = PlaySession("s-v1", Mode.DOUYIN, "v1", isVertical = true, streamUrl = "http://127.0.0.1/v1.mp4", durationSec = 60)
-            vm.playback.applyOpenedState(s, PlayRequest(Mode.DOUYIN, "v1"), origin = cards[1])
+            vm.openCard(cards[1], cards, "hongguo/recommend")
+            val s = PlaySession("s-v1", Mode.HONGGUO, "v1", isVertical = true, streamUrl = "http://127.0.0.1/v1.mp4", durationSec = 60)
+            vm.playback.applyOpenedState(s, PlayRequest(Mode.HONGGUO, "v1"), origin = cards[1])
         }
         compose.waitForIdle()
         assertEquals(1, vm.playbackQueue?.index)

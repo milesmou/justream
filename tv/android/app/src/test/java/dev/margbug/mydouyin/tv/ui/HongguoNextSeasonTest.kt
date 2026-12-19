@@ -241,15 +241,15 @@ class HongguoNextSeasonTest {
             nextPlaybackAfterEnd(endOfSeason1.copy(nextCard = null), isShortFeed = true, autoplayNext = true),
         )
 
-        val douyin = PlaySession(
+        val otherSource = PlaySession(
             sessionId = "dy-1",
-            source = Mode.DOUYIN,
+            source = Mode.BILI,
             id = "v1",
             streamUrl = "http://127.0.0.1/dy.mp4",
         )
         assertEquals(
             EndOfPlaybackAction.ShortQueueNext,
-            nextPlaybackAfterEnd(douyin, isShortFeed = true, autoplayNext = true),
+            nextPlaybackAfterEnd(otherSource, isShortFeed = true, autoplayNext = true),
         )
     }
 
@@ -622,9 +622,9 @@ class HongguoNextSeasonTest {
                 waitUntil { vm.playback.player != null && vm.playback.session?.sessionId?.startsWith("resume-") == true }
                 assertEquals(25000L, vm.playback.positionMs())
                 val previous = vm.playback.session!!.sessionId
-                val other = season2Card.copy(source = Mode.DOUYIN, id = "clip-$i")
+                val other = season2Card.copy(source = Mode.BILI, id = "clip-$i")
                 vm.openCard(other, listOf(other))
-                waitUntil { vm.playback.session?.source == Mode.DOUYIN && previous in deletedSessions }
+                waitUntil { vm.playback.session?.source == Mode.BILI && previous in deletedSessions }
                 vm.intent(UiIntent.ClosePlayer)
                 assertTrue(vm.playback.session == null && vm.playback.player == null)
                 assertTrue(prefetchedMap(vm).isEmpty())

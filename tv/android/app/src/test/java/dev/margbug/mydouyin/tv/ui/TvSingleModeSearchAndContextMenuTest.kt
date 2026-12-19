@@ -18,7 +18,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
@@ -27,9 +26,7 @@ import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.DanmakuInfo
 import dev.margbug.mydouyin.tv.core.DanmakuMode
 import dev.margbug.mydouyin.tv.core.Episode
-import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
@@ -92,18 +89,8 @@ class TvSingleModeSearchAndContextMenuTest {
                         val mode = url.queryParameter("mode").orEmpty()
                         val q = url.queryParameter("q").orEmpty()
                         searchRequests += "$mode:$q"
-                        if (q == "分页") {
-                            val page = searchRequests.count { it == "$mode:$q" }
-                            val section = when (page) {
-                                1 -> """{"source":"douyin","kind":"video","items":[{"source":"douyin","id":"one","title":"第一条"}],"nextCursor":"page2"}"""
-                                2 -> """{"source":"douyin","errorCode":"need_companion","error":"抖音要求先完成验证"}"""
-                                else -> """{"source":"douyin","kind":"video","items":[{"source":"douyin","id":"two","title":"第二条"}]}"""
-                            }
-                            if (page > 1 && url.queryParameter("cursor") != "page2") return MockResponse().setResponseCode(400)
-                            return MockResponse().setBody("""{"sections":[$section]}""")
-                        }
                         MockResponse().setResponseCode(200).setBody(
-                            """{"sections":[{"source":"${if (mode == "all") "douyin" else mode}","kind":"video","label":"视频","items":[{"source":"${if (mode == "all") "douyin" else mode}","id":"sr-1","title":"搜索结果-$q","author":"作者甲","authorId":"sec-author-1"}]}]}""",
+                            """{"sections":[{"source":"${if (mode == "all") "hongguo" else mode}","kind":"video","label":"视频","items":[{"source":"${if (mode == "all") "hongguo" else mode}","id":"sr-1","title":"搜索结果-$q","author":"作者甲","authorId":"sec-author-1"}]}]}""",
                         )
                     }
                     path == "/api/v1/search/suggest" -> {
@@ -112,11 +99,11 @@ class TvSingleModeSearchAndContextMenuTest {
                         suggestRequests += "$mode:$q"
                         MockResponse().setResponseCode(200).setBody("""{"hot":["猫咪","科技"],"recent":[],"suggestions":[]}""")
                     }
-                    path == "/api/v1/modes/douyin/channels" -> MockResponse().setResponseCode(200).setBody(
+                    path == "/api/v1/modes/hongguo/channels" -> MockResponse().setResponseCode(200).setBody(
                         """{"channels":[{"id":"recommend","title":"推荐","kind":"grid"}]}""",
                     )
-                    path == "/api/v1/modes/douyin/feed" -> MockResponse().setResponseCode(200).setBody(
-                        """{"items":[{"source":"douyin","id":"dy-1","title":"抖音视频一","author":"姜姜","authorId":"sec-dy-1","aspect":"9:16","isVertical":true},{"source":"douyin","id":"dy-2","title":"抖音视频二","author":"小李","authorId":"sec-dy-2","aspect":"9:16","isVertical":true}]}""",
+                    path == "/api/v1/modes/hongguo/feed" -> MockResponse().setResponseCode(200).setBody(
+                        """{"items":[{"source":"hongguo","id":"dy-1","title":"短剧视频一","author":"姜姜","authorId":"sec-dy-1","aspect":"9:16","isVertical":true},{"source":"hongguo","id":"dy-2","title":"短剧视频二","author":"小李","authorId":"sec-dy-2","aspect":"9:16","isVertical":true}]}""",
                     )
                     path == "/api/v1/modes/bili/channels" -> MockResponse().setResponseCode(200).setBody(
                         """{"channels":[{"id":"popular","title":"热门","kind":"grid"}]}""",
@@ -125,7 +112,7 @@ class TvSingleModeSearchAndContextMenuTest {
                         """{"items":[{"source":"bili","id":"BV1xx","title":"B站视频一","author":"UP主","authorId":"10086","aspect":"16:9"}]}""",
                     )
                     path == "/api/v1/hub/history" && request.method == "GET" -> MockResponse().setResponseCode(200).setBody(
-                        """{"items":[{"source":"douyin","id":"hist-1","title":"历史抖音视频","author":"姜姜","authorId":"sec-hist-1","progressSec":25,"durationSec":100}]}""",
+                        """{"items":[{"source":"hongguo","id":"hist-1","title":"历史短剧视频","author":"姜姜","authorId":"sec-hist-1","progressSec":25,"durationSec":100}]}""",
                     )
                     path == "/api/v1/hub/history" && request.method == "DELETE" -> {
                         deletedHistoryQueries += "${url.queryParameter("source")}:${url.queryParameter("id")}"
@@ -147,7 +134,7 @@ class TvSingleModeSearchAndContextMenuTest {
         server.shutdown()
     }
 
-    private fun createReadyVm(initialMode: Mode = Mode.DOUYIN): AppViewModel {
+    private fun createReadyVm(initialMode: Mode = Mode.HONGGUO): AppViewModel {
         val app = RuntimeEnvironment.getApplication()
         if (app.applicationInfo.nativeLibraryDir == null) {
             app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
@@ -188,49 +175,6 @@ class TvSingleModeSearchAndContextMenuTest {
     }
 
     @Test
-    @Config(sdk = [23, 26, 28, 35], qualifiers = "w360dp-h740dp-port-xhdpi")
-    fun touchSearchRetainsCursorAndCardsAcrossVerification() {
-        val vm = createReadyVm()
-        vm.openModeSearch(Mode.DOUYIN)
-        composeRule.setContent {
-            CompositionLocalProvider(LocalIsTv provides false) {
-                Box(Modifier.size(760.dp, 540.dp)) { SearchPane(vm) }
-            }
-        }
-        composeRule.runOnIdle {
-            vm.setSearchText("分页")
-            vm.submitSearch("分页")
-            vm.submitSearch("分页")
-        }
-        composeRule.waitUntil(5_000) {
-            ShadowLooper.idleMainLooper()
-            searchRequests.size >= 2 && vm.search.submission?.loadingMoreKeys?.isEmpty() == true && vm.search.submission?.load is Load.Ready
-        }
-        pumpFrames()
-        val section = vm.search.submission?.load?.valueOrNull?.sections?.first()
-        assertEquals("page2", section?.nextCursor)
-        assertEquals("one", section?.items?.single()?.id)
-        composeRule.onNodeWithText("去抖音验证").performScrollTo().performClick()
-        composeRule.runOnIdle {
-            assertEquals(Mode.DOUYIN, vm.webLogin?.site?.mode)
-            val target = android.net.Uri.parse(requireNotNull(vm.webLogin).startUrl)
-            assertEquals("www.douyin.com", target.host)
-            assertEquals(listOf("search", "分页"), target.pathSegments)
-            vm.closeWebLogin()
-        }
-        composeRule.onNodeWithText("重试加载").performScrollTo().performClick()
-        composeRule.waitUntil(5_000) {
-            ShadowLooper.idleMainLooper()
-            vm.search.submission?.load?.valueOrNull?.sections?.first()?.items?.size == 2
-        }
-        assertEquals(3, searchRequests.size)
-        composeRule.runOnIdle {
-            vm.clearInput()
-            assertNull(vm.search.submission)
-        }
-    }
-
-    @Test
     fun modeSupportsSearchCoversFixedChannelsOnly() {
         Mode.entries.forEach { mode -> assertTrue(mode.toString(), modeSupportsSearch(mode)) }
         assertFalse(modeSupportsSearch(Mode.of("custom_vod")))
@@ -238,7 +182,7 @@ class TvSingleModeSearchAndContextMenuTest {
 
     @Test
     fun rightPaneSingleModeSearchLocksToCurrentModeNeverCallsAllAndBackReturnsToBrowse() {
-        val vm = createReadyVm(Mode.DOUYIN)
+        val vm = createReadyVm(Mode.HONGGUO)
         var exitCount = 0
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides true) {
@@ -249,16 +193,16 @@ class TvSingleModeSearchAndContextMenuTest {
         }
         composeRule.waitUntil(timeoutMillis = 3_000) {
             ShadowLooper.idleMainLooper()
-            vm.feeds[vm.feedKey(Mode.DOUYIN, "recommend")]?.load is Load.Ready
+            vm.feeds[vm.feedKey(Mode.HONGGUO, "recommend")]?.load is Load.Ready
         }
         pumpFrames()
 
-        // Right-side content header exposes dedicated single-mode search pill "搜索抖音".
-        composeRule.onNode(hasText("搜索抖音", substring = true) and hasClickAction()).assertExists().performClick()
+        // Right-side content header exposes dedicated single-mode search pill "搜索红果短剧".
+        composeRule.onNode(hasText("搜索红果短剧", substring = true) and hasClickAction()).assertExists().performClick()
         pumpFrames()
 
         assertEquals(Page.SEARCH, vm.page)
-        assertEquals(Mode.DOUYIN, vm.search.lockedMode)
+        assertEquals(Mode.HONGGUO, vm.search.lockedMode)
         assertEquals(RemoteState.BrowseContent, vm.remote)
         val searchField = composeRule.onNode(hasSetTextAction()).assertIsFocused()
         composeRule.onNodeWithText("仅当前平台").assertExists()
@@ -267,20 +211,20 @@ class TvSingleModeSearchAndContextMenuTest {
         // Wait for immediate single-mode suggest call.
         composeRule.waitUntil(timeoutMillis = 3_000) {
             ShadowLooper.idleMainLooper()
-            suggestRequests.any { it.startsWith("douyin:") }
+            suggestRequests.any { it.startsWith("hongguo:") }
         }
-        assertTrue("suggest must only query douyin", suggestRequests.all { it.startsWith("douyin:") })
+        assertTrue("suggest must only query hongguo", suggestRequests.all { it.startsWith("hongguo:") })
 
         searchField.performTextInput("猫咪")
         searchField.performImeAction()
         composeRule.waitUntil(timeoutMillis = 3_000) {
             ShadowLooper.idleMainLooper()
-            searchRequests.contains("douyin:猫咪")
+            searchRequests.contains("hongguo:猫咪")
         }
         assertFalse("single-mode search must NEVER call mode=all", searchRequests.any { it.startsWith("all:") })
-        assertEquals(Mode.DOUYIN, vm.search.submission?.mode)
+        assertEquals(Mode.HONGGUO, vm.search.submission?.mode)
         composeRule.runOnIdle { vm.submitSearch("猫咪", allSources = true) }
-        assertEquals(Mode.DOUYIN, vm.search.submission?.mode)
+        assertEquals(Mode.HONGGUO, vm.search.submission?.mode)
 
         // Pressing Back from single-mode search returns cleanly to the browse pane (not Rail, not exiting).
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
@@ -290,7 +234,7 @@ class TvSingleModeSearchAndContextMenuTest {
         assertNull(vm.search.lockedMode)
         assertEquals(RemoteState.BrowseContent, vm.remote)
         assertEquals(0, exitCount)
-        composeRule.onNodeWithText("抖音视频一").assertExists()
+        composeRule.onNodeWithText("短剧视频一").assertExists()
 
         // Top-left Rail global search icon still opens unlocked search for cross-platform aggregation.
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
@@ -309,7 +253,7 @@ class TvSingleModeSearchAndContextMenuTest {
 
     @Test
     fun menuOnLeftRailOpensContextualMenuTrapsFocusClosesOnBackAndReachesModePicker() {
-        val vm = createReadyVm(Mode.DOUYIN)
+        val vm = createReadyVm(Mode.HONGGUO)
         var exitCount = 0
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides true) {
@@ -320,7 +264,7 @@ class TvSingleModeSearchAndContextMenuTest {
         }
         composeRule.waitUntil(timeoutMillis = 3_000) {
             ShadowLooper.idleMainLooper()
-            vm.feeds[vm.feedKey(Mode.DOUYIN, "recommend")]?.load is Load.Ready
+            vm.feeds[vm.feedKey(Mode.HONGGUO, "recommend")]?.load is Load.Ready
         }
         pumpFrames()
         assertEquals(RemoteState.BrowseRail, vm.remote)
@@ -330,8 +274,8 @@ class TvSingleModeSearchAndContextMenuTest {
         pumpFrames()
         assertEquals(ModalKind.CONTEXT_MENU, (vm.remote as? RemoteState.Modal)?.kind)
         composeRule.onNode(hasText("刷新当前内容", substring = true) and hasClickAction()).assertIsFocused()
-        // Both the right-pane search bar beneath and the context menu modal expose "搜索抖音".
-        composeRule.onAllNodes(hasText("搜索抖音", substring = true) and hasClickAction()).assertCountEquals(2)
+        // Both the right-pane search bar beneath and the context menu modal expose "搜索红果短剧".
+        composeRule.onAllNodes(hasText("搜索红果短剧", substring = true) and hasClickAction()).assertCountEquals(2)
         composeRule.onAllNodes(hasText("平台显隐管理", substring = true)).assertCountEquals(0)
         composeRule.onNode(hasText("切换平台（全部模式）") and hasClickAction()).assertExists()
 
@@ -359,12 +303,12 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("切换平台（全部模式）") and hasClickAction()).performClick()
         pumpFrames()
         assertTrue("切换平台 must open ModePickerOverlay", vm.remote is RemoteState.ModePicker)
-        composeRule.onAllNodes(hasText("抖音", substring = true) and hasClickAction())[0].assertExists()
+        composeRule.onAllNodes(hasText("短剧", substring = true) and hasClickAction())[0].assertExists()
     }
 
     @Test
     fun menuOnFocusedCardShowsCardActionsAndHistoryRemoveAndRestoresFocusOnBack() {
-        val vm = createReadyVm(Mode.DOUYIN)
+        val vm = createReadyVm(Mode.HONGGUO)
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides true) {
                 Box(Modifier.size(960.dp, 540.dp)) {
@@ -374,15 +318,15 @@ class TvSingleModeSearchAndContextMenuTest {
         }
         composeRule.waitUntil(timeoutMillis = 3_000) {
             ShadowLooper.idleMainLooper()
-            vm.feeds[vm.feedKey(Mode.DOUYIN, "recommend")]?.load is Load.Ready
+            vm.feeds[vm.feedKey(Mode.HONGGUO, "recommend")]?.load is Load.Ready
         }
         pumpFrames()
 
-        // Focus a Douyin card in the right-pane browse grid.
-        val cards = vm.feeds[vm.feedKey(Mode.DOUYIN, "recommend")]!!.load.valueOrNull!!.items
+        // Focus a card in the right-pane browse grid.
+        val cards = vm.feeds[vm.feedKey(Mode.HONGGUO, "recommend")]!!.load.valueOrNull!!.items
         composeRule.runOnIdle {
             vm.intent(UiIntent.FocusedContent)
-            vm.onCardFocused(cards[1], "${vm.feedKey(Mode.DOUYIN, "recommend")}/grid/${cards[1].id}/1", cards, vm.feedKey(Mode.DOUYIN, "recommend"))
+            vm.onCardFocused(cards[1], "${vm.feedKey(Mode.HONGGUO, "recommend")}/grid/${cards[1].id}/1", cards, vm.feedKey(Mode.HONGGUO, "recommend"))
         }
         pumpFrames()
 
@@ -391,10 +335,10 @@ class TvSingleModeSearchAndContextMenuTest {
         pumpFrames()
         assertEquals(ModalKind.CONTEXT_MENU, (vm.remote as? RemoteState.Modal)?.kind)
         // Card title appears on both the card beneath and the ContextMenuModal header above.
-        composeRule.onAllNodes(hasText("抖音视频二")).assertCountEquals(2)
+        composeRule.onAllNodes(hasText("短剧视频二")).assertCountEquals(2)
         composeRule.onNode(hasText("立即播放", substring = true) and hasClickAction()).assertIsFocused()
-        composeRule.onNode(hasText("进入作者主页", substring = true) and hasClickAction()).assertExists()
-        composeRule.onAllNodes(hasText("搜索抖音", substring = true) and hasClickAction()).assertCountEquals(2)
+        composeRule.onNode(hasText("进入作者主页", substring = true) and hasClickAction()).assertDoesNotExist()
+        composeRule.onAllNodes(hasText("搜索红果短剧", substring = true) and hasClickAction()).assertCountEquals(2)
         composeRule.onNode(hasText("刷新当前列表", substring = true) and hasClickAction()).assertExists()
         composeRule.onNode(hasText("切换平台") and hasClickAction()).assertExists()
 
@@ -424,14 +368,14 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("从历史记录移除") and hasClickAction()).assertExists().performClick()
         composeRule.waitUntil(timeoutMillis = 3_000) {
             ShadowLooper.idleMainLooper()
-            "douyin:hist-1" in deletedHistoryQueries
+            "hongguo:hist-1" in deletedHistoryQueries
         }
         assertEquals(RemoteState.BrowseContent, vm.remote)
     }
 
     @Test
     fun menuInShortFeedAndLongPlayerShowsContextActionsDismissesOnBackAndReachesModePicker() {
-        val vm = createReadyVm(Mode.DOUYIN)
+        val vm = createReadyVm(Mode.HONGGUO)
         // Start with danmaku disabled so DanmakuLayer's per-frame Canvas loop does not spin Robolectric waitForIdle().
         vm.updateSettings { it.copy(danmakuEnabled = false) }
         composeRule.setContent {
@@ -446,7 +390,7 @@ class TvSingleModeSearchAndContextMenuTest {
         // 1. ShortFeed player MENU opens ActionDock without seek/download-cover/sleep/switch-mode entries.
         val shortSession = PlaySession(
             sessionId = "s-short-466",
-            source = Mode.DOUYIN,
+            source = Mode.HONGGUO,
             id = "dy-play-1",
             title = "测试短视频",
             author = "姜姜",
@@ -458,14 +402,14 @@ class TvSingleModeSearchAndContextMenuTest {
         )
         composeRule.runOnIdle {
             vm.intent(UiIntent.PlayShort)
-            vm.playback.applyOpenedState(shortSession, PlayRequest(Mode.DOUYIN, "dy-play-1"), startAtSec = 0)
+            vm.playback.applyOpenedState(shortSession, PlayRequest(Mode.HONGGUO, "dy-play-1"), startAtSec = 0)
             vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
         }
         pumpFrames()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.onNode(hasText("♥ 取消点赞") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("★ 收藏") and hasClickAction()).assertExists()
-        composeRule.onNode(hasText("👤 作者主页") and hasClickAction()).assertExists()
+        composeRule.onNode(hasText("👤 作者主页") and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("弹幕：关") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("快进", substring = true) and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("快退", substring = true) and hasClickAction()).assertDoesNotExist()

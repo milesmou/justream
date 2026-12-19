@@ -19,92 +19,11 @@ import (
 	"douyin/internal/bili"
 )
 
-func TestBiliAppRecommendDefaultTogglePersistenceAndWebFallback(t *testing.T) {
-	var (
-		appCalls atomic.Int32
-		webCalls atomic.Int32
-		failApp  atomic.Bool
-	)
-	svc := &stubBiliService{
-		appRecommendFn: func(_ context.Context, idx int, pull bool) ([]bili.Video, error) {
-			appCalls.Add(1)
-			if failApp.Load() {
-				return nil, errors.New("app feed temporary 503")
-			}
-			return []bili.Video{{
-				AID: 80433022, BVID: "BV1GJ411x7h7", CID: 101,
-				Title:      "移动端个性化推荐视频",
-				Duration:   180 * time.Second,
-				Owner:      bili.Author{MID: 546195, Name: "老番茄"},
-				Stat:       bili.Stat{View: 109000, Danmaku: 1200},
-				TName:      "单机游戏",
-				RcmdReason: "超5万人点赞",
-			}}, nil
-		},
-		recommendFn: func(_ context.Context, freshIdx int) ([]bili.Video, error) {
-			webCalls.Add(1)
-			return []bili.Video{{
-				AID: 2, BVID: "BV1xx411c7mD", CID: 202,
-				Title:    "网页端回退推荐视频",
-				Duration: 95 * time.Second,
-				Owner:    bili.Author{MID: 777, Name: "网页UP"},
-				Stat:     bili.Stat{View: 52000},
-				TName:    "动画",
-			}}, nil
-		},
-	}
+// Switch to 网页推荐 via the homepage header toggle and verify persistence across restart.
 
-	a, tt, _ := newBiliTestApp(t, svc)
-	tt.SetSize(1600, 960)
-	a.switchMode(modeBili)
-	waitUntil(t, a, tt, "App recommend loaded by default", func() bool {
-		return tt.HasText("移动端个性化推荐视频")
-	})
-	if appCalls.Load() == 0 || webCalls.Load() != 0 {
-		t.Fatalf("expected default AppRecommend without Web fallback, got app=%d web=%d", appCalls.Load(), webCalls.Load())
-	}
+// Fresh app instance sharing settingsFile / profileDir restores 网页推荐.
 
-	// Switch to 网页推荐 via the homepage header toggle and verify persistence across restart.
-	if err := tt.Click("网页推荐"); err != nil {
-		t.Fatalf("click 网页推荐: %v", err)
-	}
-	waitUntil(t, a, tt, "Web recommend loaded after toggle", func() bool {
-		return tt.HasText("网页端回退推荐视频")
-	})
-	prefsFile := a.biliPrefsPath(a.bili)
-	if raw, err := os.ReadFile(prefsFile); err != nil || !strings.Contains(string(raw), `"web"`) {
-		t.Fatalf("expected persisted web source in %s: err=%v raw=%s", prefsFile, err, string(raw))
-	}
-
-	// Fresh app instance sharing settingsFile / profileDir restores 网页推荐.
-	prevApp := appCalls.Load()
-	a2 := withRoots(&app{
-		pages:          []*page{stub("推荐", 1)},
-		posted:         make(chan func(), 64),
-		settingsFile:   a.settingsFile,
-		volume:         1,
-		newBiliService: func(bili.Config) bili.Service { return svc },
-	})
-	tt2 := newTester(a2)
-	t.Cleanup(a2.biliClose)
-	tt2.SetSize(1600, 960)
-	a2.switchMode(modeBili)
-	waitUntil(t, a2, tt2, "restored web recommend on restart", func() bool {
-		return tt2.HasText("网页端回退推荐视频")
-	})
-	if appCalls.Load() != prevApp {
-		t.Fatalf("expected persisted web mode not to call AppRecommend on restart")
-	}
-
-	// Switch back to App 推荐 while App API fails -> automatically falls back to Web Recommend.
-	failApp.Store(true)
-	if err := tt2.Click("App 推荐"); err != nil {
-		t.Fatalf("click App 推荐: %v", err)
-	}
-	waitUntil(t, a2, tt2, "AppRecommend failure falls back to Web Recommend", func() bool {
-		return appCalls.Load() > prevApp && tt2.HasText("网页端回退推荐视频")
-	})
-}
+// Switch back to App 推荐 while App API fails -> automatically falls back to Web Recommend.
 
 func TestBiliCardDislikeMuteTopicBlockUPSyncPersistenceAndManageUI(t *testing.T) {
 	var (

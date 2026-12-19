@@ -27,6 +27,18 @@ func makeHTTPResp(status int, headers map[string]string, body string) *http.Resp
 	}
 }
 
+func TestRemovedPlatformIsNotALiveSource(t *testing.T) {
+	if IsValidPlatform("douyin") {
+		t.Fatal("retired provider still registered")
+	}
+	for _, raw := range []string{"douyin:123", "https://live.douyin.com/123", "https://v.douyin.com/abc/"} {
+		got := ParseInput(raw, "")
+		if got.NeedsShortResolve || IsLivePlatform(got.Platform) {
+			t.Errorf("unexpected live route for %s: %+v", raw, got)
+		}
+	}
+}
+
 func TestParseInputPrefixedAndShareTitles(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -79,14 +91,6 @@ func TestParseInputPrefixedAndShareTitles(t *testing.T) {
 			wantURL:  "https://live.bilibili.com/123",
 		},
 		{
-			name:     "douyin compact numeric prefix",
-			raw:      "抖音123",
-			wantOK:   true,
-			wantPlat: PlatformDouyin,
-			wantRoom: "123",
-			wantURL:  "https://live.douyin.com/123",
-		},
-		{
 			name:     "huya vanity slug url with share title",
 			raw:      "【DANK1NG的虎牙直播间】快来看 https://www.huya.com/dank1ng，精彩不断！",
 			wantOK:   true,
@@ -137,14 +141,6 @@ func TestParseInputPrefixedAndShareTitles(t *testing.T) {
 			wantName: "B站视频",
 		},
 		{
-			name:     "douyin follow live path",
-			raw:      "https://www.douyin.com/follow/live/88990011",
-			wantOK:   true,
-			wantPlat: PlatformDouyin,
-			wantRoom: "88990011",
-			wantURL:  "https://live.douyin.com/88990011",
-		},
-		{
 			name:     "bare room id with fallback",
 			raw:      "660000",
 			fallback: PlatformHuya,
@@ -183,96 +179,13 @@ func TestParseInputShortAndNeedsPlatformFlags(t *testing.T) {
 		t.Fatalf("unexpected bare room parse: %+v", bare)
 	}
 
-	dyShort := ParseInput("8.97 复制打开抖音，看看【某某的直播】 https://v.douyin.com/iRNBho6/ 快来！", "")
-	if dyShort.OK || !dyShort.NeedsShortResolve || dyShort.PlatformHint != PlatformDouyin {
-		t.Fatalf("unexpected douyin short link parse: %+v", dyShort)
-	}
-	if dyShort.ShortURL != "https://v.douyin.com/iRNBho6/" || dyShort.SuggestedName != "某某" {
-		t.Fatalf("unexpected shortURL=%q suggestedName=%q", dyShort.ShortURL, dyShort.SuggestedName)
-	}
-
 	douyuTopic := ParseInput("https://www.douyu.com/topic/lpl2026", "")
 	if douyuTopic.OK || !douyuTopic.NeedsShortResolve || douyuTopic.PlatformHint != PlatformDouyu {
 		t.Fatalf("unexpected douyu topic parse: %+v", douyuTopic)
 	}
 }
 
-func TestResolveInputOfflineDouyinShortLinkAndReflowFallback(t *testing.T) {
-	var seenUAs []string
-	client := &http.Client{
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			seenUAs = append(seenUAs, req.Header.Get("User-Agent"))
-			switch req.URL.String() {
-			case "https://v.douyin.com/iOffline1/":
-				return makeHTTPResp(http.StatusFound, map[string]string{
-					"Location": "https://webcast.amemv.com/douyin/webcast/reflow/7399887766?u_code=abc",
-				}, ""), nil
-			case "https://webcast.amemv.com/douyin/webcast/reflow/7399887766?u_code=abc":
-				// Offline Douyin rooms redirect to the live plaza root, losing room_id on auto-redirect.
-				return makeHTTPResp(http.StatusFound, map[string]string{
-					"Location": "https://live.douyin.com/",
-				}, ""), nil
-			case "https://live.douyin.com/":
-				return makeHTTPResp(http.StatusOK, nil, "<html>plaza</html>"), nil
-			case "https://webcast.amemv.com/webcast/room/reflow/info/?type_id=0&live_id=1&room_id=7399887766&app_id=1128":
-				return makeHTTPResp(http.StatusOK, map[string]string{
-					"Content-Type": "application/json",
-				}, `{"data":{"room":{"owner":{"web_rid":"5566778899","nickname":"下播主播A"}}}}`), nil
-			default:
-				t.Fatalf("unexpected request url: %s", req.URL.String())
-				return nil, nil
-			}
-		}),
-	}
-
-	got, err := ResolveInput(context.Background(), client, "复制打开抖音 https://v.douyin.com/iOffline1/", "")
-	if err != nil {
-		t.Fatalf("ResolveInput error: %v", err)
-	}
-	if !got.OK || got.Platform != PlatformDouyin || got.RoomID != "5566778899" {
-		t.Fatalf("unexpected resolved input: %+v", got)
-	}
-	if got.URL != "https://live.douyin.com/5566778899" {
-		t.Fatalf("URL = %q", got.URL)
-	}
-	if got.SuggestedName != "下播主播A" {
-		t.Fatalf("SuggestedName = %q, want 下播主播A", got.SuggestedName)
-	}
-	for i, ua := range seenUAs {
-		if ua != MobileUA {
-			t.Fatalf("hop %d User-Agent = %q, want MobileUA", i, ua)
-		}
-	}
-}
-
-func TestResolveInputReverseVisitedScanAndDouyuHTMLFallback(t *testing.T) {
-	client1 := &http.Client{
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			switch req.URL.String() {
-			case "https://v.douyin.com/iDirectWebRid/":
-				return makeHTTPResp(http.StatusFound, map[string]string{
-					"Location": "https://live.douyin.com/1029384756",
-				}, ""), nil
-			case "https://live.douyin.com/1029384756":
-				return makeHTTPResp(http.StatusFound, map[string]string{
-					"Location": "https://live.douyin.com/",
-				}, ""), nil
-			case "https://live.douyin.com/":
-				return makeHTTPResp(http.StatusOK, nil, "<html>plaza</html>"), nil
-			default:
-				t.Fatalf("unexpected url: %s", req.URL.String())
-				return nil, nil
-			}
-		}),
-	}
-	got1, err := ResolveInput(context.Background(), client1, "【小王】 https://v.douyin.com/iDirectWebRid/", "")
-	if err != nil {
-		t.Fatalf("ResolveInput 1 error: %v", err)
-	}
-	if !got1.OK || got1.Platform != PlatformDouyin || got1.RoomID != "1029384756" || got1.SuggestedName != "小王" {
-		t.Fatalf("unexpected got1: %+v", got1)
-	}
-
+func TestResolveInputDouyuHTMLFallback(t *testing.T) {
 	client2 := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			switch req.URL.String() {
@@ -320,7 +233,7 @@ func TestResolveInputEightHopCap(t *testing.T) {
 
 func TestParseInputStreamerKeywordsAreNotBareRoomIDs(t *testing.T) {
 	for _, kw := range []string{"ishowspeed", "IShowSpeed", "faker", "uzi", "LOL"} {
-		for _, fb := range []Platform{"", PlatformDouyin, PlatformHuya} {
+		for _, fb := range []Platform{"", PlatformBili, PlatformHuya} {
 			got := ParseInput(kw, fb)
 			if got.OK || got.NeedsPlatform {
 				t.Fatalf("ParseInput(%q, %q) = %+v, want plain search keyword (OK=false, NeedsPlatform=false)", kw, fb, got)

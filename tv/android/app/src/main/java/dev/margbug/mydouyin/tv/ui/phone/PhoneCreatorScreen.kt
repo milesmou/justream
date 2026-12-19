@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,12 +57,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -76,9 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -132,13 +126,12 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /** Modes with an `author:<id>` creator feed and a follow (iOS `creatorFeedSources`); a creator elsewhere searches their name. */
-internal val CreatorFeedModes: Set<Mode> = setOf(Mode.DOUYIN, Mode.BILI)
+internal val CreatorFeedModes: Set<Mode> = setOf(Mode.BILI)
 
 /** A cast member tapped on a detail page, or any creator outside [CreatorFeedModes], lists works by a name search. */
 internal fun creatorUsesNameSearch(ui: CreatorUi): Boolean =
     ui.source !in CreatorFeedModes || ui.authorId.startsWith(CAST_AUTHOR_PREFIX)
 
-private val DouyinRed = Color(0xFFFE2C55)
 private val Emerald = Color(0xFF10B981)
 
 internal fun formatCreatorCount(n: Long): String = when {
@@ -219,11 +212,6 @@ private class CreatorPage(
         get() = info.works ?: if (works.isEmpty()) "" else if (hasMore) "${works.size}+" else "${works.size}"
 }
 
-/**
- * Creator profile matching iOS `CreatorProfileViewController`: Douyin gets the official
- * layout (edge-to-edge banner, overlapping sheet, red follow, full-bleed 3:4 grid), other modes a
- * banner, stats card and rounded work cards. Both keep their nav bar above the scrolling grid.
- */
 @Composable
 internal fun PhoneCreatorScreen(
     vm: AppViewModel,
@@ -288,7 +276,6 @@ internal fun PhoneCreatorScreen(
             share = {
                 val handlePart = when {
                     p.info.handle.isEmpty() -> ""
-                    ui.source == Mode.DOUYIN -> "（抖音号：${p.info.handle}）"
                     else -> "（@${p.info.handle}）"
                 }
                 sharePlainText(context, "${p.name}$handlePart · ${modeInfo.label}", "分享创作者")
@@ -296,7 +283,7 @@ internal fun PhoneCreatorScreen(
             copyHandle = {
                 if (p.info.handle.isNotEmpty()) {
                     copyToClipboard(context, p.info.handle)
-                    vm.showToast("已复制${if (ui.source == Mode.DOUYIN) "抖音号" else "账号"}：${p.info.handle}")
+                    vm.showToast("已复制账号：${p.info.handle}")
                 }
             },
             toggleFollow = vm::toggleCreatorFollow,
@@ -309,11 +296,7 @@ internal fun PhoneCreatorScreen(
             .fillMaxSize()
             .background(MyDouyinColors.current.canvas)
             .focusProperties { onEnter = { if (blocked) cancelFocusChange() } }
-        if (ui.source == Mode.DOUYIN) {
-            DouyinCreatorProfile(vm, p, actions, rootModifier)
-        } else {
             StandardCreatorProfile(vm, p, actions, rootModifier)
-        }
     }
 }
 
@@ -386,7 +369,7 @@ private fun navProgressOf(grid: LazyGridState, density: Float, start: Float, spa
 /**
  * The nav bar above the grid: clear with circular Back and Share at rest, a solid canvas bar with a
  * hairline and the centred name once the banner has scrolled away. [overBanner] starts white on a
- * dark banner (Douyin) instead of in the theme's ink.
+ * dark banner instead of in the theme's ink.
  */
 @Composable
 private fun CreatorNavBar(progress: Float, title: String, overBanner: Boolean, onBack: () -> Unit, onShare: () -> Unit) {
@@ -433,198 +416,6 @@ private fun CreatorNavBar(progress: Float, title: String, overBanner: Boolean, o
     }
 }
 
-// ------------------------------------------------------------------ Douyin official layout
-
-@Composable
-private fun DouyinCreatorProfile(vm: AppViewModel, p: CreatorPage, actions: CreatorActions, modifier: Modifier) {
-    val grid = rememberLazyGridState()
-    val density = LocalDensity.current.density
-    val progress by remember(grid) { derivedStateOf { navProgressOf(grid, density, 96f, 68f) } }
-    BoxWithConstraints(modifier) {
-        val columns = if (maxWidth >= 680.dp) 4 else 3
-        CreatorPagination(p, grid, columns, headerItems = 2, loadMore = actions.loadMore)
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            state = grid,
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-            verticalArrangement = Arrangement.spacedBy(1.5.dp),
-        ) {
-            item(key = "dy_header", span = { GridItemSpan(maxLineSpan) }) { DouyinCreatorHeader(p, actions) }
-            item(key = "dy_tab", span = { GridItemSpan(maxLineSpan) }) {
-                val status = when {
-                    p.load is Load.Loading && p.works.isEmpty() -> "加载中…"
-                    p.load is Load.Failed -> "加载失败"
-                    p.load is Load.Ready<*> && p.works.isEmpty() -> "暂无公开作品"
-                    else -> null
-                }
-                DouyinWorksTab(p.worksCountText, status)
-            }
-            itemsIndexed(p.works, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
-                DouyinWorkTile(card, onClick = { actions.openWork(card) }, onLongClick = { actions.workMenu(card, i) })
-            }
-            creatorStatusItems(vm, p, actions.loadMore)
-        }
-        CreatorNavBar(progress, p.name, overBanner = true, onBack = actions.back, onShare = actions.share)
-    }
-}
-
-@Composable
-private fun DouyinCreatorHeader(p: CreatorPage, actions: CreatorActions) {
-    val tokens = MyDouyinColors.current
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bannerHeight = top + 174.dp
-    val mood = remember(p.ui.source, p.name) { ArtworkMood.of("${p.ui.source.id}/${p.name}") }
-    val live = p.liveCard != null
-    Box(Modifier.fillMaxWidth()) {
-        DouyinBanner(mood, Modifier.fillMaxWidth().height(bannerHeight))
-        Row(
-            modifier = Modifier.padding(top = bannerHeight - 116.dp, start = 16.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            DouyinAvatar(p, live, actions.openLive)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PhoneText(p.name, style = PhoneTypography.pageTitle.copy(fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold), color = Color.White, maxLines = 2)
-                if (p.info.handle.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .semantics(mergeDescendants = true) { contentDescription = "复制账号 ${p.info.handle}" }
-                            .clickable(role = Role.Button, onClick = actions.copyHandle)
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        val prefix = if (p.ui.source == Mode.DOUYIN) "抖音号：" else "@"
-                        PhoneText("$prefix${p.info.handle}", style = PhoneTypography.tabularMeta(12.5.sp, FontWeight.Normal), color = Color(0xDBFFFFFF), maxLines = 1)
-                        PhoneIcon(CopyGlyph, null, Modifier.size(12.dp), tint = Color(0xC7FFFFFF))
-                    }
-                }
-            }
-        }
-        Column(
-            modifier = Modifier
-                .padding(top = bannerHeight - 14.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .background(tokens.canvas)
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                InlineStat(p.info.likes ?: "—", "获赞")
-                p.info.following?.let { InlineStat(it, "关注") }
-                InlineStat(p.info.followers ?: "—", "粉丝")
-            }
-            if (p.info.signature.isNotBlank()) {
-                ExpandableBio(p.info.signature, PhoneTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp), tokens.textPrimary, "展开更多")
-            }
-            if (p.info.place.isNotEmpty()) {
-                PhoneText(
-                    text = "IP：${p.info.place}",
-                    modifier = Modifier.background(tokens.surfaceElevated, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 3.5.dp),
-                    style = PhoneTypography.meta.copy(fontSize = 11.5.sp),
-                    color = tokens.textSecondary,
-                    maxLines = 1,
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(40.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (p.info.canFollow) {
-                    val busy = p.ui.followBusy
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (p.followed) tokens.surfaceElevated else DouyinRed)
-                            .clickable(role = Role.Button, onClick = actions.toggleFollow),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PhoneText(
-                            text = when {
-                                busy -> "处理中…"
-                                p.followed -> "已关注"
-                                else -> "+ 关注"
-                            },
-                            style = PhoneTypography.label.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (p.followed) tokens.textPrimary else Color.White,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                PhoneIconButton(
-                    icon = PhoneIcons.Share,
-                    contentDescription = "分享",
-                    onClick = actions.share,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)),
-                    size = 40.dp,
-                    iconSize = 16.dp,
-                    containerColor = tokens.surfaceElevated,
-                    borderColor = Color.Transparent,
-                    tint = tokens.textPrimary,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DouyinBanner(mood: ArtworkMood, modifier: Modifier) {
-    val top = lerp(Color(0xFF6AA3DE), mood.start, 0.30f)
-    val bottom = lerp(Color(0xFF2A60B0), mood.middle, 0.35f)
-    Box(
-        modifier
-            .background(Brush.linearGradient(listOf(top, bottom)))
-            .drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(Color(0xFFA8D5FA).copy(alpha = 0.46f), Color.Transparent),
-                        center = Offset(size.width * 0.78f, size.height * 0.18f),
-                        radius = size.maxDimension * 0.8f,
-                    ),
-                )
-                drawRect(Brush.verticalGradient(0f to Color(0x2E000000), 0.45f to Color.Transparent, 1f to Color(0x52000000)))
-            },
-    )
-}
-
-@Composable
-private fun DouyinAvatar(p: CreatorPage, live: Boolean, onOpenLive: () -> Unit) {
-    val ring = if (live) {
-        val pulse = rememberInfiniteTransition(label = "liveAvatar")
-        val alpha by pulse.animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "liveAvatarAlpha")
-        DouyinRed.copy(alpha = alpha)
-    } else Color.White
-    Box(contentAlignment = Alignment.BottomCenter) {
-        Box(
-            Modifier
-                .size(88.dp)
-                .border(2.5.dp, ring, CircleShape)
-                .padding(2.5.dp)
-                .then(
-                    if (live) Modifier.semantics { contentDescription = "进入直播间" }.clickable(role = Role.Button, onClick = onOpenLive)
-                    else Modifier,
-                ),
-        ) {
-            AvatarBadgeView(name = p.name, url = p.avatarUrl, size = 83.dp)
-        }
-        if (live) {
-            PhoneText(
-                text = "直播中",
-                modifier = Modifier
-                    .offset(y = 6.dp)
-                    .border(1.5.dp, Color.White, RoundedCornerShape(8.dp))
-                    .background(DouyinRed, RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClick = onOpenLive)
-                    .padding(horizontal = 7.dp, vertical = 1.dp),
-                style = PhoneTypography.badge.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 @Composable
 private fun InlineStat(value: String, caption: String) {
     val tokens = MyDouyinColors.current
@@ -655,66 +446,6 @@ private fun ExpandableBio(text: String, style: androidx.compose.ui.text.TextStyl
                 style = PhoneTypography.meta.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                 color = tokens.textTertiary,
             )
-        }
-    }
-}
-
-@Composable
-private fun DouyinWorksTab(count: String, status: String?) {
-    val tokens = MyDouyinColors.current
-    Box(Modifier.fillMaxWidth().height(44.dp).background(tokens.canvas)) {
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp)) {
-            Row {
-                PhoneText("作品", Modifier.alignByBaseline(), style = PhoneTypography.label.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = tokens.textPrimary)
-                if (count.isNotEmpty()) {
-                    PhoneText(" $count", Modifier.alignByBaseline(), style = PhoneTypography.tabularMeta(14.5.sp), color = tokens.textSecondary, maxLines = 1)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.width(32.dp).height(2.5.dp).background(tokens.textPrimary, RoundedCornerShape(1.25.dp)))
-        }
-        if (status != null) {
-            PhoneText(status, Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), style = PhoneTypography.meta, color = tokens.textTertiary, maxLines = 1)
-        }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(0.5.dp).background(tokens.hairline))
-    }
-}
-
-@Composable
-private fun DouyinWorkTile(card: MediaCard, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val tokens = MyDouyinColors.current
-    val pinned = (card.extra["pinned"] as? JsonPrimitive)?.booleanOrNull == true
-    val stat = creatorStatText(card.extra, "likes", "viewers")?.takeIf { it != "0" }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .aspectRatio(3f / 4f)
-            .background(tokens.surfaceElevated)
-            // The tile shows only artwork; its title is what TalkBack reads and what finds it.
-            .semantics(mergeDescendants = true) { text = AnnotatedString(card.title) }
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick),
-    ) {
-        MediaArtworkView(url = LocalCoverUrl.current(card), seed = "${card.source.id}/${card.id}", title = card.title, modifier = Modifier.fillMaxSize(), shape = RectangleShape)
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.38f).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x85000000)))))
-        val badge = when {
-            card.isLive -> "直播" to DouyinRed
-            pinned -> "置顶" to Color(0xFFFACC15)
-            else -> null
-        }
-        if (badge != null) {
-            PhoneText(
-                text = badge.first,
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(badge.second, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.5.dp),
-                style = PhoneTypography.badge.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
-                color = if (card.isLive) Color.White else Color(0xFF1C1917),
-                maxLines = 1,
-            )
-        }
-        if (stat != null) {
-            Row(Modifier.align(Alignment.BottomStart).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
-                PhoneIcon(PhoneIcons.Heart, null, Modifier.size(12.dp), tint = Color.White)
-                PhoneText(stat, style = PhoneTypography.tabularMeta(12.sp, FontWeight.SemiBold), color = Color.White, maxLines = 1)
-            }
         }
     }
 }

@@ -75,18 +75,3 @@ func (p *autoPager) load(c *ui.Context, end ui.Element, rows int, can bool, more
 	more()
 	c.Invalidate()
 }
-
-// footPager is the autoPager of a footer shared by lists that keep no
-// pager of their own (fqListFooter), by the footer's key: a list loaded
-// again from its start shows fewer rows, which starts its pager over.
-func (a *app) footPager(key string) *autoPager {
-	p := a.footPagers[key]
-	if p == nil {
-		if a.footPagers == nil {
-			a.footPagers = map[string]*autoPager{}
-		}
-		p = &autoPager{}
-		a.footPagers[key] = p
-	}
-	return p
-}

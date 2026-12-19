@@ -267,9 +267,9 @@ class CoreClientTest {
         assertEquals("/api/v1/companion/sync", server.takeRequest().path)
 
         server.enqueue(json("""{"signedIn":true,"account":"u","canQr":true,"canImport":true}"""))
-        assertTrue(client.importAuthText(Mode.DOUYIN, "sessionid=abc; ttwid=1").canImport)
+        assertTrue(client.importAuthText(Mode.HONGGUO, "sessionid=abc; ttwid=1").canImport)
         val imp = server.takeRequest()
-        assertEquals("/api/v1/auth/douyin/import", imp.path)
+        assertEquals("/api/v1/auth/hongguo/import", imp.path)
         assertEquals("sessionid=abc; ttwid=1", imp.body.readUtf8())
 
         server.enqueue(json("""{"signedIn":true}"""))

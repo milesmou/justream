@@ -82,12 +82,6 @@ func (a *app) rotationVideo() (rotationTarget, videoPlayer) {
 		p := a.tv.player
 		return rotationTarget{p, p.epIdx}, p.pl.vp
 	}
-	if s := a.shownVideo(); s != nil && !s.v.IsAlbum() {
-		if a.listen || a.pipOn {
-			return rotationTarget{s, 0}, nil
-		}
-		return rotationTarget{s, 0}, s.vp
-	}
 	return rotationTarget{}, nil
 }
 
@@ -129,7 +123,7 @@ var iconRotateVideo = strokeIcon(`<rect x="4" y="8" width="12" height="12" rx="2
 var iconRotationLock = strokeIcon(`<path d="M16 10a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3M10 4h5a5 5 0 0 1 5 5v3m-3-3 3 3 3-3"/><rect x="12" y="17" width="9" height="5" rx="1"/><path d="M14 17v-1a2.5 2.5 0 0 1 5 0v1"/>`)
 
 func (a *app) canShowRotateButton() bool {
-	return a.videoRotation.target.item != nil && !a.pipOn && !a.listen
+	return a.videoRotation.target.item != nil && !a.pipOn
 }
 
 func (a *app) rotateVideoButton(c *ui.Context) {

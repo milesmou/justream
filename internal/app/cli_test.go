@@ -142,8 +142,6 @@ func TestParseCLI(t *testing.T) {
 			arg  string
 			want appMode
 		}{
-			{"dy", modeDouyin},
-			{"/douyin", modeDouyin},
 			{"bili", modeBili},
 			{"/bilibili", modeBili},
 			{"rr", modeRenren},
@@ -483,14 +481,13 @@ func TestCLIInboxAndControlCommandsNoFocusSteal(t *testing.T) {
 }
 
 func TestCLIOtherModesAndHubSearch(t *testing.T) {
-	a := withRoots(&app{
-		pages:  []*page{stub("推荐", 1)},
+	a := &app{
 		posted: make(chan func(), 64),
 		volume: 0.8,
 		newBiliService: func(bili.Config) bili.Service {
 			return &stubBiliService{}
 		},
-	})
+	}
 
 	a.applyLaunchCLI([]string{"bili", "BV1xx411c7mD"})
 	if a.mode != modeBili || a.bili == nil || a.bili.top() == nil || a.bili.top().kind != biliPagePlayer {

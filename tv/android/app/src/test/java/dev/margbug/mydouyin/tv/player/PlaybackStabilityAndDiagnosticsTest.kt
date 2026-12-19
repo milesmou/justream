@@ -117,16 +117,16 @@ class PlaybackStabilityAndDiagnosticsTest {
                 plays += req.id
                 requestedQualities += req.quality
                 if (req.id == "B") releaseB.await(5, TimeUnit.SECONDS)
-                // Douyin plays its unnamed 智能 pick unless a definition is asked for.
-                val douyinLadder = req.source == Mode.DOUYIN && req.id.startsWith("dy-")
-                val active = req.quality.ifEmpty { if (douyinLadder) "智能" else "80" }
+                // Use an unnamed 智能 pick unless a definition is asked for.
+                val autoLadder = req.source == Mode.HONGGUO && req.id.startsWith("dy-")
+                val active = req.quality.ifEmpty { if (autoLadder) "智能" else "80" }
                 val qualities = when {
                     req.source == Mode.BILI ->
                         listOf("80" to "高清 1080P", "64" to "高清 720P", "32" to "清晰 480P").map { (id, label) -> QualityOption(id, label, id == active) }
-                    douyinLadder -> listOf("智能", "1080P", "720P", "540P").map { QualityOption(it, it, it == active) }
+                    autoLadder -> listOf("智能", "1080P", "720P", "540P").map { QualityOption(it, it, it == active) }
                     else -> emptyList()
                 }
-                val sid = if (req.source == Mode.BILI || douyinLadder) "sid-${req.id}-$active" else "sid-${req.id}"
+                val sid = if (req.source == Mode.BILI || autoLadder) "sid-${req.id}-$active" else "sid-${req.id}"
                 val session = PlaySession(sid, req.source, req.id, streamUrl = server.url("/video").toString(), qualities = qualities)
                 return MockResponse().setBody(CoreJson.encodeToString(session))
             }
@@ -163,7 +163,7 @@ class PlaybackStabilityAndDiagnosticsTest {
     }
 
     @Test fun downDuringPrefetchUsesOnePlayAndKeepsTheSessionOpen() {
-        val cards = listOf("A", "B").map { MediaCard(Mode.DOUYIN, it) }
+        val cards = listOf("A", "B").map { MediaCard(Mode.HONGGUO, it) }
         vm.openCard(cards.first(), cards)
         waitFor { "B" in plays }
         vm.onKey(KeyInput(RemoteKey.DOWN))
@@ -174,7 +174,7 @@ class PlaybackStabilityAndDiagnosticsTest {
     }
 
     @Test fun skippingPrefetchWhileWaitingClosesOnlyTheSkippedSession() {
-        val cards = listOf("A", "B", "C").map { MediaCard(Mode.DOUYIN, it) }
+        val cards = listOf("A", "B", "C").map { MediaCard(Mode.HONGGUO, it) }
         vm.openCard(cards.first(), cards)
         waitFor { "B" in plays }
         repeat(2) { vm.onKey(KeyInput(RemoteKey.DOWN)) }
@@ -187,7 +187,7 @@ class PlaybackStabilityAndDiagnosticsTest {
     }
 
     @Test fun leavingFeedReleasesUnclaimedPrefetchWhenItArrives() {
-        val cards = listOf("A", "B").map { MediaCard(Mode.DOUYIN, it) }
+        val cards = listOf("A", "B").map { MediaCard(Mode.HONGGUO, it) }
         vm.openCard(cards.first(), cards)
         waitFor { "B" in plays }
         vm.onKey(KeyInput(RemoteKey.BACK))
@@ -197,11 +197,11 @@ class PlaybackStabilityAndDiagnosticsTest {
     }
 
     @Test fun switchingWhenPlayResponseArrivesClosesTheSkippedSession() {
-        vm.play(PlayRequest(Mode.DOUYIN, "B"), live = false)
+        vm.play(PlayRequest(Mode.HONGGUO, "B"), live = false)
         releaseB.countDown()
         // Hold the main thread until B's response arrives, then switch before its continuation runs.
         assertTrue(receivedB.await(5, TimeUnit.SECONDS))
-        vm.play(PlayRequest(Mode.DOUYIN, "C"), live = false)
+        vm.play(PlayRequest(Mode.HONGGUO, "C"), live = false)
         waitFor { vm.playback.session?.id == "C" }
         waitFor { "sid-B" in closed }
         assertEquals(listOf("sid-B"), closed.toList())
@@ -209,7 +209,7 @@ class PlaybackStabilityAndDiagnosticsTest {
 
     private fun openVod() {
         val session = PlaySession(
-            "private-session", Mode.DOUYIN, "item-42", streamUrl = server.url("/video").toString(),
+            "private-session", Mode.RENREN, "item-42", streamUrl = server.url("/video").toString(),
             streamType = "mp4", qualities = listOf(QualityOption("hd", "1080P", active = true)),
             episodes = listOf(Episode(0), Episode(1)),
         )
@@ -264,7 +264,7 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertTrue("quality_fallback ERROR_CODE_DECODER_INIT_FAILED" in report)
         vm.play(PlayRequest(Mode.BILI, "BV2"), live = false)
         waitFor { pb.session?.id == "BV2" }
-        vm.play(PlayRequest(Mode.DOUYIN, "dy"), live = false)
+        vm.play(PlayRequest(Mode.HONGGUO, "dy"), live = false)
         waitFor { pb.session?.id == "dy" }
         assertEquals(listOf("", "64", "64", ""), requestedQualities.toList())
     }
@@ -277,15 +277,15 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertEquals("normal_720_0", lowerResolutionQuality(q("智能", "normal_540_0", "normal_720_0", "adapt_1080_1", active = "adapt_1080_1"))?.id)
         assertNull(lowerResolutionQuality(q("智能", "normal_540_0", active = "智能")))
         assertNull(lowerResolutionQuality(q("高清 720P", "清晰 480P", active = "清晰 480P")))
-        // Douyin's 智能 pick names no lines: the stream that failed tells them (#930).
-        val douyin = q("智能", "1080P", "720P", "540P", active = "智能")
-        assertEquals("720P", lowerResolutionQuality(douyin, playingLines = 1080)?.id)
-        assertEquals("540P", lowerResolutionQuality(douyin, playingLines = 720)?.id)
+        // The 智能 pick names no lines: the stream that failed tells them (#930).
+        val autoQuality = q("智能", "1080P", "720P", "540P", active = "智能")
+        assertEquals("720P", lowerResolutionQuality(autoQuality, playingLines = 1080)?.id)
+        assertEquals("540P", lowerResolutionQuality(autoQuality, playingLines = 720)?.id)
         assertEquals("720P", lowerResolutionQuality(q("智能", "1080P", "720P", active = "1080P"), playingLines = 2160)?.id)
     }
 
-    @Test fun douyinFeedBeyondEveryDecoderStepsDownAtOnceAndLaterCardsKeepTheQuality() {
-        val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.DOUYIN, it) }
+    @Test fun shortFeedBeyondEveryDecoderStepsDownAtOnceAndLaterCardsKeepTheQuality() {
+        val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.HONGGUO, it) }
         vm.openCard(cards.first(), cards)
         waitFor { vm.playback.session?.sessionId == "sid-dy-1-智能" }
         val pb = vm.playback
@@ -348,9 +348,9 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertNull(decoderTakesSize("OMX.unknown.decoder", MimeTypes.VIDEO_H264, 1080, 1920))
     }
 
-    @Test fun douyinPortrait1080pBeyondTheDecodersHeightStepsDownTo720p() {
+    @Test fun shortPortrait1080pBeyondTheDecodersHeightStepsDownTo720p() {
         addSonyMtkAvcDecoder()
-        val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.DOUYIN, it) }
+        val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.HONGGUO, it) }
         vm.openCard(cards.first(), cards)
         waitFor { vm.playback.session?.sessionId == "sid-dy-1-智能" }
         val pb = vm.playback
@@ -381,9 +381,9 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertEquals("sid-dy-2-720P", pb.session?.sessionId)
     }
 
-    @Test fun douyinSmartPickBeyondTheDecodersHeightStepsDownTo720p() {
+    @Test fun shortSmartPickBeyondTheDecodersHeightStepsDownTo720p() {
         addSonyMtkAvcDecoder()
-        vm.play(PlayRequest(Mode.DOUYIN, "dy-1"), live = false)
+        vm.play(PlayRequest(Mode.HONGGUO, "dy-1"), live = false)
         waitFor { vm.playback.session?.sessionId == "sid-dy-1-智能" }
         decodeOnSonyAvc(avc(1080, 1920))
         waitFor { vm.playback.session?.sessionId == "sid-dy-1-720P" }

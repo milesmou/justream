@@ -156,7 +156,6 @@ func (a *app) hgLoadCommentFeed(f *hgCommentFeed, reset bool) {
 	} else if f.loading || (f.loaded && !f.hasMore) {
 		return
 	}
-	a.ensureEmojis()
 	f.loading = true
 	f.err = ""
 	gen := f.gen
@@ -240,7 +239,6 @@ func (a *app) hgLoadCommentReplies(f *hgCommentFeed, commentID string, reset boo
 	} else if th.loading || (th.loaded && !th.hasMore) {
 		return
 	}
-	a.ensureEmojis()
 	th.open = true
 	th.loading = true
 	th.err = ""

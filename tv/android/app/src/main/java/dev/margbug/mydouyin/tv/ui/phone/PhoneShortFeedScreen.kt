@@ -5,14 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -23,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -37,7 +29,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,7 +52,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,16 +60,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
-import dev.margbug.mydouyin.tv.core.DanmakuItem
 import dev.margbug.mydouyin.tv.core.DownloadRequest
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -88,11 +73,9 @@ import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
 import dev.margbug.mydouyin.tv.core.episodeIndex
-import dev.margbug.mydouyin.tv.core.isDouyinShortVideo
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.image.downloadCover
-import dev.margbug.mydouyin.tv.player.AudioLaneKind
 import dev.margbug.mydouyin.tv.player.FeedPoolEntry
 import dev.margbug.mydouyin.tv.player.PhoneFeedPlayerPool
 import dev.margbug.mydouyin.tv.player.PlaybackController
@@ -105,10 +88,8 @@ import dev.margbug.mydouyin.tv.player.TouchStageGestures
 import dev.margbug.mydouyin.tv.player.shortFeedTap
 import dev.margbug.mydouyin.tv.player.TouchStageLayout
 import dev.margbug.mydouyin.tv.player.WarmSlotFrame
-import dev.margbug.mydouyin.tv.player.canOpenCreatorPage
 import dev.margbug.mydouyin.tv.player.feedPoolCapacity
 import dev.margbug.mydouyin.tv.player.isLowRamDevice
-import dev.margbug.mydouyin.tv.player.listenTitleFor
 import dev.margbug.mydouyin.tv.player.resolveTouchStageLayout
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.RemoteKey
@@ -134,15 +115,12 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.reservationOnly
 import dev.margbug.mydouyin.tv.ui.sleepTimerButtonLabel
-import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 import kotlin.math.abs
 
 /** The video's own pieces, which stay in PlayerScreens: the stage (surface, cover, danmaku, captions) and the wheel. */
@@ -283,7 +261,6 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
     val coverUrl = card?.let(coverOf) ?: session?.cover.orEmpty()
     val drawer = host.phase == ShortPhase.SIDE_DRAWER && session != null
     val options = host.phase == ShortPhase.OPTIONS && session != null
-    val listening = vm.audio.queue?.kind == AudioLaneKind.FEED
     var clean by rememberSaveable { mutableStateOf(false) }
     // The tap that does not pause hides the controls, and shows them again (#868).
     var hidden by rememberSaveable { mutableStateOf(false) }
@@ -320,7 +297,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
 
     val pool = rememberWarmPool(vm, queue?.cards, queue?.index, multiEpisode = (session?.episodes?.size ?: 0) > 1)
     val haptics = LocalHapticFeedback.current
-    val gestures = host.interactive && session != null && !listening
+    val gestures = host.interactive && session != null
     val slideScope = rememberCoroutineScope()
     val slide = remember(vm) {
         ShortSlide(slideScope, { vm.playbackQueue }) { dir ->
@@ -357,7 +334,6 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         setClean(out)
                     },
-                    onCreator = if (canOpenCreatorPage(session, card)) vm::openCurrentPlayerCreator else null,
                     // The swipe-back container moves the page with the finger instead.
                     onBack = if (swipeBack) null else host.back,
                 ),
@@ -417,7 +393,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
         }
         hearts.toList().forEach { burst -> key(burst.id) { HeartBurstView(burst) { hearts.remove(burst) } } }
 
-        if (userPaused && !listening) {
+        if (userPaused) {
             PhoneIcon(PhoneIcons.Play, "已暂停", Modifier.align(Alignment.Center).size(64.dp), tint = Color(0xCCFFFFFF))
         }
         scrubMs?.let { target ->
@@ -428,8 +404,8 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
             vm, pinned = userPaused || drawer || options || scrubMs != null || pb.error != null,
             continuousFeed = true,
         )
-        val chrome = !clean && !hidden && !drawer && !options && !listening && (host.embedded || controls)
-        if (clean && !listening) {
+        val chrome = !clean && !hidden && !drawer && !options && (host.embedded || controls)
+        if (clean) {
             // Landscape keeps the whole picture: the controls' tap or a pinch leaves clean screen (#882).
             if (portrait) {
                 ExitCleanPill(
@@ -448,7 +424,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                     canFollow = session.actions.canFollow,
                     followed = session.actions.followed,
                     onFollow = { vm.interact(InteractAction.FOLLOW) },
-                    onOpen = if (canOpenCreatorPage(session, card)) vm::openCurrentPlayerCreator else null,
+                    onOpen = null,
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = topChrome),
                 )
             }
@@ -480,13 +456,12 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
             }
         }
 
-        if (listening) ListenStage(vm, Modifier.matchParentSize())
 
         if (!host.embedded) {
             TouchPlayerHeader(
-                pb, "", (chrome || session == null || listening),
+                pb, "", (chrome || session == null),
                 Modifier.align(Alignment.TopCenter),
-                autoLandscape = session?.isDouyinShortVideo != true,
+                autoLandscape = true,
                 orientationPref = vm.touchOrientation,
                 onFullScreen = { setClean(true) },
             ) { host.back?.invoke() }
@@ -517,22 +492,20 @@ private fun FeedSheet(embedded: Boolean, content: @Composable () -> Unit) {
 
 /**
  * Two-finger pinch out enters clean screen and pinch in leaves it (iOS `handlePinch`, 1.15 / 0.88);
- * a leftward swipe from the right edge opens the creator, a rightward one from the left edge goes
+ * a rightward swipe from the left edge goes
  * back. Watched before the stage's own gestures, and claimed only past those thresholds, so taps,
  * seeks and the bottom scrubber keep working.
  */
 private fun Modifier.feedEdgeGestures(
     onPinch: (out: Boolean) -> Unit,
-    onCreator: (() -> Unit)?,
     onBack: (() -> Unit)?,
-): Modifier = pointerInput(onCreator != null, onBack != null) {
+): Modifier = pointerInput(onBack != null) {
     val edge = 28.dp.toPx()
     val bottomGuard = 96.dp.toPx()
     val swipe = 56.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val inBand = down.position.y < size.height - bottomGuard
-        val fromRight = onCreator != null && inBand && down.position.x > size.width - edge
         val fromLeft = onBack != null && inBand && down.position.x < edge
         var zoom = 1f
         var pinched = false
@@ -551,7 +524,7 @@ private fun Modifier.feedEdgeGestures(
                 }
                 continue
             }
-            if (!fromRight && !fromLeft) continue
+            if (!fromLeft) continue
             val change = event.changes.firstOrNull { it.id == down.id } ?: continue
             dx = change.position.x - down.position.x
             val dy = change.position.y - down.position.y
@@ -559,7 +532,6 @@ private fun Modifier.feedEdgeGestures(
             if (claimed) change.consume()
         }
         if (!claimed || pinched) return@awaitEachGesture
-        if (fromRight && dx < -swipe) onCreator?.invoke()
         if (fromLeft && dx > swipe) onBack?.invoke()
     }
 }
@@ -668,10 +640,6 @@ private fun ShortBottomChrome(
 ) {
     val drama = mode == ShortCellMode.DRAMA_BINGE || mode == ShortCellMode.DRAMA_RECOMMEND
     val author = session.author.ifBlank { card?.author.orEmpty() }
-    val canOpenCreator = canOpenCreatorPage(session, card)
-    val verticalLive = mode == ShortCellMode.LIVE && session.source == Mode.DOUYIN
-    var chatOn by rememberSaveable(session.sessionId) { mutableStateOf(true) }
-    val chat = remember(session.sessionId) { ShortLiveChat() }
     Column(
         modifier.fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000))))
@@ -680,24 +648,10 @@ private fun ShortBottomChrome(
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f).padding(end = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (verticalLive && chatOn) LiveChatStream(vm, session, chat)
-                if (verticalLive) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LiveChatToggle(chatOn) { chatOn = !chatOn }
-                        LiveCommentBar(
-                            vm, session, onVideo = true,
-                            onSent = { item ->
-                                chatOn = true
-                                chat.sent(item)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
                 if (author.isNotBlank() && mode != ShortCellMode.LIVE) {
                     PhoneText(
                         if (drama) author else "@$author",
-                        Modifier.then(if (canOpenCreator) Modifier.clickable(onClick = vm::openCurrentPlayerCreator) else Modifier),
+                        Modifier,
                         style = onVideo(PhoneTypography.label.copy(fontSize = 16.sp)),
                         maxLines = 1,
                     )
@@ -727,14 +681,12 @@ private fun ShortBottomChrome(
                 session = session,
                 authorName = author,
                 avatarUrl = avatarFor(vm, session, card),
-                onAvatar = if (canOpenCreator) vm::openCurrentPlayerCreator else null,
                 onFollow = { vm.interact(InteractAction.FOLLOW) },
                 onLike = { vm.interact(InteractAction.LIKE) },
                 onComments = { host.openDrawer(ShortDrawerTab.COMMENTS) },
                 onCollect = { vm.interact(InteractAction.COLLECT) },
                 onEpisodes = { host.openDrawer(ShortDrawerTab.EPISODES) },
                 onShare = host.openOptions,
-                onListen = if (card != null && listenTitleFor(card) != null) vm::startFeedListening else null,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
@@ -810,179 +762,6 @@ private fun ShortDescriptionExpandable(vm: AppViewModel, sessionId: String, desc
     }
 }
 
-/** One line of a live room's chat: who said it, their fan badge, and what. */
-private data class ChatLine(val id: Long, val user: String, val badge: String, val text: String)
-
-/** The vertical live room's newest chat lines, the room's and the user's own (#864), whose echo from the room is left out once. */
-private class ShortLiveChat {
-    val lines = mutableStateListOf<ChatLine>()
-    private var next = 0L
-    private val echoes = LiveCommentEchoes()
-
-    fun fromRoom(items: List<DanmakuItem>) = add(items.filterNot { echoes.consume(it.text) })
-
-    fun sent(item: DanmakuItem) {
-        echoes.add(item.text)
-        add(listOf(item))
-    }
-
-    private fun add(items: List<DanmakuItem>) {
-        items.forEach { lines += ChatLine(next++, it.user, it.badge, it.text) }
-        if (lines.size > LIVE_CHAT_LINES) lines.removeRange(0, lines.size - LIVE_CHAT_LINES)
-    }
-}
-
-/**
- * The vertical live room's chat (iOS `LiveChatStreamView`): the newest six messages from the room's
- * danmaku socket at the bottom left, older ones fading out above, each with its user and badge pills.
- */
-@Composable
-private fun LiveChatStream(vm: AppViewModel, session: PlaySession, chat: ShortLiveChat) {
-    val endpoint = session.danmaku.wsEndpoint
-    val lines = chat.lines
-    val scope = rememberCoroutineScope()
-    DisposableEffect(session.sessionId, endpoint) {
-        val core = vm.client
-        val socket: WebSocket? = if (core == null || endpoint.isEmpty()) null else runCatching {
-            core.danmakuSocket(endpoint, object : WebSocketListener() {
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    val items = PlaybackController.parseLiveFrame(text).filter { it.text.isNotBlank() }
-                    if (items.isEmpty()) return
-                    scope.launch(Dispatchers.Main) { chat.fromRoom(items) }
-                }
-            })
-        }.getOrNull()
-        onDispose { socket?.cancel() }
-    }
-    if (lines.isEmpty()) return
-    val accent = LocalAccent.current
-    Column(Modifier.widthIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        lines.forEachIndexed { i, line ->
-            key(line.id) {
-                val fade = 0.35f + 0.65f * (i + 1) / lines.size
-                Row(
-                    Modifier.graphicsLayer { alpha = fade }.clip(RoundedCornerShape(12.dp)).background(Color(0x59000000))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (line.badge.isNotBlank()) {
-                        PhoneText(
-                            line.badge,
-                            Modifier.clip(CircleShape).background(accent.copy(alpha = 0.85f)).padding(horizontal = 5.dp, vertical = 1.dp),
-                            style = PhoneTypography.meta.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            maxLines = 1,
-                        )
-                    }
-                    if (line.user.isNotBlank()) {
-                        PhoneText(line.user, style = PhoneTypography.meta.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = Color(0xFFB4E1FF), maxLines = 1)
-                    }
-                    PhoneText(line.text, style = PhoneTypography.meta.copy(fontSize = 12.sp), color = Color.White, maxLines = 2)
-                }
-            }
-        }
-    }
-}
-
-private const val LIVE_CHAT_LINES = 6
-
-@Composable
-private fun LiveChatToggle(on: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.clip(CircleShape).background(Color(0x59000000)).border(0.5.dp, Color(0x33FFFFFF), CircleShape)
-            .semantics { contentDescription = if (on) "隐藏聊天" else "显示聊天" }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        PhoneIcon(PhoneIcons.Comment, null, Modifier.size(13.dp), tint = Color.White)
-        PhoneText(if (on) "聊天" else "聊天已隐藏", style = PhoneTypography.meta.copy(fontSize = 11.sp), color = Color.White, maxLines = 1)
-    }
-}
-
-/**
- * 听抖音 / 听音频's stage over the feed: the track's cover blurred into the background, the cover
- * in a ring that pulses while it plays, play/pause and previous/next on the audio lane, and
- * 返回看视频 back to the video at the same spot.
- */
-@Composable
-private fun ListenStage(vm: AppViewModel, modifier: Modifier) {
-    val audio = vm.audio
-    val track = audio.queue?.current ?: return
-    val coverOf = LocalCoverUrl.current
-    val art = track.card?.let(coverOf).orEmpty().ifBlank { track.artworkUrl }
-    val accent = LocalAccent.current
-    val pulse = rememberInfiniteTransition(label = "listenPulse")
-    val ring by pulse.animateFloat(1f, 1.22f, infiniteRepeatable(tween(1_100, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "ring")
-    // Swallow the feed's taps and swipes: the lane's buttons steer while it listens.
-    Box(modifier.background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
-        if (art.isNotBlank()) Cover(art, Modifier.matchParentSize().blur(56.dp), alpha = 0.55f)
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x66000000), Color(0xCC000000)))))
-        Column(
-            Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (audio.isPlaying) {
-                    Box(
-                        Modifier.size(200.dp).graphicsLayer {
-                            scaleX = ring
-                            scaleY = ring
-                            alpha = (1.22f - ring) / 0.22f * 0.6f
-                        }.border(3.dp, accent, CircleShape),
-                    )
-                }
-                Box(Modifier.size(200.dp).clip(CircleShape).border(2.dp, Color(0x40FFFFFF), CircleShape)) {
-                    if (art.isNotBlank()) Cover(art, Modifier.matchParentSize())
-                }
-                PhoneIcon(PhoneIcons.Headphones, null, Modifier.size(36.dp), tint = Color(0xE6FFFFFF))
-            }
-            PhoneText(track.album.ifBlank { "听抖音" } + if (audio.buffering) " · 缓冲中" else "", style = onVideo(PhoneTypography.meta), maxLines = 1)
-            PhoneText(track.title, style = onVideo(PhoneTypography.label.copy(fontSize = 17.sp)), textAlign = TextAlign.Center, maxLines = 2)
-            if (track.artist.isNotBlank()) PhoneText("@${track.artist}", style = onVideo(PhoneTypography.meta), maxLines = 1)
-            audio.error?.let { message ->
-                PhoneText(message, style = PhoneTypography.meta, color = Color(0xFFFF8A80), maxLines = 1)
-                ListenPill("重试", audio::retry)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                ListenButton(PhoneIcons.SkipBack, "上一条", 48.dp, audio.canStepBack) { audio.skip(-1) }
-                ListenButton(if (audio.isPlaying) PhoneIcons.Pause else PhoneIcons.Play, if (audio.isPlaying) "暂停" else "播放", 68.dp, true, audio::toggle)
-                ListenButton(PhoneIcons.SkipForward, "下一条", 48.dp, audio.canStepForward) { audio.skip(1) }
-            }
-            Spacer(Modifier.height(6.dp))
-            ListenPill("返回看视频", vm::stopFeedListening)
-        }
-    }
-}
-
-@Composable
-private fun ListenButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, size: androidx.compose.ui.unit.Dp, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(size).clip(CircleShape).background(Color(0x33FFFFFF))
-            .semantics { contentDescription = label }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        PhoneIcon(icon, null, Modifier.size(size * 0.42f), tint = if (enabled) Color.White else Color(0x59FFFFFF))
-    }
-}
-
-@Composable
-private fun ListenPill(label: String, onClick: () -> Unit) {
-    PhoneText(
-        label,
-        Modifier.clip(CircleShape).background(Color(0x33FFFFFF)).border(1.dp, Color(0x4DFFFFFF), CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 9.dp),
-        style = PhoneTypography.label.copy(fontWeight = FontWeight.SemiBold),
-        color = Color.White,
-        maxLines = 1,
-    )
-}
-
 private fun avatarFor(vm: AppViewModel, session: PlaySession?, card: MediaCard?): String {
     val raw = session?.authorAvatar?.ifEmpty { null } ?: card?.authorAvatarUrl.orEmpty()
     if (raw.isBlank()) return ""
@@ -1014,7 +793,7 @@ private fun ShortDrawerSheet(vm: AppViewModel, session: PlaySession, host: Short
     val scope = rememberCoroutineScope()
     val target = remember(session.sessionId, session.currentEpisodeIndex) { commentTargetFor(session) }
     val controller = remember(target, core) { CommentsController(core, scope, target, onMessage = { vm.showToast(it) }) }
-    PhoneCommentsSheet(controller, core, vm::startVerification) { host.closeSheet() }
+    PhoneCommentsSheet(controller, core) { host.closeSheet() }
 }
 
 private fun moreActions(vm: AppViewModel, session: PlaySession, card: MediaCard?, context: Context, toggleClean: () -> Unit) = ShortMoreActions(
@@ -1025,8 +804,6 @@ private fun moreActions(vm: AppViewModel, session: PlaySession, card: MediaCard?
     onDownload = if (session.isLive) null else ({ enqueueDownload(vm, session, card) }),
     onDownloadCover = vm.sessionCoverUrl(session).takeIf { it.isNotBlank() }?.let { url -> { vm.downloadCover(url) } },
     onShare = { share(context, session, card) },
-    onRefresh = if (canDislike(session)) ({ vm.refreshDouyinRecommend() }) else null,
-    onDislike = if (canDislike(session)) ({ vm.dislikeDouyinVideo() }) else null,
     onSleepTimer = vm::openSleepTimerModal,
     sleepLabel = sleepTimerButtonLabel(vm.sleepTimer.state),
 )
@@ -1058,7 +835,6 @@ private fun enqueueDownload(vm: AppViewModel, session: PlaySession, card: MediaC
 private fun share(context: Context, session: PlaySession, card: MediaCard?) {
     val title = session.title.ifBlank { card?.title.orEmpty() }
     val link = when (session.source) {
-        Mode.DOUYIN -> if (session.isLive) "" else "https://www.douyin.com/video/${card?.id ?: session.id}"
         Mode.BILI -> "https://www.bilibili.com/video/${card?.id ?: session.id}"
         else -> ""
     }

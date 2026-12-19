@@ -3,13 +3,7 @@ package dev.margbug.mydouyin.tv.player
 import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaMetadata
@@ -34,16 +28,8 @@ import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayActions
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
-import dev.margbug.mydouyin.tv.remote.UiIntent
-import dev.margbug.mydouyin.tv.remote.KeyInput
-import dev.margbug.mydouyin.tv.remote.RemoteKey
-import dev.margbug.mydouyin.tv.ui.AppRoot
 import dev.margbug.mydouyin.tv.ui.AppViewModel
-import dev.margbug.mydouyin.tv.ui.LocalIsTv
-import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.PhoneTestCore
-import dev.margbug.mydouyin.tv.ui.PlaybackQueue
-import dev.margbug.mydouyin.tv.ui.loopsOnPhone
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.MainScope
@@ -52,7 +38,6 @@ import kotlinx.serialization.encodeToString
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -67,7 +52,7 @@ import org.robolectric.shadows.ShadowLooper
 
 /**
  * The phone's audio lane: it takes over from the video and steps its queue, its MediaSession names
- * the track and routes the lock screen's transport, 听抖音 hands the feed over and back, a short
+ * the track and routes the lock screen's transport, 听短剧 hands the feed over and back, a short
  * loops while a listened feed advances, and Discover's embedded feed plays in place and stops when
  * the tab changes.
  */
@@ -88,11 +73,11 @@ class PhoneAudioSessionTest {
             when {
                 path == "/api/v1/play" && req.method == "POST" -> {
                     val r = CoreJson.decodeFromString(PlayRequest.serializer(), body)
-                    PhoneTestCore.json(CoreJson.encodeToString(douyin(r.id)))
+                    PhoneTestCore.json(CoreJson.encodeToString(shortVideo(r.id)))
                 }
-                path == "/api/v1/modes/douyin/channels" ->
+                path == "/api/v1/modes/hongguo/channels" ->
                     PhoneTestCore.json("""{"channels":[{"id":"recommend","title":"推荐","kind":"short_feed"},{"id":"hot","title":"热门","kind":"grid"}]}""")
-                path == "/api/v1/modes/douyin/feed" -> PhoneTestCore.json(
+                path == "/api/v1/modes/hongguo/feed" -> PhoneTestCore.json(
                     CoreJson.encodeToString(FeedPage(items = cards.take(4))),
                 )
                 // No media here: players fail fast instead of holding a stream open.
@@ -121,10 +106,10 @@ class PhoneAudioSessionTest {
         core.stop()
     }
 
-    private val cards = List(6) { MediaCard(Mode.DOUYIN, "d$it", "抖音$it", author = "作者$it", aspect = Aspect.VERTICAL, isVertical = true) }
+    private val cards = List(6) { MediaCard(Mode.HONGGUO, "d$it", "短剧$it", author = "作者$it", aspect = Aspect.VERTICAL, isVertical = true) }
 
-    private fun douyin(id: String) = PlaySession(
-        sessionId = "s-$id", source = Mode.DOUYIN, id = id, title = "标题 $id", author = "作者",
+    private fun shortVideo(id: String) = PlaySession(
+        sessionId = "s-$id", source = Mode.HONGGUO, id = id, title = "标题 $id", author = "作者",
         streamUrl = core.server.url("/$id.mp4").toString(), isVertical = true, durationSec = 30,
         actions = PlayActions(canLike = true, commentCount = 3),
     )
@@ -155,37 +140,6 @@ class PhoneAudioSessionTest {
             ShadowLooper.idleMainLooper()
             Thread.sleep(10)
         }
-    }
-
-    @Test fun laneTakesOverFromTheVideoAndAListenedFeedMovesOnAtEachEnd() {
-        val fake = FakePlayer()
-        var videoPaused = 0
-        val lane = lane(onStarted = { videoPaused++ }) { fake.proxy }
-        val queue = feedQueue(cards, 1, "douyin/recommend", { PlayRequest(it.source, it.id) }, { "" })!!
-        lane.start(queue, positionMs = 7_000)
-        poll { fake.prepared }
-        assertEquals(listOf("d1"), resolved.map { it.id })
-        assertEquals(7_000L, fake.startPositionMs)
-        assertTrue(fake.playWhenReady)
-        assertEquals("抖音1", fake.metadata.title.toString())
-        assertEquals("听抖音", fake.metadata.albumTitle.toString())
-
-        // The lane playing makes the video step aside.
-        fake.emitPlaying(true)
-        assertEquals(1, videoPaused)
-        assertTrue(lane.isPlaying)
-
-        // A listened feed goes on to the next video at the end, and closes the one it left.
-        fake.emitState(Player.STATE_ENDED)
-        poll { resolved.size == 2 }
-        assertEquals("d2", resolved.last().id)
-        assertEquals(2, lane.queue?.index)
-        poll { core.paths().contains("/api/v1/play/lane-d1-0") }
-
-        val back = lane.stop()!!
-        assertEquals(2, back.queue.index)
-        assertNull(lane.queue)
-        assertTrue(fake.released)
     }
 
     @Test fun aParkedAlbumResolvesWhereItStoppedAndHaltsAfterItsLastEpisode() {
@@ -254,97 +208,6 @@ class PhoneAudioSessionTest {
             lane.stop()
             controller.destroy()
         }
-    }
-
-    @Test fun aSingleShortLoopsOnThePhoneWhileADramaMovesOn() {
-        assertTrue(loopsOnPhone(douyin("d0")))
-        assertFalse(loopsOnPhone(douyin("d0").copy(isLive = true)))
-        assertFalse(loopsOnPhone(douyin("d0").copy(source = Mode.HONGGUO)))
-        assertFalse(loopsOnPhone(douyin("d0").copy(episodes = List(2) { Episode(it) })))
-
-        val vm = feedVm()
-        val fake = FakePlayer(playWhenReady = true)
-        compose.runOnIdle {
-            attach(vm.playback, fake.proxy)
-            vm.playback.applyOpenedState(douyin("d0"), PlayRequest(Mode.DOUYIN, "d0"))
-            vm.onPlaybackEnded()
-        }
-        assertEquals(Player.REPEAT_MODE_ONE, fake.repeatMode)
-        assertEquals(0L, fake.seeks.last())
-        assertEquals("the feed stays on the looping video", 0, vm.playbackQueue?.index)
-
-        compose.runOnIdle {
-            vm.playback.applyOpenedState(douyin("d0").copy(source = Mode.HONGGUO), PlayRequest(Mode.HONGGUO, "d0"))
-            vm.onPlaybackEnded()
-        }
-        assertEquals(1, vm.playbackQueue?.index)
-    }
-
-    @Test fun listeningHandsTheFeedToTheLaneAndBackToTheVideoAtTheTrackItReached() {
-        val vm = feedVm()
-        val fake = FakePlayer(playWhenReady = true)
-        compose.runOnIdle {
-            attach(vm.playback, fake.proxy)
-            vm.playback.applyOpenedState(douyin("d0"), PlayRequest(Mode.DOUYIN, "d0"))
-            vm.startFeedListening()
-        }
-        assertEquals(AudioLaneKind.FEED, vm.audio.queue?.kind)
-        assertEquals(0, vm.audio.queue?.index)
-        assertFalse("the video pauses while the feed is listened to", fake.playWhenReady)
-        assertEquals("听抖音：锁屏或切到后台也会继续播放，播完接着下一条", vm.toast?.message)
-
-        compose.runOnIdle { vm.audio.skip(1) }
-        compose.runOnIdle { vm.stopFeedListening() }
-        assertNull(vm.audio.queue)
-        assertEquals("返回看视频 lands on the video the lane reached", 1, vm.playbackQueue?.index)
-        core.await { core.requests.any { it.first.method == "POST" && it.second.contains("\"id\":\"d1\"") } }
-    }
-
-    @Test fun discoverOpensFullscreenFeedWithAudioAndReturnsToGrid() {
-        val vm = core.readyVm(Mode.DOUYIN).also { vms += it }
-        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        core.await { vm.feeds["douyin/recommend"]?.load is Load.Ready }
-        assertNull(vm.embeddedFeedKey)
-        assertNull(vm.playback.session)
-        compose.onNodeWithText("抖音0").performClick()
-        core.await { vm.playback.session?.id == "d0" }
-        assertTrue(vm.remote is dev.margbug.mydouyin.tv.remote.RemoteState.ShortFeed)
-
-        compose.onNodeWithContentDescription("听抖音").performClick()
-        core.await { vm.audio.queue?.kind == AudioLaneKind.FEED }
-        compose.onNodeWithText("返回看视频").performClick()
-        core.await { vm.audio.queue == null }
-
-        // The comment sheet fetches its own page: the view model asks for none.
-        compose.onNodeWithContentDescription("评论").performClick()
-        core.await { core.paths().any { it.endsWith("/comments") } }
-        compose.waitForIdle()
-        assertEquals(1, core.paths().count { it.endsWith("/comments") })
-        compose.onNodeWithContentDescription("关闭评论").performClick()
-        compose.waitForIdle()
-
-        compose.runOnIdle { vm.stepShortFeed(1) }
-        core.await { vm.playback.session?.id == "d1" }
-        val d1Plays = core.requests.count { it.first.requestUrl!!.encodedPath == "/api/v1/play" && it.second.contains("\"id\":\"d1\"") }
-        assertEquals("the warm pool and the next-page prefetch share one /play", 1, d1Plays)
-
-        compose.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK)) }
-        core.await { vm.playback.session == null }
-        assertNull(vm.playbackQueue)
-        compose.onNodeWithText("抖音1").performClick()
-        core.await { vm.playback.session?.id == "d1" }
-        assertEquals(1, vm.playbackQueue?.index)
-    }
-
-    /** A view model on a phone, in the short feed over [cards]. */
-    private fun feedVm(): AppViewModel {
-        val vm = core.readyVm(Mode.DOUYIN).also { vms += it }
-        compose.runOnIdle {
-            vm.setTouchRouting(true)
-            vm.intent(UiIntent.PlayShort)
-        }
-        core.setState(vm, "playbackQueue", PlaybackQueue(cards.take(3), 0, "douyin/recommend"))
-        return vm
     }
 
     private fun attach(pb: PlaybackController, player: ExoPlayer) {

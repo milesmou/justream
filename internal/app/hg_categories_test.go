@@ -48,6 +48,7 @@ func TestHGCategoryPreferences(t *testing.T) {
 	a.hgSelectNewDate("20261215")
 	b, _ := newHGTestApp(t, svc)
 	b.loadSettings(a.settingsFile)
+	b.mode = testInactiveMode
 	b.switchMode(modeHongguo)
 	check(b, hgNewKindDrama)
 }

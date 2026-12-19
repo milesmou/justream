@@ -25,7 +25,7 @@ class CardMetaPlaybackTest {
         assertEquals("TechLab · 94万次观看 · 2天前", cardMeta(longCards[0]))
         val biliNamedInSubtitle = MediaCard(Mode.BILI, "bv", "标题", subtitle = "UP主 · 3万播放", author = "UP主")
         assertEquals("UP主 · 3万播放", cardMeta(biliNamedInSubtitle))
-        val user = MediaCard(Mode.DOUYIN, "user:1", "某用户", subtitle = "12万粉丝", author = "某用户")
+        val user = MediaCard(Mode.BILI, "user:1", "某用户", subtitle = "12万粉丝", author = "某用户")
         assertEquals("12万粉丝", cardMeta(user))
         assertEquals("TechLab", cardMeta(longCards[0].copy(subtitle = "")))
         assertEquals("2024 · 美国", cardMeta(MediaCard(Mode.TVBOX, "m", "电影", subtitle = "2024 · 美国")))

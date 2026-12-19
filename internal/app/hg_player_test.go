@@ -214,8 +214,7 @@ func newHGPlayerTestEnv(t *testing.T, svc *playerStubHGService, dur time.Duratio
 	var mu sync.Mutex
 	var opened []openedStreamRecord
 
-	a := withRoots(&app{
-		pages:          []*page{stub("推荐", 1)},
+	a := &app{
 		posted:         make(chan func(), 128),
 		settingsFile:   filepath.Join(dir, "settings.json"),
 		volume:         0.8,
@@ -228,7 +227,7 @@ func newHGPlayerTestEnv(t *testing.T, svc *playerStubHGService, dur time.Duratio
 			mu.Unlock()
 			return players{vp: fp}, nil
 		},
-	})
+	}
 	t.Cleanup(func() {
 		a.hgClose()
 		flushTestSettings(t, a)
@@ -1013,15 +1012,15 @@ func TestHGPlayerModeSwitchSuspendsReleasesAndResumes(t *testing.T) {
 	vp1.setPos(42 * time.Second)
 	tt.Frame()
 
-	// Switch to Douyin -> checkpoints 42s and releases active player.
-	a.switchMode(modeDouyin)
+	// Switch to another mode -> checkpoints 42s and releases active player.
+	a.switchMode(modeBili)
 	tt.Frame()
 
 	vp1.mu.Lock()
 	closed1 := vp1.closed
 	vp1.mu.Unlock()
 	if !closed1 {
-		t.Fatal("expected Hongguo player to close on switching to Douyin")
+		t.Fatal("expected Hongguo player to close on switching modes")
 	}
 	if a.hg.player == nil || a.hg.player.pl.vp != nil {
 		t.Fatalf("expected player released while in Douyin: player=%+v", a.hg.player)
@@ -1507,60 +1506,6 @@ func TestHGPlayerDanmakuDrawerTabAndClickToSeek(t *testing.T) {
 	}
 }
 
-func TestHGPlayerRendersDouyinAndHongguoEmojiAliases(t *testing.T) {
-	t.Parallel()
-	svc := &playerStubHGService{
-		resolveFn: func(_ context.Context, epID string) (hg.Playback, error) {
-			return hg.Playback{
-				EpisodeID: epID,
-				Duration:  90 * time.Second,
-				ExpiresAt: time.Now().Add(10 * time.Minute),
-				Streams:   []hg.Stream{{Definition: "720p", Codec: "h264", URL: "https://cdn.example/" + epID + ".mp4", Height: 720}},
-			}, nil
-		},
-		danmakuFn: func(_ context.Context, _, _ string, _ int64, _ string) (hg.DanmakuPage, error) {
-			return hg.DanmakuPage{
-				Total: 2,
-				Items: []hg.Danmaku{
-					{ID: "e1", At: 1 * time.Second, Text: "陛下[笑哭][爱慕][爽][哭][吃瓜]", Likes: 25},
-				},
-			}, nil
-		},
-	}
-
-	a, tt, opened, mu := newHGPlayerTestEnv(t, svc, 90*time.Second)
-	a.emoji = map[string]string{
-		"[笑哭]":   "https://emoji.test/xiaoku.png",
-		"[色]":    "https://emoji.test/se.png",
-		"[好开心]":  "https://emoji.test/kaixin.png",
-		"[流泪]":   "https://emoji.test/liulei.png",
-		"[吃瓜群众]": "https://emoji.test/chigua.png",
-	}
-	applyEmojiAliases(a.emoji)
-
-	spans, pics := a.emojiSpans("陛下[笑哭][爱慕][爽][哭][吃瓜]", 17, 600)
-	if len(pics) != 5 {
-		t.Fatalf("expected 5 resolved emoji pics (1 direct + 4 Hongguo aliases), got %d (spans=%+v)", len(pics), spans)
-	}
-
-	a.switchMode(modeHongguo)
-	tt.Frame()
-	a.hgOpenPlayer(hg.Series{ID: "ser-emoji", Title: "表情测试", EpisodeCount: 1}, []hg.Episode{{ID: "ep-1", Index: 1, Duration: 90 * time.Second}}, 0)
-	tt.Frame()
-	waitUntil(t, a, tt, "emoji danmaku loaded", func() bool {
-		return a.hg.player != nil && a.hg.player.pl.vp != nil && len(a.hg.player.danmaku) == 1
-	})
-	mu.Lock()
-	(*opened)[0].player.setPos(2 * time.Second)
-	mu.Unlock()
-	a.hg.player.drawerOpen = true
-	a.hg.player.drawerTab = hgDrawerTabDanmaku
-	tt.Frame()
-	if !slices.Contains(tt.Texts(), "陛下[笑哭][爱慕][爽][哭][吃瓜]") {
-		t.Fatalf("expected emoji danmaku label rendered in stage/drawer, texts=%q", tt.Texts())
-	}
-}
-
 func TestHGPlayerCommentsDrawerAndReplyThreads(t *testing.T) {
 	t.Parallel()
 	svc := &playerStubHGService{
@@ -1624,14 +1569,6 @@ func TestHGPlayerCommentsDrawerAndReplyThreads(t *testing.T) {
 	}
 
 	a, tt, _, _ := newHGPlayerTestEnv(t, svc, 90*time.Second)
-	a.emoji = map[string]string{
-		"[色]":   "https://emoji.test/se.png",
-		"[捂脸]":  "https://emoji.test/wulian.png",
-		"[好开心]": "https://emoji.test/kaixin.png",
-		"[赞]":   "https://emoji.test/zan.png",
-	}
-	applyEmojiAliases(a.emoji)
-
 	a.switchMode(modeHongguo)
 	tt.Frame()
 	a.hgOpenPlayer(
@@ -2813,7 +2750,7 @@ func TestHGPlayerPip(t *testing.T) {
 	if !a.pipOn {
 		t.Fatal("reopen 小窗 failed")
 	}
-	a.switchMode(modeDouyin)
+	a.switchMode(modeBili)
 	if a.pipOn {
 		t.Fatal("小窗 stayed open out of 红果")
 	}

@@ -121,7 +121,7 @@ class TvFocusVisibilityTest {
         var clicked = ""
 
         composeRule.setContent {
-            MyDouyinTvTheme(accentOf(Mode.DOUYIN, null)) {
+            MyDouyinTvTheme(accentOf(Mode.HONGGUO, null)) {
                 CompositionLocalProvider(LocalIsTv provides true) {
                     Column(
                         modifier = Modifier.padding(16.dp),

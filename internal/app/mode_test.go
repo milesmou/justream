@@ -16,7 +16,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/rr"
 	"douyin/internal/tvbox"
@@ -104,109 +103,31 @@ func (f *fakeHGService) ResetDevice(context.Context) error {
 	return err
 }
 
-func TestModeSwitchLazyHGAndDouyinRelease(t *testing.T) {
-	t.Parallel()
-	feed := stub("推荐", 2)
-	ready(t, feed.list[0])
-	heldSlot := &slot{v: dy.Video{ID: "held"}}
-	ready(t, heldSlot)
+// Open popover via brand switcher and switch to MyHongguo.
 
-	initCalls := 0
-	var fake *fakeHGService
-	a := withRoots(&app{
-		pages: []*page{feed},
-		held:  heldSlot,
-		newHGService: func(cfg hg.Config) (hg.Service, error) {
-			initCalls++
-			fake = &fakeHGService{}
-			return fake, nil
-		},
-	})
-	a.sync()
-	if !feed.list[0].vp.Playing() {
-		t.Fatal("expected Douyin slot to be playing before switching mode")
-	}
+// Guard: sync and fill in modeHongguo must never play Douyin slots.
 
-	tt := newTester(a)
-	tt.Frame()
-	if a.hg != nil || initCalls != 0 {
-		t.Fatalf("expected lazy HG init to stay idle in Douyin mode: hg=%v calls=%d", a.hg, initCalls)
-	}
+// Switch back to Douyin via Cmd+4 / Ctrl+4 shortcut.
 
-	// Open popover via brand switcher and switch to MyHongguo.
-	if err := tt.Click("切换模式"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !a.brandMenuOpen || !tt.HasText("红果") {
-		t.Fatalf("brand popover did not open: open=%v texts=%q", a.brandMenuOpen, tt.Texts())
-	}
-	if err := tt.Click("切换到 红果"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if a.mode != modeHongguo || a.brandMenuOpen {
-		t.Fatalf("after switch to Hongguo: mode=%v menuOpen=%v", a.mode, a.brandMenuOpen)
-	}
-	if initCalls != 1 || a.hg == nil || a.hg.svc != fake {
-		t.Fatalf("expected HG initialized once: calls=%d hg=%+v", initCalls, a.hg)
-	}
-	if feed.list[0].vp != nil || a.held != nil {
-		t.Fatalf("expected Douyin playback released on leave: vp=%v held=%v", feed.list[0].vp, a.held)
-	}
-
-	// Guard: sync and fill in modeHongguo must never play Douyin slots.
-	ready(t, feed.list[0])
-	feed.list[0].vp.Pause()
-	a.sync()
-	a.fill()
-	if feed.list[0].vp.Playing() {
-		t.Fatal("Douyin slot started playing while in Hongguo mode")
-	}
-
-	// Switch back to Douyin via Cmd+4 / Ctrl+4 shortcut.
-	tt.Key(ui.Cmd, ui.Key4)
-	tt.Frame()
-	if a.mode != modeDouyin {
-		t.Fatalf("Cmd+4 did not switch back to Douyin: mode=%v", a.mode)
-	}
-	if !feed.list[0].vp.Playing() {
-		t.Fatal("expected Douyin slot to resume playing on returning to Douyin mode")
-	}
-
-	// Switch to Hongguo again via Cmd+1 / Ctrl+1: must reuse existing hgApp.
-	tt.Key(ui.Cmd, ui.Key1)
-	tt.Frame()
-	if a.mode != modeHongguo || initCalls != 1 {
-		t.Fatalf("second switch to Hongguo: mode=%v initCalls=%d", a.mode, initCalls)
-	}
-}
+// Switch to Hongguo again via Cmd+1 / Ctrl+1: must reuse existing hgApp.
 
 func TestBrandMenuEscapeAndOutsideClick(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1), stub("搜索：猫", 1)}})
+	a := &app{}
 	tt := newTester(a)
 	tt.Frame()
 
 	a.brandMenuOpen = true
 	tt.Frame()
-	if !tt.HasText("切换到 抖音") {
+	if !tt.HasText("切换模式") {
 		t.Fatalf("expected brand menu visible: %q", tt.Texts())
 	}
 
 	// First Escape closes brandMenuOpen without popping the child page.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.brandMenuOpen || len(a.pages) != 2 {
-		t.Fatalf("first Escape: menuOpen=%v pages=%d", a.brandMenuOpen, len(a.pages))
-	}
-
-	// Second Escape pops the child page as usual.
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if len(a.pages) != 1 {
-		t.Fatalf("second Escape did not pop page: pages=%d", len(a.pages))
+	if a.brandMenuOpen {
+		t.Fatalf("first Escape: menuOpen=%v", a.brandMenuOpen)
 	}
 
 	// Clicking outside the popover closes it.
@@ -228,7 +149,7 @@ func TestSettingsModeAndHGRoundTrip(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"autoNext":true,"volume":0.6}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	a.loadSettings(file)
 	if a.mode != modeHongguo || !a.autoNext || a.volume != 0.6 {
 		t.Fatalf("legacy load mismatch: mode=%v autoNext=%v volume=%v", a.mode, a.autoNext, a.volume)
@@ -251,7 +172,7 @@ func TestSettingsModeAndHGRoundTrip(t *testing.T) {
 		}
 	}
 
-	next := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	next := &app{}
 	next.loadSettings(file)
 	if next.mode != modeHongguo || next.hgSignerURL != "https://signer.example/sign" || next.hgSignerToken != "secret-token" {
 		t.Fatalf("round-trip mismatch: mode=%v url=%q tok=%q", next.mode, next.hgSignerURL, next.hgSignerToken)
@@ -264,7 +185,6 @@ func TestHongguoShellViewAndAccentIsolation(t *testing.T) {
 
 	a := &app{
 		mode: modeHongguo,
-		c:    &dy.Client{},
 		newHGService: func(cfg hg.Config) (hg.Service, error) {
 			return &fakeHGService{}, nil
 		},
@@ -308,14 +228,13 @@ func TestHongguoShellViewAndAccentIsolation(t *testing.T) {
 func TestHGSettingsReconfigureAndReset(t *testing.T) {
 	t.Parallel()
 	fake := &fakeHGService{}
-	a := withRoots(&app{
-		pages:  []*page{stub("推荐", 1)},
+	a := &app{
 		mode:   modeHongguo,
 		posted: make(chan func(), 16),
 		newHGService: func(cfg hg.Config) (hg.Service, error) {
 			return fake, nil
 		},
-	})
+	}
 	tt := newTester(a)
 	tt.Frame()
 
@@ -370,67 +289,6 @@ func TestHGSettingsReconfigureAndReset(t *testing.T) {
 	}
 }
 
-func TestBrandSwitcherPositionUnifiedAcrossModesAndPages(t *testing.T) {
-	t.Parallel()
-	if got := brandBarLeftFor("windows"); got != 20 {
-		t.Fatalf("brandBarLeftFor(windows) = %v, want 20", got)
-	}
-	if got := brandBarLeftFor("darwin"); got != floatingDockContentLeft+8 {
-		t.Fatalf("brandBarLeftFor(darwin) = %v, want %v", got, floatingDockContentLeft+8)
-	}
-
-	home := &page{title: "引力场", grid: true}
-	picks := stub("精选", 2)
-	picks.grid = true
-	a := &app{
-		home:       home,
-		picks:      picks,
-		orbitPicks: picks,
-		feed:       stub("推荐", 1),
-		pages:      []*page{home},
-		newHGService: func(cfg hg.Config) (hg.Service, error) {
-			return &fakeHGService{}, nil
-		},
-	}
-	tt := newTester(a)
-
-	measure := func(label string) (float32, float32) {
-		tt.Frame()
-		box, ok := tt.Find("切换模式")
-		if !ok {
-			t.Fatalf("%s: brand switcher not found", label)
-		}
-		if box.X != a.brandMenuLeft() {
-			t.Fatalf("%s: brand switcher X=%v != brandMenuLeft=%v", label, box.X, a.brandMenuLeft())
-		}
-		return box.X, box.Y
-	}
-
-	dyOrbitX, dyOrbitY := measure("抖音 引力场")
-
-	a.root(picks)
-	dyPicksX, dyPicksY := measure("抖音 精选")
-
-	a.switchMode(modeHongguo)
-	hgOrbitX, hgOrbitY := measure("红果 引力场")
-
-	a.hgSelectRoot(hgRootDiscover)
-	hgDiscX, hgDiscY := measure("红果 发现")
-
-	for _, tc := range []struct {
-		name string
-		x, y float32
-	}{
-		{"抖音 精选", dyPicksX, dyPicksY},
-		{"红果 引力场", hgOrbitX, hgOrbitY},
-		{"红果 发现", hgDiscX, hgDiscY},
-	} {
-		if tc.x != dyOrbitX || tc.y != dyOrbitY {
-			t.Fatalf("brand switcher jumped on %s: got (%v, %v), want (%v, %v)", tc.name, tc.x, tc.y, dyOrbitX, dyOrbitY)
-		}
-	}
-}
-
 func TestBrandLogoPerMode(t *testing.T) {
 	t.Parallel()
 	a := &app{}
@@ -438,7 +296,6 @@ func TestBrandLogoPerMode(t *testing.T) {
 		mode appMode
 		want *ui.Bitmap
 	}{
-		{modeDouyin, logo},
 		{modeHongguo, hongguoLogo},
 		{modeBili, biliLogo},
 		{modeRenren, renrenLogo},
@@ -465,7 +322,6 @@ func TestModeLogosTransparentCorners(t *testing.T) {
 		name string
 		raw  []byte
 	}{
-		{"logo.png", logoPNG},
 		{"hongguo_logo.png", hongguoLogoPNG},
 		{"bili_logo.png", biliLogoPNG},
 		{"renren_logo.png", renrenLogoPNG},
@@ -503,17 +359,16 @@ func TestModeLogosTransparentCorners(t *testing.T) {
 	}
 }
 
-// allModesApp is an app on 抖音 whose other modes open on stubs.
+// allModesApp is an app whose modes open on stubs.
 func allModesApp(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
-	a := withRoots(&app{
-		pages:          []*page{stub("推荐", 1)},
+	a := &app{
 		posted:         make(chan func(), 256),
 		newHGService:   func(hg.Config) (hg.Service, error) { return &fakeHGService{}, nil },
 		newBiliService: func(bili.Config) bili.Service { return &stubBiliService{} },
 		newRRService:   func(rr.Config) rr.Service { return &stubRRService{} },
 		newTVService:   func(tvbox.Config) tvbox.Service { return &fakeTVService{} },
-	})
+	}
 	tt := newTester(a)
 	tt.Frame()
 	return a, tt
@@ -529,14 +384,8 @@ func TestCycleModeKey(t *testing.T) {
 		tt.Frame()
 		got = append(got, a.mode)
 	}
-	if want := []appMode{modeLive, modeHongguo, modeBili, modeRenren, modeTVBox, modeDouyin}; !slices.Equal(got, want) {
+	if want := []appMode{modeBili, modeRenren, modeTVBox, modeLive, modeHongguo}; !slices.Equal(got, want) {
 		t.Fatalf("M went %v, want %v", got, want)
-	}
-
-	a.cycleMode() // Douyin to Live
-	a.cycleMode()
-	if a.mode != modeHongguo {
-		t.Fatalf("from Live to %v; want 红果", a.mode)
 	}
 }
 
@@ -549,15 +398,15 @@ func TestModeLayoutSettings(t *testing.T) {
 	}
 	a := settingsApp(t, `{"modeOrder":["youtube","bilibili","bogus","youtube"],
 		"hiddenModes":["douyin","hongguo","tiktok","bilibili","youtube","renren","tvbox","fanqie","live","ximalaya","dongpian"]}`)
-	if got, want := a.modes.ordered(), []appMode{modeBili, modeHongguo, modeRenren, modeTVBox, modeDouyin, modeLive}; !slices.Equal(got, want) {
+	if got, want := a.modes.ordered(), []appMode{modeBili, modeHongguo, modeRenren, modeTVBox, modeLive}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	if got := a.modes.shown(); !slices.Equal(got, []appMode{modeBili}) {
 		t.Fatalf("with every mode hidden the lists show %v, want the first", got)
 	}
 	s := a.current()
-	if !slices.Equal(s.ModeOrder, []string{"bilibili", "hongguo", "renren", "tvbox", "douyin", "live"}) ||
-		!slices.Equal(s.HiddenModes, []string{"hongguo", "renren", "tvbox", "douyin", "live"}) {
+	if !slices.Equal(s.ModeOrder, []string{"bilibili", "hongguo", "renren", "tvbox", "live"}) ||
+		!slices.Equal(s.HiddenModes, []string{"hongguo", "renren", "tvbox", "live"}) {
 		t.Fatalf("saved order %q hidden %q", s.ModeOrder, s.HiddenModes)
 	}
 
@@ -586,8 +435,8 @@ func TestModeLayoutSettings(t *testing.T) {
 // without the hidden ones.
 func TestModeListsFollowLayout(t *testing.T) {
 	a, tt := allModesApp(t)
-	a.modes.move(modeHongguo, slices.Index(a.modes.ordered(), modeDouyin))
-	for _, m := range []appMode{modeBili, modeRenren, modeTVBox, modeLive} {
+	a.modes.move(modeHongguo, slices.Index(a.modes.ordered(), modeRenren))
+	for _, m := range []appMode{modeBili, modeTVBox, modeLive} {
 		a.modes.hide(m, true)
 	}
 	if err := tt.Click("切换模式"); err != nil {
@@ -595,9 +444,9 @@ func TestModeListsFollowLayout(t *testing.T) {
 	}
 	tt.Frame()
 	hgItem, okHG := tt.Find("切换到 红果")
-	dyItem, okDY := tt.Find("切换到 抖音")
-	if _, bili := tt.Find("切换到 B站"); !okHG || !okDY || bili || dyItem.Y != hgItem.Y || dyItem.X >= hgItem.X {
-		t.Fatalf("menu: 红果 %v at (%v,%v), 抖音 %v at (%v,%v), B站 listed %v", okHG, hgItem.X, hgItem.Y, okDY, dyItem.X, dyItem.Y, bili)
+	rrItem, okRR := tt.Find("切换到 人人")
+	if _, bili := tt.Find("切换到 B站"); !okHG || !okRR || bili || rrItem.Y != hgItem.Y || rrItem.X >= hgItem.X {
+		t.Fatalf("menu: 红果 %v at (%v,%v), 人人 %v at (%v,%v), B站 listed %v", okHG, hgItem.X, hgItem.Y, okRR, rrItem.X, rrItem.Y, bili)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -608,24 +457,25 @@ func TestModeListsFollowLayout(t *testing.T) {
 		tt.Frame()
 		got = append(got, a.mode)
 	}
-	if want := []appMode{modeHongguo, modeDouyin, modeHongguo}; !slices.Equal(got, want) {
+	if want := []appMode{modeRenren, modeHongguo, modeRenren}; !slices.Equal(got, want) {
 		t.Fatalf("M went %v, want %v", got, want)
 	}
 }
 
-// 设置 → 平台与账号 keeps launch controls but no channel ordering or visibility controls.
-func TestModeSettingsPageKeepsLaunchControlsOnly(t *testing.T) {
+// 设置 → 平台与账号 keeps shared search and account controls, without retired
+// channel launch, ordering or visibility controls.
+func TestModeSettingsPageKeepsSharedControlsOnly(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	tt := newTester(a)
 	a.openSettings(settingsChannels)
 	tt.Frame()
-	if !tt.HasText("启动与快捷切换") || !tt.HasText("抖音启动页") {
-		t.Fatalf("launch settings missing: %q", tt.Texts())
+	if !tt.HasText("搜索历史") || !tt.HasText("平台账号总览") {
+		t.Fatalf("shared channel settings missing: %q", tt.Texts())
 	}
-	for _, label := range []string{"频道顺序与显示", "红果 上移", "显示 红果", "显示 抖音"} {
+	for _, label := range []string{"启动与快捷切换", "抖音启动页", "频道顺序与显示", "红果 上移", "显示 红果"} {
 		if tt.HasText(label) {
-			t.Fatalf("removed channel-ordering control %q is still visible: %q", label, tt.Texts())
+			t.Fatalf("removed channel control %q is still visible: %q", label, tt.Texts())
 		}
 	}
 }
@@ -634,7 +484,7 @@ func TestModeSettingsPageKeepsLaunchControlsOnly(t *testing.T) {
 // button, and it quits as the tray's 退出 does.
 func TestBrandMenuQuits(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	a := &app{}
 	quits := 0
 	a.quit = func() { quits++ }
 	tt := newTester(a)
@@ -657,7 +507,7 @@ func TestBrandMenuQuits(t *testing.T) {
 func TestSingleVisibleModeShowsBrandActionsDirectly(t *testing.T) {
 	a, tt := allModesApp(t)
 	for _, mode := range a.modes.shown() {
-		if mode != modeDouyin {
+		if mode != modeHongguo {
 			a.modes.hide(mode, true)
 		}
 	}
@@ -727,17 +577,16 @@ func assertSingleModeSearchFits(t *testing.T, tt *ui.Tester, lastAction ui.Rect)
 func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 	a, tt := allModesApp(t)
 
-	// Default layout produces 5 groups with ⌘1..⌘5 (Ctrl+1..Ctrl+5).
+	// Default layout produces 4 groups with ⌘1..⌘4 (Ctrl+1..Ctrl+4).
 	groups := a.visibleModeGroups()
-	if len(groups) != 5 {
-		t.Fatalf("visibleModeGroups() len = %d, want 5: %+v", len(groups), groups)
+	if len(groups) != 4 {
+		t.Fatalf("visibleModeGroups() len = %d, want 4: %+v", len(groups), groups)
 	}
 	wantSuffix := map[appMode]string{
 		modeHongguo: "1",
 		modeBili:    "2",
 		modeRenren:  "3", modeTVBox: "3",
-		modeDouyin: "4",
-		modeLive:   "5",
+		modeLive: "4",
 	}
 	for m, suf := range wantSuffix {
 		if got := a.modeKeyName(m); !strings.HasSuffix(got, suf) {
@@ -745,12 +594,12 @@ func TestModeGroupsBrandMenuTabsAndMemory(t *testing.T) {
 		}
 	}
 
-	// Open brandMenu and verify all 6 channels render as independent cards in a 3-column grid.
+	// Open brandMenu and verify all 5 channels render as independent cards in a 3-column grid.
 	if err := tt.Click("切换模式"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"红果", "B站", "人人", "TV", "抖音", "聚合直播"} {
+	for _, want := range []string{"红果", "B站", "人人", "TV", "聚合直播"} {
 		if !tt.HasText(want) {
 			t.Fatalf("brandMenu missing channel card %q: %q", want, tt.Texts())
 		}
@@ -812,9 +661,8 @@ func TestModeGroupShortcutRepeatTogglesSiblings(t *testing.T) {
 		{ui.Key3, modeRenren},  // enter VOD primary (Renren)
 		{ui.Key3, modeTVBox},   // flip to TV
 		{ui.Key3, modeRenren},  // cycle back to Renren
-		{ui.Key4, modeDouyin},  // enter Short Video (single-mode Douyin)
-		{ui.Key5, modeLive},    // enter Live (single-mode)
-		{ui.Key5, modeLive},    // repeat stays on Live
+		{ui.Key4, modeLive},    // enter Live (single-mode)
+		{ui.Key4, modeLive},    // repeat stays on Live
 	}
 	for i, step := range steps {
 		tt.Key(ui.Cmd, step.key)
@@ -870,7 +718,7 @@ func TestBrandSwitcherHoverSiblingQuickTabAndAlignment(t *testing.T) {
 	hgBtn, _ := tt.Find("切换模式")
 	tt.Move(hgBtn.X+hgBtn.W/2, hgBtn.Y+hgBtn.H/2)
 	tt.Frame()
-	if _, found := tt.Find("切换到 抖音"); found {
+	if _, found := tt.Find("切换到 B站"); found {
 		t.Fatal("single-mode Hongguo unexpectedly showed sibling quick-tab")
 	}
 }
@@ -883,7 +731,7 @@ func TestHideSiblingDegradesGroupToSingleMode(t *testing.T) {
 
 	groups := a.visibleModeGroups()
 	vodGroup, ok := a.visibleModeGroupOf(modeRenren)
-	if len(groups) != 5 || !ok || !slices.Equal(vodGroup.modes, []appMode{modeRenren}) {
+	if len(groups) != 4 || !ok || !slices.Equal(vodGroup.modes, []appMode{modeRenren}) {
 		t.Fatalf("groups after hiding TVBox: %+v", groups)
 	}
 

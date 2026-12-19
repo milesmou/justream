@@ -84,7 +84,7 @@ class TvVideoScaleAndApi23SurfaceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val portrait = PlaySession(
-        sessionId = "portrait", source = Mode.DOUYIN, id = "video", streamUrl = "",
+        sessionId = "portrait", source = Mode.HONGGUO, id = "video", streamUrl = "",
         isVertical = true, aspectRatio = 9f / 16f,
     )
 
@@ -315,7 +315,6 @@ class TvVideoScaleAndApi23SurfaceTest {
             compose.onNode(hasScrollToIndexAction() and vertical).performScrollToNode(hasText("红果偏好分辨率"))
             compose.onNodeWithText("红果偏好分辨率").assertIsDisplayed().performClick()
             compose.waitUntil(5_000) { saved.lastOrNull()?.hongguoResolution == 1080 }
-            assertEquals("", saved.last().preferredQuality)
             compose.onNodeWithText("通用与播放").performScrollTo().performClick()
             compose.onNode(hasScrollToIndexAction() and vertical).performScrollToNode(hasText(label))
             compose.onNodeWithText(label).assertIsDisplayed().performClick()

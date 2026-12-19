@@ -20,8 +20,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Aspect
@@ -29,21 +27,14 @@ import dev.margbug.mydouyin.tv.core.CompanionStatus
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
-import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.HistoryResponse
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.core.PlayRequest
-import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.SavedCompanion
 import dev.margbug.mydouyin.tv.core.SourceEntry
 import dev.margbug.mydouyin.tv.core.TvboxSources
-import dev.margbug.mydouyin.tv.remote.RemoteState
-import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.designsystem.BlackHoleDarkTokens
-import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
-import dev.margbug.mydouyin.tv.ui.designsystem.onModeAccentInkFor
 import dev.margbug.mydouyin.tv.ui.theme.accentOf
 import dev.margbug.mydouyin.tv.ui.theme.onAccentInkOf
 import java.util.concurrent.CopyOnWriteArrayList
@@ -54,8 +45,6 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -122,17 +111,6 @@ class PhoneRedesignUiTest {
                                 ),
                             )
                         }
-                    }
-                    "/api/v1/modes/douyin/feed" -> {
-                        val items = List(6) { i ->
-                            MediaCard(Mode.DOUYIN, "d$i", "抖音作品 $i", aspect = Aspect.VERTICAL, isVertical = true)
-                        }
-                        CoreJson.encodeToString(
-                            FeedPage(
-                                hero = MediaCard(Mode.DOUYIN, "u2", "短片创作者"),
-                                items = items,
-                            ),
-                        )
                     }
                     "/api/v1/hub/history" -> CoreJson.encodeToString(
                         HistoryResponse(
@@ -387,7 +365,7 @@ class PhoneRedesignUiTest {
     }
 
     @Test
-    fun phoneCreatorUsesTwoColumnsForBiliAndThreeColumnsForDouyin() {
+    fun phoneCreatorUsesTwoColumnsForBili() {
         val vm = createReadyVm()
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         awaitCondition { vm.channels is Load.Ready }
@@ -405,21 +383,5 @@ class PhoneRedesignUiTest {
         val b2 = compose.onNodeWithText("B站作品 2").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("Bili items 0 and 1 should sit on the same row: $b0 vs $b1", kotlin.math.abs((b0.top - b1.top).value) < 6f)
         assertTrue("Bili item 2 should wrap to row 2 (2-col grid): $b0 vs $b2", b2.top > b0.bottom)
-
-        // Douyin creator -> 3 columns (items 0, 1, 2 on same row; item 3 on row 2).
-        compose.runOnIdle {
-            vm.openCreator(Mode.DOUYIN, "u2", "短片创作者")
-        }
-        awaitCondition {
-            val ui = vm.creator
-            ui != null && vm.feeds[vm.feedKey(ui.source, ui.channel)]?.load is Load.Ready
-        }
-        val d0 = compose.onNodeWithText("抖音作品 0").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val d1 = compose.onNodeWithText("抖音作品 1").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val d2 = compose.onNodeWithText("抖音作品 2").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val d3 = compose.onNodeWithText("抖音作品 3").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("Douyin items 0, 1, 2 should share row 1 (3-col grid): $d0 $d1 $d2",
-            kotlin.math.abs((d0.top - d1.top).value) < 6f && kotlin.math.abs((d1.top - d2.top).value) < 6f)
-        assertTrue("Douyin item 3 should wrap to row 2: $d0 vs $d3", d3.top > d0.bottom)
     }
 }

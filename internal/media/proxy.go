@@ -383,7 +383,7 @@ func (r *proxyRoute) setSource(u string) {
 
 // fetchRoot sends an upstream request for the route's current pinned source.
 // If that fails (or returns 403/410/5xx) and the route was originally pinned
-// via a redirector (such as Douyin's aweme/v1/play), it falls back to
+// via a redirector, it falls back to
 // originSource once to re-roll a healthy CDN edge and re-pins the new target.
 func (r *proxyRoute) fetchRoot(ctx context.Context, method string, extra http.Header) (*http.Response, error) {
 	send := func(target string, dropValidators bool) (*http.Response, error) {

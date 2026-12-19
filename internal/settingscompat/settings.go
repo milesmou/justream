@@ -10,7 +10,7 @@ import (
 
 func retiredMode(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "fanqie", "fq", "novel", "myfanqie", "ximalaya", "xmly", "xm", "myximalaya":
+	case "douyin", "dy", "mydouyin", "fanqie", "fq", "novel", "myfanqie", "ximalaya", "xmly", "xm", "myximalaya":
 		return true
 	}
 	return false
@@ -38,7 +38,10 @@ func RemoveRetired(doc map[string]json.RawMessage) bool {
 	for key, raw := range doc {
 		name := strings.ToLower(key)
 		switch name {
-		case "fqfontsize", "fqlineheight", "fqpagewidth", "fqpapertheme", "fqreaderfont",
+		case "douyinfilter", "douyindoubleclick", "douyindefaultspeed", "hidedouyinhot", "hidedouyinpicks",
+			"skiplive", "skipads", "dockorder", "hiddendock", "hiddendouyinpicktabs", "hiddendouyinchannels",
+			"followlatest", "quietlikes", "commentswidth",
+			"fqfontsize", "fqlineheight", "fqpagewidth", "fqpapertheme", "fqreaderfont",
 			"fqpageanimation", "fqpagemode", "fqspinestyle", "fqtapturn", "fqcommentslayout",
 			"fqparabubbles", "fqcachelimitmb", "fqrecordhistory", "fqsidecarurl",
 			"fqsidecarallowremote", "fqsidecarchapterpath", "fqtts", "tts":
@@ -67,7 +70,7 @@ func RemoveRetired(doc map[string]json.RawMessage) bool {
 			before := len(items)
 			for id := range items {
 				if name == "keybindings" {
-					if !strings.HasPrefix(strings.ToLower(id), "fq_") {
+					if keyID := strings.ToLower(id); !strings.HasPrefix(keyID, "fq_") && !strings.HasPrefix(keyID, "dy_") {
 						continue
 					}
 				} else if !retiredMode(id) {

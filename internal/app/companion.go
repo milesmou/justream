@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -16,7 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/companion"
-	"douyin/internal/dy"
 	"douyin/internal/settingscompat"
 	"douyin/internal/tvbox"
 )
@@ -223,14 +221,12 @@ func (a *app) companionHandlers() companion.Handlers {
 	return companion.Handlers{
 		Export:    a.companionExport,
 		History:   a.hub,
-		WebEval:   a.companionWebEval,
 		EngineURL: a.companionEngine,
 	}
 }
 
 // companionFiles are what an export takes, by part: paths under
-// os.UserConfigDir(). Douyin's guard keys stay: they bind its writes to
-// this machine, and the TV's go through this machine's page.
+// os.UserConfigDir().
 var companionFiles = map[string][]string{
 	companion.PartConfig: {
 		"Douyin/settings.json",
@@ -248,7 +244,6 @@ var companionFiles = map[string][]string{
 		"Douyin/dongpian-session.json",
 		"Douyin/huya-cookies.json",
 		"Douyin/douyu-cookies.json",
-		"Douyin/cookies.json",
 	},
 }
 
@@ -300,50 +295,6 @@ func companionExportFiles(_ context.Context, parts []string) (companion.Export, 
 		for _, rel := range companionFiles[part] {
 			addFile(rel)
 		}
-		switch part {
-		case companion.PartSessions:
-			if raw := douyinLoginsExport(root); raw != nil {
-				out.Files = append(out.Files, companion.File{Path: "Douyin/" + dy.LoginsFile, Data: raw})
-			}
-		}
-	}
-	return out, nil
-}
-
-// companionWebEval uses the desktop Douyin session.
-func (a *app) companionWebEval(ctx context.Context, req companion.WebEvalRequest) (companion.WebEvalResult, error) {
-	if req.Platform != "douyin" {
-		return companion.WebEvalResult{}, errors.New("此平台已不支持")
-	}
-	w := &a.web
-	var out companion.WebEvalResult
-	switch req.Op {
-	case companion.OpEval:
-		v, err := w.Eval(ctx, req.JS)
-		if err != nil {
-			return out, err
-		}
-		if len(v) == 0 || !json.Valid(v) {
-			v = []byte("null")
-		}
-		out.Value = v
-	case companion.OpLoad:
-		if err := w.Load(ctx, req.URL, false); err != nil {
-			return out, err
-		}
-		out.Value = []byte("true")
-	case companion.OpCookies:
-		cs, err := w.Cookies()
-		if err != nil {
-			return out, err
-		}
-		for _, k := range cs {
-			out.Cookies = append(out.Cookies, companion.WebCookie{Name: k.Name, Value: k.Value, Domain: k.Domain, Path: k.Path,
-				Expires: k.Expires, Secure: k.Secure, HTTPOnly: k.HTTPOnly})
-		}
-		out.Value = []byte("null")
-	default:
-		return out, fmt.Errorf("未知操作 %q", req.Op)
 	}
 	return out, nil
 }

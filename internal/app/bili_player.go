@@ -18,7 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
+
 	"douyin/internal/hub"
 	"douyin/internal/media"
 )
@@ -2965,14 +2965,14 @@ func (a *app) biliFly(bp *biliPlayer, w, h float32, late time.Duration, pt dmPoi
 		rate = 1
 	}
 	if bp.seeking && bp.isSeeking() {
-		flying, _ := flyDanmakuAreaForRate(a, &bp.dm, bp.danmaku, func(d bili.Danmaku) dy.Danmaku {
-			return dy.Danmaku{At: d.At, Text: d.Text}
+		flying, _ := flyDanmakuAreaForRate(a, &bp.dm, bp.danmaku, func(d bili.Danmaku) playbackDanmaku {
+			return playbackDanmaku{At: d.At, Text: d.Text}
 		}, bp.seekTo, w, h, rate, dmPointer{})
 		return flying, seekPollEvery
 	}
 	t := bp.at() - time.Duration(float64(late)*rate)
-	flying, next := flyDanmakuAreaForRate(a, &bp.dm, bp.danmaku, func(d bili.Danmaku) dy.Danmaku {
-		return dy.Danmaku{At: d.At, Text: d.Text}
+	flying, next := flyDanmakuAreaForRate(a, &bp.dm, bp.danmaku, func(d bili.Danmaku) playbackDanmaku {
+		return playbackDanmaku{At: d.At, Text: d.Text}
 	}, t, w, h, rate, pt)
 	if next > 0 {
 		next = time.Duration(float64(next) / rate)

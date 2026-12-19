@@ -18,7 +18,7 @@ import (
 // dismissed with 稍后再说.
 func TestUpdatePillAndDialog(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	a := &app{posted: make(chan func(), 8)}
 	tt := newTester(a)
 	pump := func(what string) {
 		select {
@@ -148,7 +148,7 @@ func TestUpdateInstallHasNoTotalDeadline(t *testing.T) {
 // (#131).
 func TestUpdateDownloadsBehindTheVideo(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 8)})
+	a := &app{posted: make(chan func(), 8)}
 	tt := newTester(a)
 	pump := func(what string) {
 		select {
@@ -202,7 +202,7 @@ func TestUpdateDownloadsBehindTheVideo(t *testing.T) {
 // window can still come back fullscreen from mygo's saved window state.
 func TestWindowsRelaunchRestoresCaption(t *testing.T) {
 	for _, goos := range []string{"windows", "darwin", "linux"} {
-		a := withRoots(&app{pages: []*page{stub("推荐", 1)}, winFS: true})
+		a := &app{winFS: true}
 		a.restoreLaunchWindow(goos)
 		a.resumeLaunch(nil)
 		tt := newTester(a)
@@ -223,10 +223,9 @@ func TestWindowsRelaunchRestoresCaption(t *testing.T) {
 func TestRelaunchUpdatedAndHideToTrayFlushPendingSettings(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	factory, _ := fakeTrayFactory()
-	a := withRoots(&app{
-		pages:   []*page{stub("推荐", 1)},
+	a := &app{
 		newTray: factory,
-	})
+	}
 	a.loadSettings(file)
 
 	// Queue a debounced setting change without calling flushSettings manually.
@@ -274,7 +273,7 @@ func TestRelaunchUpdatedAndHideToTrayFlushPendingSettings(t *testing.T) {
 }
 
 func TestInstallUpdateJumpsDirectlyToLatestVersion(t *testing.T) {
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+	a := &app{posted: make(chan func(), 16)}
 	tt := newTester(a)
 	drain := func(until func() bool, what string) {
 		deadline := time.After(2 * time.Second)
@@ -331,7 +330,7 @@ func TestInstallUpdateJumpsDirectlyToLatestVersion(t *testing.T) {
 
 func TestUpdateRecheckSupersedesReadyAndDialogRefresh(t *testing.T) {
 	t.Parallel()
-	a := withRoots(&app{pages: []*page{stub("推荐", 1)}, posted: make(chan func(), 16)})
+	a := &app{posted: make(chan func(), 16)}
 	tt := newTester(a)
 	drain := func(until func() bool, what string) {
 		deadline := time.After(2 * time.Second)

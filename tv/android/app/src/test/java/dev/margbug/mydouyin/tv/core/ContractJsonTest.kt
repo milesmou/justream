@@ -49,13 +49,6 @@ class ContractJsonTest {
         val e: ErrorDetail = fixture("errorBody", ErrorBody.serializer()).error
         assertEquals("need_login", e.code)
         assertEquals(ErrorAction.LOGIN, e.action)
-        assertNull(e.verify)
-        val v = fixture("errorVerifyBody", ErrorBody.serializer()).error
-        assertEquals("need_verify", v.code)
-        assertEquals(ErrorAction.COMPANION, v.action)
-        val challenge: VerifyChallenge? = v.verify
-        assertEquals("https://www.douyin.com/user/self", challenge?.pageUrl)
-        assertTrue(challenge?.probeUrl.orEmpty().contains("/aweme/v1/web/comment/list/reply/"))
     }
 
     @Test
@@ -75,15 +68,6 @@ class ContractJsonTest {
         val channelsResponse = fixture("channelsResponse", ChannelsResponse.serializer())
         val channels: List<ChannelTab> = channelsResponse.channels
         assertEquals(listOf(ChannelKind.SHELVES, ChannelKind.LIVE), channels.map { it.kind })
-        assertEquals(listOf("discover", "picks", "live"), channelsResponse.all.map { it.id })
-
-        val inbox = fixture("dmInbox", DmInbox.serializer()).conversations
-        assertEquals(listOf(2, 0), inbox.map { it.unread })
-        assertTrue(inbox[1].group)
-        val thread = fixture("dmThread", DmThread.serializer())
-        assertEquals(listOf(DmKind.TEXT, DmKind.TEXT, DmKind.SHARE, DmKind.TIP), thread.messages.map { it.kind })
-        assertTrue(thread.messages[1].mine)
-        assertEquals("v42", thread.messages[2].share?.id)
 
         val feed = fixture("feedPage", FeedPage.serializer())
         assertNull(feed.hero)
@@ -169,12 +153,6 @@ class ContractJsonTest {
         val likeReq = fixture("commentLikeRequest", CommentLikeRequest.serializer())
         assertEquals(fixtures["commentLikeRequest"], CoreJson.parseToJsonElement(CoreJson.encodeToString(CommentLikeRequest.serializer(), likeReq)))
         assertTrue(fixture("commentLikeResult", CommentLikeResult.serializer()).liked)
-        val liveCommentReq = fixture("liveCommentRequest", LiveCommentRequest.serializer())
-        assertEquals(LiveCommentRequest(Mode.LIVE, "douyin:123456", "主播好"), liveCommentReq)
-        assertEquals(fixtures["liveCommentRequest"], CoreJson.parseToJsonElement(CoreJson.encodeToString(LiveCommentRequest.serializer(), liveCommentReq)))
-        val liveItem = fixture("liveCommentResult", LiveCommentResult.serializer()).item
-        assertEquals("主播好" to "我", liveItem.text to liveItem.user)
-
         val panel = fixture("emotePanel", EmotePanel.serializer())
         val emotePkg: EmotePackage = panel.packages.first()
         assertEquals(Emote("[doge]", "https://example.com/doge.png"), emotePkg.emotes.single())
@@ -256,14 +234,8 @@ class ContractJsonTest {
         val biliAuth: AuthModeStatus = auth.modes["bili"]!!
         assertTrue(biliAuth.signedIn)
         assertEquals("user1", biliAuth.account)
-        assertFalse(biliAuth.multiAccount)
         assertTrue(biliAuth.canQr && !biliAuth.canImport)
         assertTrue(auth.modes["live"]!!.canImport)
-        val accounts: List<SavedAccount> = fixture("authAccounts", AccountsResponse.serializer()).accounts
-        assertEquals(listOf("dev-a", "dev-b"), accounts.map { it.id })
-        assertEquals("@alice", accounts.single { it.active }.handle)
-        assertEquals("", accounts[1].avatar)
-
 
         val peers = fixture("companionPeers", CompanionPeers.serializer())
         val peer: CompanionPeer = peers.peers.single()
@@ -313,7 +285,7 @@ class ContractJsonTest {
 
         val event = CoreEvent.parse(raw("eventDownloadUpdated"))
         val updated = (event as CoreEvent.DownloadUpdated).download
-        assertEquals(Mode.DOUYIN, updated.source)
+        assertEquals(Mode.HONGGUO, updated.source)
         assertEquals("downloading", updated.status)
         assertEquals(0.42, updated.progress, 1e-9)
     }
@@ -336,10 +308,7 @@ class ContractJsonTest {
     fun eventsAndBridgeFrames() {
         assertEquals(CoreEvent.RemoteSearch("三体", "all"), CoreEvent.parse(raw("eventRemoteSearch")))
         val req = fixture("bridgeRequest", BridgeRequest.serializer())
-        assertEquals("webview.eval", req.method)
-        val evalParams = CoreJson.decodeFromJsonElement(WebEvalParams.serializer(), req.params)
-        assertEquals(15000L, evalParams.timeoutMs)
-        assertTrue(evalParams.blank)
+        assertEquals("spider.init", req.method)
         val resp = fixture("bridgeReply", BridgeResponse.serializer())
         assertEquals("req-1", resp.id)
         assertEquals("2", (resp.result as JsonObject)["value"]!!.jsonPrimitive.content)
@@ -410,11 +379,6 @@ class ContractJsonTest {
         assertFalse(CoreJson.decodeFromString(TvSettings.serializer(), "{}").tvboxLocalT3)
         // Settings saved before #748 keep filling the danmaku area.
         assertEquals(0, CoreJson.decodeFromString(TvSettings.serializer(), "{}").danmakuLines)
-        assertEquals(listOf("picks"), s.hiddenDouyinChannels)
-        assertEquals(listOf(0), s.hiddenDouyinPickTabs)
-        assertEquals(listOf(0, 100000), s.douyinPickTabs.map { it.pickId })
-        assertTrue(s.hideDouyinHot)
-        assertEquals("1080P", s.preferredQuality)
         assertEquals("flac", s.biliAudioQuality)
         assertEquals(2.5f, s.defaultSpeed)
         assertEquals(listOf(Mode.RENREN), s.hiddenModes)
@@ -442,9 +406,6 @@ class ContractJsonTest {
         val legacy = CoreJson.decodeFromString(TvSettings.serializer(), """{"theme":"dark","defaultMode":"bili"}""")
         assertEquals(Mode.BILI, legacy.defaultMode)
         assertEquals(VideoScaleMode.FIT_CENTER, legacy.shortVideoScale)
-        assertTrue(legacy.hiddenDouyinChannels.isEmpty())
-        assertTrue(legacy.hiddenDouyinPickTabs.isEmpty())
-        assertFalse(legacy.hideDouyinHot)
         assertTrue(legacy.hiddenModes.isEmpty())
         assertFalse(legacy.newModesDisabled)
         assertTrue(legacy.knownModes.isEmpty())
@@ -482,26 +443,7 @@ class ContractJsonTest {
         assertEquals(listOf("csp_XBPQ", "csp_Bili"), s.skippedType3)
     }
 
-    /** The core's webview.eval script is an expression; it is inlined (no eval, which CSP may block). */
-    @Test
-    fun webEvalScriptInlinesTheExpressionAndKeysTheCallback() {
-        val js = "(async () => { return 1\n})().then(v => JSON.stringify(v));"
-        val script = NativeReverseBridge.awaitScript("e7", js)
-        assertTrue(script.contains("return (\n(async () => { return 1\n})().then(v => JSON.stringify(v))\n);"))
-        assertTrue(script.contains("__mydouyinBridge.done(\"e7\""))
-        assertFalse(script.contains("eval("))
-    }
-
-    /** Android 5.1's stock WebView cannot parse those async scripts: it is turned away up front (#221). */
-    @Test
-    fun aWebViewBeforeChrome66IsTooOldForTheCoreScripts() {
-        val stock51 = "Mozilla/5.0 (Linux; Android 5.1.1; MiBOX3 Build/LMY47V; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/39.0.0.0 Safari/537.36"
-        val updated = "Mozilla/5.0 (Linux; Android 12; sdk_google_atv64_arm64 Build/STTE.230319.008; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/95.0.4638.74 Mobile Safari/537.36"
-        assertTrue(NativeReverseBridge.chromeMajor(stock51)!! < NativeReverseBridge.MIN_WEBVIEW_CHROME)
-        assertTrue(NativeReverseBridge.chromeMajor(updated)!! >= NativeReverseBridge.MIN_WEBVIEW_CHROME)
-        assertEquals(null, NativeReverseBridge.chromeMajor("Dalvik/2.1.0 (Linux; U; Android 5.1.1)"))
-    }
-
+    /** The core's spider.init script is an expression; it is inlined (no eval, which CSP may block). */
     @Test
     fun unknownFieldsAndMissingOptionalsAreTolerated() {
         val card = CoreJson.decodeFromString(MediaCard.serializer(), """{"source":"hongguo","id":"d1","aspect":"9:16","coverFormat":"heic","newField":42}""")
@@ -520,7 +462,8 @@ class ContractJsonTest {
 
     @Test
     fun fixedChannelsRejectRemovedModes() {
-        assertEquals(6, Mode.entries.size)
+        assertEquals(5, Mode.entries.size)
+        assertNull(Mode.fromId("douyin"))
         assertEquals(Mode.entries, Mode.available)
         assertNull(Mode.fromId("dongpian"))
         assertNull(Mode.fromId("novavod"))

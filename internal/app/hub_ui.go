@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -13,11 +12,9 @@ import (
 	"time"
 
 	"douyin/internal/bili"
-	"douyin/internal/dy"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
-	"douyin/internal/media"
 	"douyin/internal/rr"
 
 	"github.com/egoist/mygo/ui"
@@ -57,7 +54,7 @@ func availableHubSources() []hub.Source {
 }
 
 func removedHubSource(src hub.Source) bool {
-	return strings.EqualFold(string(src), "youtube") || strings.EqualFold(string(src), "tiktok")
+	return strings.EqualFold(string(src), "douyin") || strings.EqualFold(string(src), "youtube") || strings.EqualFold(string(src), "tiktok")
 }
 
 // modeHubSource is the hub source m stands for.
@@ -74,7 +71,7 @@ func modeHubSource(m appMode) hub.Source {
 	case modeLive:
 		return hub.Live
 	}
-	return hub.Douyin
+	return ""
 }
 
 func (a *app) modeHubSource(m appMode) hub.Source {
@@ -82,7 +79,6 @@ func (a *app) modeHubSource(m appMode) hub.Source {
 }
 
 var builtinHubSources = []hub.Source{
-	hub.Douyin,
 	hub.Hongguo,
 	hub.Bili,
 	hub.Renren,
@@ -96,11 +92,6 @@ func (a *app) allHubSources() []hub.Source {
 
 func (a *app) hubSourceLabel(src hub.Source) string {
 	return src.Label()
-}
-
-// shortVideoSource is whose feed the shared short-video surface is showing.
-func (a *app) shortVideoSource() hub.Source {
-	return hub.Douyin
 }
 
 // hgRecordWatch puts a drama episode on the cross-mode timeline.
@@ -152,8 +143,6 @@ func hubRecentChipStyle(source hub.Source, src ui.Color, hovered bool) (bg, bord
 	switch source {
 	case hub.Bili:
 		src = ui.Hex("#00aeec")
-	case hub.Douyin:
-		src = ui.Hex("#b471ff")
 	case hub.Hongguo:
 		src = ui.Hex("#ed609e")
 	}
@@ -542,19 +531,19 @@ func (a *app) hubImages(src hub.Source) *images {
 			return a.ml.img
 		}
 	}
-	return a.img
+	return nil
 }
 
 // Sweep shared mode caches once, after the overlay and the underlying mode.
 func (a *app) sweepModeImages(hubWasOpen bool) {
 	active := a.currentHubSource()
 	if !hubWasOpen && !a.hubUI.open {
-		if im := a.hubImages(active); im != a.img {
+		if im := a.hubImages(active); im != nil {
 			im.sweep()
 		}
 		return
 	}
-	seen := map[*images]bool{a.img: true}
+	seen := map[*images]bool{}
 	for _, src := range a.allHubSources() {
 		if im := a.hubImages(src); im != nil && !seen[im] {
 			im.sweep()
@@ -574,13 +563,12 @@ func (a *app) hubCover(src hub.Source, url string, edge int) *ui.Bitmap {
 }
 
 // hubOpenItem closes the panel and resumes it in its own mode, at the position
-// it stopped. A Douyin video is read again by id first: the timeline
-// keeps no play address, and one would have expired.
+// it stopped.
 func (a *app) hubOpenItem(it hub.Item) {
 	if removedHubSource(it.Source) {
 		return
 	}
-	if it.ID == "" && !(it.Source == hub.Douyin && it.Live) {
+	if it.ID == "" {
 		return
 	}
 	a.hubUI.open = false
@@ -595,79 +583,10 @@ func (a *app) hubOpenItem(it hub.Item) {
 		a.switchMode(modeTVBox)
 	case hub.Live:
 		a.switchMode(modeLive)
-	default:
-		a.switchMode(modeDouyin)
-		if it.Live {
-			a.hubOpenDouyinLive(it)
-			return
-		}
-		if a.c == nil {
-			return
-		}
-		a.hubOpenShort(it, a.c.Video)
 	}
 	a.hubResume(it)
 }
 
-func (a *app) hubOpenDouyinLive(it hub.Item) {
-	rid := strings.TrimPrefix(strings.TrimSpace(it.ID), "live:")
-	if !liveRoomCode.MatchString(rid) {
-		a.toast = "缺少有效的直播间编号"
-		return
-	}
-	fetch := a.fetchLiveRoom
-	if fetch == nil && a.c != nil {
-		fetch = a.c.LiveRoom
-	}
-	if fetch == nil {
-		a.toast = "抖音尚未连接，请稍后重试"
-		return
-	}
-	from := a.cur()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		defer cancel()
-		v, err := fetch(ctx, rid)
-		a.post(func() {
-			if a.mode != modeDouyin || a.cur() != from || a.hubUI.open {
-				return
-			}
-			switch {
-			case errors.Is(err, dy.ErrLiveEnded) || v.Live != nil && v.Live.Ended:
-				a.toast = "主播已下播"
-			case err != nil || len(liveCandidates(v, a.liveQuality, media.PreferH264)) == 0:
-				a.toast = "无法解析直播间，请稍后重试"
-			default:
-				s := &slot{v: normalizeLiveCardVideo(v), liveFreshAt: time.Now()}
-				a.open(&page{title: it.Title, done: true, list: []*slot{s}})
-			}
-		})
-	}()
-}
-
-func (a *app) hubOpenShort(it hub.Item, fetch func(string) (dy.Video, error)) {
-	if a.hubUI.mode == hubPanelHistory {
-		p := &page{title: "观看历史", watchHistory: it.Source == hub.Douyin, idx: -1, done: true}
-		for _, row := range a.hubUI.items {
-			if row.Source != it.Source || row.Live || row.ID == "" || a.hubUI.unfinished && !row.Unfinished() {
-				continue
-			}
-			if row.ID == it.ID {
-				p.idx = len(p.list)
-			}
-			v := dy.Video{ID: row.ID, Desc: row.Title, Author: row.Author, Cover: row.Cover, Duration: row.Duration}
-			p.list = append(p.list, &slot{v: v, resolve: fetch, resume: row.ResumeAt()})
-		}
-		if p.idx >= 0 {
-			a.open(p)
-			return
-		}
-	}
-	a.openVideoByID(it.ID, fetch)
-}
-
-// hubResume opens a long-video entry in its own mode's player at the position
-// it stopped. It switches no mode; other sources it leaves alone.
 func (a *app) hubResume(it hub.Item) {
 	switch it.Source {
 	case hub.Hongguo:
@@ -738,10 +657,6 @@ func (a *app) hubOpenNative(src hub.Source, q string) {
 	case hub.Live:
 		a.switchMode(modeLive)
 		a.liveHubSearchNative(q)
-	default:
-		a.switchMode(modeDouyin)
-		a.query = q
-		a.search(q)
 	}
 }
 
@@ -1134,11 +1049,6 @@ func (a *app) hubSearchBody(c *ui.Context, panelW float32, cols int) {
 				ui.Box(c).Grow(1)
 				src := sec.Source
 				switch {
-				case src == hub.Douyin && sec.Err == dy.ErrNeedLogin.Error():
-					if hubTextButton(c, "hub-login:"+string(src), "登录抖音", "登录抖音") {
-						a.hubUI.open = false
-						a.openLogin()
-					}
 				case !pending && sec.Err != "":
 					if hubTextButton(c, "hub-retry:"+string(src), "重试", "重试"+srcLabel) {
 						a.retryHubSearch(src)
@@ -1183,7 +1093,7 @@ const (
 )
 
 func hubPortrait(src hub.Source) bool {
-	return src == hub.Douyin || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox
+	return src == hub.Hongguo || src == hub.Renren || src == hub.TVBox
 }
 
 func (a *app) hubPortrait(src hub.Source) bool { return hubPortrait(src) }
@@ -1201,7 +1111,7 @@ func hubSourceColor(src hub.Source) ui.Color {
 	case hub.Live:
 		return liveAccent
 	}
-	return douyinAccent
+	return brandAccent
 }
 
 func (a *app) hubSourceColor(src hub.Source) ui.Color { return hubSourceColor(src) }

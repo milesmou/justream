@@ -38,14 +38,14 @@ class ShortStageTest {
 
     private fun session(id: String, episode: Int = 0, aspect: Float = 9f / 16f) = PlaySession(
         sessionId = "s-$id-$episode",
-        source = Mode.DOUYIN,
+        source = Mode.HONGGUO,
         id = id,
         streamUrl = "http://127.0.0.1/$id.mp4",
         aspectRatio = aspect,
         currentEpisodeIndex = episode,
     )
 
-    private fun request(id: String, episode: Int = 0) = PlayRequest(Mode.DOUYIN, id, episodeIndex = episode)
+    private fun request(id: String, episode: Int = 0) = PlayRequest(Mode.HONGGUO, id, episodeIndex = episode)
 
     @Test
     fun stageAndPanelsStayPositiveAndUsableAcrossAllTvResolutionsAndAspects() {
@@ -93,8 +93,8 @@ class ShortStageTest {
     @Test
     fun switchFlowKeepsCoverUntilNewSessionRendersFirstFrame() {
         val pb = controller()
-        val card1 = MediaCard(Mode.DOUYIN, "v1", aspect = Aspect.VERTICAL, isVertical = true)
-        val card2 = MediaCard(Mode.DOUYIN, "v2", aspect = Aspect.LANDSCAPE, isVertical = false)
+        val card1 = MediaCard(Mode.HONGGUO, "v1", aspect = Aspect.VERTICAL, isVertical = true)
+        val card2 = MediaCard(Mode.HONGGUO, "v2", aspect = Aspect.LANDSCAPE, isVertical = false)
 
         // Initial switch to v1 before resolve completes.
         pb.prepareSwitch(card1)
@@ -112,7 +112,7 @@ class ShortStageTest {
 
         // v1 resolves without stream dimensions (aspect = 0f): vertical aspect is preserved until frame 1.
         pb.applyOpenedState(
-            PlaySession(sessionId = "s-v1-0", source = Mode.DOUYIN, id = "v1", streamUrl = "http://127.0.0.1/v1.mp4", isVertical = true, aspectRatio = 0f),
+            PlaySession(sessionId = "s-v1-0", source = Mode.HONGGUO, id = "v1", streamUrl = "http://127.0.0.1/v1.mp4", isVertical = true, aspectRatio = 0f),
             request("v1"),
             startAtSec = 0,
             origin = card1,
@@ -194,7 +194,7 @@ class ShortStageTest {
         assertNull(pb.error)
 
         // Failed video switch stops loading spinner and shows error over the cover.
-        pb.prepareSwitch(MediaCard(Mode.DOUYIN, "v2", aspect = Aspect.VERTICAL, isVertical = true))
+        pb.prepareSwitch(MediaCard(Mode.HONGGUO, "v2", aspect = Aspect.VERTICAL, isVertical = true))
         pb.failSwitch("网络错误")
         assertFalse(pb.switching)
         assertEquals("网络错误", pb.error)

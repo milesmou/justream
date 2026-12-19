@@ -44,7 +44,7 @@ func TestWebDAVLoginsRoundTrip(t *testing.T) {
 	const pass = "correct horse"
 	cfg := webdavConfig{URL: srv.URL + "/dav/", Dir: "home", User: davtest.User, Password: davtest.Password, Passphrase: pass}
 
-	from := withRoots(&app{pages: []*page{stub("推荐", 1)}})
+	from := &app{}
 	from.loadSettings(filepath.Join(dir, "settings.json"))
 	from.backup.dav = cfg
 	from.posted = make(chan func(), 1)

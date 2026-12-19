@@ -336,7 +336,7 @@ func TestWindowsMFLiveStreamWithHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Referer") != "https://www.douyin.com/" {
+		if r.Header.Get("Referer") != "https://example.com/" {
 			http.Error(w, "missing referer", http.StatusForbidden)
 			return
 		}
@@ -347,7 +347,7 @@ func TestWindowsMFLiveStreamWithHeaders(t *testing.T) {
 	if _, err := OpenVideo(t.Context(), srv.URL+"/clip.mp4", map[string]string{"Referer": "x\r\nInjected: 1"}); err == nil {
 		t.Fatal("accepted header injection")
 	}
-	l, err := OpenVideo(t.Context(), srv.URL+"/clip.mp4", map[string]string{"Referer": "https://www.douyin.com/"})
+	l, err := OpenVideo(t.Context(), srv.URL+"/clip.mp4", map[string]string{"Referer": "https://example.com/"})
 	if err != nil {
 		t.Fatal(err)
 	}
