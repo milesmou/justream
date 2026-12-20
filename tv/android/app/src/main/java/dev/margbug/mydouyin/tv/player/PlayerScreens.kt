@@ -706,7 +706,6 @@ private fun LoadingPlayerDrawer(vm: AppViewModel, modifier: Modifier) {
             if (isTv) Modifier.focusRequester(first) else Modifier,
             selected = vm.sleepTimer.state.isActive,
         )
-        PillButton("切换平台", vm::openModePickerFromContextMenu)
     }
     if (isTv) LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -800,9 +799,6 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                 item(key = "reconnect-live") {
                     PillButton("刷新重连", { vm.reconnectLive(); picked() })
                 }
-            }
-            item(key = "switch-mode") {
-                PillButton("切换平台", vm::openModePickerFromContextMenu)
             }
         }
         val groupedIssues = s.source == Mode.TVBOX && s.episodes.firstOrNull()?.issueNumber != null

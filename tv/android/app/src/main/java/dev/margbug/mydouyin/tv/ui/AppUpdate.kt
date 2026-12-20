@@ -198,10 +198,53 @@ object ApkInstall {
         return true
     }
 
-    /** Android 8 asks the user to let each app install packages. */
+    /**
+     * Android 8 asks the user to let each app install packages. Before it one global 未知来源 switch
+     * decides: when off, the system installer refuses the APK with the ROM's own message (#1065).
+     */
     fun allowed(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            @Suppress("DEPRECATION")
+            runCatching {
+                Settings.Secure.getInt(context.contentResolver, Settings.Secure.INSTALL_NON_MARKET_APPS, 1) != 0
+            }.getOrDefault(true)
+        } else {
             runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(true)
+        }
+
+    /** Whether the app's activity is off screen; set by [MainActivity] (#1065). */
+    @Volatile
+    private var inBackground = false
+
+    /** The installer screen waiting for the app to come back on screen. */
+    @Volatile
+    private var deferredLaunch: Intent? = null
+
+    fun onAppBackground() {
+        inBackground = true
+    }
+
+    /** Opens the installer screen an off-screen install could not open, from the activity now on screen. */
+    fun onAppForeground(activity: Context) {
+        inBackground = false
+        val intent = deferredLaunch ?: return
+        deferredLaunch = null
+        runCatching { activity.startActivity(intent) }.onFailure { Log.w(TAG, "deferred installer screen failed", it) }
+    }
+
+    /**
+     * Opens [intent], an installer screen. Android 10+ silently drops an activity start from an app
+     * that is off screen, as when a download finishes after the user left (#1065): such a start waits
+     * for [onAppForeground].
+     */
+    internal fun launch(context: Context, intent: Intent, sdkInt: Int = Build.VERSION.SDK_INT) {
+        if (sdkInt >= Build.VERSION_CODES.Q && inBackground) {
+            Log.i(TAG, "app off screen, installer screen waits for it: ${intent.action}")
+            deferredLaunch = intent
+            return
+        }
+        context.startActivity(intent)
+    }
 
     fun start(context: Context, apk: File): ApkInstallResult {
         val archiveErr = validateApkArchive(
@@ -305,7 +348,7 @@ object ApkInstall {
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(intent)
+            launch(context, intent)
             ApkInstallResult.StartedFallback
         } catch (_: ActivityNotFoundException) {
             ApkInstallResult.Failed("这台设备没有系统安装器，打不开安装包")
@@ -316,8 +359,10 @@ object ApkInstall {
         }
     }
 
-    internal fun permissionSettingsIntents(packageName: String): List<Intent> {
+    internal fun permissionSettingsIntents(packageName: String, sdkInt: Int = Build.VERSION.SDK_INT): List<Intent> {
         val pkgUri = Uri.parse("package:$packageName")
+        // Before Android 8 the 未知来源 switch is in 安全, and app details has none.
+        if (sdkInt < Build.VERSION_CODES.O) return listOf(Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
         return listOf(
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri),
             // Android 8 Leanback TvSettings often omits <data android:scheme="package"/> on its filter.
@@ -356,7 +401,7 @@ class ApkInstallReceiver : BroadcastReceiver() {
                 }
             }.getOrNull()
             if (confirm != null) {
-                val launched = runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+                val launched = runCatching { ApkInstall.launch(context, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
                 if (launched) {
                     ApkInstall.markSessionConfirmed(sessionId)
                     ApkInstall.emitEvent(ApkInstallEvent.PendingUserAction)

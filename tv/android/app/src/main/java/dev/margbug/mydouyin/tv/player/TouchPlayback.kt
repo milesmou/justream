@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -650,6 +651,15 @@ internal fun shortFeedTap(double: Boolean, mode: TapToPause, live: Boolean, canL
 }
 
 /**
+ * A vertical drag a stage takes for itself instead of a step (#1081): [move] gets its dy in px from
+ * the press, and [end] receives the lift.
+ */
+internal interface VerticalPan {
+    fun move(dy: Float)
+    fun end()
+}
+
+/**
  * The long player: a double tap on a side of a seekable video seeks ([seekDelta] from `doubleTapSeekDelta`, 0 in
  * the middle and on live). Elsewhere the [TapToPause] tap plays or pauses; under double-tap pause the single tap
  * shows or hides the controls, and under single-tap pause the middle's double tap is no gesture, so a tap there
@@ -677,10 +687,16 @@ internal fun TouchStageGestures(
     stepsFrom: (Offset) -> Boolean = { true },
     /** The vertical feed's stage, moved by a vertical drag (#792). */
     slide: ShortSlide? = null,
+    /**
+     * The pan a vertical drag from this point of a stage this size takes instead of stepping, or null
+     * to step: landscape phone feeds use it for brightness and volume at the sides (#1081).
+     */
+    verticalPan: ((at: Offset, stage: IntSize) -> VerticalPan?)? = null,
     content: @Composable () -> Unit = {},
 ) {
     val sessionId = pb.session?.sessionId
     val tap by rememberUpdatedState(onTap)
+    val panFrom by rememberUpdatedState(verticalPan)
     val accepts by rememberUpdatedState(acceptsDown)
     val stepsAt by rememberUpdatedState(stepsFrom)
     val step by rememberUpdatedState(onStep)
@@ -696,6 +712,18 @@ internal fun TouchStageGestures(
             val delta = first.position - down.position
             if (abs(delta.y) >= abs(delta.x)) {
                 if (!shortFeed && !live || !stepsAt(down.position)) return@awaitEachGesture
+                panFrom?.invoke(down.position, size)?.let { pan ->
+                    pan.move(delta.y)
+                    try {
+                        drag(first.id) {
+                            pan.move(it.position.y - down.position.y)
+                            it.consume()
+                        }
+                    } finally {
+                        pan.end()
+                    }
+                    return@awaitEachGesture
+                }
                 var dy = delta.y
                 slide?.dragTo(dy)
                 val released = drag(first.id) {

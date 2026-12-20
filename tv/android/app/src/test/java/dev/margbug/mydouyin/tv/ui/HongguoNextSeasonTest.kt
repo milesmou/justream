@@ -1,5 +1,6 @@
 package dev.margbug.mydouyin.tv.ui
 
+import android.content.ComponentCallbacks2
 import androidx.media3.common.PlaybackException
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
@@ -617,6 +618,9 @@ class HongguoNextSeasonTest {
                 vm.intent(UiIntent.PlayShort)
                 vm.playback.open(first.copy(sessionId = "open-$i"), PlayRequest(first.source, first.id), 25)
                 vm.onStop()
+                assertTrue(vm.playback.heldInBackground)
+                @Suppress("DEPRECATION")
+                vm.trimMemory(ComponentCallbacks2.TRIM_MEMORY_MODERATE)
                 assertTrue(vm.playback.player == null)
                 vm.onStart()
                 waitUntil { vm.playback.player != null && vm.playback.session?.sessionId?.startsWith("resume-") == true }

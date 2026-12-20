@@ -45,8 +45,8 @@ android {
         minSdk = if (api22) 22 else 23
         if (api22) applicationIdSuffix = ".legacy"
         targetSdk = 35
-        versionCode = explicitVersionCode ?: 32
-        versionName = "0.1.31" + if (api22) "-api22" else ""
+        versionCode = explicitVersionCode ?: 33
+        versionName = "0.1.32" + if (api22) "-api22" else ""
         // Release and prebuilt packages stay arm64-v8a only.
         ndk {
             abiFilters += listOf("arm64-v8a")

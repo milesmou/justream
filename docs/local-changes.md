@@ -26,7 +26,7 @@
 
 ### 应用更新
 
-Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，依次尝试 `gh-proxy.com`、`ghproxy.net` 与 GitHub 直连。每条线路等待响应头最多 3 秒。保留 `mygo.json` 的本地更新公钥、`justream` 文件名前缀和独立版本号。电视设置仅显示版本号。Android 包名 `com.tv.justream`，版本名从 `0.1.0` 起。正式工作流以 `100000 + github.run_number` 递增 `versionCode`，本地构建可通过 `-PversionCode=<数字>` 指定。`tv/android/.gitignore` 排除本地签名文件和版本计数文件，`tv/android/gradle.properties` 关闭配置缓存。Android 更新页在下载前重新检查失败时沿用上次已发现的版本继续下载，并把检查失败写入核心日志。已提交的安装会话 8 秒内没有任何状态时放弃该会话并回退 `ACTION_VIEW`；每次安装前先清理遗留会话，已放弃会话迟到的 `ABORTED` 不作为用户取消。核对 `UpdatePaneRobolectricTest`、`AppUpdateRobolectricTest` 与 `internal/core/update.go`。
+Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，依次尝试 `gh-proxy.com`、`ghproxy.net` 与 GitHub 直连。每条线路等待响应头最多 3 秒。保留 `mygo.json` 的本地更新公钥、`justream` 文件名前缀和独立版本号。电视设置仅显示版本号。Android 包名 `com.tv.justream`，版本名从 `0.1.0` 起。正式工作流以 `100000 + github.run_number` 递增 `versionCode`，本地构建可通过 `-PversionCode=<数字>` 指定。`tv/android/.gitignore` 排除本地签名文件和版本计数文件，`tv/android/gradle.properties` 关闭配置缓存。Android 更新页在下载前重新检查失败时沿用上次已发现的版本继续下载，并把检查失败写入核心日志。已提交的安装会话 8 秒内没有任何状态时放弃该会话并回退 `ACTION_VIEW`；每次安装前先清理遗留会话，已放弃会话迟到的 `ABORTED` 不作为用户取消。Android 10+ 在应用处于后台时不直接拉起系统安装确认，而是等 `MainActivity.onStart` 回到前台后打开一次；Android 8 之前读取全局 `INSTALL_NON_MARKET_APPS`，关闭时先引导到安全设置中的未知来源开关，同时仍保留直接尝试安装。`ApkInstallReceiver` 的确认页与 `ACTION_VIEW` 回退共用这套延迟逻辑。核对 `UpdatePaneRobolectricTest`、`AppUpdateRobolectricTest` 与 `internal/core/update.go`。
 
 主要文件有 `internal/app/update.go`、`internal/core/update.go`、`internal/netproxy/github_release.go`、`internal/netproxy/mirror.go`、`tv/android/app/build.gradle.kts`、`ui/AppUpdate.kt`、`.github/workflows/release.yml`。
 
@@ -41,7 +41,12 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 ### 上游选择性同步
 
-JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.24`（commit `19cf411524cc730941ebd0179a9d6c3584222daf`，2026-12-18），上次参考为 `v0.3.21`（commit `0988d16ef8d35924d35a4448853a668673f5e02a`，2026-12-17）。当前仍生效的合入内容包括红果合集搜索、详情与选集，多端进度最靠前优先与手动回看，追剧合并与统一状态，榜单与发现预取刷新，推荐题材筛选与游标分页，自动切集加载提示，弹幕抽屉与播放器重建行为；懂片帝搜索卡按进度续播；B 站 `v_voucher` 风控与首页刷新游标去重；通用进度上报与历史刷新；Windows 媒体解码和窗口修复；TVBox HTTPS 防降级与错误脱敏；Android 的更新、安装、WebView、解码降档、播放服务和诊断修复。上游推荐频道在本地对应原有推荐或发现网格，不恢复上游另设的频道、手机整页或三栏布局。`v0.3.24` 曾吸收的抖音专属数据与交互已随抖音模块退役，当前同步不再保留或恢复这些能力。
+JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.26` / `mobile-v0.4.6`（commit `48aea541f35ce8bf2f22087e975817b7f91fee97`，2026-12-20），上次参考为 `v0.3.24`（commit `19cf411524cc730941ebd0179a9d6c3584222daf`，2026-12-18）。本次实际参考并选择性适配的上游提交为 `39f763ca`、`d9849893`、`d87ae6de`、`503dadd2`、`31933f29`、`d11d3b7a`、`0192f6ce`、`aeeab0a6`、`d5688e1c`、`dda5a7f3`、`f5c93ca8`、`c7bea24d`、`a839e184`、`7bb42fc9`、`1cec66d0`、`ca336a2a`、`1b625987`，以及 #1030 的最终状态 `f2fbd726`（取代中间提交 `29ad8ae3`）。
+
+- 本次数据源与播放修复包括：红果按各季自身 ID 追剧，未看完只统计未看完季，选集抽屉的追剧状态跟随当前预览季；人人登录/VIP 不可用画质明确标记并在选择时拒绝，不再静默降成 SD；B 站合集播放时手机选集仍保留独立分 P 入口，空降助手服务停止时的中文错误文案改为提示服务不可用或地址有误。
+- 本次 TVBox 与桌面修复包括：JVM/T3 伴侣缺少 Android `DexClassLoader` 时给出可操作提示，配对电视支持时回退电视本机解析；空响应和过期 TVBox 流重新解析一次并保持进度；Windows 主窗失焦清除仍按住的临时倍速；macOS 分段 MP4 不再挂会卡住倍速切换的 `MTAudioProcessingTap`，按首个 AAC 片段响度设置音量均衡。
+- 本次 Android 修复包括：播放器释放超时只记诊断且不拖垮后续会话；仅 MTK 电视 AVC 竖屏 1080P/3:4 先保持原画质改软件解码，软件不可用、失败或 6 秒窗口内丢帧至少 30 且多于显示帧时再降档；非低内存手机离开点播 90 秒内暂停保留播放器和缓冲，超时或内存压力才释放；Android 10+ 在应用离屏时不丢更新安装确认，回到前台后打开一次，Android 8 前读取全局未知来源开关并在安全设置中开启；内核普通请求、封面请求、桥接检查、更新检查和重置连接分别使用独立队列或调用并始终携带内核 token；手机横屏短剧在左右边缘上下滑调亮度/音量，中间仍切集。
+- 本次跳过上游的抖音、喜马拉雅专用分支，以及与本仓库平台取舍不符的新功能、无关重构、整套 UI 改版和退役平台能力；保留 JuStream 品牌、版本、发布配置、既有频道和手机/TV 本地布局。此前版本中仍生效的红果合集与进度、B 站风控、通用历史、Windows 媒体、TVBox HTTPS、Android 安装与播放诊断能力继续保留，`v0.3.24` 曾吸收的抖音专属内容仍属退役范围。
 
 同步时先比较最近一次参考提交与目标任务标签或提交，仅吸收符合 JuStream 平台取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化。跳过插件运行时与插件市场、微信读书、小红书、番茄、喜马拉雅、YouTube、TikTok、SABR、Twitch 海外代理、iOS 与 Web 客户端、NAS 转码、无关重构和未按本地设计吸收的 UI 改版；已退役的抖音能力同样跳过。保留 JuStream 品牌、版本号、发布与更新配置，只带入所需依赖、翻译与测试。每次同步在同一次提交中更新 `README.md` 的「上游参考与选择性同步」和本节，记录参考标签或提交、日期、当前仍生效的合入内容、跳过范围，并运行受影响平台的构建与测试。核对方法：`go test -short . -run TestJuStreamPolicy`。
 
@@ -74,6 +79,12 @@ Windows、Android 手机、平板与 TV 固定保留上述 5 个频道；懂片�
 
 核对方法：运行 `go test -short ./internal/app ./internal/core ./internal/companiond ./internal/settingscompat ./internal/hub ./internal/davsync -run "TestRetired|TestOpenDownloadsDropsRetiredSourcesButKeepsTheirFiles|TestParseOpen|TestClean|TestOnlyLogins|TestSourcesAreFixed|TestRejectRetired|TestHubRejectsRemovedPlatformItem"`，并运行 Android 的 `ContractJsonTest.retiredSourcesCannotBeSelected`。检查各平台频道选择器只剩 5 个频道，旧抖音历史不会出现在续看、搜索或下载列表，旧媒体文件仍在原位，旧设置经保存后不再含抖音字段。
 
+### 人人画质与 B 站列表修复
+
+人人片源返回的画质若当前账号未登录或没有 VIP 权限，画质选项会明确标记「登录/VIP」；用户仍选择该档时，`internal/core/mode_renren.go` 返回对应的登录或会员错误，不会静默改用 SD 播放。用 `TestRenrenQualityNeedsLoginOrVIP` 核对不可播放档位的标记与拒绝路径，可播放档位保持原顺序。
+
+B 站合集正在播放时，合集与普通分 P 是两个独立选择入口。Android 手机长播放器的选集页在合集激活时读取非合集 route 的分 P 列表，并按当前条目的 `ref` 定位分 P；点击分 P 走 `playRouteEpisode`，不会把合集选集索引误当成视频分 P。核心回归由 `internal/core/mode_bili_1128_test.go` 核对，手机入口由 `BiliCollectionSplitTest.activeCollectionStillUsesTheInactivePartsRouteForThePhonePicker` 核对。空降助手返回网页、登录页或纯文本停止服务响应时，`internal/bili/sponsorblock.go` 提示「这个地址没有可用的空降助手服务，可能已停止服务或地址有误」，不再误报为服务器协议不符；核对 `TestSponsorClientStoppedServer`。
+
 ### Windows 媒体回环代理绕过
 
 `internal/media/wininet_windows.go` 在系统开启手动代理时为进程内 WinINet 补齐 `localhost;127.*;[::1];<local>` 回环绕过，不写系统代理注册表，也不在设置页恢复通用代理入口。Windows 11 26H2 上 `INTERNET_OPTION_REFRESH` 不能清除进程级代理覆盖，因此清除覆盖时读取系统 `INTERNET_PER_CONN_OPTION_LIST` 并通过当前非空会话写回；`SyncLoopbackProxy` 将系统代理快照纳入变更判断，使运行期切换代理后能重新同步。`internal/media/wininet_windows_test.go` 使用 `InternetQueryOptionA` 读取 `INTERNET_OPTION_PROXY` 结果，兼容该构建上 `InternetQueryOptionW` 返回 ANSI 字符串的行为。运行 `go test -short ./internal/media -run 'TestWinINet|TestLoopbackProxy'` 核对。
@@ -105,6 +116,10 @@ TVBox 订阅只在 HTTPS 下加载并拒绝重定向到非 HTTPS，错误返回�
 桌面点播短按左右方向键跳转 10 秒。按住 300 毫秒后显示目标时间和进度，每 200 毫秒更新一次，步长与电视端一致，按 10、30、60 秒逐级加速。松开才执行一次跳转，切换播放对象后取消预览。主窗口、小窗和 B 站独立窗口共用 `internal/app/arrow_seek.go`，A/D 等单次前进、后退快捷键同样每次 10 秒。默认长按 D 仍为临时倍速。Windows 上按住音量或倍速快捷键会持续步进，临时倍速上限为 3×；分片 MP4 仅在 `moov` 于 32 MiB 内可读时启用拆分优化。用 `TestArrowSeekTiers`、`TestArrowSeekRelease`、`TestArrowSeekCancelledOnPlayerChange`、`TestBiliMultiWindowSideBySideOpenCloseAndIsolation`、`TestShortcutRepeat1042HeldVolumeAndSpeed`、`TestSpeed1043FastestPerPlatform` 和 `TestMP4SplitSkipsMoovTheLinkCannotBringInTime` 核对。
 
 全屏和网页全屏时，进度条与右上角本地时间随操作显示，正常播放静置 2.5 秒后淡出，底部不留迷你进度条。窗口播放仍保留迷你进度条。全屏短视频自动连播不唤起控件，即使勾选了「切换视频时显示文案」。核对 `internal/app/shortcuts.go`、`internal/app/seek_preview.go`、`internal/app/app.go` 和各播放器顶部控件，运行 `TestFullscreenControlsFollowSeek`、`TestBiliMiniProgressWhenControlsHide` 和 `TestImmersiveVideoSwitchKeepsHUDHidden`。
+
+按住前进或倍速时主窗口失去焦点，会立即清除仍处于按下状态的播放器按键，避免切到其他应用后倍速继续生效；主窗、托盘和独立窗口共用 `clearHeldPlayerKey`。用 `TestShortcut1090BlurClearsHeldForward` 核对失焦后倍速恢复且再次按键仍可临时加速。
+
+macOS 分段 MP4 不再使用 `MTAudioProcessingTap` 做音量均衡，避免按住倍速或切换播放速率时卡住画面。服务未给出响度时，`internal/media/mp4_loudness_darwin.go` 异步读取快速启动 MP4 的前段 AAC，测量响度后只在播放器音量上应用增益；读取或解码失败保持原音量。核对 `internal/media/live_darwin.go` 与 `internal/media/warm_darwin.go`，在 macOS 运行 `TestMeasureMP4Loudness`、`TestLoudnessSplitMP4LevelsWithoutTap` 和 `TestLiveSplitMP4LevelledRateChangesKeepPictures`，并用 `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./internal/media` 做交叉编译回归。
 
 红果登录后，`internal/hg/playback_fallback.go` 仅向官方固定域名的内置播放路径附加当前会话，禁止携带凭据跟随重定向。自定义路径、其他域名和退出登录后的请求不带账号凭据。相邻集批量签名解析、线路恢复与匿名设备冷却重试继续遵守该边界。`internal/hg/errors.go` 将网关空响应提示为可重试的网络错误，保留日志编号和手动重置入口。运行 `go test -short ./internal/hg -run "PlaybackAccountSession|PlaybackGatewayError"` 核对。
 
@@ -192,6 +207,8 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 红果合集在 `internal/hg/album.go` 与 `internal/core/mode_hongguo.go` 提供合集搜索、详情与选集入口；历史与多端同步对同一剧有多条进度时取最靠前的一集，手动回看不会被远端更早进度覆盖，追剧按剧合并并统一状态。`internal/app/hg_state.go` 在推荐网格填满后按页顺序预取下一屏，刷新直接展示预取卡片并从其游标继续；推荐频道支持按 `category_dim_theme`、`category_dim_role`、`category_dim_epoch` 选题材并用游标翻页，无有效筛选项时静默隐藏。自动连播换集时「正在解析播放地址…」延迟 2 秒显示，手动换集和清晰度切换仍保留 450 毫秒；播放器重建会保留系列画面状态，避免自动连播时闪回剧集封面。红果弹幕抽屉在剧集显示有弹幕计数但所有窗口都已读完、本机仍未拿到可显示弹幕时，说明红果只向每台设备下发部分精选弹幕。通用播放进度在 `internal/core/server.go` 的请求中补齐 `resumeSec`；Android 上报按最后一次顺序发送，非直播关闭播放器时等待最后一次上报完成再刷新历史。
 
+红果追剧状态以每一季自己的条目 ID 为准；同一剧的最新季和旧季不会因标题合并而互相误取消或误点亮，应用端追剧组同步与 core 的追剧/取消结果使用同一组季 ID。追剧列表的未看完计数只统计仍有未看完内容的季，展开时也只列出这些季；在选集抽屉里预览不同季时，“追剧”按钮跟随当前预览季，切走预览后恢复当前播放季的状态。相关路径为 `internal/app/hg_state.go`、`hg_sync.go`、`hg_track_group.go`、`hg_player.go`、`hg_ui.go` 与 `internal/core/mode_hongguo.go`。运行 `go test -short ./internal/core -run TestHongguoFollow` 和 `go test -short ./internal/app -run "TestHGFollow|TestHGTrackUnfinished|TestHGDrawerFollow"` 核对；对应 Android 入口由 `HongguoNextSeasonTest` 保持。
+
 桌面播放到 60% 时预先打开下一集解码器并暂停在首帧。Android TV 在 60% 通过 ExoPlayer 队列预缓冲下一集。详情页预解析结果可复用于手动选集。核心优先保留播放中的会话。红果按分集 ID 校验进度并在返回前落盘，沿用本地异步上传与完播标记，其他来源保留按标题排队的写入方式。Android 退出播放后刷新详情时合并刚看完的集数，避免旧响应覆盖已看标记。用 `TestHongguoFlushBeforeContinueWatching`、`HongguoResumeTest`、`HongguoWatchedEpisodesTest`、`TestHongguoDiscoverThemes`、`TestHongguoDiscoverRejectsInvalidTheme`、`TestHGDiscoverRefreshShowsCardsFetchedAhead`、`TestHGDesktopKeepsThePhonesFurtherEpisode`、`TestHGSeasonsFoldTogether978`、`TestHongguoPickedEarlierEpisodeIsTheOneRewind`、`TestHGDanmakuCountedButNotServed` 和 `internal/hg/album_test.go` 核对切集后立即续播、合集选集、进度合并、追剧状态与发现预取。在账号首页合并云端历史时，`internal/app/hub_providers.go` 仍过滤本地已删除的记录。删除历史后刷新并检查该剧不会重新出现。
 
 主要文件有 `internal/app/hg_player.go`、`internal/app/hg_state.go`、`internal/app/hg_track_group.go`、`internal/hg/album.go`、`internal/hg/history.go`、`internal/core/mode_hongguo.go`、`internal/core/mode_hongguo_progress.go`、`internal/core/progress_queue.go`、`internal/core/core.go`、`internal/core/server.go`、`player/PlaybackController.kt`、`ui/PlaybackQueue.kt`。
@@ -222,19 +239,23 @@ Android 设置「外观 → 界面模式」提供「自动 / 电视 / 移动端�
 
 `ui/phone/PhoneLongPlayerScreen.kt` 的视频和直播默认全屏，返回键回到上一页，退出全屏按钮保留播放并显示简介及评论。横屏锁定时退出全屏保持横屏并在原位切换详情，AUTO 退出则回到竖屏。手机根据视频宽高比和屏幕方向偏好旋转，平板原位全屏。宽屏横屏退出全屏后，视频保持比例居中留在左侧，简介或评论以固定宽度侧栏显示在右侧；窄横屏仍是视频在上、信息在下。`ui/phone/PhoneLongOverviewTab.kt` 的线路和选集在可用宽度内自动换行，不再横向滚动。`PhoneShortFeedScreen.kt` 隐藏系统栏，复用 `player/PlayerScreens.kt` 的 4 秒控件计时，自动切集不唤起进度条。分屏或悬浮小窗中播放器不请求改变方向，横屏按钮改为窗口内原位全屏，退出共享窗口后才按方向偏好旋转或恢复；手机短视频和长视频在按住倍速时只显示一个统一的「▶▶ 2× 倍速中」徽标。用 `CompactTouchLayoutAndGridTest`、`PhoneLongPlayerTest`、`PhoneShortFeedTest`、`PhoneAudioSessionTest`、`ShortProgressUiTest` 和 `MultiWindowOrientation969Test` 核对。
 
+手机横屏全屏短视频（包括红果短剧）在舞台左侧 40% 上下滑调窗口亮度、右侧 40% 调媒体音量，并在舞台中央显示与本地长播放器相同的亮度/音量胶囊；中间 20% 仍切换下一集或下一条视频，顶部系统栏区域不启动上下滑。触控手势只在第一次越过触摸阈值时决定横滑或竖滑，横滑继续拖动进度；竖屏、TV 和共享窗口仍按原行为切集，不接管侧边滑动。长播放器与短视频共用 `ui/phone/StageMeters.kt` 的区域划分、灵敏度和亮度归还逻辑；离开短视频播放器时若侧滑改过亮度则恢复系统亮度。核对 `player/TouchPlayback.kt`、`ui/phone/PhoneLongPlayerScreen.kt`、`ui/phone/PhoneShortFeedScreen.kt` 和 `ui/phone/StageMeters.kt`，运行 `HongguoLandscapeMeters1081Test` 与 `TouchPlaybackTest`。
+
 ### 手机和平板轮播
 
 `ui/phone/PhoneMediaCards.kt` 在同一个 `BoxWithConstraints` 内更新轮播页数和卡片键，避免刷新时用新页码读取旧列表。用 `PhoneBrowseUiTest.heroRefreshShrinksToOneCardWhileOnSecondPage` 核对滑到第二页后，列表在 4 张、1 张和空列表之间切换时能正常展示，点击播放能选中刷新后的作品。
 
-### 短视频播放菜单
+### 播放器菜单
 
-电视短视频播放信息只在操作菜单展开且未清屏时显示。操作菜单顶部保留进度文字与进度条，操作项保持胶囊按钮样式，不再提供快退、快进、下载封面、定时和切换平台按钮；`shortFeedButtons` 不再生成这些菜单项，下载封面、定时与切换平台能力分别保留在详情页、长视频抽屉、设置和平台选择器等既有入口。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态。
+电视短视频播放信息只在操作菜单展开且未清屏时显示。操作菜单顶部保留进度文字与进度条，操作项保持胶囊按钮样式，不再提供快退、快进、下载封面、定时和切换平台按钮；`shortFeedButtons` 不再生成这些菜单项。长视频功能面板在解析中与已打开状态下也不再生成「切换平台」入口，所有播放器菜单都不承担平台切换；下载封面与定时仍保留在详情页、长视频抽屉等既有入口，平台切换从播放器外的导航或平台选择器进入。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态。
 
 主要文件有 `internal/core/model.go`、`internal/core/mode_hongguo.go`、`core/Models.kt`、`ui/AppViewModel.kt`、`ui/DetailScreen.kt`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt`、`player/ShortProgressUiTest.kt` 和 `player/TvPortraitDanmakuWidth1017Test.kt`。
 
 ### MyTV 发现页、片源选择与模块精简
 
 桌面端与 Android TV 的 MyTV 移除「直播」与「网盘」模块入口（桌面侧栏保留发现、片库、我的；Android TV 频道保留发现、片库、片源；片源管理仅保留 TVBox 订阅管理，移除网盘连接与扫码登录卡片）。双端 MyTV 搜索统一默认采用「同片归并」（桌面端移除「同片归并 / 按站查看」切换按钮，Android TV 核心搜索经 `tvbox.MergeSearchHits` 按片名合并并标注片源数量），且 `MergeSearchHits` 固定将懂片帝（`dongpian`）置顶为同片归并的首选默认片源。本机 T3 默认关闭。开启后使用 `:tvbox_dex` 独立进程隔离与脚本源区分，同时保留并发测速选站，解析失败时尝试备用站点。伴侣使用 15 秒心跳与 5 秒桌面引擎建连超时；已配对电脑离线且本机 T3 关闭时，核心返回 `need_local_t3` 并提示「已配对的电脑现在不在线」，文案使用品牌「聚合视频」。本地默认启用 CineFlow 内置源，离线回退测试需关闭 `enableTVBoxBuiltinDefaults` 初始化默认订阅。核对 `internal/app/tv_ui.go`、`internal/core/mode_tvbox.go`、`internal/core/mode_tvbox_select.go`、`ui/TvboxPanes.kt`、`core/LocalSpider.kt`、`core/SpiderService.kt`，运行 `TestTVBoxAutoSite` 和 `LocalSpiderTest`。
+
+带壳 T3 源会要求 Android 的 `DexClassLoader` 等 class loader 加载第二段 dex，JVM 伴侣或桌面引擎无法直接执行。伴侣返回这类缺失时，`internal/tvbox/companion.go` 会识别 class loader 错误：配对电视提供本机解析能力时先回退到电视自己的安卓运行时；本机 T3 尚未开启时，core 返回 `need_local_t3`，客户端用 JuStream 文案引导在片源管理或平台设置中一键开启本机解析。电视本机也失败、或桌面端没有可用电视运行时，错误会说明该源需要 Android 本机解析，建议开启电视本机 T3 或换用普通 TVBox 源，不再误报为引擎版本过旧。核对 `TestSpiderErrorExplainsAndroidDexLoaders`、`TestPairedDexLoaderFailureFallsBackToTheTV` 和 `TestTVBoxPairedDexLoaderFailureOffersLocalT3`。
 
 Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独立请求屏幕附近的栏目并预取下一行。片源推荐和各分类互不等待，横向浏览到行尾时加载下一页，失败可在该行重试。未指定按需加载的客户端仍取得完整发现页。
 
@@ -248,17 +269,27 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 ### 播放恢复与诊断
 
-在 `player/PlaybackController.kt` 中，红果解码失败仍走本地会话刷新和预加载恢复，其他点播重建播放器后再次解码失败时调用 `ui/AppViewModel.kt` 的画质降档逻辑。Android 在解码器初始化时按平台声明的能力核对视频宽高（不把竖屏尺寸转成横屏接受），若竖屏 1080P 超出解码器能力则沿用现有画质降档路径切到可播放画质（如 720P），后续视频沿用该选择。核对连续解码失败后能否从原进度切换画质，并检查红果下一集预加载。队列、重试计数和分享范围按当前实现保留。点播网络故障时最多等待 60 秒并从原进度继续。可尝试备用线路，每集最多自动恢复两次，之后可由确定键或点击重试。直播单独用 `player/LiveStallTracker.kt` 判断连续缓冲或短时间反复卡顿，并在触发后冷却。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。在「设置 → 通用与播放 → 播放恢复与诊断」可分别开启默认关闭的自动降画质和诊断浮层。分享只导出最近采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
+在 `player/PlaybackController.kt` 中，解码器初始化时按平台声明的能力核对视频宽高，不把竖屏尺寸转成横屏接受。只有电视上的 `OMX.MTK.VIDEO.DECODER.AVC` 会在竖屏且高度大于 1280 或宽度至少 1080 时被标记为旧的 TV 排版缺陷；HEVC 不在该缺陷范围。遇到尺寸不受支持或该缺陷时先保持原画质重建为软件视频解码器优先，播放进度和标题内后续集沿用；软件解码器不可用、解码失败，或 6 秒播放窗口内至少丢 30 帧且丢帧数多于显示帧数时，才回到硬件并把画质降到下一档。没有更低画质时保留软件解码。红果其他解码失败仍走本地会话刷新和预加载恢复，其他点播失败再调用 `ui/AppViewModel.kt` 的画质降档逻辑。
+
+Android 5.1、Android 6 及低内存设备构建播放器时，把释放和分离 Surface 的超时提高到 4 秒，避免旧硬件解码器尚未释放就拖住下一集；所有页面的播放器统一先移除旧监听器、清空视频表面再等待释放，超时只写入诊断。当前会话的 `ERROR_CODE_TIMEOUT` 只重建一次，旧玩家的迟到回调不能重开房间或把新会话置错。TVBox 代理拒绝显式 `Content-Length: 0` 的成功响应并允许回退源站；已经出帧的 TVBox 流遇到坏状态或容器错误时只重新解析一次，从原位置续播，手动重试会重新准备当前请求。相关回归为 `PlayerReleaseTimeout1054Test`、`MultiLivePoolTest`、`PlaybackStabilityAndDiagnosticsTest` 与 `TestStreamProxyRejectsEmptyRangedUpstreamResponse1127`。
+
+非低内存手机离开点播且未启用后台播放时，会暂停并保留播放器、缓冲和 core 会话 90 秒；回来后停留在原播放器直接继续，原本暂停则保持暂停。超时、收到 `TRIM_MEMORY_MODERATE` 或更严重的内存回调，或设备本来低内存时按旧路径释放，再由 `onStart` 从原进度重新解析。TV、直播、错误状态、睡眠暂停和正在切换的会话不进入保留状态，后台音频播放仍按原设置继续出声。核对 `BackgroundHold1067Test`、`VideoBackgroundPlaybackTest` 与 `PlaybackStabilityAndDiagnosticsTest`。
+
+队列、重试计数和分享范围按当前实现保留。点播网络故障时最多等待 60 秒并从原进度继续。可尝试备用线路，每集最多自动恢复两次，之后可由确定键或点击重试。直播单独用 `player/LiveStallTracker.kt` 判断连续缓冲或短时间反复卡顿，并在触发后冷却。低内存设备限制封面解码尺寸和预加载数量，弹幕按播放窗口清理。在「设置 → 通用与播放 → 播放恢复与诊断」可分别开启默认关闭的自动降画质和诊断浮层。分享只导出最近采样的播放参数、性能计数和内存用量，不包含播放地址、标题、账号或请求头。
 
 Android 后台音频服务在系统拒绝后台启动时改用前台启动，并在前台通知建立前延迟执行停止请求，新的启动会取消待执行的停止。Android 旧 WebView 的用户代理不含 Chrome 版本时，从系统当前 WebView 包或已安装的 Google/AOSP WebView、Chrome 包判断版本，升级提示按每字 100 毫秒显示并限制在 3–10 秒。诊断信息保留最近 40 行核心 stderr；核心对非 GET 失败响应记录方法、路径、状态、错误码和自身消息，不记录请求体与查询串。用 `PlaybackStabilityAndDiagnosticsTest`、`AudioPlaybackServiceStartTest`、`NativeReverseBridgeTest`、`PlaybackDiagnosticsTest` 和 `internal/core/server_log_test.go` 核对。
 
 主要文件有 `player/VodRecovery.kt`、`player/PlaybackController.kt`、`player/DecoderSizeSupport.kt`、`player/PlaybackDiagnostics.kt`、`player/AudioPlaybackService.kt`、`player/Danmaku.kt`、`core/NativeReverseBridge.kt`、`internal/core/server.go`、`ui/AppViewModel.kt`、`ui/AppRoot.kt`、`player/VodRecoveryTest.kt`。
 
+### 内核桥接与更新请求
+
+`CoreClient.defaultHttp()` 对同一个回环 host:port 允许 64 个普通请求，封面请求通过 `CoverImages.coverHttp()` 保留内核 token 和连接池但使用独立的 8 路 dispatcher，慢封面不会再占满浏览和播放 API 的队列。内核桥接状态和检查更新分别在独立的 IO 调用中执行，绕过 dispatcher 排队，并各自使用 6 秒、40 秒调用超时；两个专用客户端都从签署请求的 `CoreClient.http` 构建，不能退回构造参数中的裸客户端，否则会丢失 `Authorization: Bearer`。`resetConnections()` 取消仍在排队的回环调用并清空空闲连接池，已经在途的播放流继续到自己的超时。核对 `core/CoreClient.kt`、`image/CoverImages.kt` 和 `ui/Panes.kt`，运行 `CoreLoopbackStarvation1062Test` 与 `CoreBridgeToken1103Test`；真机观察到封面卡住时「内核桥接状态」和「检查更新」仍能结束，重置后无需等待旧队列。
+
 ### TV 播放器遥控器按键
 
 长视频、短视频、短剧和直播在播放画面短按确定暂停或继续，长按确定或按菜单打开功能面板。播放报错时确定键重试。上下键、频道键和上一首或下一首键按内容切集、切视频或换台。返回键先关闭面板，在播放画面才退出。
 
-点播左右键基础步长为 10 秒。长按方向键时按遥控器重复次数加速预览，第 10 次重复起每步 30 秒，第 30 次重复起每步 60 秒。松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 10 秒。触屏长视频双击两侧快退、快进保持 10 秒。短视频操作菜单顶部保留进度显示与进度条，不再提供快退、快进、下载封面、定时和切换平台按钮。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
+点播左右键基础步长为 10 秒。长按方向键时按遥控器重复次数加速预览，第 10 次重复起每步 30 秒，第 30 次重复起每步 60 秒。松开或按确定跳转，返回取消预览。独立快退和快进键每次跳转 10 秒。触屏长视频双击两侧快退、快进保持 10 秒。所有播放器菜单都不再提供切换平台；短视频操作菜单顶部保留进度显示与进度条，不提供快退、快进、下载封面和定时按钮。短视频的选集和评论移入功能面板，触屏长按倍速保留。直播左右键打开频道列表，不执行进度跳转。
 
 正常播放静置 4 秒后隐藏进度条和右上角时钟。短视频与短剧自动切集、缓冲或恢复播放不重新显示已隐藏的控件，遥控器或指针操作可以唤起。播放时间显示可选「随操作显示」或「不显示」，旧版「始终显示」回退到「随操作显示」。用 `PlayerClockAndOrientationTest` 和 `ShortProgressUiTest` 核对时钟设置、自动连播和按键唤起。
 

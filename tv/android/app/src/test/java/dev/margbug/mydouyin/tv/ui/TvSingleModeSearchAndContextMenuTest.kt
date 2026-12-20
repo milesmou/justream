@@ -374,7 +374,24 @@ class TvSingleModeSearchAndContextMenuTest {
     }
 
     @Test
-    fun menuInShortFeedAndLongPlayerShowsContextActionsDismissesOnBackAndReachesModePicker() {
+    fun playerContextMenusOmitAllPlatformSwitchActions() {
+        val vm = createReadyVm(Mode.HONGGUO)
+        val players = listOf(
+            RemoteState.ShortFeed(RemoteState.BrowseContent),
+            RemoteState.LongPlayer(live = false, returnTo = RemoteState.BrowseContent),
+        )
+        for (state in players) {
+            val actions = buildContextMenu(vm, state).actions
+            assertFalse(actions.any { it.id == "switch_mode" || it.id.startsWith("switch_sibling:") })
+            assertFalse(actions.any { "切换平台" in it.label || "切换同组平台" in it.label })
+        }
+
+        // Platform switching stays available outside a player.
+        assertTrue(buildContextMenu(vm, RemoteState.BrowseRail).actions.any { it.id == "switch_mode" })
+    }
+
+    @Test
+    fun playerMenusShowContextActionsWithoutPlatformSwitch() {
         val vm = createReadyVm(Mode.HONGGUO)
         // Start with danmaku disabled so DanmakuLayer's per-frame Canvas loop does not spin Robolectric waitForIdle().
         vm.updateSettings { it.copy(danmakuEnabled = false) }
@@ -422,7 +439,23 @@ class TvSingleModeSearchAndContextMenuTest {
         pumpFrames()
         assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
-        // 2. LongPlayer MENU opens BottomDrawer with danmaku/interact/sleep/switch-mode.
+        // 2. The resolving-player drawer keeps its actions but has no platform switch.
+        composeRule.runOnIdle {
+            vm.playback.close()
+            vm.intent(UiIntent.ModeChosen)
+            vm.intent(UiIntent.PlayLong(live = false))
+            vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
+        }
+        pumpFrames()
+        assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
+        assertNull(vm.playback.session)
+        composeRule.onNode(hasText("定时") and hasClickAction()).assertExists()
+        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
+        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        pumpFrames()
+        assertEquals(LongPhase.Playing, (vm.remote as? RemoteState.LongPlayer)?.phase)
+
+        // 3. LongPlayer MENU opens BottomDrawer with danmaku/interact/sleep, without switch-mode.
         val longSession = PlaySession(
             sessionId = "s-long-466",
             source = Mode.BILI,
@@ -445,18 +478,18 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("弹幕") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("互动") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("定时") and hasClickAction()).assertExists()
-        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertExists()
+        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
 
         // Back dismisses BottomDrawer without leaving player.
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(LongPhase.Playing, (vm.remote as? RemoteState.LongPlayer)?.phase)
 
-        // MENU -> 切换平台 reaches ModePickerOverlay from LongPlayer as well.
+        // Reopening the player menu still cannot reach the platform picker.
         composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
         pumpFrames()
-        composeRule.onNode(hasText("切换平台") and hasClickAction()).performClick()
-        pumpFrames()
-        assertTrue(vm.remote is RemoteState.ModePicker)
+        assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
+        composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
+        assertFalse(vm.remote is RemoteState.ModePicker)
     }
 }

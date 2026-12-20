@@ -734,6 +734,18 @@ func (a *app) rateOf(m appMode) float64 {
 	return a.speedOf(m)
 }
 
+// clearHeldPlayerKey drops the app-side state of a held player shortcut when
+// the window loses focus. mygo clears its own key state on blur, so waiting for
+// a later KeyUp here can leave → boost active forever.
+func (a *app) clearHeldPlayerKey() {
+	boosted := a.fwd.boosted
+	a.fwd = forward{}
+	if boosted {
+		a.applyRate()
+		a.redraw()
+	}
+}
+
 // or clear its finished flag. Finished videos still accept ← and Home.
 func (a *app) seekBy() (seek func(time.Duration), canResume, finished bool) {
 	switch a.mode {

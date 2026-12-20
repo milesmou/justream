@@ -956,7 +956,7 @@ private fun SettingsMaintenanceRows(vm: AppViewModel) {
             if (maintenance.resetting) return@SettingRow
             maintenance.resetting = true
             scope.launch {
-                vm.client?.http?.connectionPool?.evictAll()
+                vm.client?.resetConnections()
                 maintenance.probe(vm.client)
                 maintenance.resetting = false
                 vm.showToast(if (maintenance.health?.ok == true) "内核连接已重置并恢复正常" else "内核重置未就绪，请稍后重试")

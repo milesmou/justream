@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -840,16 +841,18 @@ private fun ToastHost(toast: ToastUi?, modifier: Modifier, bottomExtra: Dp = 0.d
 
 @Composable
 fun ErrorPane(vm: AppViewModel, error: dev.margbug.mydouyin.tv.core.ErrorDetail, autoFocus: Boolean = false, retry: () -> Unit) {
+    // At least 240dp: a long message, as a shelled T3 source's on a phone, grows the pane instead of being cut off (#1058).
+    val pane = Modifier.fillMaxWidth().heightIn(min = 240.dp)
     if (error.code == NEED_SOURCE) {
         StatusMessage(
-            error.message.ifEmpty { "还没有添加片源" }, Modifier.fillMaxWidth().height(240.dp),
+            error.message.ifEmpty { "还没有添加片源" }, pane,
             "去片源管理", vm::openSources, autoFocus, secondLabel = "用手机添加", onSecond = vm::openPhoneRemote,
         )
         return
     }
     if (error.code == NEED_LOCAL_T3) {
         StatusMessage(
-            error.message + "\n" + LOCAL_T3_OFFER, Modifier.fillMaxWidth().height(240.dp),
+            error.message + "\n" + LOCAL_T3_OFFER, pane,
             "本机解析 T3", { vm.enableLocalT3(retry) }, autoFocus,
             secondLabel = "连接桌面伴侣", onSecond = { vm.showPage(Page.COMPANION) },
         )
@@ -865,5 +868,5 @@ fun ErrorPane(vm: AppViewModel, error: dev.margbug.mydouyin.tv.core.ErrorDetail,
         dev.margbug.mydouyin.tv.core.ErrorAction.COMPANION -> "连接桌面伴侣" to { vm.showPage(Page.COMPANION) }
         else -> "重试" to retry
     }
-    StatusMessage(error.message.ifEmpty { "加载失败" }, Modifier.fillMaxWidth().height(240.dp), label, action, autoFocus)
+    StatusMessage(error.message.ifEmpty { "加载失败" }, pane, label, action, autoFocus)
 }

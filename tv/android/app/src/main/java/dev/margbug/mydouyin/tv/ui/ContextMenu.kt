@@ -450,24 +450,26 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 },
             )
         }
-        siblings.forEach { sibling ->
-            val siblingInfo = vm.modeInfo(sibling)
+        if (returnTo !is RemoteState.Player) {
+            siblings.forEach { sibling ->
+                val siblingInfo = vm.modeInfo(sibling)
+                add(
+                    ContextMenuAction(
+                        id = "switch_sibling:${sibling.id}",
+                        label = "切换同组平台：${siblingInfo.label}",
+                    ) {
+                        vm.dismissContextMenuForAction()
+                        vm.chooseMode(sibling)
+                        vm.intent(UiIntent.EnterContent)
+                    },
+                )
+            }
             add(
-                ContextMenuAction(
-                    id = "switch_sibling:${sibling.id}",
-                    label = "切换同组平台：${siblingInfo.label}",
-                ) {
-                    vm.dismissContextMenuForAction()
-                    vm.chooseMode(sibling)
-                    vm.intent(UiIntent.EnterContent)
+                ContextMenuAction(id = "switch_mode", label = "切换平台") {
+                    vm.openModePickerFromContextMenu()
                 },
             )
         }
-        add(
-            ContextMenuAction(id = "switch_mode", label = "切换平台") {
-                vm.openModePickerFromContextMenu()
-            },
-        )
     }
     return ContextMenuUi(title = pageTitle, actions = actions)
 }

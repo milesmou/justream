@@ -3,9 +3,11 @@ package dev.margbug.mydouyin.tv.player
 import android.media.MediaCodecList
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 
 /**
  * Whether the device's [decoderName] decodes [mimeType] at [width]×[height] exactly as given, the
@@ -24,9 +26,30 @@ internal fun decoderTakesSize(decoderName: String, mimeType: String, width: Int,
     return video.isSizeSupported(width, height)
 }
 
-/** Reports each video format a player's decoder cannot take at its size to [onUnsupported] (#1030). */
+/**
+ * Whether [decoderName] is an old MediaTek TV OMX H.264 decoder on a portrait frame it lays out at the
+ * wrong stride. Such a decoder's media_codecs.xml declares 1920×1920 or 4096×2160, so it says yes to
+ * isSizeSupported(1080, 1920), yet a portrait frame 1080 wide or more than 1280 high comes out as two
+ * side-by-side halves without an error: the plain size check never fired on the BRAVIA (#1030). Phones
+ * carry the same decoder names and draw such frames fine, and newer TVs decode on Codec2 `c2.mtk.*`,
+ * so only a TV's `OMX.MTK.VIDEO.DECODER.AVC` counts. Its HEVC sibling plays portrait 4K whole on the
+ * same set, so it is left alone.
+ */
+internal fun mtkTvPortraitStrideDefect(decoderName: String, width: Int, height: Int, isTv: Boolean): Boolean =
+    isTv && decoderName.equals(MTK_TV_AVC_DECODER, ignoreCase = true) &&
+        height > width && (height > 1280 || width >= 1080)
+
+private const val MTK_TV_AVC_DECODER = "OMX.MTK.VIDEO.DECODER.AVC"
+
+/**
+ * Reports each video format a player's decoder would garble at its size to [onUnsupported], with
+ * why: the platform does not declare the size, or [mtkTvPortraitStrideDefect] (#1030).
+ */
 @OptIn(UnstableApi::class)
-internal class DecoderSizeWatch(private val onUnsupported: (decoderName: String, format: Format) -> Unit) : AnalyticsListener {
+internal class DecoderSizeWatch(
+    private val isTv: Boolean,
+    private val onUnsupported: (decoderName: String, format: Format, reason: String) -> Unit,
+) : AnalyticsListener {
     private var decoderName: String? = null
 
     override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
@@ -38,6 +61,67 @@ internal class DecoderSizeWatch(private val onUnsupported: (decoderName: String,
         val decoder = decoderReuseEvaluation?.decoderName ?: decoderName ?: return
         val mime = format.sampleMimeType ?: return
         if (format.width <= 0 || format.height <= 0) return
-        if (decoderTakesSize(decoder, mime, format.width, format.height) == false) onUnsupported(decoder, format)
+        val declared = decoderTakesSize(decoder, mime, format.width, format.height)
+        val reason = when {
+            declared == false -> "isSizeSupported=false"
+            mtkTvPortraitStrideDefect(decoder, format.width, format.height, isTv) ->
+                "mtk_tv_portrait_stride isSizeSupported=$declared"
+            else -> return
+        }
+        onUnsupported(decoder, format, reason)
+    }
+}
+
+/**
+ * [delegate]'s decoders with the software ones (`OMX.google.*`, `c2.android.*`) ahead of the
+ * hardware ones for video, for a stream the hardware decoder garbles: it keeps the quality, where
+ * stepping down would lose it (#1030). Audio and secure video keep their order.
+ */
+@OptIn(UnstableApi::class)
+internal fun softwareFirstVideoCodecSelector(delegate: MediaCodecSelector) = MediaCodecSelector { mime, secure, tunneling ->
+    val codecs = delegate.getDecoderInfos(mime, secure, tunneling)
+    if (!MimeTypes.isVideo(mime) || secure) codecs else codecs.sortedBy { !it.softwareOnly }
+}
+
+/**
+ * Whether a software video decoder keeps up (#1030): over each [WINDOW_MS] of playback, it falls behind
+ * when it drops at least [MIN_DROPPED] frames and more than it shows. That is the frame rate of a slide
+ * show, not of a busy second: then the title steps down to hardware at a lower quality instead. It says
+ * so once per player.
+ */
+internal class SoftwareDecodeLag {
+    private var sinceMs = -1L
+    private var rendered = 0
+    private var dropped = 0
+    private var said = false
+
+    fun reset() {
+        sinceMs = -1L
+        said = false
+    }
+
+    /** The frames dropped and shown in the window that fell behind, or null. */
+    fun observe(nowMs: Long, renderedCount: Int, droppedCount: Int): Pair<Int, Int>? {
+        if (said) return null
+        if (sinceMs < 0 || renderedCount < rendered || droppedCount < dropped) {
+            sinceMs = nowMs
+            rendered = renderedCount
+            dropped = droppedCount
+            return null
+        }
+        if (nowMs - sinceMs < WINDOW_MS) return null
+        val droppedNow = droppedCount - dropped
+        val renderedNow = renderedCount - rendered
+        sinceMs = nowMs
+        rendered = renderedCount
+        dropped = droppedCount
+        if (droppedNow < MIN_DROPPED || droppedNow <= renderedNow) return null
+        said = true
+        return droppedNow to renderedNow
+    }
+
+    companion object {
+        const val WINDOW_MS = 6_000L
+        const val MIN_DROPPED = 30
     }
 }

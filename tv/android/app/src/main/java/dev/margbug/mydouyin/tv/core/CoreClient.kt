@@ -5,8 +5,11 @@ import java.io.IOException
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -100,9 +103,25 @@ class CoreClient(
         return v1("image").addQueryParameter("url", url).addQueryParameter("source", source.id).build().toString()
     }
 
+    /**
+     * The bridge check and update check skip the dispatcher queue and time out on their own (#1062).
+     * Build from [this.http] so they keep the kernel token and proxy policy (#1103, #1123).
+     */
+    private val healthHttp by lazy { this.http.newBuilder().callTimeout(HEALTH_TIMEOUT_S, TimeUnit.SECONDS).build() }
+    private val updateHttp by lazy { this.http.newBuilder().callTimeout(UPDATE_TIMEOUT_S, TimeUnit.SECONDS).build() }
+
+    /**
+     * 重置内核连接: drops calls still waiting for a slot and evicts idle sockets. Calls already under
+     * way, including a playing stream, run on to their own timeouts (#1062).
+     */
+    fun resetConnections() {
+        http.dispatcher.queuedCalls().forEach { it.cancel() }
+        http.connectionPool.evictAll()
+    }
+
     // --- modes & browsing ---
 
-    suspend fun health(): Health = get(v1("health"))
+    suspend fun health(): Health = getNow(v1("health"), healthHttp)
 
     suspend fun uploadDiagnosticsSnapshot(snapshot: DiagnosticsSnapshot) {
         post<DiagnosticsSnapshot, Unit>(v1("diagnostics", "snapshot"), snapshot)
@@ -111,7 +130,8 @@ class CoreClient(
     // --- app update (#304) ---
 
     /** [abis] is Build.SUPPORTED_ABIS, preferred first; the core picks the APK for them. */
-    suspend fun checkUpdate(abis: List<String>): TvUpdate = get(v1("update").addQueryParameter("abis", abis.joinToString(",")))
+    suspend fun checkUpdate(abis: List<String>): TvUpdate =
+        getNow(v1("update").addQueryParameter("abis", abis.joinToString(",")), updateHttp)
     suspend fun startUpdateDownload(asset: String): TvDownload = post(v1("update", "download"), mapOf("asset" to asset))
     suspend fun updateDownload(): TvDownload = get(v1("update", "download"))
     suspend fun cancelUpdateDownload(): TvDownload = send("DELETE", v1("update", "download"))
@@ -356,6 +376,10 @@ class CoreClient(
 
     private suspend inline fun <reified T> get(url: HttpUrl.Builder): T = send("GET", url)
 
+    /** A GET run on its own IO call, outside the dispatcher's per-host limit (#1062). */
+    private suspend inline fun <reified T> getNow(url: HttpUrl.Builder, transport: OkHttpClient): T =
+        decode(serializer(), execute("GET", url.build(), null, transport, queued = false))
+
     private suspend inline fun <reified B, reified T> post(url: HttpUrl.Builder, body: B): T =
         send("POST", url, json(body))
 
@@ -373,10 +397,17 @@ class CoreClient(
 
     private suspend fun text(url: HttpUrl): String = execute("GET", url, null)
 
-    private suspend fun execute(method: String, url: HttpUrl, body: RequestBody?, transport: OkHttpClient = http): String {
+    private suspend fun execute(
+        method: String,
+        url: HttpUrl,
+        body: RequestBody?,
+        transport: OkHttpClient = http,
+        queued: Boolean = true,
+    ): String {
         val request = Request.Builder().url(url).method(method, body ?: if (method == "GET") null else EMPTY).build()
         return withContext(Dispatchers.IO) {
-            transport.newCall(request).await().use { response ->
+            val call = transport.newCall(request)
+            (if (queued) call.await() else call.executeCancellable()).use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val detail = runCatching { CoreJson.decodeFromString(ErrorBody.serializer(), text).error }
@@ -393,7 +424,20 @@ class CoreClient(
         private val TEXT = "text/plain; charset=utf-8".toMediaType()
         private val EMPTY = ByteArray(0).toRequestBody(null)
 
+        private const val HEALTH_TIMEOUT_S = 6L
+        private const val UPDATE_TIMEOUT_S = 40L
+
+        /**
+         * Every call goes to the core's one loopback host:port, so OkHttp's default of five calls per
+         * host let slow covers and resolves queue the rest of the app behind them (#1062).
+         */
+        internal const val LOOPBACK_MAX_REQUESTS = 64
+
         fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = LOOPBACK_MAX_REQUESTS
+                maxRequestsPerHost = LOOPBACK_MAX_REQUESTS
+            })
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS)
@@ -408,6 +452,17 @@ class CoreClient(
 }
 
 private fun String.toHttpUrlOrNullSafe(): HttpUrl? = runCatching { toHttpUrl() }.getOrNull()
+
+/** Runs the call on an IO thread rather than the dispatcher's, and cancels it with the coroutine. */
+private suspend fun Call.executeCancellable(): Response = coroutineScope {
+    val running = async(Dispatchers.IO) { execute() }
+    try {
+        running.await()
+    } catch (e: CancellationException) {
+        this@executeCancellable.cancel()
+        throw e
+    }
+}
 
 private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {

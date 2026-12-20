@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
@@ -85,6 +86,7 @@ import dev.margbug.mydouyin.tv.player.TouchPlayerHeader
 import dev.margbug.mydouyin.tv.player.TouchPlayerSurface
 import dev.margbug.mydouyin.tv.player.StageTap
 import dev.margbug.mydouyin.tv.player.TouchStageGestures
+import dev.margbug.mydouyin.tv.player.VerticalPan
 import dev.margbug.mydouyin.tv.player.shortFeedTap
 import dev.margbug.mydouyin.tv.player.TouchStageLayout
 import dev.margbug.mydouyin.tv.player.WarmSlotFrame
@@ -101,6 +103,7 @@ import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
 import dev.margbug.mydouyin.tv.player.rememberChromeVisible
 import dev.margbug.mydouyin.tv.ui.Cover
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
+import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.LocalTouchLayout
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.ShortDrawerTab
@@ -297,6 +300,10 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
 
     val pool = rememberWarmPool(vm, queue?.cards, queue?.index, multiEpisode = (session?.episodes?.size ?: 0) > 1)
     val haptics = LocalHapticFeedback.current
+    // Full-screen landscape on a phone pans brightness and volume at its sides (#1081).
+    val meters = rememberStageMeters()
+    DisposableEffect(meters) { onDispose { meters.restoreBrightness() } }
+    val phoneFullWindow = LocalTouchLayout.current == TouchLayout.Phone && !LocalInMultiWindow.current
     val gestures = host.interactive && session != null
     val slideScope = rememberCoroutineScope()
     val slide = remember(vm) {
@@ -388,6 +395,11 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                 onStep = host.step,
                 stepsFrom = { at -> at.y >= stepBandPx },
                 slide = slide,
+                verticalPan = if (portrait || !phoneFullWindow) null else { at, stage ->
+                    stageMeterAt(at.x / stage.width.coerceAtLeast(1))?.let {
+                        meters.begin(it, stage.height.toFloat())
+                    }
+                },
                 modifier = Modifier.matchParentSize(),
             )
         }
@@ -399,6 +411,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
         scrubMs?.let { target ->
             ScrubClockPill(scrubClockText(target, durationMs, scrubStartMs), Modifier.align(Alignment.Center))
         }
+        meters.shown?.let { (kind, value) -> MeterPill(kind, value, Modifier.align(Alignment.Center)) }
 
         val controls = rememberChromeVisible(
             vm, pinned = userPaused || drawer || options || scrubMs != null || pb.error != null,
@@ -570,6 +583,7 @@ private fun StageGestures(
     onStep: (Int) -> Unit,
     stepsFrom: (Offset) -> Boolean,
     slide: ShortSlide,
+    verticalPan: ((Offset, IntSize) -> VerticalPan?)?,
     modifier: Modifier,
 ) {
     val pb = vm.playback
@@ -619,7 +633,7 @@ private fun StageGestures(
     ) {
         TouchStageGestures(
             pb, shortFeed = true, live = live, tapToPause = vm.settings.tapToPause,
-            onStep = onStep, onSeek = onSeek, stepsFrom = stepsFrom, slide = slide,
+            onStep = onStep, onSeek = onSeek, stepsFrom = stepsFrom, slide = slide, verticalPan = verticalPan,
         )
     }
 }

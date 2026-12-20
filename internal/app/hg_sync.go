@@ -599,6 +599,9 @@ type hgTrackEntry struct {
 	ContentType      int
 	InLocal, InCloud bool
 	update           string
+	// next is a later season of the same drama, watched but not followed,
+	// that the drama's 继续观看 plays (#937). The row stays its own season (#1078).
+	next hg.WatchEntry
 }
 
 func (e *hgTrackEntry) fill(s hg.Series) {
@@ -622,6 +625,14 @@ func (e hgTrackEntry) series() hg.Series {
 		EpisodeCount: e.EpisodeCount,
 		ContentType:  e.ContentType,
 	}
+}
+
+// resumeEntry is where e's drama resumes: its next season if there is one.
+func (e hgTrackEntry) resumeEntry() hgTrackEntry {
+	if e.next.SeriesID == "" {
+		return e
+	}
+	return hgTrackEntry{WatchEntry: e.next, AlbumID: cmp.Or(e.next.AlbumID, e.AlbumID), ContentType: e.ContentType}
 }
 
 // hgSeriesDone tells whether e's whole series is watched (#343). A series of
@@ -719,8 +730,11 @@ func hgShelfByCollectTime(favs []hg.CloudFavorite) []hg.CloudFavorite {
 	return out
 }
 
+// rollupFavorites points each followed season at the newest season of its
+// drama watched. Each row stays the season followed, with its own status: a
+// season watched but not followed is no row, only where the drama resumes
+// (#1078).
 func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
-	h.favoriteOrigins = nil
 	if len(rows) == 0 {
 		return
 	}
@@ -738,7 +752,6 @@ func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
 		}
 		return nil
 	})
-	h.favoriteOrigins = map[string]string{}
 	for i := range rows {
 		row := &rows[i]
 		id := row.SeriesID
@@ -750,7 +763,6 @@ func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
 			row.UpdatedAt = latest.UpdatedAt
 			continue
 		}
-		// Explicit favorites remain individually removable in the season drawer.
 		// The first row in a group supplies its collapsed card.
 		if j, exists := at[latest.SeriesID]; exists {
 			if j > i {
@@ -760,11 +772,7 @@ func (h *hgApp) rollupFavorites(rows []hgTrackEntry, at map[string]int) {
 			}
 			continue
 		}
-		h.favoriteOrigins[latest.SeriesID] = id
-		delete(at, id)
-		at[latest.SeriesID] = i
-		row.WatchEntry = latest
-		row.AlbumID = cmp.Or(latest.AlbumID, row.AlbumID)
+		row.next = latest
 	}
 }
 
@@ -1275,9 +1283,6 @@ func (a *app) hgSyncFavorite(series hg.Series, add bool) {
 	h := a.hg
 	if h == nil || h.auth.api == nil || !h.auth.signedIn || series.ID == "" {
 		return
-	}
-	if origin := h.favoriteOrigins[series.ID]; add && origin != "" {
-		series.ID = origin
 	}
 	au, api, gen := &h.auth, h.auth.api, h.auth.gen
 	before := au.favs

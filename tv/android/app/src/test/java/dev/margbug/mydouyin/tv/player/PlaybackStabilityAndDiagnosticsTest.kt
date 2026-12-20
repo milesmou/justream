@@ -29,6 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.Size
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import dev.margbug.mydouyin.tv.BuildConfig
@@ -249,6 +250,48 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertTrue(report.contains("codec_recovery ERROR_CODE_DECODING_FAILED @31234ms"))
     }
 
+    @Test fun tvboxExpiredStreamReparsesOnceAndKeepsPlaybackPosition() {
+        val request = PlayRequest(Mode.TVBOX, "quark-video", routeId = "line-1", episodeIndex = 2, episodeId = "ep-2")
+        vm.play(request, live = false)
+        waitFor { !vm.playback.switching && vm.playback.session?.id == "quark-video" }
+        // A broken initial URL that fails before playback starts does not auto-reparse in a loop.
+        val initialPlays = plays.size
+        vm.playback.handlePlayerError(
+            PlaybackException("initial bad container", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED),
+        )
+        ShadowLooper.idleMainLooper()
+        assertEquals(initialPlays, plays.size)
+        assertTrue(vm.playback.error.orEmpty().contains("ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED"))
+
+        // Manual retry on TVBox re-resolves a fresh direct URL at the current position.
+        val player = checkNotNull(vm.playback.player)
+        player.seekTo(42_500L)
+        vm.playback.togglePlayPause()
+        waitFor { plays.size == initialPlays + 1 && !vm.playback.switching && vm.playback.session?.id == "quark-video" }
+        assertNull(vm.playback.error)
+
+        // Once the stream has actually started playing, a mid-playback 502 auto-reparses once.
+        vm.playback.onFirstFrameRendered()
+        checkNotNull(vm.playback.player).seekTo(42_500L)
+        val beforeAuto = plays.size
+        vm.playback.handlePlayerError(
+            PlaybackException("bad upstream", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS),
+        )
+        waitFor { plays.size == beforeAuto + 1 || vm.playback.error != null }
+        waitFor { !vm.playback.switching && vm.playback.session?.id == "quark-video" }
+        assertTrue("plays=$plays error=${vm.playback.error} diagnostics=${vm.playback.diagnostics.report(RuntimeEnvironment.getApplication())}", plays.size == beforeAuto + 1)
+        assertEquals(request, vm.playback.request)
+        assertTrue(vm.playback.diagnostics.report(RuntimeEnvironment.getApplication()).contains("stream_recovery ERROR_CODE_IO_BAD_HTTP_STATUS @42500ms"))
+
+        // If the refreshed stream also fails before starting, auto-recovery stops and surfaces the error.
+        vm.playback.handlePlayerError(
+            PlaybackException("empty container", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED),
+        )
+        ShadowLooper.idleMainLooper()
+        assertEquals(beforeAuto + 1, plays.size)
+        assertTrue("error=${vm.playback.error} switching=${vm.playback.switching} plays=$plays diagnostics=${vm.playback.diagnostics.report(RuntimeEnvironment.getApplication())}", vm.playback.error.orEmpty().contains("ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED"))
+    }
+
     @Test fun decoderFailureAfterRebuildStepsDownAndKeepsTheQualityForTheSource() {
         vm.play(PlayRequest(Mode.BILI, "BV1"), live = false)
         waitFor { vm.playback.session?.sessionId == "sid-BV1-80" }
@@ -340,6 +383,12 @@ class PlaybackStabilityAndDiagnosticsTest {
         ShadowLooper.idleMainLooper()
     }
 
+    /** The player is rebuilt software-first on the same stream; Robolectric then asks the MTK decoder again. */
+    private fun awaitSoftwarePlayer(hardware: ExoPlayer?): ExoPlayer {
+        waitFor { vm.playback.player != null && vm.playback.player !== hardware }
+        return checkNotNull(vm.playback.player)
+    }
+
     @Test fun decoderSizeIsCheckedAsGivenNotTurnedOnItsSide() {
         addSonyMtkAvcDecoder()
         assertEquals(true, decoderTakesSize("OMX.MTK.VIDEO.DECODER.AVC", MimeTypes.VIDEO_H264, 1920, 1080))
@@ -348,7 +397,17 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertNull(decoderTakesSize("OMX.unknown.decoder", MimeTypes.VIDEO_H264, 1080, 1920))
     }
 
-    @Test fun shortPortrait1080pBeyondTheDecodersHeightStepsDownTo720p() {
+    @Test fun mtkTvPortraitStrideDefectMatchesOnlyAvcOnTv() {
+        val mtk = "OMX.MTK.VIDEO.DECODER.AVC"
+        assertTrue(mtkTvPortraitStrideDefect(mtk, 1080, 1920, isTv = true))
+        assertTrue(mtkTvPortraitStrideDefect(mtk, 1080, 1440, isTv = true))
+        assertFalse("MTK HEVC", mtkTvPortraitStrideDefect("OMX.MTK.VIDEO.DECODER.HEVC", 1440, 2560, isTv = true))
+        assertFalse("landscape 1080P", mtkTvPortraitStrideDefect(mtk, 1920, 1080, isTv = true))
+        assertFalse("portrait 720P", mtkTvPortraitStrideDefect(mtk, 720, 1280, isTv = true))
+        assertFalse("a phone", mtkTvPortraitStrideDefect(mtk, 1080, 1920, isTv = false))
+    }
+
+    @Test fun shortPortrait1080pBeyondTheDecodersHeightDecodesInSoftwareThenStepsDownTo720p() {
         addSonyMtkAvcDecoder()
         val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.HONGGUO, it) }
         vm.openCard(cards.first(), cards)
@@ -366,27 +425,75 @@ class PlaybackStabilityAndDiagnosticsTest {
         // Landscape 1080P is within the decoder: it plays on.
         decodeOnSonyAvc(avc(1920, 1080))
         assertEquals("sid-dy-1-1080P", pb.session?.sessionId)
-        // Portrait 1080×1920 is not, though Media3 accepts it turned on its side.
+        // Portrait 1080×1920 is not, though Media3 accepts it turned on its side: software decoding keeps 1080P.
+        val hardware = pb.player
+        decodeOnSonyAvc(avc(1080, 1920))
+        awaitSoftwarePlayer(hardware)
+        assertEquals("sid-dy-1-1080P", pb.session?.sessionId)
+        assertTrue(with(pb) { pb.session.decodesInSoftware })
+        // No software decoder takes it either: only then 720P.
         decodeOnSonyAvc(avc(1080, 1920))
         waitFor { pb.session?.sessionId == "sid-dy-1-720P" }
         assertEquals("当前画质无法解码，已切换至720P", vm.toast?.message)
         decodeOnSonyAvc(avc(720, 1280))
         assertEquals("sid-dy-1-720P", pb.session?.sessionId)
         val report = pb.diagnostics.report(RuntimeEnvironment.getApplication())
-        assertTrue("decoder_size_unsupported OMX.MTK.VIDEO.DECODER.AVC 1080×1920" in report)
-        assertTrue("quality_fallback DECODER_SIZE_UNSUPPORTED" in report)
+        assertTrue(report, "decoder_size_unsupported OMX.MTK.VIDEO.DECODER.AVC 1080×1920" in report)
+        assertTrue(report, "decoder_software_fallback OMX.MTK.VIDEO.DECODER.AVC 1080×1920" in report)
+        assertTrue(report, "quality_fallback SOFTWARE_DECODER_UNAVAILABLE" in report)
         // Later videos start at the quality the decoder takes.
         vm.onKey(KeyInput(RemoteKey.DOWN))
         waitFor { pb.session?.id == "dy-2" }
         assertEquals("sid-dy-2-720P", pb.session?.sessionId)
     }
 
-    @Test fun shortSmartPickBeyondTheDecodersHeightStepsDownTo720p() {
+    @Test fun shortSmartPickBeyondTheDecodersHeightDecodesInSoftwareThenStepsDownTo720p() {
         addSonyMtkAvcDecoder()
         vm.play(PlayRequest(Mode.HONGGUO, "dy-1"), live = false)
         waitFor { vm.playback.session?.sessionId == "sid-dy-1-智能" }
+        val hardware = vm.playback.player
+        decodeOnSonyAvc(avc(1080, 1920))
+        awaitSoftwarePlayer(hardware)
+        assertEquals("sid-dy-1-智能", vm.playback.session?.sessionId)
         decodeOnSonyAvc(avc(1080, 1920))
         waitFor { vm.playback.session?.sessionId == "sid-dy-1-720P" }
+    }
+
+    @Test fun softwareDecodingThatFailsStepsDownTo720pBackOnHardware() {
+        addSonyMtkAvcDecoder()
+        vm.play(PlayRequest(Mode.HONGGUO, "dy-1", quality = "1080P"), live = false)
+        val pb = vm.playback
+        waitFor { pb.session?.sessionId == "sid-dy-1-1080P" }
+        val hardware = pb.player
+        decodeOnSonyAvc(avc(1080, 1920))
+        val software = awaitSoftwarePlayer(hardware)
+        pb.handlePlayerError(
+            ExoPlaybackException.createForRenderer(
+                IllegalStateException(), "MediaCodecVideoRenderer", 0, avc(1080, 1920),
+                C.FORMAT_HANDLED, false, PlaybackException.ERROR_CODE_DECODING_FAILED,
+            ),
+        )
+        waitFor { pb.session?.sessionId == "sid-dy-1-720P" }
+        assertEquals("当前画质无法解码，已切换至720P", vm.toast?.message)
+        waitFor { pb.player != null && pb.player !== software }
+        assertFalse(with(pb) { pb.session.decodesInSoftware })
+        val report = pb.diagnostics.report(RuntimeEnvironment.getApplication())
+        assertTrue(report, "software_decode_failed ERROR_CODE_DECODING_FAILED" in report)
+        assertTrue(report, "quality_fallback ERROR_CODE_DECODING_FAILED" in report)
+        assertFalse("no rebuild on software first", "codec_recovery" in report)
+    }
+
+    @Test fun softwareDecodeLagNeedsMostFramesDroppedOverAWindowAndSaysSoOnce() {
+        val lag = SoftwareDecodeLag()
+        val window = SoftwareDecodeLag.WINDOW_MS
+        assertNull(lag.observe(0, 0, 0))
+        assertNull(lag.observe(window, 140, 40))
+        assertNull("not before the window ends", lag.observe(window + 1_000, 160, 80))
+        assertEquals(100 to 40, lag.observe(2 * window, 180, 140))
+        assertNull("once", lag.observe(3 * window, 200, 300))
+        lag.reset()
+        assertNull(lag.observe(0, 0, 0))
+        assertNull("too few to count", lag.observe(window, 5, 20))
     }
 
     @Test fun rebuildTakesTheSurfaceOffTheOldPlayerBeforeReleasingIt() {

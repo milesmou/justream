@@ -27,6 +27,8 @@ import dev.margbug.mydouyin.tv.ui.detectIsTvDevice
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
 import okio.BufferedSource
 import okio.Path.Companion.toOkioPath
 
@@ -76,6 +78,27 @@ object CoverImages {
     private fun acceptHeader() = buildAcceptHeader(Build.VERSION.SDK_INT, heifSupported.get())
 
     /**
+     * Covers use the core client's token and connection pool, but their own dispatcher (#1062). A grid
+     * of slow covers cannot hold the API's request slots and starve health, browsing or update checks.
+     */
+    internal fun coverHttp(client: CoreClient): OkHttpClient = client.http.newBuilder()
+        .dispatcher(Dispatcher().apply {
+            maxRequests = COVER_MAX_REQUESTS
+            maxRequestsPerHost = COVER_MAX_REQUESTS
+        })
+        .addInterceptor { chain ->
+            val req = chain.request()
+            if (client.isCoreUrl(req.url)) {
+                chain.proceed(req.newBuilder().header("Accept", acceptHeader()).build())
+            } else {
+                chain.proceed(req)
+            }
+        }
+        .build()
+
+    private const val COVER_MAX_REQUESTS = 8
+
+    /**
      * Coil loader for posters and covers. Requests go through [CoreClient.http], so `/api/v1/image`
      * calls carry the Bearer token. Each request advertises the current HEIF capability.
      */
@@ -84,16 +107,7 @@ object CoverImages {
         thread(name = "cover-cache-cleanup", priority = Thread.MIN_PRIORITY) {
             runCatching { oldDir.deleteRecursively() }
         }
-        val http = client.http.newBuilder()
-            .addInterceptor { chain ->
-                val req = chain.request()
-                if (client.isCoreUrl(req.url)) {
-                    chain.proceed(req.newBuilder().header("Accept", acceptHeader()).build())
-                } else {
-                    chain.proceed(req)
-                }
-            }
-            .build()
+        val http = coverHttp(client)
         return ImageLoader.Builder(context)
             .components {
                 if (Build.VERSION.SDK_INT >= 28) add(HeifDecoder.Factory())
