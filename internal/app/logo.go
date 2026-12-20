@@ -83,14 +83,10 @@ var platDouyuPNG []byte
 //go:embed plat_bili.png
 var platBiliPNG []byte
 
-//go:embed plat_twitch.png
-var platTwitchPNG []byte
-
 var (
-	platHuyaLogo   = mustDecodeBitmap(platHuyaPNG)
-	platDouyuLogo  = mustDecodeBitmap(platDouyuPNG)
-	platBiliLogo   = mustDecodeBitmap(platBiliPNG)
-	platTwitchLogo = mustDecodeBitmap(platTwitchPNG)
+	platHuyaLogo  = mustDecodeBitmap(platHuyaPNG)
+	platDouyuLogo = mustDecodeBitmap(platDouyuPNG)
+	platBiliLogo  = mustDecodeBitmap(platBiliPNG)
 )
 
 func mustDecodeBitmap(data []byte) *ui.Bitmap {

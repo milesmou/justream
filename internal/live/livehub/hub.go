@@ -14,7 +14,6 @@ import (
 	"douyin/internal/live"
 	"douyin/internal/live/douyu"
 	"douyin/internal/live/huya"
-	"douyin/internal/live/twitch"
 )
 
 type BiliBatchChecker interface {
@@ -39,13 +38,10 @@ type Hub struct {
 	huya        *huya.Provider
 	huyaCookies func() string
 	douyu       *douyu.Client
-	twitch      *twitch.Client
 	bili        bili.Service
 
 	providers map[live.Platform]live.Provider
 
-	twitchMu        sync.Mutex
-	twitchDownUntil time.Time // all-platform search leaves Twitch out until then (search.go)
 }
 
 func New(cfg Config) (*Hub, error) {
@@ -70,14 +66,12 @@ func New(cfg Config) (*Hub, error) {
 		huya:        hyProv,
 		huyaCookies: cfg.HuyaCookies,
 		douyu:       dyuCli,
-		twitch:      twitch.NewClient(hc),
 		bili:        cfg.Bili,
 	}
 	h.providers = map[live.Platform]live.Provider{
 		live.PlatformHuya:   hyProv,
 		live.PlatformDouyu:  &douyuProvider{c: dyuCli},
 		live.PlatformBili:   &biliProvider{h: h},
-		live.PlatformTwitch: h.twitch,
 	}
 	return h, nil
 }
@@ -92,10 +86,6 @@ func (h *Hub) Huya() *huya.Provider {
 
 func (h *Hub) Douyu() *douyu.Client {
 	return h.douyu
-}
-
-func (h *Hub) Twitch() *twitch.Client {
-	return h.twitch
 }
 
 func (h *Hub) Provider(p live.Platform) (live.Provider, bool) {

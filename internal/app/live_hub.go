@@ -88,11 +88,9 @@ var livePlatforms = []livepkg.Platform{
 	livepkg.PlatformHuya,
 	livepkg.PlatformDouyu,
 	livepkg.PlatformBili,
-	livepkg.PlatformTwitch,
 }
 
 // liveAccountPlatforms are those with an account to sign in to (账号 n/3):
-// Twitch plays and shows its chat without one.
 var liveAccountPlatforms = livePlatforms[:3:3]
 
 func liveHasAccount(p livepkg.Platform) bool {
@@ -107,8 +105,6 @@ func livePlatformLabel(p livepkg.Platform) string {
 		return "斗鱼"
 	case livepkg.PlatformBili:
 		return "B站"
-	case livepkg.PlatformTwitch:
-		return "Twitch"
 	default:
 		return "网页"
 	}
@@ -128,8 +124,6 @@ func livePlatformLogo(p livepkg.Platform) *ui.Bitmap {
 		return platDouyuLogo
 	case livepkg.PlatformBili:
 		return platBiliLogo
-	case livepkg.PlatformTwitch:
-		return platTwitchLogo
 	default:
 		return liveLogo
 	}
@@ -189,8 +183,6 @@ func livePlatformColor(p livepkg.Platform) ui.Color {
 		return ui.Hex("#ff5d23")
 	case livepkg.PlatformBili:
 		return biliAccent
-	case livepkg.PlatformTwitch:
-		return ui.Hex("#9146ff")
 	default:
 		return liveAccent
 	}
@@ -304,7 +296,7 @@ type liveApp struct {
 	editingChanBox   ui.Handle
 	editingChanGroup string
 
-	// Cross-platform live search results (Huya + Douyu + Bilibili + Twitch)
+	// Cross-platform live search results (Huya + Douyu + Bilibili)
 	discoverOpen    bool
 	discoverBusy    bool
 	discoverGen     int
@@ -1780,7 +1772,7 @@ func (a *app) liveSidebar(c *ui.Context, l *liveApp) {
 						emptySub = "点击上方「仅看开播」可查看全部已关注主播"
 					} else if activeFilterKw != "" || l.platformFilter != "" || (l.groupFilter != "" && l.groupFilter != "全部") {
 						emptyTitle = "没有匹配的订阅直播间"
-						emptySub = "按回车可直接在虎牙、斗鱼、B站、Twitch 搜索该关键词"
+						emptySub = "按回车可直接在虎牙、斗鱼、B站 搜索该关键词"
 					}
 					ui.Text(c, tl(emptyTitle)).FontSize(13.5).FontWeight(600).TextColor(pal.muted).TextAlign(ui.Center)
 					ui.Text(c, tl(emptySub)).FontSize(12).TextColor(pal.faint).TextAlign(ui.Center).MaxLines(3)
@@ -1859,7 +1851,7 @@ func (a *app) liveDiscoverShelf(c *ui.Context, l *liveApp) {
 	if l.discoverBusy {
 		ui.Column(c.Key("live-disc-loading")).Grow(1).Center().Padding(20).Gap(8).Children(func() {
 			ui.Spinner(c).Size(22, 22).TextColor(pal.accent).Label(tl("正在搜索直播间"))
-			ui.Text(c, tl("正在搜索虎牙、斗鱼、B站、Twitch 直播…")).FontSize(12).TextColor(pal.muted)
+			ui.Text(c, tl("正在搜索虎牙、斗鱼、B站 直播…")).FontSize(12).TextColor(pal.muted)
 		})
 		return
 	}

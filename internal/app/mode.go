@@ -1111,7 +1111,7 @@ var builtinModeAbout = [modeCount]modeAboutInfo{
 	modeBili:    {"B站", "B站首页 · 热门 · 弹幕"},
 	modeRenren:  {"人人", "人人视频 · 美剧韩剧 · 弹幕"},
 	modeTVBox:   {"TV", "TVBox 订阅 · T4 / CMS · 直播"},
-	modeLive:    {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站 · Twitch"},
+	modeLive:    {"聚合直播", "聚合直播 · 虎牙 · 斗鱼 · B站"},
 }
 
 func modeAboutOf(m appMode) modeAboutInfo {
