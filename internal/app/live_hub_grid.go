@@ -1050,7 +1050,7 @@ func buildLiveStreamCandidates(plan livepkg.StreamPlan, minStage int, forceFlvFa
 		add(0, "FLV", plan.FlvURL)
 	}
 	add(1, "FLV", plan.FlvFallbackURL)
-	// HLS backs FLV up; a plan with HLS alone (Twitch) plays it first.
+	// HLS backs FLV up; a plan with HLS alone plays it first.
 	add(onOff(plan.FlvURL == "" && plan.FlvFallbackURL == "", 0, 2), "HLS", plan.HlsURL)
 	if len(out) == 0 {
 		for _, ln := range plan.Lines {

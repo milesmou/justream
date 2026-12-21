@@ -59,7 +59,7 @@ import org.robolectric.shadows.ShadowLooper
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26], qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-xhdpi")
 class SleepTimerUiTest {
 
     @get:Rule
@@ -78,8 +78,8 @@ class SleepTimerUiTest {
                     playRequests.incrementAndGet()
                 }
                 return when (request.requestUrl?.encodedPath) {
-                    "/api/v1/auth/status" -> MockResponse().setResponseCode(200).setBody("""{"modes":{}}""")
-                    else -> MockResponse().setResponseCode(200).setBody("{}")
+                    "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{}}""")
+                    else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
                 }
             }
         }
@@ -153,14 +153,14 @@ class SleepTimerUiTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(vodSession(), PlayRequest(Mode.TVBOX, "movie-1"), startAtSec = 0)
             vm.openSleepTimerModal()
         }
         composeRule.onNodeWithText("到点自动退出应用 · 关").performScrollTo().performClick()
         composeRule.onNodeWithText("15 分钟").performClick()
-        fun advance(ms: Long) = composeRule.runOnIdle {
+        fun advance(ms: Long) = composeRule.runMain {
             scope.testScheduler.advanceTimeBy(ms)
             scope.testScheduler.runCurrent()
         }
@@ -175,7 +175,7 @@ class SleepTimerUiTest {
         assertTrue(exits.isEmpty())
         assertEquals(SleepTimerState.Off, vm.sleepTimer.state)
         assertEquals("vod-1", vm.playback.session?.sessionId)
-        composeRule.runOnIdle { vm.selectSleepTimer(SleepTimerPreset.MIN_15) }
+        composeRule.runMain { vm.selectSleepTimer(SleepTimerPreset.MIN_15) }
         advance(914_999)
         assertTrue(exits.isEmpty())
         advance(1)
@@ -190,11 +190,11 @@ class SleepTimerUiTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides true) { AppRoot(vm) }
         }
-        composeRule.runOnIdle { vm.openSleepTimerModal() }
+        composeRule.runMain { vm.openSleepTimerModal() }
         composeRule.onNodeWithText("到点自动退出应用 · 关").performClick()
         composeRule.onNodeWithText("每日固定时间 · 关").performClick()
         composeRule.onNodeWithText("00:30").performClick()
-        composeRule.runOnIdle {
+        composeRule.runMain {
             val picker = ShadowDialog.getLatestDialog() as TimePickerDialog
             picker.updateTime(0, 31)
             picker.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
@@ -209,7 +209,7 @@ class SleepTimerUiTest {
             app = RuntimeEnvironment.getApplication(), sleepScope = scope,
             sleepClockMs = { scope.testScheduler.currentTime }, localTime = { now },
         ).also { it.onStart() }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             val restored = reopen()
             assertEquals(SleepSettings(autoExit = true, daily = true, minuteOfDay = 31), restored.sleepSettings)
             scope.testScheduler.runCurrent()
@@ -241,35 +241,35 @@ class SleepTimerUiTest {
                 }
             }
         }
-        composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.showPage(Page.SETTINGS) }
+        composeRule.idleMain()
         composeRule.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("定时关闭"))
 
         composeRule.onNodeWithText("定时关闭").assertExists()
         composeRule.onNodeWithText("已关闭").assertExists()
         composeRule.onNodeWithText("定时关闭").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         assertEquals(ModalKind.SLEEP_TIMER, (vm.remote as? RemoteState.Modal)?.kind)
         composeRule.onNodeWithText("30 分钟").performClick()
-        composeRule.runOnIdle { sleepScope.testScheduler.runCurrent() }
-        composeRule.waitForIdle()
+        composeRule.runMain { sleepScope.testScheduler.runCurrent() }
+        composeRule.idleMain()
 
         assertEquals(SleepTimerPreset.MIN_30, vm.sleepTimer.state.activePreset)
         composeRule.onNodeWithText("剩余 30:00").assertExists()
 
-        composeRule.runOnIdle {
+        composeRule.runMain {
             sleepScope.testScheduler.advanceTimeBy(65_000L)
             sleepScope.testScheduler.runCurrent()
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("剩余 28:55").assertExists()
 
         composeRule.onNodeWithText("定时关闭").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("关闭").performClick()
-        composeRule.runOnIdle { sleepScope.testScheduler.runCurrent() }
-        composeRule.waitForIdle()
+        composeRule.runMain { sleepScope.testScheduler.runCurrent() }
+        composeRule.idleMain()
 
         assertEquals(SleepTimerState.Off, vm.sleepTimer.state)
         composeRule.onNodeWithText("已关闭").assertExists()
@@ -289,30 +289,30 @@ class SleepTimerUiTest {
                 }
             }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(session, PlayRequest(Mode.HONGGUO, "7701"), startAtSec = 0, origin = card)
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         // The share / more sheet carries the sleep timer.
         composeRule.onNodeWithContentDescription("分享和更多").performClick()
         composeRule.onNodeWithText("定时关闭").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(ModalKind.SLEEP_TIMER, (vm.remote as? RemoteState.Modal)?.kind)
 
         composeRule.onNodeWithText("播完本集").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(SleepTimerState.EndOfEpisode, vm.sleepTimer.state)
         composeRule.onNodeWithContentDescription("分享和更多").performClick()
         composeRule.onNodeWithText("定时 · 播完本集").assertExists()
-        composeRule.runOnIdle { vm.intent(UiIntent.PickedFromList) }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.intent(UiIntent.PickedFromList) }
+        composeRule.idleMain()
 
         // Episode ends: sleep timer intercepts auto-next (zero /api/v1/play calls for ep2) and pauses.
         val beforeCalls = playRequests.get()
-        composeRule.runOnIdle { vm.onPlaybackEnded() }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.onPlaybackEnded() }
+        composeRule.idleMain()
 
         assertEquals("must not auto-advance to next episode", beforeCalls, playRequests.get())
         assertEquals(0, vm.playback.session?.currentEpisodeIndex)
@@ -327,7 +327,7 @@ class SleepTimerUiTest {
 
         // Continue watching dismisses the dark overlay and restores keep-screen-on.
         composeRule.onNodeWithText("继续观看").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(SleepTimerState.Off, vm.sleepTimer.state)
         assertTrue(shouldKeepScreenOn(vm.sleepTimer.state))
         composeRule.onNodeWithText("定时关闭时间已到，已暂停播放").assertDoesNotExist()
@@ -350,30 +350,30 @@ class SleepTimerUiTest {
                 }
             }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(session, PlayRequest(Mode.TVBOX, "movie-1"), startAtSec = 0)
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         // The phone long player keeps the sleep timer in its ⋯ sheet.
         composeRule.onNodeWithContentDescription("更多").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithText("15 分钟").performScrollTo().performClick()
-        composeRule.runOnIdle { sleepScope.testScheduler.runCurrent() }
-        composeRule.waitForIdle()
+        composeRule.runMain { sleepScope.testScheduler.runCurrent() }
+        composeRule.idleMain()
         assertEquals(SleepTimerPreset.MIN_15, vm.sleepTimer.state.activePreset)
         composeRule.onNodeWithText("定时 · 15:00").assertExists()
 
         // Advance virtual clock 15 minutes -> expires cleanly and blocks subsequent episode end auto-next.
         val beforeCalls = playRequests.get()
-        composeRule.runOnIdle {
+        composeRule.runMain {
             sleepScope.testScheduler.advanceTimeBy(15 * 60_000L)
             sleepScope.testScheduler.runCurrent()
             vm.onPlaybackEnded()
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         assertEquals("expired state must block auto-next", beforeCalls, playRequests.get())
         assertEquals(SleepTimerState.Expired, vm.sleepTimer.state)
@@ -382,7 +382,7 @@ class SleepTimerUiTest {
         composeRule.onNodeWithText("定时关闭时间已到，已暂停播放").assertExists()
 
         composeRule.onNodeWithText("退出应用").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertTrue(exited)
         assertNull(vm.playback.session)
         assertEquals(SleepTimerState.Off, vm.sleepTimer.state)
@@ -404,59 +404,59 @@ class SleepTimerUiTest {
         }
 
         // 1. TV Settings entry point.
-        composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.showPage(Page.SETTINGS) }
+        composeRule.idleMain()
         composeRule.onNodeWithText("定时关闭").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("45 分钟").performClick()
-        composeRule.runOnIdle { sleepScope.testScheduler.runCurrent() }
-        composeRule.waitForIdle()
+        composeRule.runMain { sleepScope.testScheduler.runCurrent() }
+        composeRule.idleMain()
         composeRule.onNodeWithText("剩余 45:00").assertExists()
 
         // 2. TV ShortFeed ActionDock no longer offers the sleep timer.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(hgSession, PlayRequest(Mode.HONGGUO, "7701"), startAtSec = 0)
             vm.onKey(KeyInput(RemoteKey.MENU))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.onNode(hasText("定时", substring = true) and hasClickAction()).assertDoesNotExist()
 
         // 3. TV LongPlayer BottomDrawer keeps the sleep timer entry point.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.ClosePlayer)
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(vod, PlayRequest(Mode.TVBOX, "movie-1"), startAtSec = 0)
             vm.onKey(KeyInput(RemoteKey.MENU))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
         composeRule.onNode(hasText("定时", substring = true) and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("播完本集").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(SleepTimerState.EndOfEpisode, vm.sleepTimer.state)
         assertEquals(LongPhase.Playing, (vm.remote as? RemoteState.LongPlayer)?.phase)
 
         // Expire via episode end; TV BACK key dismisses overlay without leaving player.
-        composeRule.runOnIdle { vm.onPlaybackEnded() }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.onPlaybackEnded() }
+        composeRule.idleMain()
         composeRule.onNodeWithText("定时关闭时间已到，已暂停播放").assertExists()
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK)) }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK)) }
+        composeRule.idleMain()
         assertEquals(SleepTimerState.Off, vm.sleepTimer.state)
         assertTrue(vm.remote is RemoteState.LongPlayer)
 
         // 4. TV LongPlayer BottomDrawer can still pick a countdown preset.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU)) }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.MENU)) }
+        composeRule.idleMain()
         assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
         composeRule.onNodeWithText("定时").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("60 分钟").performClick()
-        composeRule.runOnIdle { sleepScope.testScheduler.runCurrent() }
-        composeRule.waitForIdle()
+        composeRule.runMain { sleepScope.testScheduler.runCurrent() }
+        composeRule.idleMain()
         assertEquals(SleepTimerPreset.MIN_60, vm.sleepTimer.state.activePreset)
         assertEquals(LongPhase.Playing, (vm.remote as? RemoteState.LongPlayer)?.phase)
     }

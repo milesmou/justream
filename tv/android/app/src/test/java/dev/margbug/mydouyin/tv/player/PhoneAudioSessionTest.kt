@@ -1,5 +1,7 @@
 package dev.margbug.mydouyin.tv.player
 
+import dev.margbug.mydouyin.tv.ui.runMain
+
 import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -90,7 +92,7 @@ class PhoneAudioSessionTest {
     private val vms = mutableListOf<AppViewModel>()
 
     @After fun tearDown() {
-        compose.runOnIdle {
+        compose.runMain {
             vms.forEach {
                 it.audio.stop()
                 it.playback.close()

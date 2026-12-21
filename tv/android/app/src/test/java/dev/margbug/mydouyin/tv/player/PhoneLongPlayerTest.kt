@@ -1,5 +1,8 @@
 package dev.margbug.mydouyin.tv.player
 
+import dev.margbug.mydouyin.tv.ui.runMain
+import dev.margbug.mydouyin.tv.ui.idleMain
+
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -75,7 +78,7 @@ import org.robolectric.shadows.ShadowLooper
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], qualifiers = "w412dp-h844dp-port-xhdpi")
+@Config(sdk = [35], qualifiers = "w412dp-h844dp-port-xhdpi")
 class PhoneLongPlayerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val server = MockWebServer()
@@ -88,21 +91,21 @@ class PhoneLongPlayerTest {
                 val url = request.requestUrl!!
                 val path = url.encodedPath
                 return when {
-                    request.method == "DELETE" -> MockResponse().setBody("{}")
-                    path == "/api/v1/settings" -> MockResponse().setBody(request.body.readUtf8())
+                    request.method == "DELETE" -> MockResponse().addHeader("Connection", "close").setBody("{}")
+                    path == "/api/v1/settings" -> MockResponse().addHeader("Connection", "close").setBody(request.body.readUtf8())
                     path.endsWith("/comments") -> {
                         val mode = path.removePrefix("/api/v1/modes/").substringBefore('/')
-                        MockResponse().setBody(CoreJson.encodeToString(CommentPage(listOf(Comment("c-$mode", author = "观众", text = "评论-$mode")))))
+                        MockResponse().addHeader("Connection", "close").setBody(CoreJson.encodeToString(CommentPage(listOf(Comment("c-$mode", author = "观众", text = "评论-$mode")))))
                     }
-                    path.endsWith("/detail") -> MockResponse().setBody(CoreJson.encodeToString(detailFor(path.removePrefix("/api/v1/modes/").substringBefore('/'))))
-                    else -> MockResponse().setResponseCode(404)
+                    path.endsWith("/detail") -> MockResponse().addHeader("Connection", "close").setBody(CoreJson.encodeToString(detailFor(path.removePrefix("/api/v1/modes/").substringBefore('/'))))
+                    else -> MockResponse().addHeader("Connection", "close").setResponseCode(404)
                 }
             }
         }
         server.start()
         val app = RuntimeEnvironment.getApplication()
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        vm = AppViewModel(app)
+        vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         waitFor { vm.core != CoreUi.Starting }
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true
@@ -168,7 +171,7 @@ class PhoneLongPlayerTest {
         repeat(2) {
             compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
             compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
-            compose.runOnIdle {
+            compose.runMain {
                 assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
             }
             compose.onNodeWithContentDescription("全屏").performClick()
@@ -187,15 +190,15 @@ class PhoneLongPlayerTest {
         open(session(Mode.BILI, "BV1"))
         vm.playback.manualLandscape = true
         render()
-        compose.runOnIdle { assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation) }
+        compose.runMain { assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation) }
         compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
-        compose.runOnIdle { assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, compose.activity.requestedOrientation) }
+        compose.runMain { assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, compose.activity.requestedOrientation) }
     }
 
     @Test fun landscapeVideoStartsFullscreenAndCanReturnToOverview() {
         open(session(Mode.BILI, "BV1"))
         render()
-        compose.runOnIdle {
+        compose.runMain {
             assertTrue(fills.value)
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
         }
@@ -203,7 +206,7 @@ class PhoneLongPlayerTest {
         compose.onNodeWithContentDescription("退出全屏").performClick()
         compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
         compose.onNodeWithContentDescription("全屏").performClick()
-        compose.runOnIdle { assertEquals(true, vm.playback.manualLandscape) }
+        compose.runMain { assertEquals(true, vm.playback.manualLandscape) }
     }
 
     @Test @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
@@ -211,7 +214,7 @@ class PhoneLongPlayerTest {
         open(session(Mode.TVBOX, "tv1"), VideoSize(1920, 1080))
         render()
         compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
-        compose.waitForIdle()
+        compose.idleMain()
 
         compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
         val stage = compose.onNodeWithTag(LONG_STAGE_TAG).fetchSemanticsNode().boundsInRoot
@@ -236,7 +239,7 @@ class PhoneLongPlayerTest {
         )
         render()
         compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
-        compose.waitForIdle()
+        compose.idleMain()
 
         val firstRoute = compose.onNodeWithText(routes[0].name).fetchSemanticsNode().boundsInRoot
         val thirdRoute = compose.onNodeWithText(routes[2].name).fetchSemanticsNode().boundsInRoot
@@ -253,13 +256,13 @@ class PhoneLongPlayerTest {
     @Test fun verticalVideoStartsFullscreenAndBackReturnsToBrowse() {
         open(session(Mode.BILI, "BVv"), VideoSize(720, 1280))
         render()
-        compose.runOnIdle {
+        compose.runMain {
             assertTrue(fills.value)
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
         }
         compose.onNodeWithTag(OVERVIEW_TAG).assertDoesNotExist()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.runOnIdle {
+        compose.runMain { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runMain {
             assertFalse(fills.value)
             assertTrue(vm.remote is RemoteState.Browse)
         }
@@ -276,7 +279,7 @@ class PhoneLongPlayerTest {
         render()
         compose.onNodeWithContentDescription("退出全屏").performClick()
         for (source in listOf(Mode.BILI, Mode.RENREN)) {
-            compose.runOnIdle { open(session(source, "v-${source.id}")) }
+            compose.runMain { open(session(source, "v-${source.id}")) }
             compose.onNodeWithText("评论").performClick()
             waitFor { compose.onAllNodes(hasText("评论-${source.id}")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("简介").performClick()
@@ -291,7 +294,7 @@ class PhoneLongPlayerTest {
         listOf("+ 关注", "8万粉丝", "三连", "点赞").forEach { compose.onNodeWithText(it, substring = true).assertExists() }
         compose.onNodeWithTag(OVERVIEW_TAG).performScrollToNode(hasText("相关视频甲"))
 
-        compose.runOnIdle {
+        compose.runMain {
             open(session(Mode.RENREN, "rr1", Episode(0), Episode(1), Episode(2), actions = PlayActions(canCollect = true)), VideoSize(1920, 1080))
         }
         waitFor { compose.onAllNodes(hasText("主演：主演甲")).fetchSemanticsNodes().isNotEmpty() }
@@ -308,7 +311,7 @@ class PhoneLongPlayerTest {
         compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
         compose.onNodeWithTag(OVERVIEW_TAG).performScrollToNode(hasText("刷新重连"))
         compose.onNodeWithText("刷新重连").assertExists()
-        compose.runOnIdle {
+        compose.runMain {
             assertTrue(vm.remote is RemoteState.LongPlayer)
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
         }
@@ -325,7 +328,7 @@ class PhoneLongPlayerTest {
         render()
         compose.onNodeWithContentDescription("退出全屏").performClick()
         listOf("单屏", "1+2", "2×2", "刷新重连").forEach { compose.onNodeWithText(it).assertExists() }
-        compose.runOnIdle { vm.playback.onLiveFrame("s-live", listOf(DanmakuItem(text = "主播好", user = "路人", badge = "粉丝团"))) }
+        compose.runMain { vm.playback.onLiveFrame("s-live", listOf(DanmakuItem(text = "主播好", user = "路人", badge = "粉丝团"))) }
         compose.onNodeWithText("弹幕").performClick()
         compose.onNodeWithText("主播好").assertExists()
         compose.onNodeWithText("粉丝团").assertExists()

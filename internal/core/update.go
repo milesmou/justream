@@ -30,7 +30,7 @@ import (
 // Tests point releaseBase at a local server.
 var releaseBase = "https://github.com/milesmou/JuStream/releases/latest/download/"
 
-var updateClient = &http.Client{Transport: netproxy.WithReleaseMirror(netproxy.NewTransport())}
+var updateClient = &http.Client{Transport: netproxy.WithReleaseMirror(netproxy.SharedTransport())}
 
 // TVUpdate is GET /api/v1/update: the newest release, and the APK that
 // upgrades this install in place.

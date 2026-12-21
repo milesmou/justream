@@ -4,6 +4,8 @@ import android.os.Build
 import java.io.IOException
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -405,7 +407,7 @@ class CoreClient(
         queued: Boolean = true,
     ): String {
         val request = Request.Builder().url(url).method(method, body ?: if (method == "GET") null else EMPTY).build()
-        return withContext(Dispatchers.IO) {
+        val run: suspend () -> String = {
             val call = transport.newCall(request)
             (if (queued) call.await() else call.executeCancellable()).use { response ->
                 val text = response.body?.string().orEmpty()
@@ -417,6 +419,7 @@ class CoreClient(
                 text
             }
         }
+        return if (coroutineContext[ContinuationInterceptor] == Dispatchers.IO) run() else withContext(Dispatchers.IO) { run() }
     }
 
     companion object {

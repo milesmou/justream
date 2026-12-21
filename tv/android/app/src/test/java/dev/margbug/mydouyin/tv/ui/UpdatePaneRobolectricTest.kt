@@ -102,11 +102,11 @@ class UpdatePaneRobolectricTest {
                 return when (request.requestUrl?.encodedPath) {
                     "/api/v1/update" -> {
                         if (failUpdateCheck.get()) {
-                            return MockResponse().setResponseCode(502)
+                            return MockResponse().addHeader("Connection", "close").setResponseCode(502)
                                 .setBody("""{"error":{"code":"upstream","message":"连不上更新服务器：SHA256SUMS：HTTP 502","action":"retry"}}""")
                         }
                         holdUpdateLatch.get()?.await(5, TimeUnit.SECONDS)
-                        MockResponse().setResponseCode(200)
+                        MockResponse().addHeader("Connection", "close").setResponseCode(200)
                             .setBody(CoreJson.encodeToString(TvUpdate.serializer(), updatePayload.get()))
                     }
                     "/api/v1/update/download" -> {
@@ -116,11 +116,11 @@ class UpdatePaneRobolectricTest {
                                 requestedDownloadAssets.add(it)
                             }
                         }
-                        MockResponse().setResponseCode(200)
+                        MockResponse().addHeader("Connection", "close").setResponseCode(200)
                             .setBody(CoreJson.encodeToString(TvDownload.serializer(), downloadPayload.get()))
                     }
-                    "/api/v1/auth/status" -> MockResponse().setResponseCode(200).setBody("""{"modes":{}}""")
-                    else -> MockResponse().setResponseCode(200).setBody("{}")
+                    "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{}}""")
+                    else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
                 }
             }
         }
@@ -143,7 +143,7 @@ class UpdatePaneRobolectricTest {
         if (app.applicationInfo.nativeLibraryDir == null) {
             app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
         }
-        val vm = AppViewModel(app)
+        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         createdVms.add(vm)
         val deadline = System.currentTimeMillis() + 5_000
         while (vm.core == CoreUi.Starting && System.currentTimeMillis() < deadline) {
@@ -176,14 +176,14 @@ class UpdatePaneRobolectricTest {
                 }
             }
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithText("设置").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         repeat(8) {
             composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-            composeRule.waitForIdle()
+            composeRule.idleMain()
         }
 
         latch.countDown()
@@ -192,30 +192,30 @@ class UpdatePaneRobolectricTest {
             ShadowLooper.idleMainLooper()
             vm.update is UpdateUi.Found
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onAllNodes(hasScrollToIndexAction())[1].performScrollToIndex(8)
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("新版本 0.3.1（当前 0.3.0）").assertExists()
         composeRule.onNodeWithText("下载并安装").assertExists()
         repeat(14) {
             composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-            composeRule.waitForIdle()
+            composeRule.idleMain()
         }
 
-        composeRule.runOnIdle { vm.checkUpdate() }
+        composeRule.runMain { vm.checkUpdate() }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             vm.update is UpdateUi.Found
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         for (size in listOf(DpSize(640.dp, 360.dp), DpSize(1920.dp, 1080.dp), DpSize(960.dp, 540.dp))) {
             viewport = size
-            composeRule.waitForIdle()
+            composeRule.idleMain()
             repeat(3) {
                 composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-                composeRule.waitForIdle()
+                composeRule.idleMain()
             }
         }
         assertTrue(vm.update is UpdateUi.Found)
@@ -235,22 +235,22 @@ class UpdatePaneRobolectricTest {
                     }
                 }
             }
-            composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
+            composeRule.runMain { vm.showPage(Page.SETTINGS) }
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 ShadowLooper.idleMainLooper()
                 vm.update is UpdateUi.Found
             }
-            composeRule.waitForIdle()
+            composeRule.idleMain()
             composeRule.onAllNodes(hasScrollToNodeAction()).onLast()
                 .performScrollToNode(hasText("新版本 0.3.1（当前 0.3.0）"))
-            composeRule.waitForIdle()
+            composeRule.idleMain()
             composeRule.onNodeWithText("新版本 0.3.1（当前 0.3.0）").assertExists()
             composeRule.onNodeWithText("下载并安装").performScrollTo().performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 ShadowLooper.idleMainLooper()
                 vm.update is UpdateUi.Downloading
             }
-            composeRule.waitForIdle()
+            composeRule.idleMain()
             composeRule.onNodeWithText("取消下载").performScrollTo().performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 ShadowLooper.idleMainLooper()
@@ -281,29 +281,29 @@ class UpdatePaneRobolectricTest {
                 }
             }
         }
-        composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
+        composeRule.runMain { vm.showPage(Page.SETTINGS) }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             vm.update is UpdateUi.Found
         }
-        composeRule.runOnIdle { vm.downloadUpdate() }
+        composeRule.runMain { vm.downloadUpdate() }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             (vm.update as? UpdateUi.Ready)?.needsPermission == true
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         // Scroll to the update card and confirm both permission setup and direct install are available.
         composeRule.onAllNodes(hasScrollToNodeAction())[1]
             .performScrollToNode(hasText("直接尝试安装"))
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("去允许安装").assertExists()
         composeRule.onNodeWithText("直接尝试安装").assertExists()
         composeRule.onNodeWithText("安装包路径：${apk.absolutePath}").assertExists()
 
         // Clicking "去允许安装" records permissionAttempted even if MIUI TV leaves canRequestPackageInstalls false.
         composeRule.onNodeWithText("去允许安装").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertTrue((vm.update as? UpdateUi.Ready)?.permissionAttempted == true)
 
         // Clicking "直接尝试安装" (or retrying installUpdate after attempting permission setup) proceeds to ApkInstall.start
@@ -330,14 +330,14 @@ class UpdatePaneRobolectricTest {
                 }
             }
         }
-        composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
+        composeRule.runMain { vm.showPage(Page.SETTINGS) }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             (vm.update as? UpdateUi.Found)?.update?.latest == "0.3.1"
         }
 
         failUpdateCheck.set(true)
-        composeRule.runOnIdle { vm.downloadUpdate() }
+        composeRule.runMain { vm.downloadUpdate() }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             (vm.update as? UpdateUi.Downloading)?.done == 512L
@@ -366,7 +366,7 @@ class UpdatePaneRobolectricTest {
                 }
             }
         }
-        composeRule.runOnIdle { vm.showPage(Page.SETTINGS) }
+        composeRule.runMain { vm.showPage(Page.SETTINGS) }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             (vm.update as? UpdateUi.Found)?.update?.latest == "0.3.11"
@@ -382,10 +382,10 @@ class UpdatePaneRobolectricTest {
                 asset = "mydouyin-tv-0.3.12-armeabi-v7a.apk",
             ),
         )
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onAllNodes(hasScrollToNodeAction()).onLast()
             .performScrollToNode(hasText("新版本 0.3.11（当前 0.3.10）"))
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("下载并安装").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
@@ -394,7 +394,7 @@ class UpdatePaneRobolectricTest {
         assertTrue("expected direct download of 0.3.12, got $requestedDownloadAssets", requestedDownloadAssets == listOf("mydouyin-tv-0.3.12-armeabi-v7a.apk"))
 
         // Clicking "检查更新" while a version is already found should re-check instead of being ignored.
-        composeRule.runOnIdle { vm.cancelUpdate() }
+        composeRule.runMain { vm.cancelUpdate() }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             vm.update is UpdateUi.Found
@@ -408,10 +408,10 @@ class UpdatePaneRobolectricTest {
                 asset = "mydouyin-tv-0.3.13-armeabi-v7a.apk",
             ),
         )
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onAllNodes(hasScrollToNodeAction()).onLast()
             .performScrollToNode(hasText("检查更新"))
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("检查更新").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()

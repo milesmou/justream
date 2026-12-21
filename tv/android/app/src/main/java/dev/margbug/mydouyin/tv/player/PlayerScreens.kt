@@ -514,13 +514,18 @@ private fun rememberPlaybackPosition(pb: PlaybackController, sessionId: String):
 private data class PlaybackProgress(val positionMs: Long, val durationMs: Long)
 
 @Composable
-private fun rememberPlaybackProgress(pb: PlaybackController, sessionId: String, controlsVisible: Boolean = true): PlaybackProgress {
+private fun rememberPlaybackProgress(
+    pb: PlaybackController,
+    sessionId: String,
+    controlsVisible: Boolean = true,
+    active: Boolean = true,
+): PlaybackProgress {
     var progress by remember(sessionId) { mutableStateOf(PlaybackProgress(pb.positionMs(), pb.durationMs())) }
     val playing = pb.isPlaying
-    LaunchedEffect(sessionId, pb.player, pb.progressRevision, playing, pb.buffering, controlsVisible) {
+    LaunchedEffect(sessionId, pb.player, pb.progressRevision, playing, pb.buffering, controlsVisible, active) {
         while (true) {
             progress = PlaybackProgress(pb.positionMs(), pb.durationMs())
-            if (!playing) break
+            if (!playing || !active) break
             delay(if (controlsVisible) 250L else 750L)
         }
     }
@@ -535,8 +540,6 @@ private fun TouchLongPlayer(vm: AppViewModel, state: RemoteState.LongPlayer) {
 @Composable
 private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.LongPlayer, pointerSeekMs: Long?, onPointerSeek: (Long?) -> Unit) {
     val pb = vm.playback
-    val pos = rememberPlaybackPosition(pb, s.sessionId)
-    val dur = pb.durationMs()
     val preview = (state.phase as? LongPhase.SeekPreview)?.offsetSec
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -561,41 +564,7 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                     }
                 }
             } else {
-                val shown = pointerSeekMs ?: if (preview != null) (pos + preview * 1000L).coerceIn(0, dur.coerceAtLeast(0)) else pos
-                if (preview != null) {
-                    Text(
-                        "${if (preview >= 0) "+" else ""}${preview}s › ${formatTime(shown / 1000)}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = LocalAccent.current,
-                    )
-                }
-                // An air mouse can press or drag anywhere on the bar, its 32 dp a wide target for a
-                // shaky pointer; it thickens and shows its thumb while the pointer is on it (#365).
-                val hover = remember { MutableInteractionSource() }
-                val lit = hover.collectIsHoveredAsState().value || pointerSeekMs != null
-                val accent = LocalAccent.current
-                val fraction = (shown.toFloat() / dur.coerceAtLeast(1)).coerceIn(0f, 1f)
-                Canvas(Modifier.fillMaxWidth().height(32.dp).hoverable(hover).seekBarInput(dur, 0.dp, onPointerSeek, pb::seekTo)) {
-                    val thick = (if (lit) 6.dp else 4.dp).toPx()
-                    val top = center.y - thick / 2
-                    val corner = CornerRadius(thick / 2)
-                    drawRoundRect(Color(0x44FFFFFF), Offset(0f, top), Size(size.width, thick), corner)
-                    drawRoundRect(accent, Offset(0f, top), Size(size.width * fraction, thick), corner)
-                    if (vm.skipsSponsors(s)) drawSkipSegments(s.skipSegments, dur, thick)
-                    drawChapterMarks(s.chapters, dur)
-                    if (lit) drawCircle(accent, 8.dp.toPx(), Offset(size.width * fraction, center.y))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${formatTime(shown / 1000)} / ${formatTime(dur / 1000)}", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    s.chapters.getOrNull(s.chapters.activeChapterIndex(shown))?.let {
-                        Text(" · ${it.title}", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (pb.speed != 1f) Text("  ${pb.speed}×", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
-                    if (!pb.isPlaying) Text("  已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
-                    if (vm.sleepTimer.state.isActive) {
-                        Text("  ${sleepTimerButtonLabel(vm.sleepTimer.state)}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
-                    }
-                }
+                LongProgressSection(vm, pb, s, preview, pointerSeekMs, onPointerSeek)
             }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 if (s.isLive) {
@@ -611,6 +580,55 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                     KeyHint("长按 OK / 菜单", "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LongProgressSection(
+    vm: AppViewModel,
+    pb: PlaybackController,
+    s: PlaySession,
+    preview: Int?,
+    pointerSeekMs: Long?,
+    onPointerSeek: (Long?) -> Unit,
+) {
+    val progress = rememberPlaybackProgress(pb, s.sessionId)
+    val pos = progress.positionMs
+    val dur = progress.durationMs
+    val shown = pointerSeekMs ?: if (preview != null) (pos + preview * 1000L).coerceIn(0, dur.coerceAtLeast(0)) else pos
+    if (preview != null) {
+        Text(
+            "${if (preview >= 0) "+" else ""}${preview}s › ${formatTime(shown / 1000)}",
+            style = MaterialTheme.typography.headlineSmall,
+            color = LocalAccent.current,
+        )
+    }
+    // An air mouse can press or drag anywhere on the bar, its 32 dp a wide target for a
+    // shaky pointer; it thickens and shows its thumb while the pointer is on it (#365).
+    val hover = remember { MutableInteractionSource() }
+    val lit = hover.collectIsHoveredAsState().value || pointerSeekMs != null
+    val accent = LocalAccent.current
+    val fraction = (shown.toFloat() / dur.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Canvas(Modifier.fillMaxWidth().height(32.dp).hoverable(hover).seekBarInput(dur, 0.dp, onPointerSeek, pb::seekTo)) {
+        val thick = (if (lit) 6.dp else 4.dp).toPx()
+        val top = center.y - thick / 2
+        val corner = CornerRadius(thick / 2)
+        drawRoundRect(Color(0x44FFFFFF), Offset(0f, top), Size(size.width, thick), corner)
+        drawRoundRect(accent, Offset(0f, top), Size(size.width * fraction, thick), corner)
+        if (vm.skipsSponsors(s)) drawSkipSegments(s.skipSegments, dur, thick)
+        drawChapterMarks(s.chapters, dur)
+        if (lit) drawCircle(accent, 8.dp.toPx(), Offset(size.width * fraction, center.y))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("${formatTime(shown / 1000)} / ${formatTime(dur / 1000)}", style = MaterialTheme.typography.labelLarge, color = Color.White)
+        s.chapters.getOrNull(s.chapters.activeChapterIndex(shown))?.let {
+            Text(" · ${it.title}", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (pb.speed != 1f) Text("  ${pb.speed}×", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
+        if (!pb.isPlaying) Text("  已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
+        if (vm.sleepTimer.state.isActive) {
+            Text("  ${sleepTimerButtonLabel(vm.sleepTimer.state)}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
         }
     }
 }
@@ -1131,21 +1149,22 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                     videoScale = scale,
                 )
             }
+            val preview = state.preview?.offsetSec
+            val chrome = rememberChromeVisible(
+                vm, pinned = docked || drawer || options || pointerSeekMs != null || preview != null,
+                continuousFeed = true,
+            )
             val canShowProgress = session != null && !session.isLive
-            val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, docked) else PlaybackProgress(0L, 0L)
+            val progressActive = canShowProgress && ((!cleanScreen && !drawer && !options && chrome) || docked || preview != null || pointerSeekMs != null)
+            val progress = if (canShowProgress) rememberPlaybackProgress(pb, session.sessionId, controlsVisible = docked, active = progressActive) else PlaybackProgress(0L, 0L)
             val durationMs = progress.durationMs
             val hasProgress = canShowProgress && durationMs > 0L
-            val preview = state.preview?.offsetSec
             val displayPositionMs = pointerSeekMs ?: preview?.let {
                 shortSeekTarget(progress.positionMs, durationMs, it)
             } ?: progress.positionMs
             fun seekToPosition(targetMs: Long) {
                 pb.seekTo(targetMs)
             }
-            val chrome = rememberChromeVisible(
-                vm, pinned = docked || drawer || options || pointerSeekMs != null || preview != null,
-                continuousFeed = true,
-            )
             val showProgress = hasProgress && !cleanScreen && !drawer && !options && chrome
 
             ShortVideoStage(
@@ -1986,10 +2005,10 @@ private fun TouchCommentRow(
             }
             if (expanded) Column(Modifier.fillMaxWidth()) {
                 shownReplies(comment, thread).forEach { TouchReplyRow(it, saveImages) }
-                val page = thread?.page
-                val error = thread?.error
+                val page = thread.page
+                val error = thread.error
                 when {
-                    thread?.loading == true -> Text(
+                    thread.loading -> Text(
                         "正在加载回复…", style = MaterialTheme.typography.labelSmall, color = TvColors.textDim,
                         modifier = Modifier.padding(vertical = 6.dp),
                     )

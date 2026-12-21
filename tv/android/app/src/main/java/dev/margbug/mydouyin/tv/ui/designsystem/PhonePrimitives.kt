@@ -734,7 +734,7 @@ fun PhoneBottomSheet(
                 .fillMaxWidth()
                 .then(heightMod)
                 .onSizeChanged { sheetHeight = it.height.toFloat() }
-                .graphicsLayer { translationY = if (sheetHeight > 0f) offsetPx() else size.height.toFloat() }
+                .graphicsLayer { translationY = if (sheetHeight > 0f) offsetPx() else size.height }
                 .background(containerColor, sheetShape)
                 .border(1.dp, tokens.hairlineStrong, sheetShape)
                 .pointerInput(Unit) { detectTapGestures {} }

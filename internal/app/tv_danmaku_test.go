@@ -63,6 +63,7 @@ type danmakuTestTV struct {
 }
 
 func TestTVDanmakuPlayer(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	canceled := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

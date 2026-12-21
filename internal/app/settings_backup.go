@@ -34,7 +34,6 @@ const (
 	webdavProbeName       = "mydouyin-test.json" // 测试连接 puts it and takes it away
 	webdavTimeout         = 30 * time.Second
 	liveMaxFollowsBytes   = 8 << 20
-	xmMaxSubsBytes        = 8 << 20
 )
 
 type backupFile struct {
@@ -122,17 +121,9 @@ func (a *app) restoreSettings(b []byte) (backupFile, error) {
 // webdavConfig is the WebDAV folder 云备份 goes to and its account. It is
 // kept in a file of its own, readable by this user only, and never in
 // settings.json, so no backup carries it.
-type webdavConfig struct {
-	URL string `json:"url"` // the folder, as https://dav.jianguoyun.com/dav/MyDouyin/
-	// Dir is a folder under URL, as home or mydouyin/office, so each
-	// computer can keep its own backup (#292); "" backs up into URL itself.
-	Dir      string `json:"dir,omitempty"`
-	User     string `json:"user"`
-	Password string `json:"password"`
-	// Passphrase seals the logins into davsync.AccountsName (#779); ""
-	// keeps them off the server.
-	Passphrase string `json:"passphrase,omitempty"`
-}
+// webdavConfig is the persisted WebDAV folder, credentials and optional
+// account passphrase (<dir>/webdav.json), shared with internal/core via davsync.
+type webdavConfig = davsync.StoredConfig
 
 func webdavFile(settingsFile string) string {
 	if settingsFile == "" {
@@ -142,29 +133,11 @@ func webdavFile(settingsFile string) string {
 }
 
 func loadWebDAV(path string) webdavConfig {
-	var cfg webdavConfig
-	if b, err := os.ReadFile(path); err == nil {
-		json.Unmarshal(b, &cfg) // a damaged file leaves the fields empty
-	}
-	return cfg
+	return davsync.LoadStoredConfig(path)
 }
 
 func saveWebDAV(path string, cfg webdavConfig) error {
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil { // WriteFile keeps a leftover tmp's mode
-		return err
-	}
-	return os.Rename(tmp, path)
+	return davsync.SaveStoredConfig(path, cfg)
 }
 
 // davClient talks to the WebDAV folder of cfg; http nil uses a direct transport.
@@ -176,9 +149,9 @@ type davClient struct {
 func (d davClient) dav() davsync.Client {
 	client := d.http
 	if client == nil {
-		client = &http.Client{Transport: netproxy.NewTransport()}
+		client = netproxy.SharedClient(0)
 	}
-	return davsync.Client{Config: davsync.Config{URL: d.cfg.URL, Dir: d.cfg.Dir, User: d.cfg.User, Password: d.cfg.Password}, HTTP: client}
+	return davsync.Client{Config: d.cfg.Config(), HTTP: client}
 }
 
 type davBackupBundle struct {

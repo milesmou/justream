@@ -100,7 +100,7 @@ class CompactTouchLayoutAndGridTest {
             ShadowLooper.idleMainLooper()
             ready()
         }
-        compose.waitForIdle()
+        compose.idleMain()
     }
 
     private fun openBrowse(mode: Mode = Mode.BILI, isTv: Boolean = false) {
@@ -133,7 +133,7 @@ class CompactTouchLayoutAndGridTest {
                     }
                     "/api/v1/play/interact" -> {
                         val action = CoreJson.decodeFromString(InteractRequest.serializer(), request.body.readUtf8())
-                        if (action.action != InteractAction.FOLLOW || action.authorId != "creator") return MockResponse().setResponseCode(400)
+                        if (action.action != InteractAction.FOLLOW || action.authorId != "creator") return MockResponse().addHeader("Connection", "close").setResponseCode(400)
                         """{"canFollow":true,"followed":${action.on}}"""
                     }
                     "/api/v1/search" -> {
@@ -142,13 +142,13 @@ class CompactTouchLayoutAndGridTest {
                     }
                     else -> "{}"
                 }
-                return MockResponse().setBody(body)
+                return MockResponse().addHeader("Connection", "close").setBody(body)
             }
         }
         server.start()
         val app = compose.activity.application
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        vm = AppViewModel(app)
+        vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         awaitResponse { vm.core != CoreUi.Starting }
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true
@@ -175,7 +175,7 @@ class CompactTouchLayoutAndGridTest {
             author = "这是很长的短剧作者昵称".repeat(5), authorId = "creator",
             actions = PlayActions(canLike = true, canCollect = true, canFollow = true),
         )
-        compose.runOnIdle {
+        compose.runMain {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(session, PlayRequest(session.source, session.id), startAtSec = 0)
         }
@@ -221,7 +221,7 @@ class CompactTouchLayoutAndGridTest {
         openBrowse(Mode.HONGGUO)
         assertEquals(null, vm.embeddedFeedKey)
         compose.onNodeWithText(dramas[1].title).performClick()
-        compose.runOnIdle {
+        compose.runMain {
             assertTrue(vm.remote is RemoteState.ShortFeed)
             assertEquals(dramas[1].id, vm.playbackQueue?.current?.id)
         }
@@ -236,7 +236,7 @@ class CompactTouchLayoutAndGridTest {
         assertTrue(compose.onAllNodes(hasText("全30集", substring = true))[8].getUnclippedBoundsInRoot().bottom <= 844.dp)
         compose.onNodeWithText("列表").performClick()
         assertTrue(dramaBounds(1).top > dramaBounds(0).top)
-        val reopened = AppViewModel(compose.activity.application)
+        val reopened = AppViewModel(compose.activity.application, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         try {
             assertTrue(reopened.hongguoList)
         } finally {
@@ -328,7 +328,7 @@ class CompactTouchLayoutAndGridTest {
     @Test fun phoneSearchAlignsPosterWithLandscapeVideosAndBackDismissesDrawerFirst() {
         openBrowse()
         compose.onNodeWithContentDescription("搜索").performClick()
-        compose.waitForIdle()
+        compose.idleMain()
         assertEquals(Mode.BILI, vm.search.lockedMode)
         val field = compose.onNode(hasSetTextAction())
         field.performTextInput("动画")
@@ -348,7 +348,7 @@ class CompactTouchLayoutAndGridTest {
         assertEquals(Page.FEED, vm.page)
         compose.onNodeWithText("哔哩哔哩").performClick()
         compose.onNodeWithText("切换平台").assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runMain { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("切换平台").assertDoesNotExist()
         assertEquals(Page.FEED, vm.page)
     }
@@ -357,9 +357,9 @@ class CompactTouchLayoutAndGridTest {
     fun shortLandscapeRailScrollsToSettingsAndBackToChannels() {
         openBrowse()
         compose.onNodeWithText("设置").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(Page.SETTINGS, vm.page) }
+        compose.runMain { assertEquals(Page.SETTINGS, vm.page) }
         compose.onNodeWithText("推荐").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(Page.FEED, vm.page) }
+        compose.runMain { assertEquals(Page.FEED, vm.page) }
         compose.onNodeWithText("模式").performScrollTo().performClick()
         compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertExists()
     }
@@ -370,11 +370,11 @@ class CompactTouchLayoutAndGridTest {
         compose.onNodeWithText("发现").assertDoesNotExist()
         compose.onNodeWithText("模式").assertIsDisplayed().performClick()
         compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertExists()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runMain { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText(vm.modeInfo(Mode.HONGGUO).label).assertDoesNotExist()
 
-        compose.runOnIdle { vm.openDetail(videos[0]) }
-        compose.waitForIdle()
+        compose.runMain { vm.openDetail(videos[0]) }
+        compose.idleMain()
         // The phone detail page has an icon back button; the wide (tablet/TV) page has a 「‹ 返回」 pill.
         compose.onNodeWithContentDescription("返回").assertIsDisplayed()
         compose.onNodeWithText("返回", substring = true).assertDoesNotExist()
@@ -389,13 +389,13 @@ class CompactTouchLayoutAndGridTest {
         compose.onNodeWithText("搜索${vm.modeInfo().label}", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("刷新").assertDoesNotExist()
         compose.onNodeWithText("设置").performClick()
-        compose.runOnIdle { assertEquals(Page.SETTINGS, vm.page) }
+        compose.runMain { assertEquals(Page.SETTINGS, vm.page) }
         compose.onNodeWithContentDescription("切换平台，当前", substring = true).assertDoesNotExist()
         compose.onNodeWithText("展开平台面板").assertDoesNotExist()
         compose.onNodeWithText("模式").performClick()
         compose.onNodeWithText(vm.modeInfo(Mode.RENREN).label).assertExists()
         compose.onNodeWithText(vm.modeInfo(Mode.TVBOX).label).performClick()
-        compose.runOnIdle { assertEquals(Mode.TVBOX, vm.mode) }
+        compose.runMain { assertEquals(Mode.TVBOX, vm.mode) }
         compose.onNodeWithText("切换平台").assertDoesNotExist()
     }
 }

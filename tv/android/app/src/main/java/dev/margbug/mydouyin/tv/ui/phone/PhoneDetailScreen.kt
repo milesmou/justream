@@ -364,8 +364,8 @@ internal fun PhoneDetailScreen(
     val seasons = parseDetailSeasons(baseCard, baseDet?.related.orEmpty(), baseEpisodes.size)
     val activeSeason = seasons.firstOrNull { it.id == selectedSeasonId } ?: seasons.firstOrNull { it.current }
     val onBase = activeSeason == null || activeSeason.current
-    val activeDet: Detail? = if (onBase) baseDet else seasonDetails[activeSeason!!.id]
-    val activeCard = if (onBase) baseCard else activeDet?.card ?: activeSeason!!.card
+    val activeDet: Detail? = if (onBase) baseDet else seasonDetails[activeSeason.id]
+    val activeCard = if (onBase) baseCard else activeDet?.card ?: activeSeason.card
     val collectionRoute = activeDet?.let { biliCollectionRoute(activeCard, it) }
     val regularRoutes = activeDet?.routes.orEmpty().let { if (collectionRoute == null) it else it - collectionRoute }
     val route = regularRoutes.firstOrNull { it.id == ui.routeId } ?: regularRoutes.firstOrNull()
@@ -425,7 +425,7 @@ internal fun PhoneDetailScreen(
 
     fun playEpisode(index: Int, resume: Boolean) {
         if (upcoming) {
-            vm.showToast("「${activeSeason?.label.orEmpty()}」暂未上线")
+            vm.showToast("「${activeSeason.label}」暂未上线")
             return
         }
         val det = activeDet ?: return

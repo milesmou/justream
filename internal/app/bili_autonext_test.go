@@ -16,6 +16,7 @@ func TestBiliAutoNext(t *testing.T) {
 	for _, source := range []string{"season", "parts", "playlist", "pgc"} {
 		for _, auto := range []bool{false, true} {
 			t.Run(source+onOff(auto, "/on", "/off"), func(t *testing.T) {
+				t.Parallel()
 				svc := newBiliPlaylistTestService(videos, nil, nil)
 				a, tt, _ := newBiliTestApp(t, svc)
 				a.switchMode(modeBili)

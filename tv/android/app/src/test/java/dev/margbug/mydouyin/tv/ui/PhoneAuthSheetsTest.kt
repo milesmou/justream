@@ -86,7 +86,7 @@ class PhoneAuthSheetsTest {
     fun accountSheetImportsAPastedCookieHeader() {
         val vm = touchRoot()
         core.setState(vm, "auth", AuthStatus(mapOf("bili" to AuthModeStatus(canQr = true, canImport = true))))
-        compose.runOnIdle { vm.openAccount(Mode.BILI) }
+        compose.runMain { vm.openAccount(Mode.BILI) }
         compose.onNodeWithText("选择登录方式").assertIsDisplayed()
         compose.onNodeWithText("粘贴 Cookie").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Cookie: SESSDATA=abc; bili_jct=def")
@@ -101,7 +101,7 @@ class PhoneAuthSheetsTest {
     fun signedInAccountOffersSignOut() {
         val vm = touchRoot()
         core.setState(vm, "auth", AuthStatus(mapOf("bili" to AuthModeStatus(signedIn = true, account = "小明", canQr = true))))
-        compose.runOnIdle { vm.openAccount(Mode.BILI) }
+        compose.runMain { vm.openAccount(Mode.BILI) }
         compose.onNodeWithText("小明").assertIsDisplayed()
         compose.onNodeWithText("重新登录").assertIsDisplayed()
         compose.onNodeWithText("退出登录").performClick()
@@ -111,7 +111,7 @@ class PhoneAuthSheetsTest {
     @Test
     fun deviceCodeLoginShowsTheCodeWithCopyAndBrowserButtons() {
         val vm = touchRoot()
-        compose.runOnIdle { vm.startLogin(Mode.RENREN) }
+        compose.runMain { vm.startLogin(Mode.RENREN) }
         core.await { vm.login?.start is Load.Ready }
         compose.onNodeWithText("ABCD-EFGH").assertIsDisplayed()
         compose.onNodeWithText("复制设备码").assertIsDisplayed()

@@ -64,7 +64,7 @@ class HongguoLandscapeMeters1081Test {
     }
 
     @After fun stop() {
-        compose.runOnIdle { vms.forEach { it.playback.close() } }
+        compose.runMain { vms.forEach { it.playback.close() } }
         repeat(20) {
             ShadowLooper.idleMainLooper()
             Thread.sleep(10)
@@ -74,19 +74,19 @@ class HongguoLandscapeMeters1081Test {
 
     private val audio get() = compose.activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private fun volume() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-    private fun brightness() = compose.runOnIdle { compose.activity.window.attributes.screenBrightness }
+    private fun brightness() = compose.runMain { compose.activity.window.attributes.screenBrightness }
 
     private fun openBinge(): AppViewModel {
         val vm = core.readyVm(Mode.HONGGUO).also { vms += it }
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        compose.runOnIdle { vm.openCard(drama, listOf(drama), null) }
+        compose.runMain { vm.openCard(drama, listOf(drama), null) }
         core.await { vm.remote is RemoteState.ShortFeed && vm.playback.session?.currentEpisodeIndex == 0 }
-        compose.runOnIdle {
+        compose.runMain {
             vm.playback.onFirstFrameRendered()
             compose.activity.window.attributes = compose.activity.window.attributes.apply { screenBrightness = 0.3f }
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
         }
-        compose.waitForIdle()
+        compose.idleMain()
         return vm
     }
 
@@ -96,12 +96,12 @@ class HongguoLandscapeMeters1081Test {
             moveBy(Offset(0f, -height / 12f))
             moveBy(Offset(0f, -height / 4f))
         }
-        compose.waitForIdle()
+        compose.idleMain()
     }
 
     private fun lift() {
         compose.onRoot().performTouchInput { up() }
-        compose.waitForIdle()
+        compose.idleMain()
     }
 
     private fun meters() = compose.onAllNodesWithContentDescription("亮度", substring = true).fetchSemanticsNodes() +
@@ -129,7 +129,7 @@ class HongguoLandscapeMeters1081Test {
         lift()
         core.await { vm.playback.session?.currentEpisodeIndex == 1 }
 
-        compose.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK)) }
+        compose.runMain { vm.onKey(KeyInput(RemoteKey.BACK)) }
         core.await { vm.remote !is RemoteState.ShortFeed }
         assertTrue("brightness ${brightness()} is the system's again", brightness() < 0f)
     }
@@ -142,8 +142,8 @@ class HongguoLandscapeMeters1081Test {
         assertTrue(meters().isEmpty())
         lift()
         core.await { vm.playback.session?.currentEpisodeIndex == 1 }
-        compose.runOnIdle { vm.playback.onFirstFrameRendered() }
-        compose.waitForIdle()
+        compose.runMain { vm.playback.onFirstFrameRendered() }
+        compose.idleMain()
 
         holdUp(0.8f)
         assertTrue(meters().isEmpty())

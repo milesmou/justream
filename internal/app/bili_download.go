@@ -25,7 +25,7 @@ import (
 
 const platformBili = "哔哩哔哩"
 
-var biliDownloadHTTPClient = &http.Client{Transport: netproxy.NewTransport()}
+var biliDownloadHTTPClient = netproxy.SharedClient(0)
 
 type biliDownloadSourceKind uint8
 

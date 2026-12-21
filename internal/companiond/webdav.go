@@ -359,7 +359,7 @@ func (d davClient) do(ctx context.Context, method string, u *url.URL, body []byt
 	}
 	client := d.http
 	if client == nil {
-		client = &http.Client{Transport: netproxy.NewTransport()}
+		client = netproxy.SharedClient(0)
 	}
 	if method != http.MethodGet {
 		dav := *client

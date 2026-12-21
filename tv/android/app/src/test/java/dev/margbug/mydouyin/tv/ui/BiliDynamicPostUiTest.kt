@@ -79,20 +79,20 @@ class BiliDynamicPostUiTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                val url = request.requestUrl ?: return MockResponse().setResponseCode(404)
+                val url = request.requestUrl ?: return MockResponse().addHeader("Connection", "close").setResponseCode(404)
                 return when (url.encodedPath) {
-                    "/api/v1/auth/status" -> MockResponse().setResponseCode(200).setBody("""{"modes":{"bili":{"signedIn":true,"account":"测试号"}}}""")
-                    "/api/v1/modes" -> MockResponse().setResponseCode(200).setBody(
+                    "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{"bili":{"signedIn":true,"account":"测试号"}}}""")
+                    "/api/v1/modes" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"modes":[{"id":"bili","name":"MyBili","label":"哔哩哔哩","ready":true,"signedIn":true,"capabilities":["comments"]}]}""",
                     )
-                    "/api/v1/modes/bili/channels" -> MockResponse().setResponseCode(200).setBody(
+                    "/api/v1/modes/bili/channels" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"channels":[{"id":"dynamic","title":"动态","kind":"grid"}]}""",
                     )
                     "/api/v1/modes/bili/detail" -> {
                         if (url.queryParameter("id") != "dyn:401" || url.queryParameter("extra") != """{"opusId":"1278163794697125911","cvid":"42"}""") {
-                            return MockResponse().setResponseCode(404)
+                            return MockResponse().addHeader("Connection", "close").setResponseCode(404)
                         }
-                        MockResponse().setBody(
+                        MockResponse().addHeader("Connection", "close").setBody(
                             """{"postBody":{"title":"专栏全文","images":["http://127.0.0.1/1.jpg","http://127.0.0.1/2.jpg"],"blocks":[
                                 {"kind":"heading","runs":[{"text":"第一节"}]},
                                 {"kind":"image","ratio":4},
@@ -105,8 +105,8 @@ class BiliDynamicPostUiTest {
                     "/api/v1/modes/bili/comments" -> {
                         val id = url.queryParameter("id").orEmpty()
                         commentIds += id
-                        if (id != "comment:11:998877665544332211") return MockResponse().setResponseCode(404)
-                        MockResponse().setBody("""{"items":[{"id":"c1","author":"动态评论者","text":"动态评论正文"}],"canPost":true,"total":1}""")
+                        if (id != "comment:11:998877665544332211") return MockResponse().addHeader("Connection", "close").setResponseCode(404)
+                        MockResponse().addHeader("Connection", "close").setBody("""{"items":[{"id":"c1","author":"动态评论者","text":"动态评论正文"}],"canPost":true,"total":1}""")
                     }
                     "/api/v1/modes/bili/feed" -> {
                         val filter = url.queryParameter("filter").orEmpty()
@@ -149,9 +149,9 @@ class BiliDynamicPostUiTest {
                             }
                             """.trimIndent()
                         }
-                        MockResponse().setResponseCode(200).setBody(body)
+                        MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(body)
                     }
-                    else -> MockResponse().setResponseCode(200).setBody("{}")
+                    else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
                 }
             }
         }
@@ -193,7 +193,7 @@ class BiliDynamicPostUiTest {
 
     private fun pumpFrames() {
         repeat(4) {
-            composeRule.waitForIdle()
+            composeRule.idleMain()
             ShadowLooper.idleMainLooper()
         }
     }
@@ -231,7 +231,7 @@ class BiliDynamicPostUiTest {
                 }
             }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             AppViewModel::class.java.getDeclaredField("modes\$delegate").apply {
                 isAccessible = true
                 @Suppress("UNCHECKED_CAST")
@@ -279,19 +279,19 @@ class BiliDynamicPostUiTest {
         assertTrue(vm.dynamicPost?.fullscreenImage == true)
         composeRule.onNodeWithText("返回动态").assertIsDisplayed()
 
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(1, vm.dynamicPost?.selectedImageIndex)
         composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
 
         // First Back exits fullscreen preview back to the post dialog.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertFalse(vm.dynamicPost?.fullscreenImage == true)
         assertEquals(ModalKind.DYNAMIC_POST, (vm.remote as? RemoteState.Modal)?.kind)
 
         // Second Back closes the dynamic post dialog cleanly.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertNull(vm.dynamicPost)
         assertFalse(composeRule.activity.isFinishing)
@@ -331,7 +331,7 @@ class BiliDynamicPostUiTest {
                 Box(Modifier.size(412.dp, 860.dp)) { AppRoot(vm) }
             }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             AppViewModel::class.java.getDeclaredField("modes\$delegate").apply {
                 isAccessible = true
                 @Suppress("UNCHECKED_CAST")
@@ -371,7 +371,7 @@ class BiliDynamicPostUiTest {
                 Box(Modifier.size(if (tv) 960.dp else 412.dp, 540.dp)) { AppRoot(vm) }
             }
         }
-        composeRule.runOnIdle { vm.openDynamicPost(card) }
+        composeRule.runMain { vm.openDynamicPost(card) }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             vm.dynamicPost?.body != null
@@ -396,7 +396,7 @@ class BiliDynamicPostUiTest {
         composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
         composeRule.onNode(hasContentDescription("保存图片")).assertIsDisplayed()
         composeRule.onNode(hasContentDescription("分享图片")).assertIsDisplayed()
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         composeRule.onNode(second).assertIsDisplayed()
     }
@@ -410,7 +410,7 @@ class BiliDynamicPostUiTest {
         composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         pumpFrames()
         composeRule.onNodeWithText("返回动态").assertIsDisplayed()
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN)) }
         pumpFrames()
         composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
     }
@@ -446,7 +446,7 @@ class BiliDynamicPostUiTest {
                 }
             }
         }
-        composeRule.runOnIdle { vm.openDynamicPost(forwardedCard) }
+        composeRule.runMain { vm.openDynamicPost(forwardedCard) }
         pumpFrames()
 
         composeRule.onNodeWithText("转发君").assertIsDisplayed()

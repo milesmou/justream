@@ -1,5 +1,8 @@
 package dev.margbug.mydouyin.tv.player
 
+import dev.margbug.mydouyin.tv.ui.runMain
+import dev.margbug.mydouyin.tv.ui.idleMain
+
 import android.content.pm.PackageManager
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -91,7 +94,7 @@ import org.robolectric.shadows.ShadowLooper
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26], qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-xhdpi")
 class ShortProgressUiTest {
 
     @get:Rule
@@ -106,11 +109,11 @@ class ShortProgressUiTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/api/v1/auth/status" -> MockResponse().setResponseCode(200).setBody("""{"modes":{}}""")
-                "/api/v1/modes/hongguo/detail" -> MockResponse().setResponseCode(200).setBody(
+                "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{}}""")
+                "/api/v1/modes/hongguo/detail" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                     """{"seasonLabel":"第2季","seasons":[{"seriesId":"hg-s1","label":"第1季","title":"第一季"},{"seriesId":"hg-1","label":"第2季","title":"第二季","current":true},{"seriesId":"hg-s3","label":"第3季","title":"第三季","upcoming":true,"status":"待上线"}]}""",
                 )
-                else -> MockResponse().setResponseCode(200).setBody("{}")
+                else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
             }
         }
         server.start()
@@ -300,7 +303,7 @@ class ShortProgressUiTest {
             chapters = listOf(Chapter("开场", 0, 45), Chapter("正文", 45, 120), Chapter("尾声", 120)),
         )
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides tv) { AppRoot(vm) } }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             attachPlayer(vm.playback, player.asExoPlayer())
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(session, PlayRequest(session.source, session.id))
@@ -332,7 +335,7 @@ class ShortProgressUiTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             attachPlayer(vm.playback, player.asExoPlayer())
             vm.intent(if (short) UiIntent.PlayShort else UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(session, PlayRequest(session.source, session.id))
@@ -356,19 +359,19 @@ class ShortProgressUiTest {
             moveBy(Offset(-width / 8f, -height / 3f))
             up()
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(listOf(if (short) 30_000L else 0L), player.seeks)
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
         if (short) {
             stage.performTouchInput { down(center) }
             composeRule.mainClock.advanceTimeBy(800L)
-            composeRule.runOnIdle { assertTrue(vm.playback.boosted) }
+            composeRule.runMain { assertTrue(vm.playback.boosted) }
             stage.performTouchInput { up() }
-            composeRule.runOnIdle { assertFalse(vm.playback.boosted) }
+            composeRule.runMain { assertFalse(vm.playback.boosted) }
         } else {
             // A tap in the middle plays or pauses at once (iOS); double taps are for the sides' 10 s seeks.
             stage.performTouchInput { click(center) }
-            composeRule.runOnIdle { assertTrue(player.playing) }
+            composeRule.runMain { assertTrue(player.playing) }
         }
     }
 
@@ -393,7 +396,7 @@ class ShortProgressUiTest {
         val vm = createReadyVm()
         val player = FakePlayerState(45_000L, 180_000L)
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides tv) { AppRoot(vm) } }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             attachPlayer(vm.playback, player.asExoPlayer())
             vm.intent(if (short) UiIntent.PlayShort else UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(session, PlayRequest(session.source, session.id))
@@ -401,11 +404,11 @@ class ShortProgressUiTest {
         val speedBadge = hasText("倍速中", substring = true) or hasText("倍速播放", substring = true)
         composeRule.onAllNodes(speedBadge).assertCountEquals(0)
 
-        composeRule.runOnIdle { vm.playback.boost(true) }
+        composeRule.runMain { vm.playback.boost(true) }
         composeRule.onAllNodes(speedBadge).assertCountEquals(1)
         composeRule.onNodeWithText("2× 倍速中").assertIsDisplayed()
 
-        composeRule.runOnIdle { vm.playback.boost(false) }
+        composeRule.runMain { vm.playback.boost(false) }
         composeRule.onAllNodes(speedBadge).assertCountEquals(0)
     }
 
@@ -417,7 +420,7 @@ class ShortProgressUiTest {
         val vm = createReadyVm()
         val player = FakePlayerState(45_000L, 180_000L)
         val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.HONGGUO, it, isVertical = true) }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.openCard(cards.first(), cards)
             attachPlayer(vm.playback, player.asExoPlayer())
             vm.playback.applyOpenedState(clipSession(), PlayRequest(Mode.HONGGUO, "dy-1"))
@@ -433,32 +436,32 @@ class ShortProgressUiTest {
             moveBy(Offset(width / 4f, 0f))
             up()
         }
-        composeRule.runOnIdle { assertEquals(listOf(60_000L), player.seeks) }
+        composeRule.runMain { assertEquals(listOf(60_000L), player.seeks) }
 
         // The first down after remote use hits the TV tree before Compose switches layouts.
         fun startSwipeAfterRemote() {
-            composeRule.runOnIdle { tv.value = true }
+            composeRule.runMain { tv.value = true }
             stage.performTouchInput { down(center) }
-            composeRule.runOnIdle { tv.value = false }
+            composeRule.runMain { tv.value = false }
         }
         startSwipeAfterRemote()
         stage.performTouchInput {
             moveBy(Offset(-width / 4f, 0f))
             up()
         }
-        composeRule.runOnIdle { assertEquals(listOf(60_000L, 45_000L), player.seeks) }
+        composeRule.runMain { assertEquals(listOf(60_000L, 45_000L), player.seeks) }
         startSwipeAfterRemote()
         stage.performTouchInput {
             moveBy(Offset(0f, -height / 4f))
             up()
         }
-        composeRule.runOnIdle { assertEquals("dy-2", vm.playbackQueue?.current?.id) }
+        composeRule.runMain { assertEquals("dy-2", vm.playbackQueue?.current?.id) }
         stage.performTouchInput {
             down(center)
             moveBy(Offset(0f, height / 4f))
             up()
         }
-        composeRule.runOnIdle { assertEquals("dy-1", vm.playbackQueue?.current?.id) }
+        composeRule.runMain { assertEquals("dy-1", vm.playbackQueue?.current?.id) }
     }
 
     @Test
@@ -468,7 +471,7 @@ class ShortProgressUiTest {
         val pb = vm.playback
         val mode = mutableStateOf(TapToPause.DOUBLE)
         var controlTaps = 0
-        composeRule.runOnIdle {
+        composeRule.runMain {
             attachPlayer(pb, player.asExoPlayer())
             pb.applyOpenedState(clipSession(), PlayRequest(Mode.HONGGUO, "dy-1"))
         }
@@ -484,15 +487,15 @@ class ShortProgressUiTest {
         }
 
         tap()
-        composeRule.runOnIdle { assertEquals(1, controlTaps); assertTrue(player.playing) }
+        composeRule.runMain { assertEquals(1, controlTaps); assertTrue(player.playing) }
         stage.performTouchInput { doubleClick(center) }
-        composeRule.runOnIdle { assertEquals(1, controlTaps); assertFalse(player.playing) }
+        composeRule.runMain { assertEquals(1, controlTaps); assertFalse(player.playing) }
 
-        composeRule.runOnIdle { mode.value = TapToPause.SINGLE }
+        composeRule.runMain { mode.value = TapToPause.SINGLE }
         tap()
-        composeRule.runOnIdle { assertEquals(1, controlTaps); assertTrue(player.playing) }
+        composeRule.runMain { assertEquals(1, controlTaps); assertTrue(player.playing) }
         stage.performTouchInput { doubleClick(center) }
-        composeRule.runOnIdle { assertEquals(2, controlTaps); assertTrue(player.playing) }
+        composeRule.runMain { assertEquals(2, controlTaps); assertTrue(player.playing) }
     }
 
     @Test
@@ -503,12 +506,12 @@ class ShortProgressUiTest {
         val player = FakePlayerState(45_000L, 180_000L, playing = true)
         val session = clipSession().copy(source = Mode.BILI, isVertical = false)
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             attachPlayer(vm.playback, player.asExoPlayer())
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(session, PlayRequest(session.source, session.id))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         val stage = composeRule.onNodeWithTag(LONG_STAGE_TAG)
         val progress = composeRule.onNodeWithContentDescription("播放进度")
         progress.assertExists()
@@ -516,27 +519,27 @@ class ShortProgressUiTest {
         // 双击暂停: a tap in the middle hides the controls and shows them again, never pausing.
         stage.performTouchInput { click(center) }
         composeRule.mainClock.advanceTimeBy(500L)
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertTrue(player.playing)
         progress.assertDoesNotExist()
         stage.performTouchInput { click(center) }
         composeRule.mainClock.advanceTimeBy(500L)
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertTrue(player.playing)
         progress.assertExists()
         // A double tap in the middle pauses; one at the right side still seeks 10 s.
         stage.performTouchInput { doubleClick(center) }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertFalse(player.playing)
         stage.performTouchInput { doubleClick(Offset(width * 0.9f, centerY)) }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(listOf(55_000L), player.seeks)
         assertFalse(player.playing)
 
         // 单击暂停: the middle tap plays at once.
-        composeRule.runOnIdle { vm.pinTapToPause(TapToPause.SINGLE) }
+        composeRule.runMain { vm.pinTapToPause(TapToPause.SINGLE) }
         stage.performTouchInput { click(center) }
-        composeRule.runOnIdle { assertTrue(player.playing) }
+        composeRule.runMain { assertTrue(player.playing) }
     }
 
     @Test
@@ -545,7 +548,7 @@ class ShortProgressUiTest {
         val steps = mutableListOf<Int>()
         val seeks = mutableListOf<Long>()
         val pb = vm.playback
-        composeRule.runOnIdle { pb.applyOpenedState(clipSession(), PlayRequest(Mode.HONGGUO, "dy-1")) }
+        composeRule.runMain { pb.applyOpenedState(clipSession(), PlayRequest(Mode.HONGGUO, "dy-1")) }
         composeRule.setContent {
             Box(Modifier.fillMaxSize()) {
                 TouchStageGestures(pb, shortFeed = true, live = pb.session!!.isLive, tapToPause = TapToPause.DOUBLE,
@@ -563,7 +566,7 @@ class ShortProgressUiTest {
             moveBy(Offset(0f, height / 3f))
             up()
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             assertEquals(listOf(1), steps)
             assertEquals(listOf(52_500L), seeks)
             pb.applyOpenedState(clipSession(live = true), PlayRequest(Mode.HONGGUO, "dy-1"))
@@ -573,7 +576,7 @@ class ShortProgressUiTest {
             moveBy(Offset(width / 4f, 0f))
             up()
         }
-        composeRule.runOnIdle { assertEquals(listOf(52_500L), seeks) }
+        composeRule.runMain { assertEquals(listOf(52_500L), seeks) }
     }
 
     @Test
@@ -593,12 +596,12 @@ class ShortProgressUiTest {
         }
 
         // 1. Non-live clip shows interactive seek bar and mm:ss / mm:ss readout.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             attachPlayer(vm.playback, fakePlayer.asExoPlayer())
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(dy, PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 45, origin = MediaCard(Mode.HONGGUO, dy.id, isVertical = true))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithContentDescription("播放进度").assertExists().assert(progressApprox(0.25f))
         composeRule.onNodeWithText("00:45 / 03:00").assertExists()
@@ -609,7 +612,7 @@ class ShortProgressUiTest {
             moveTo(Offset(width * 0.75f, centerY))
             up()
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         assertTrue("dragging seek bar must invoke seekTo", fakePlayer.seeks.isNotEmpty())
         val seeked = fakePlayer.seeks.last()
@@ -617,23 +620,23 @@ class ShortProgressUiTest {
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
 
         // 2. Non-live Hongguo short drama shows seek bar and duration readout.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             fakePlayer.positionMs = 120_000L
             fakePlayer.durationMs = 600_000L
             vm.playback.applyOpenedState(hg, PlayRequest(Mode.HONGGUO, hg.id), startAtSec = 120, origin = MediaCard(Mode.HONGGUO, hg.id, isVertical = true))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithContentDescription("播放进度").assertExists().assert(progressApprox(0.20f))
         composeRule.onNodeWithText("02:00 / 10:00").assertExists()
 
         // 3. Live session hides both interactive seek bar and ambient hairline.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             fakePlayer.positionMs = 0L
             fakePlayer.durationMs = 180_000L
             vm.playback.applyOpenedState(live, PlayRequest(Mode.HONGGUO, live.id), startAtSec = 0)
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("播放进度条").assertDoesNotExist()
@@ -653,11 +656,11 @@ class ShortProgressUiTest {
                 }
             }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(hg, PlayRequest(Mode.HONGGUO, hg.id), startAtSec = 75, origin = MediaCard(Mode.HONGGUO, hg.id, isVertical = true))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         // The hairline scrubber and its readout are always on (iOS has no hidden-chrome state).
         composeRule.onNodeWithContentDescription("播放进度").assertExists().assert(progressApprox(0.25f))
@@ -666,17 +669,17 @@ class ShortProgressUiTest {
         // A tap on the stage no longer hides the chrome: the scrubber stays.
         composeRule.onNodeWithText("加载中…").performTouchInput { click(center) }
         composeRule.mainClock.advanceTimeBy(400)
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
 
         // Clean screen from the share / more sheet hides it; 退出清屏 brings it back.
         composeRule.onNodeWithContentDescription("分享和更多").performClick()
         composeRule.onNodeWithText("清屏").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
         composeRule.onNodeWithText("01:15 / 05:00").assertDoesNotExist()
         composeRule.onNodeWithText("退出清屏").performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
     }
 
@@ -692,7 +695,7 @@ class ShortProgressUiTest {
                 Box(Modifier.size(800.dp, 360.dp)) { AppRoot(vm) }
             }
         }
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(hg, PlayRequest(Mode.HONGGUO, hg.id, episodeIndex = 58), startAtSec = 0)
             vm.onKey(KeyInput(RemoteKey.MENU))
@@ -723,12 +726,12 @@ class ShortProgressUiTest {
         }
 
         // 1. Stage progress appears on input, but the info panel follows the action dock.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             attachPlayer(vm.playback, fakePlayer.asExoPlayer())
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(dy, PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 60)
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithContentDescription("播放进度").assertExists().assert(progressApprox(0.20f))
         composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
@@ -737,14 +740,14 @@ class ShortProgressUiTest {
         composeRule.onNodeWithContentDescription("播放进度").performTouchInput {
             click(Offset(width * 0.50f, centerY))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertTrue("pointer click on TV stage bar must seek", fakePlayer.seeks.isNotEmpty())
         assertTrue("expected seek near 150s, got ${fakePlayer.seeks.last()}ms", fakePlayer.seeks.last() in 140_000L..160_000L)
-        composeRule.runOnIdle {
+        composeRule.runMain {
             fakePlayer.positionMs = 60_000L
             vm.playback.applyOpenedState(dy.copy(sessionId = "s-dy-tv-reset"), PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 60)
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
 
         val clock = composeRule.onNode(SemanticsMatcher("HH:mm") { node ->
@@ -758,33 +761,33 @@ class ShortProgressUiTest {
         // Let the controls time out during playback. A seek must wake them again.
         val listener = PlaybackController::class.java.getDeclaredField("listener").apply { isAccessible = true }
             .get(vm.playback) as Player.Listener
-        composeRule.runOnIdle { listener.onIsPlayingChanged(true) }
-        composeRule.waitForIdle()
+        composeRule.runMain { listener.onIsPlayingChanged(true) }
+        composeRule.idleMain()
         assertTrue(vm.playback.isPlaying)
         composeRule.mainClock.advanceTimeBy(4_500)
         assertHidden()
 
         // Automatic transitions can replace the session directly, or stop playback while buffering.
         fun nextItem(id: String, buffering: Boolean) {
-            composeRule.runOnIdle {
+            composeRule.runMain {
                 if (buffering) vm.playback.prepareSwitch()
                 vm.playback.applyOpenedState(dy.copy(sessionId = id), PlayRequest(Mode.HONGGUO, dy.id), startAtSec = 60)
             }
             assertHidden()
-            composeRule.runOnIdle { listener.onIsPlayingChanged(true) }
+            composeRule.runMain { listener.onIsPlayingChanged(true) }
             assertHidden()
         }
         nextItem("seamless", buffering = false)
         nextItem("buffered", buffering = true)
 
         // Remote seeks preview without moving the player until release.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN))
         }
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
         clock.assertExists()
         composeRule.onNodeWithText("+10s › 01:10").assertExists()
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
             assertEquals(70_000L, fakePlayer.seeks.last())
             vm.onKey(KeyInput(RemoteKey.LEFT, KeyPhase.DOWN))
@@ -793,20 +796,20 @@ class ShortProgressUiTest {
             vm.onKey(KeyInput(RemoteKey.MENU))
         }
         composeRule.onNode(hasText("评论") and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(ShortPhase.SIDE_DRAWER, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.idleMain()
         assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
         // Holding OK opens the dock without toggling playback.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.onKey(KeyInput(RemoteKey.OK))
             vm.onKey(KeyInput(RemoteKey.OK, KeyPhase.DOWN, 1))
             vm.onKey(KeyInput(RemoteKey.OK, KeyPhase.UP))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
         composeRule.onNodeWithText("进度 01:00 / 05:00").assertExists()
         composeRule.onNodeWithText("01:00 / 05:00").assertExists()
@@ -817,27 +820,27 @@ class ShortProgressUiTest {
         composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
 
         // RIGHT release still closes ActionDock back to FEED_PLAYING.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.DOWN))
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
         composeRule.onNodeWithText("01:00 / 05:00").assertDoesNotExist()
 
         // 2. Hongguo short drama on TV shows progress in the action dock.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             fakePlayer.positionMs = 150_000L
             fakePlayer.durationMs = 600_000L
             vm.playback.applyOpenedState(hg, PlayRequest(Mode.HONGGUO, hg.id), startAtSec = 150)
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         composeRule.onNodeWithText("02:30 / 10:00").assertDoesNotExist()
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithText("02:30 / 10:00").assertExists()
         composeRule.onNodeWithText("清屏").assertDoesNotExist()
@@ -848,12 +851,12 @@ class ShortProgressUiTest {
 
         composeRule.onNode(hasText("倍速 1.0×", substring = true) and hasClickAction()).performClick()
         composeRule.onNodeWithText("1.75×").performClick()
-        composeRule.runOnIdle {
+        composeRule.runMain {
             assertEquals(1.75f, vm.playback.speed, 0f)
             assertEquals(1.75f, fakePlayer.playbackSpeed, 0f)
         }
 
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.MENU)) }
         composeRule.onNode(hasText("选集") and hasClickAction()).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("选集 · 第2季 · 共 2 集").fetchSemanticsNodes().isNotEmpty()
@@ -862,19 +865,19 @@ class ShortProgressUiTest {
         composeRule.onNodeWithText("第2季").assertExists()
         composeRule.onNodeWithText("第3季 · 待上线").assertExists()
         composeRule.onNode(hasText("第3季 · 待上线") and hasClickAction()).performClick()
-        composeRule.waitForIdle()
+        composeRule.idleMain()
         assertEquals("第3季暂未上线", vm.toast?.message)
         assertEquals(ShortPhase.SIDE_DRAWER, (vm.remote as? RemoteState.ShortFeed)?.phase)
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
 
         // 3. Live session hides stage progress bar; removed options stay absent.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             fakePlayer.positionMs = 0L
             fakePlayer.durationMs = 300_000L
             vm.playback.applyOpenedState(live, PlayRequest(Mode.HONGGUO, live.id), startAtSec = 0)
             vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
         }
-        composeRule.waitForIdle()
+        composeRule.idleMain()
 
         composeRule.onNodeWithContentDescription("播放进度").assertDoesNotExist()
         composeRule.onNode(hasText("快进", substring = true) and hasClickAction()).assertDoesNotExist()

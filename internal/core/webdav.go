@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"douyin/internal/davsync"
+	"douyin/internal/netproxy"
 	"douyin/internal/tvbox"
 )
 
@@ -23,18 +24,12 @@ const webdavTimeout = 40 * time.Second // PBKDF2 twice on a slow TV box and the 
 
 // webdavHTTP goes direct: WebDAV folders are 坚果云 or a NAS on the LAN,
 // not what the overseas proxy is for.
-var webdavHTTP = &http.Client{}
+var webdavHTTP = netproxy.SharedClient(0)
 
 // webdavConfig is the folder and its account, in <profileDir>/webdav.json
 // as on the desktop, readable by this app only. The password and the
 // passphrase go nowhere but to the server and the sealing.
-type webdavConfig struct {
-	URL        string `json:"url"`
-	Dir        string `json:"dir,omitempty"`
-	User       string `json:"user"`
-	Password   string `json:"password"`
-	Passphrase string `json:"passphrase,omitempty"`
-}
+type webdavConfig = davsync.StoredConfig
 
 // WebDAVView is GET and PUT /api/v1/webdav: the config, its secrets told
 // only as set or not.
@@ -67,22 +62,18 @@ type WebDAVResult struct {
 func (c *Core) webdavPath() string { return filepath.Join(c.env.profileDir, "webdav.json") }
 
 func (c *Core) loadWebDAV() webdavConfig {
-	var cfg webdavConfig
-	if b, err := os.ReadFile(c.webdavPath()); err == nil {
-		_ = json.Unmarshal(b, &cfg) // a damaged file leaves the fields empty
-	}
-	return cfg
+	return davsync.LoadStoredConfig(c.webdavPath())
 }
 
-func (cfg webdavConfig) view() WebDAVView {
+func webdavViewOf(cfg webdavConfig) WebDAVView {
 	return WebDAVView{URL: cfg.URL, Dir: cfg.Dir, User: cfg.User, PasswordSet: cfg.Password != "", PassphraseSet: cfg.Passphrase != ""}
 }
 
-func (cfg webdavConfig) client() davsync.Client {
-	return davsync.Client{Config: davsync.Config{URL: cfg.URL, Dir: cfg.Dir, User: cfg.User, Password: cfg.Password}, HTTP: webdavHTTP}
+func webdavClientOf(cfg webdavConfig) davsync.Client {
+	return davsync.Client{Config: cfg.Config(), HTTP: webdavHTTP}
 }
 
-func (c *Core) getWebDAV(*http.Request) (any, error) { return c.loadWebDAV().view(), nil }
+func (c *Core) getWebDAV(*http.Request) (any, error) { return webdavViewOf(c.loadWebDAV()), nil }
 
 func (c *Core) putWebDAV(r *http.Request) (any, error) {
 	var p WebDAVPatch
@@ -98,20 +89,16 @@ func (c *Core) putWebDAV(r *http.Request) (any, error) {
 	if cfg.Passphrase != "" && len([]rune(cfg.Passphrase)) < davsync.MinPassphrase {
 		return nil, errBadRequest("账号口令至少 8 个字符")
 	}
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
+	if err := davsync.SaveStoredConfig(c.webdavPath(), cfg); err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(c.webdavPath(), b); err != nil {
-		return nil, err
-	}
-	return cfg.view(), nil
+	return webdavViewOf(cfg), nil
 }
 
 func (c *Core) webdavTest(r *http.Request) (any, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), webdavTimeout)
 	defer cancel()
-	return map[string]bool{"ok": true}, c.loadWebDAV().client().Check(ctx)
+	return map[string]bool{"ok": true}, webdavClientOf(c.loadWebDAV()).Check(ctx)
 }
 
 // webdavUpload seals this device's logins into the folder, over those the
@@ -124,7 +111,7 @@ func (c *Core) webdavUpload(r *http.Request) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webdavTimeout)
 	defer cancel()
-	dav := cfg.client()
+	dav := webdavClientOf(cfg)
 	n, err := dav.UploadAccounts(ctx, c.accountFiles(), "android", cfg.Passphrase, time.Now())
 	if err != nil {
 		return nil, err
@@ -146,7 +133,7 @@ func (c *Core) webdavRestore(r *http.Request) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webdavTimeout)
 	defer cancel()
-	dav := cfg.client()
+	dav := webdavClientOf(cfg)
 	acc, ok, err := dav.DownloadAccounts(ctx, cfg.Passphrase)
 	if err != nil {
 		return nil, err

@@ -610,28 +610,54 @@ func TestHGTrackWaterfallAlignedRows(t *testing.T) {
 // virtualized so scrolling builds only a bounded window of cards per frame.
 func TestHGTrackWaterfallVirtualizesLargeCollections(t *testing.T) {
 	skipSlowUI(t)
+	t.Parallel()
 	a, tt := newHGTestApp(t, &stubHGService{})
 	a.switchMode(modeHongguo)
 	a.setHGTrackWaterfall(true)
 
 	const total = 1500
 	baseTime := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	// Seed 1500 favorites in one JSON write (avoiding 1500 O(N²) disk flushes
+	// and Windows 15.6ms clock ties) while keeping full virtualization coverage.
+	entries := make([]hg.WatchEntry, total)
+	resStore, err := hg.NewReservationStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := range total {
 		id := fmt.Sprintf("bulk-%04d", i+1)
-		ts := baseTime.Add(-time.Duration(i) * time.Minute)
-		s := hg.Series{
-			ID:           id,
+		favAt := baseTime.Add(time.Duration(i) * time.Minute)
+		entries[i] = hg.WatchEntry{
+			SeriesID:     id,
 			Title:        fmt.Sprintf("海量追剧项-%04d", i+1),
 			EpisodeCount: 80,
+			Favorited:    true,
+			FavoritedAt:  favAt,
+			UpdatedAt:    favAt,
 		}
-		_, _ = a.hg.hist.ToggleFavorite(s)
-		_ = a.hg.res.Reserve(hg.ReservationEntry{
+		_ = resStore.Reserve(hg.ReservationEntry{
 			SeriesID:     "res-" + id,
 			Title:        fmt.Sprintf("海量预约项-%04d", i+1),
 			EpisodeCount: 60,
 			ExpectedText: "下周上线",
-		}, ts)
+		}, baseTime.Add(-time.Duration(i)*time.Minute))
 	}
+	histPath := filepath.Join(t.TempDir(), "hg-history.json")
+	rawHist, err := json.Marshal(struct {
+		Entries []hg.WatchEntry `json:"entries"`
+	}{Entries: entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(histPath, rawHist, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	histStore, err := hg.NewHistoryStore(histPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.hg.hist = histStore
+	a.hg.res = resStore
 	a.hg.trackRev++
 	a.hg.resRev++
 

@@ -58,7 +58,7 @@ class PhoneSettingsPickersTest {
                     "/api/v1/health" -> """{"ok":true,"version":"9.9.9"}"""
                     else -> "{}"
                 }
-                return MockResponse().setResponseCode(200).setBody(body)
+                return MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(body)
             }
         }
         server.start()
@@ -84,7 +84,7 @@ class PhoneSettingsPickersTest {
     private fun tapRow(text: String) {
         verticalSettingsList().performScrollToNode(hasText(text))
         compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
+        compose.idleMain()
     }
 
     @Test
@@ -134,14 +134,14 @@ class PhoneSettingsPickersTest {
         awaitCondition { vm.deviceUiMode == DeviceUiMode.MOBILE }
         assertEquals(DeviceUiMode.MOBILE.id, preferences.getString(PREF_DEVICE_UI_MODE, null))
 
-        compose.runOnIdle { vm.chooseDeviceUiMode(DeviceUiMode.AUTO) }
+        compose.runMain { vm.chooseDeviceUiMode(DeviceUiMode.AUTO) }
     }
 
     @Test
     fun danmakuTabKeepsPreviewAndBlockedWords() {
         val vm = openSettings()
         compose.onNodeWithText("弹幕与字幕").performClick()
-        compose.waitForIdle()
+        compose.idleMain()
 
         verticalSettingsList().performScrollToNode(hasText("实时预览", substring = true))
         compose.onNodeWithText("实时预览", substring = true).assertExists()
@@ -159,8 +159,8 @@ class PhoneSettingsPickersTest {
     @Test
     fun platformAccountsKeepHongguoQualityChoices() {
         val vm = openSettings()
-        compose.runOnIdle { vm.settingsCategory = SettingsCategory.PLATFORM_ACCOUNTS }
-        compose.waitForIdle()
+        compose.runMain { vm.settingsCategory = SettingsCategory.PLATFORM_ACCOUNTS }
+        compose.idleMain()
 
         val hongguo = vm.settings.hongguoResolution
         tapRow("红果偏好分辨率")
@@ -194,8 +194,8 @@ class PhoneSettingsPickersTest {
     private fun openSettings(): AppViewModel {
         val vm = createReadyVm()
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        compose.runOnIdle { vm.showPage(Page.SETTINGS) }
-        compose.waitForIdle()
+        compose.runMain { vm.showPage(Page.SETTINGS) }
+        compose.idleMain()
         assertTrue(exists("通用与播放"))
         return vm
     }
@@ -205,13 +205,13 @@ class PhoneSettingsPickersTest {
             ShadowLooper.idleMainLooper()
             ready()
         }
-        compose.waitForIdle()
+        compose.idleMain()
     }
 
     private fun createReadyVm(): AppViewModel {
         val app = compose.activity.application
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        val vm = AppViewModel(app)
+        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         awaitCondition { vm.core != CoreUi.Starting }
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true

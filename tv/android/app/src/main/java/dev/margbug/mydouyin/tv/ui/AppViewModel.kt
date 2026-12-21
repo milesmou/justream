@@ -4195,6 +4195,7 @@ class AppViewModel internal constructor(
                 0L
             },
         )
+        @Suppress("DEPRECATION")
         if (lowRam) trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
     }
 

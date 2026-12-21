@@ -57,9 +57,11 @@ fun registerTvCoreTask(
     doFirst { library.parentFile.mkdirs() }
     doLast {
         library.resolveSibling("libmydouyin_core.h").delete()
-        val elf = providers.exec {
-            commandLine(readelf, "-h", "-lW", "--dyn-syms", library)
-        }.standardOutput.asText.get()
+        val proc = ProcessBuilder(readelf.path, "-h", "-lW", "--dyn-syms", library.path)
+            .redirectErrorStream(true)
+            .start()
+        val elf = proc.inputStream.bufferedReader().use { it.readText() }
+        check(proc.waitFor() == 0) { "llvm-readelf failed for $abi:\n$elf" }
         check(
             Regex("""Type:\s+DYN""").containsMatchIn(elf) &&
                 Regex("""Class:\s+ELF64""").containsMatchIn(elf) &&

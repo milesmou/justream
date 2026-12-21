@@ -49,10 +49,10 @@ class ShortSlide792Test {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.requestUrl?.encodedPath != "/api/v1/play") return MockResponse().setBody("{}")
+                if (request.requestUrl?.encodedPath != "/api/v1/play") return MockResponse().addHeader("Connection", "close").setBody("{}")
                 val req = CoreJson.decodeFromString(PlayRequest.serializer(), request.body.readUtf8())
                 val s = PlaySession("s-${req.id}", Mode.HONGGUO, req.id, isVertical = true, streamUrl = server.url("/video.mp4").toString())
-                return MockResponse().setBody(CoreJson.encodeToString(s))
+                return MockResponse().addHeader("Connection", "close").setBody(CoreJson.encodeToString(s))
             }
         }
         server.start()
@@ -65,7 +65,7 @@ class ShortSlide792Test {
     private fun openFeed(): AppViewModel {
         val app = RuntimeEnvironment.getApplication()
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        val vm = AppViewModel(app)
+        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         val deadline = System.currentTimeMillis() + 5_000
         while (vm.core == CoreUi.Starting && System.currentTimeMillis() < deadline) {
             Thread.sleep(10)
@@ -80,7 +80,7 @@ class ShortSlide792Test {
             invoke(vm, CoreUi.Ready)
         }
         composeRule.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        composeRule.runOnIdle { vm.openCard(cards[0], cards, "hongguo/recommend") }
+        composeRule.runMain { vm.openCard(cards[0], cards, "hongguo/recommend") }
         settle { vm.playback.session?.id == "v0" }
         return vm
     }
@@ -90,7 +90,7 @@ class ShortSlide792Test {
         while (!ready() && System.currentTimeMillis() < deadline) {
             Thread.sleep(15)
             ShadowLooper.idleMainLooper()
-            composeRule.waitForIdle()
+            composeRule.idleMain()
         }
         assertTrue(ready())
     }
@@ -112,8 +112,8 @@ class ShortSlide792Test {
     @Test fun keyStepSlidesTooAndAShortDragSettlesBack() {
         val vm = openFeed()
         composeRule.mainClock.autoAdvance = false
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.DOWN)) }
-        composeRule.waitForIdle()
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.DOWN)) }
+        composeRule.idleMain()
         composeRule.mainClock.advanceTimeBy(SHORT_SLIDE_MS / 3L)
         assertEquals(1, vm.playbackQueue?.index)
         assertTrue(neighbors() > 0)

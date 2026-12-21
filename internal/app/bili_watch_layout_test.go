@@ -380,6 +380,7 @@ func TestBiliWindowsImmersiveDrawerClearsCaptionButtons(t *testing.T) {
 	for _, b := range bars {
 		for _, sz := range sizes {
 			t.Run(fmt.Sprintf("%s_%dx%d", b.name, int(sz.w), int(sz.h)), func(t *testing.T) {
+				t.Parallel()
 				a, tt := newSeasonPlayingApp(t)
 				bp := a.bili.player
 				tt.SetSize(int(sz.w), int(sz.h))

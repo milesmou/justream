@@ -161,7 +161,7 @@ func (c *SponsorClient) fetch(ctx context.Context, base, prefix string) (map[str
 	req.Header.Set("Accept", "application/json")
 	client := c.HTTP
 	if client == nil {
-		client = &http.Client{Transport: netproxy.NewTransport()}
+		client = netproxy.SharedClient(0)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -22,7 +22,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-
 /** #895: opening 人人视频 crashed with `IndexOutOfBoundsException: Index: 1, Size: 1`. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-port-xhdpi")
@@ -73,7 +72,7 @@ class RenrenBrowse895Test {
         compose.runOnIdle { vm.loadMore(Mode.RENREN, "home") }
         core.await { vm.feeds[vm.feedKey(Mode.RENREN, "home")]?.load?.valueOrNull?.items?.isNotEmpty() == true }
         val before = core.requests.size
-        compose.runOnIdle { vm.refreshCurrentBrowseList() }
+        compose.runMain { vm.refreshCurrentBrowseList() }
         core.await { core.requests.size > before && vm.feeds[vm.feedKey(Mode.RENREN, "home")]?.refreshing == false }
         assertEquals(renrenHome.hero, hero())
         compose.onAllNodesWithText("热播推荐").onFirst().assertIsDisplayed()

@@ -82,14 +82,14 @@ class TvSingleModeSearchAndContextMenuTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                val url = request.requestUrl ?: return MockResponse().setResponseCode(404)
+                val url = request.requestUrl ?: return MockResponse().addHeader("Connection", "close").setResponseCode(404)
                 val path = url.encodedPath
                 return when {
                     path == "/api/v1/search" -> {
                         val mode = url.queryParameter("mode").orEmpty()
                         val q = url.queryParameter("q").orEmpty()
                         searchRequests += "$mode:$q"
-                        MockResponse().setResponseCode(200).setBody(
+                        MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                             """{"sections":[{"source":"${if (mode == "all") "hongguo" else mode}","kind":"video","label":"视频","items":[{"source":"${if (mode == "all") "hongguo" else mode}","id":"sr-1","title":"搜索结果-$q","author":"作者甲","authorId":"sec-author-1"}]}]}""",
                         )
                     }
@@ -97,32 +97,32 @@ class TvSingleModeSearchAndContextMenuTest {
                         val mode = url.queryParameter("mode").orEmpty()
                         val q = url.queryParameter("q").orEmpty()
                         suggestRequests += "$mode:$q"
-                        MockResponse().setResponseCode(200).setBody("""{"hot":["猫咪","科技"],"recent":[],"suggestions":[]}""")
+                        MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"hot":["猫咪","科技"],"recent":[],"suggestions":[]}""")
                     }
-                    path == "/api/v1/modes/hongguo/channels" -> MockResponse().setResponseCode(200).setBody(
+                    path == "/api/v1/modes/hongguo/channels" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"channels":[{"id":"recommend","title":"推荐","kind":"grid"}]}""",
                     )
-                    path == "/api/v1/modes/hongguo/feed" -> MockResponse().setResponseCode(200).setBody(
+                    path == "/api/v1/modes/hongguo/feed" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"items":[{"source":"hongguo","id":"dy-1","title":"短剧视频一","author":"姜姜","authorId":"sec-dy-1","aspect":"9:16","isVertical":true},{"source":"hongguo","id":"dy-2","title":"短剧视频二","author":"小李","authorId":"sec-dy-2","aspect":"9:16","isVertical":true}]}""",
                     )
-                    path == "/api/v1/modes/bili/channels" -> MockResponse().setResponseCode(200).setBody(
+                    path == "/api/v1/modes/bili/channels" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"channels":[{"id":"popular","title":"热门","kind":"grid"}]}""",
                     )
-                    path == "/api/v1/modes/bili/feed" -> MockResponse().setResponseCode(200).setBody(
+                    path == "/api/v1/modes/bili/feed" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"items":[{"source":"bili","id":"BV1xx","title":"B站视频一","author":"UP主","authorId":"10086","aspect":"16:9"}]}""",
                     )
-                    path == "/api/v1/hub/history" && request.method == "GET" -> MockResponse().setResponseCode(200).setBody(
+                    path == "/api/v1/hub/history" && request.method == "GET" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"items":[{"source":"hongguo","id":"hist-1","title":"历史短剧视频","author":"姜姜","authorId":"sec-hist-1","progressSec":25,"durationSec":100}]}""",
                     )
                     path == "/api/v1/hub/history" && request.method == "DELETE" -> {
                         deletedHistoryQueries += "${url.queryParameter("source")}:${url.queryParameter("id")}"
-                        MockResponse().setResponseCode(204)
+                        MockResponse().addHeader("Connection", "close").setResponseCode(204)
                     }
-                    path == "/api/v1/settings" -> MockResponse().setResponseCode(200).setBody(request.body.readUtf8().ifBlank { "{}" })
-                    path == "/api/v1/auth/status" -> MockResponse().setResponseCode(200).setBody("""{"modes":{}}""")
-                    path == "/api/v1/update" -> MockResponse().setResponseCode(200).setBody("""{"current":"0.3.0","latest":"0.3.0","newer":false}""")
-                    path == "/api/v1/companion/status" -> MockResponse().setResponseCode(200).setBody("""{"paired":false,"online":false}""")
-                    else -> MockResponse().setResponseCode(200).setBody("{}")
+                    path == "/api/v1/settings" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(request.body.readUtf8().ifBlank { "{}" })
+                    path == "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{}}""")
+                    path == "/api/v1/update" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"current":"0.3.0","latest":"0.3.0","newer":false}""")
+                    path == "/api/v1/companion/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"paired":false,"online":false}""")
+                    else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
                 }
             }
         }
@@ -169,7 +169,7 @@ class TvSingleModeSearchAndContextMenuTest {
 
     private fun pumpFrames() {
         repeat(5) {
-            composeRule.waitForIdle()
+            composeRule.idleMain()
             ShadowLooper.idleMainLooper()
         }
     }
@@ -223,11 +223,11 @@ class TvSingleModeSearchAndContextMenuTest {
         }
         assertFalse("single-mode search must NEVER call mode=all", searchRequests.any { it.startsWith("all:") })
         assertEquals(Mode.HONGGUO, vm.search.submission?.mode)
-        composeRule.runOnIdle { vm.submitSearch("猫咪", allSources = true) }
+        composeRule.runMain { vm.submitSearch("猫咪", allSources = true) }
         assertEquals(Mode.HONGGUO, vm.search.submission?.mode)
 
         // Pressing Back from single-mode search returns cleanly to the browse pane (not Rail, not exiting).
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
 
         assertEquals(Page.FEED, vm.page)
@@ -237,14 +237,14 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNodeWithText("短剧视频一").assertExists()
 
         // Top-left Rail global search icon still opens unlocked search for cross-platform aggregation.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(RemoteState.BrowseRail, vm.remote)
         composeRule.onNode(hasText("搜索") and hasClickAction()).performClick()
         pumpFrames()
         assertEquals(Page.SEARCH, vm.page)
         assertNull(vm.search.lockedMode)
-        composeRule.runOnIdle { vm.submitSearch("测试", allSources = true) }
+        composeRule.runMain { vm.submitSearch("测试", allSources = true) }
         composeRule.waitUntil(timeoutMillis = 3_000) {
             ShadowLooper.idleMainLooper()
             searchRequests.contains("all:测试")
@@ -270,7 +270,7 @@ class TvSingleModeSearchAndContextMenuTest {
         assertEquals(RemoteState.BrowseRail, vm.remote)
 
         // Pressing MENU on left rail opens ContextMenuModal wrapped in OverlayFrame.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(ModalKind.CONTEXT_MENU, (vm.remote as? RemoteState.Modal)?.kind)
         composeRule.onNode(hasText("刷新当前内容", substring = true) and hasClickAction()).assertIsFocused()
@@ -283,7 +283,7 @@ class TvSingleModeSearchAndContextMenuTest {
         for (dir in listOf(Key.DirectionLeft, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
             repeat(5) {
                 composeRule.onRoot().performKeyInput { pressKey(dir) }
-                composeRule.waitForIdle()
+                composeRule.idleMain()
             }
             assertEquals(ModalKind.CONTEXT_MENU, (vm.remote as? RemoteState.Modal)?.kind)
         }
@@ -298,7 +298,7 @@ class TvSingleModeSearchAndContextMenuTest {
         assertEquals(0, exitCount)
 
         // Open MENU again and reach ModePickerOverlay via "切换平台（全部模式）".
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
         pumpFrames()
         composeRule.onNode(hasText("切换平台（全部模式）") and hasClickAction()).performClick()
         pumpFrames()
@@ -324,14 +324,14 @@ class TvSingleModeSearchAndContextMenuTest {
 
         // Focus a card in the right-pane browse grid.
         val cards = vm.feeds[vm.feedKey(Mode.HONGGUO, "recommend")]!!.load.valueOrNull!!.items
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.FocusedContent)
             vm.onCardFocused(cards[1], "${vm.feedKey(Mode.HONGGUO, "recommend")}/grid/${cards[1].id}/1", cards, vm.feedKey(Mode.HONGGUO, "recommend"))
         }
         pumpFrames()
 
         // Press MENU while focused on card -> opens card-specific ContextMenuModal.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(ModalKind.CONTEXT_MENU, (vm.remote as? RemoteState.Modal)?.kind)
         // Card title appears on both the card beneath and the ContextMenuModal header above.
@@ -343,13 +343,13 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("切换平台") and hasClickAction()).assertExists()
 
         // Pressing MENU again dismisses ContextMenuModal cleanly back to BrowseContent.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(RemoteState.BrowseContent, vm.remote)
         assertFalse(composeRule.activity.isFinishing)
 
         // On History page, focused card context menu offers "从历史记录移除".
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.showPage(Page.HISTORY)
             vm.intent(UiIntent.EnterContent)
         }
@@ -359,7 +359,7 @@ class TvSingleModeSearchAndContextMenuTest {
         }
         pumpFrames()
         val histCard = vm.history.valueOrNull!!.first()
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.FocusedContent)
             vm.onCardFocused(histCard, "history/${histCard.source.id}/${histCard.id}/0", vm.history.valueOrNull!!, null)
             vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
@@ -417,7 +417,7 @@ class TvSingleModeSearchAndContextMenuTest {
             danmaku = DanmakuInfo(supported = true, mode = DanmakuMode.VOD),
             actions = PlayActions(canLike = true, liked = true, canCollect = true, canFollow = true),
         )
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.PlayShort)
             vm.playback.applyOpenedState(shortSession, PlayRequest(Mode.HONGGUO, "dy-play-1"), startAtSec = 0)
             vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
@@ -435,12 +435,12 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
 
         // Pressing Back dismisses ActionDock without exiting player.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
 
         // 2. The resolving-player drawer keeps its actions but has no platform switch.
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.playback.close()
             vm.intent(UiIntent.ModeChosen)
             vm.intent(UiIntent.PlayLong(live = false))
@@ -451,7 +451,7 @@ class TvSingleModeSearchAndContextMenuTest {
         assertNull(vm.playback.session)
         composeRule.onNode(hasText("定时") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(LongPhase.Playing, (vm.remote as? RemoteState.LongPlayer)?.phase)
 
@@ -467,7 +467,7 @@ class TvSingleModeSearchAndContextMenuTest {
             danmaku = DanmakuInfo(supported = true, mode = DanmakuMode.VOD),
             actions = PlayActions(canLike = true, canCollect = true),
         )
-        composeRule.runOnIdle {
+        composeRule.runMain {
             vm.intent(UiIntent.ModeChosen)
             vm.intent(UiIntent.PlayLong(live = false))
             vm.playback.applyOpenedState(longSession, PlayRequest(Mode.BILI, "BV1long"), startAtSec = 0)
@@ -481,12 +481,12 @@ class TvSingleModeSearchAndContextMenuTest {
         composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()
 
         // Back dismisses BottomDrawer without leaving player.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(LongPhase.Playing, (vm.remote as? RemoteState.LongPlayer)?.phase)
 
         // Reopening the player menu still cannot reach the platform picker.
-        composeRule.runOnIdle { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
+        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN)) }
         pumpFrames()
         assertEquals(LongPhase.BottomDrawer, (vm.remote as? RemoteState.LongPlayer)?.phase)
         composeRule.onNode(hasText("切换平台") and hasClickAction()).assertDoesNotExist()

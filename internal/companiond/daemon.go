@@ -179,7 +179,7 @@ func New(cfg Config) (*Server, error) {
 	outboundHTTP := cfg.HTTPClient
 	if outboundHTTP == nil {
 		outboundHTTP = &http.Client{
-			Transport: netproxy.NewTransport(),
+			Transport: netproxy.SharedTransport(),
 			Timeout:   20 * time.Second,
 		}
 	}

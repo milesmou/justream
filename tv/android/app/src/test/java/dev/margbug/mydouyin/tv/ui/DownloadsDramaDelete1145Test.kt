@@ -90,11 +90,11 @@ class DownloadsDramaDelete1145Test {
         compose.onAllNodesWithText("续看").onFirst().performClick()
         compose.onNodeWithText("离线下载").performClick()
         core.await { vm.downloads.items.size == items.size }
-        compose.waitForIdle()
+        compose.idleMain()
 
         assertEquals("one per drama group", 2, compose.onAllNodesWithContentDescription(DELETE_DRAMA_LABEL).fetchSemanticsNodes().size)
         compose.onAllNodes(hasContentDescription(DELETE_DRAMA_LABEL) and hasClickAction()).onFirst().performClick()
-        compose.waitForIdle()
+        compose.idleMain()
         compose.onNodeWithText("删除整部剧「整剧删除测试剧」？").assertExists()
         assertTrue("nothing goes before the confirm", deletes().isEmpty())
 
@@ -102,7 +102,7 @@ class DownloadsDramaDelete1145Test {
         core.await { vm.toast?.message == "已删除整部剧 2 集" }
         assertEquals("the episode still downloading is left alone", listOf("h1", "h2"), deletes())
         assertEquals(listOf("h3", "t1", "t2", "b1"), vm.downloads.items.map { it.jobId })
-        compose.waitForIdle()
+        compose.idleMain()
         assertTrue("no empty group is left", compose.onAllNodesWithText("整剧删除测试剧 · ", substring = true).fetchSemanticsNodes().isEmpty())
         assertEquals(1, compose.onAllNodesWithContentDescription(DELETE_DRAMA_LABEL).fetchSemanticsNodes().size)
     }

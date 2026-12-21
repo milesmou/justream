@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"net/http"
 	"strings"
 	"time"
 
@@ -115,7 +114,7 @@ func loadSponsorPolicy(saved map[string]string) map[string]string {
 }
 
 // sponsorHTTP reaches the server directly.
-var sponsorHTTP = &http.Client{Transport: netproxy.NewTransport()}
+var sponsorHTTP = netproxy.SharedClient(0)
 
 func (b *biliApp) sponsorClient() *bili.SponsorClient {
 	if b.sponsor == nil {

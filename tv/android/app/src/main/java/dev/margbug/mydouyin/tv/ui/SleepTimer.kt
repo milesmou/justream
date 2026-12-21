@@ -217,8 +217,10 @@ internal fun SleepOptions(vm: AppViewModel) {
         val context = LocalContext.current
         DisposableEffect(context) {
             // The spinner supports D-pad input on TVs without a touchscreen.
+            @Suppress("DEPRECATION")
+            val themeRes = if (tv) android.R.style.Theme_Holo_Dialog else 0
             val dialog = TimePickerDialog(
-                context, if (tv) android.R.style.Theme_Holo_Dialog else 0,
+                context, themeRes,
                 { _, hour, minute -> vm.updateSleepSettings(settings.copy(minuteOfDay = hour * 60 + minute)) },
                 settings.minuteOfDay / 60, settings.minuteOfDay % 60, true,
             )

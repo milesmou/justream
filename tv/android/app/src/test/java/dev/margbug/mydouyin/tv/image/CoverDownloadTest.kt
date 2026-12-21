@@ -1,5 +1,8 @@
 package dev.margbug.mydouyin.tv.image
 
+import dev.margbug.mydouyin.tv.ui.runMain
+import dev.margbug.mydouyin.tv.ui.idleMain
+
 import android.content.ContentUris
 import android.os.Environment
 import android.provider.MediaStore.Images.Media
@@ -74,7 +77,7 @@ class CoverDownloadTest {
     private fun MockWebServer.client() = CoreClient(CoreEndpoint(apiBaseUrl = url("/").toString(), token = "fixture"))
 
     private fun MockWebServer.viewModel(): AppViewModel {
-        val vm = AppViewModel(app)
+        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         compose.waitUntil(5000) {
             ShadowLooper.idleMainLooper()
             vm.core != CoreUi.Starting
@@ -90,7 +93,7 @@ class CoverDownloadTest {
     @Config(sdk = [28])
     fun phoneLongPressDownloadsOnlyTheSelectedCoverToAppPictures() {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setBody(Buffer().write(png)))
             val vm = server.viewModel()
             val card = MediaCard(Mode.BILI, "BV1", title = "示例视频", badge = "高清", cover = "https://i0.hdslb.com/poster.jpg")
             vm.onCardFocused(card.copy(cover = "  "), "empty")
@@ -106,7 +109,7 @@ class CoverDownloadTest {
             val beforeMenu = vm.remote
             compose.onNode(hasText(card.badge) and hasClickAction()).performTouchInput { longClick() }
             compose.onNode(hasText("下载封面", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-            compose.waitForIdle()
+            compose.idleMain()
             compose.waitUntil(5000) {
                 ShadowLooper.idleMainLooper()
                 vm.toast?.message?.startsWith("已保存封面：") == true
@@ -128,7 +131,7 @@ class CoverDownloadTest {
     @Test
     fun tvMenuSavesFocusedCardThroughRelativeCoreUrl() {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setBody(Buffer().write(png)))
             val vm = server.viewModel()
             val output = ByteArrayOutputStream()
             shadowOf(app.contentResolver).apply {
@@ -141,13 +144,13 @@ class CoverDownloadTest {
                     (vm.remote as? RemoteState.Modal)?.let { ContextMenuModal(vm, it.returnTo) }
                 }
             }
-            compose.runOnIdle {
+            compose.runMain {
                 vm.intent(UiIntent.FocusedContent)
                 vm.onCardFocused(card, "video/2")
                 vm.onKey(KeyInput(RemoteKey.MENU, KeyPhase.DOWN))
             }
             compose.onNode(hasText("下载封面", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-            compose.waitForIdle()
+            compose.idleMain()
             compose.waitUntil(5000) {
                 ShadowLooper.idleMainLooper()
                 vm.toast?.message?.startsWith("已保存封面：Pictures/MyDouyin/") == true
@@ -175,7 +178,7 @@ class CoverDownloadTest {
                 val output = ByteArrayOutputStream()
                 val uri = ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, index + 1L)
                 resolver.registerOutputStream(uri, output)
-                server.enqueue(MockResponse().setHeader("Content-Type", "application/octet-stream").setBody(Buffer().write(bytes)))
+                server.enqueue(MockResponse().addHeader("Connection", "close").setHeader("Content-Type", "application/octet-stream").setBody(Buffer().write(bytes)))
                 val saved = saveImage(app, client, path)
                 val values = resolver.insertStatements.last().contentValues
                 assertEquals("Pictures/MyDouyin", values.getAsString(Media.RELATIVE_PATH))
@@ -194,15 +197,15 @@ class CoverDownloadTest {
         MockWebServer().use { server ->
             val client = server.client()
             val resolver = shadowOf(app.contentResolver)
-            server.enqueue(MockResponse().setResponseCode(403))
-            server.enqueue(MockResponse().setBody("not a cover"))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setResponseCode(403))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setBody("not a cover"))
             repeat(2) { assertThrows(IllegalStateException::class.java) { saveImage(app, client, path) } }
             assertTrue(resolver.insertStatements.isEmpty())
             resolver.setNextDatabaseIdForInserts(0)
             resolver.registerOutputStream(ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, 1), object : OutputStream() {
                 override fun write(b: Int) = throw IOException("disk full")
             })
-            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setBody(Buffer().write(png)))
             assertThrows(IOException::class.java) { saveImage(app, client, path) }
             assertEquals(1, resolver.deleteStatements.size)
             assertTrue(resolver.updateStatements.isEmpty())
@@ -215,14 +218,14 @@ class CoverDownloadTest {
         assertEquals("已保存 2/3 张图片，1 张失败" to ToastLevel.WARN, imageSaveSummary(2, 3))
         assertEquals(ToastLevel.ERROR, imageSaveSummary(0, 3).second)
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(Buffer().write(png)))
-            server.enqueue(MockResponse().setResponseCode(404))
-            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setBody(Buffer().write(png)))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setResponseCode(404))
+            server.enqueue(MockResponse().addHeader("Connection", "close").setBody(Buffer().write(png)))
             val vm = server.viewModel()
             val resolver = shadowOf(app.contentResolver)
             resolver.setNextDatabaseIdForInserts(0)
             listOf(1L, 2L).forEach { resolver.registerOutputStream(ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, it), ByteArrayOutputStream()) }
-            compose.runOnIdle { vm.downloadImages(listOf("one", "two", "three").map { "$path&n=$it" }) }
+            compose.runMain { vm.downloadImages(listOf("one", "two", "three").map { "$path&n=$it" }) }
             compose.waitUntil(5000) {
                 ShadowLooper.idleMainLooper()
                 vm.toast?.message?.contains("张失败") == true
@@ -247,11 +250,11 @@ class CoverDownloadTest {
         }
         compose.onNode(hasText("保存全部")).assertDoesNotExist()
         compose.onNode(hasText("保存图片", substring = true) and hasClickAction()).performClick()
-        compose.runOnIdle { images.value = listOf("a", "b", "c") }
+        compose.runMain { images.value = listOf("a", "b", "c") }
         compose.onNode(hasText("保存图片", substring = true) and hasClickAction()).performClick()
         compose.onNode(hasText("保存全部") and hasClickAction()).performClick()
         assertEquals(listOf(listOf("a"), listOf("b"), listOf("a", "b", "c")), saved)
-        compose.runOnIdle { tv.value = true }
+        compose.runMain { tv.value = true }
         compose.onNode(hasText("保存图片", substring = true)).assertDoesNotExist()
     }
 

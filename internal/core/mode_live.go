@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"douyin/internal/bili"
@@ -27,14 +28,18 @@ import (
 
 func init() { constructors[ModeLive] = newLiveMode }
 
+var sharedLiveHTTPTransport = sync.OnceValue(func() *http.Transport {
+	tr := netproxy.NewTransport()
+	tr.TLSClientConfig = &tls.Config{CipherSuites: live.LegacyCipherSuites()}
+	return tr
+})
+
 // newLiveHTTPClient builds ModeLive's direct HTTP client for Huya, Douyu and
 // link resolution; tests swap in a mock transport.
 var newLiveHTTPClient = func() *http.Client {
-	tr := netproxy.NewTransport()
-	tr.TLSClientConfig = &tls.Config{CipherSuites: live.LegacyCipherSuites()}
 	return &http.Client{
 		Timeout:   12 * time.Second,
-		Transport: tr,
+		Transport: sharedLiveHTTPTransport(),
 	}
 }
 

@@ -41,7 +41,7 @@ private const val DESC = "第一行简介\n链接 https://b23.tv/abc"
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26], qualifiers = "w412dp-h844dp-port-xhdpi")
+@Config(sdk = [35], qualifiers = "w412dp-h844dp-port-xhdpi")
 class BiliDescription811Test {
     @get:Rule val composeRule = createComposeRule()
     private lateinit var server: MockWebServer
@@ -49,7 +49,7 @@ class BiliDescription811Test {
     @Before fun setUp() {
         server = MockWebServer()
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = MockResponse().setBody("{}")
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = MockResponse().addHeader("Connection", "close").setBody("{}")
         }
         server.start()
     }
@@ -61,7 +61,7 @@ class BiliDescription811Test {
     private fun createReadyVm(): AppViewModel {
         val app = RuntimeEnvironment.getApplication()
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        val vm = AppViewModel(app)
+        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         val deadline = System.currentTimeMillis() + 5_000
         while (vm.core == CoreUi.Starting && System.currentTimeMillis() < deadline) {
             Thread.sleep(10)

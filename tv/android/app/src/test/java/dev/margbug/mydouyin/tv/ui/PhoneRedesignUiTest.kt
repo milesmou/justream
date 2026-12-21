@@ -182,7 +182,7 @@ class PhoneRedesignUiTest {
                     "/api/v1/companion/discover" -> """{"peers":[]}"""
                     else -> "{}"
                 }
-                return MockResponse().setResponseCode(200).setBody(body)
+                return MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(body)
             }
         }
         server.start()
@@ -198,7 +198,7 @@ class PhoneRedesignUiTest {
             ShadowLooper.idleMainLooper()
             ready()
         }
-        compose.waitForIdle()
+        compose.idleMain()
     }
 
     private fun createReadyVm(mode: Mode = Mode.BILI): AppViewModel {
@@ -206,7 +206,7 @@ class PhoneRedesignUiTest {
         if (app.applicationInfo.nativeLibraryDir == null) {
             app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
         }
-        val vm = AppViewModel(app)
+        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         awaitCondition { vm.core != CoreUi.Starting }
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true
@@ -216,7 +216,7 @@ class PhoneRedesignUiTest {
             isAccessible = true
             invoke(vm, CoreUi.Ready)
         }
-        compose.runOnIdle { vm.selectMode(mode) }
+        compose.runMain { vm.selectMode(mode) }
         return vm
     }
 
@@ -253,13 +253,13 @@ class PhoneRedesignUiTest {
         // The header search is mode-locked (with a back arrow) and the query is typed there.
         compose.onNodeWithContentDescription("搜索").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("三体")
-        compose.waitForIdle()
+        compose.idleMain()
         assertEquals(Mode.BILI, vm.search.lockedMode)
         compose.onNodeWithText("发现").performClick()
-        compose.waitForIdle()
+        compose.idleMain()
 
         compose.onNodeWithText("搜索").performClick()
-        compose.waitForIdle()
+        compose.idleMain()
         assertEquals(Page.SEARCH, vm.page)
         assertEquals(null, vm.search.lockedMode)
         assertEquals("三体", vm.search.text)
@@ -278,7 +278,7 @@ class PhoneRedesignUiTest {
 
         // The deck's quick-nav capsule is the last 搜索 in the tree (the dock's sits under the scrim).
         compose.onAllNodesWithText("搜索").onLast().performClick()
-        compose.waitForIdle()
+        compose.idleMain()
         compose.onNodeWithText("切换平台").assertDoesNotExist()
         assertEquals(Page.SEARCH, vm.page)
         assertEquals(null, vm.search.lockedMode)
@@ -298,7 +298,7 @@ class PhoneRedesignUiTest {
 
         // Live cross-search filters visible history cards.
         compose.onNode(hasSetTextAction()).performTextInput("三体")
-        compose.waitForIdle()
+        compose.idleMain()
         compose.onNodeWithText("三体动画全集解析").assertIsDisplayed()
         compose.onNodeWithText("权力的游戏第八季").assertDoesNotExist()
 
@@ -317,7 +317,7 @@ class PhoneRedesignUiTest {
         awaitCondition { vm.channels is Load.Ready }
 
         compose.onNodeWithText("设置").performClick()
-        compose.waitForIdle()
+        compose.idleMain()
 
         compose.onNodeWithText("通用与播放").assertIsDisplayed()
         compose.onNodeWithText("更多设置").assertDoesNotExist()
@@ -328,7 +328,7 @@ class PhoneRedesignUiTest {
 
         // The shared Danmaku category keeps the phone live preview and block list.
         compose.onNodeWithText("弹幕与字幕").performClick()
-        compose.waitForIdle()
+        compose.idleMain()
         val list = compose.onNode(
             hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
         )
@@ -347,7 +347,7 @@ class PhoneRedesignUiTest {
         compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
         awaitCondition { vm.channels is Load.Ready }
 
-        compose.runOnIdle { vm.showPage(Page.COMPANION) }
+        compose.runMain { vm.showPage(Page.COMPANION) }
         awaitCondition { vm.companion.saved.isNotEmpty() }
 
         // Phone-native manual address entry is visible and saved peer 2-row action buttons fit within 390dp.
@@ -371,7 +371,7 @@ class PhoneRedesignUiTest {
         awaitCondition { vm.channels is Load.Ready }
 
         // Bili creator -> 2 columns (item 0 & 1 on same row, item 2 on next row).
-        compose.runOnIdle {
+        compose.runMain {
             vm.openCreator(Mode.BILI, "u1", "极客实验室")
         }
         awaitCondition {

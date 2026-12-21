@@ -1,5 +1,7 @@
 package dev.margbug.mydouyin.tv.player
 
+import dev.margbug.mydouyin.tv.ui.runMain
+
 import android.content.Context
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
@@ -49,7 +51,7 @@ class PlayerClockAndOrientationTest {
     @Before fun setup() {
         val app = compose.activity.application
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        vm = AppViewModel(app)
+        vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
     }
 
     @After fun close() = vm.playback.close()
@@ -68,7 +70,7 @@ class PlayerClockAndOrientationTest {
             compose.onNode(hasText("屏幕方向") and hasText(pref.label)).assertIsDisplayed()
             assertEquals(pref, loadTouchOrientation(prefs))
         }
-        compose.runOnIdle { tv = true }
+        compose.runMain { tv = true }
         list.performScrollToNode(hasText("播放时间显示"))
         compose.onNodeWithText("屏幕方向").assertDoesNotExist()
         assertEquals(TvPlayerClockMode.WITH_CONTROLS, TvPlayerClockMode.fromId("always"))
@@ -98,7 +100,7 @@ class PlayerClockAndOrientationTest {
         }
     }
 
-    private fun checkOrientation(expected: Int) = compose.runOnIdle {
+    private fun checkOrientation(expected: Int) = compose.runMain {
         assertEquals(expected, compose.activity.requestedOrientation)
     }
 
@@ -109,23 +111,23 @@ class PlayerClockAndOrientationTest {
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         compose.onNodeWithText("竖屏").performClick()
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        compose.runOnIdle { play(Mode.HONGGUO, "2") }
+        compose.runMain { play(Mode.HONGGUO, "2") }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
-        compose.runOnIdle {
+        compose.runMain {
             vm.chooseTouchOrientation(TouchScreenOrientation.PORTRAIT)
             play(Mode.BILI, "3")
         }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        compose.runOnIdle { vm.playback.manualLandscape = true }
+        compose.runMain { vm.playback.manualLandscape = true }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
-        compose.runOnIdle {
+        compose.runMain {
             val nextPart = checkNotNull(vm.playback.session).copy(sessionId = "part-2", currentEpisodeIndex = 1)
             vm.playback.applyOpenedState(nextPart, PlayRequest(Mode.BILI, "3", episodeIndex = 1))
         }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        compose.runOnIdle { vm.playback.manualLandscape = true }
+        compose.runMain { vm.playback.manualLandscape = true }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
-        compose.runOnIdle { vm.intent(UiIntent.ClosePlayer) }
+        compose.runMain { vm.intent(UiIntent.ClosePlayer) }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
     }
 
@@ -145,15 +147,15 @@ class PlayerClockAndOrientationTest {
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         compose.onNodeWithText("竖屏").performClick()
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        compose.runOnIdle { open("a", 1) }
+        compose.runMain { open("a", 1) }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        compose.runOnIdle { open("b", 1) }
+        compose.runMain { open("b", 1) }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
         compose.onNodeWithText("竖屏").performClick()
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-        compose.runOnIdle { vm.intent(UiIntent.ClosePlayer) }
+        compose.runMain { vm.intent(UiIntent.ClosePlayer) }
         checkOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
-        compose.runOnIdle {
+        compose.runMain {
             vm.intent(UiIntent.PlayShort)
             open("b", 1)
         }
@@ -172,9 +174,9 @@ class PlayerClockAndOrientationTest {
         val title = compose.onNodeWithText("长标题", substring = true).fetchSemanticsNode().boundsInRoot
         assertTrue(title.right < bounds.left)
         assertTrue(bounds.top <= title.bottom)
-        compose.runOnIdle { play(Mode.HONGGUO, "2") }
+        compose.runMain { play(Mode.HONGGUO, "2") }
         assertEquals(bounds.topRight, clock.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.topRight)
-        compose.runOnIdle { vm.chooseTvPlayerClockMode(TvPlayerClockMode.OFF) }
+        compose.runMain { vm.chooseTvPlayerClockMode(TvPlayerClockMode.OFF) }
         clock.assertDoesNotExist()
     }
 }

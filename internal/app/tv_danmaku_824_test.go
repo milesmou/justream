@@ -66,6 +66,7 @@ func TestMarqueeOffset(t *testing.T) {
 // a long one glides only while hovered, and 弹幕设置 in the same picker
 // changes how MyTV draws its comments and saves it.
 func TestTVDanmakuPickerEpisodesAndStyle(t *testing.T) {
+	t.Parallel()
 	const work = "余红旧事(2026)【电视剧】from iqiyi"
 	long := "【qiyi】余红旧事 第3集 一个很长很长很长很长很长很长的分集标题无论窗口多宽都会超出弹幕菜单宽度"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

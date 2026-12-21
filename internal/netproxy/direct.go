@@ -20,10 +20,10 @@ import (
 // fallback resolves the host over DoH and dials through a physical interface.
 func NewDirectTransport(normal http.RoundTripper) http.RoundTripper {
 	if normal == nil {
-		normal = NewTransport()
+		normal = SharedTransport()
 	}
 	doh := &dohResolver{
-		client: &http.Client{Transport: NewTransport(), Timeout: 5 * time.Second},
+		client: SharedClient(5 * time.Second),
 		cache:  map[string]dohCacheEntry{},
 	}
 	bypass := NewTransport()

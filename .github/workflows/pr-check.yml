@@ -39,7 +39,7 @@ jobs:
         run: ./scripts/test-safe.ps1 -CheckOnly
 
       - name: Run short Go tests
-        run: go test -short -parallel 4 -count=1 . ./cmd/hevcdiag ./cmd/hgdiag ./cmd/spike ./cmd/sourceaudit ./internal/...
+        run: go test -short -parallel 4 -count=1 . ./cmd/hevcdiag ./cmd/hgdiag ./cmd/linesearch ./cmd/sourceaudit ./internal/...
 
       - name: Cross-compile macOS arm64
         env:
@@ -106,9 +106,11 @@ jobs:
           apk=outputs/apk/debug/app-debug.apk
           signer="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$signer" verify "$apk"
-          test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u)" = arm64-v8a
-          lib=arm64-v8a/libmydouyin_core.so
-          unzip -p "$apk" "lib/$lib" | cmp - "generated/tvCore/$lib"
+          test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\// {print $2}' | sort -u | paste -sd, -)" = arm64-v8a,x86_64
+          for abi in arm64-v8a x86_64; do
+            lib="$abi/libmydouyin_core.so"
+            unzip -p "$apk" "lib/$lib" | cmp - "generated/tvCore/$lib"
+          done
 
       - name: Upload Android test reports on failure
         if: failure()

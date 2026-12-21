@@ -72,7 +72,7 @@ func (a *app) watchUpdates() {
 	if !mygo.Updater.Enabled() || strings.Contains(appVersion(), "-dev") {
 		return
 	}
-	mygo.Updater.SetHTTPClient(&http.Client{Transport: netproxy.WithReleaseMirror(netproxy.NewTransport())})
+	mygo.Updater.SetHTTPClient(&http.Client{Transport: netproxy.WithReleaseMirror(netproxy.SharedTransport())})
 	a.upd.check = func(ctx context.Context) (*release, error) {
 		u, err := mygo.Updater.Check(ctx)
 		if err != nil || u == nil {

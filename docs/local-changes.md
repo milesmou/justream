@@ -26,7 +26,7 @@
 
 ### 应用更新
 
-Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，依次尝试 `gh-proxy.com`、`ghproxy.net` 与 GitHub 直连。每条线路等待响应头最多 3 秒。保留 `mygo.json` 的本地更新公钥、`justream` 文件名前缀和独立版本号。电视设置仅显示版本号。Android 包名 `com.tv.justream`，版本名从 `0.1.0` 起。正式工作流以 `100000 + github.run_number` 递增 `versionCode`，本地构建可通过 `-PversionCode=<数字>` 指定。`tv/android/.gitignore` 排除本地签名文件和版本计数文件，`tv/android/gradle.properties` 关闭配置缓存。Android 更新页在下载前重新检查失败时沿用上次已发现的版本继续下载，并把检查失败写入核心日志。已提交的安装会话 8 秒内没有任何状态时放弃该会话并回退 `ACTION_VIEW`；每次安装前先清理遗留会话，已放弃会话迟到的 `ABORTED` 不作为用户取消。Android 10+ 在应用处于后台时不直接拉起系统安装确认，而是等 `MainActivity.onStart` 回到前台后打开一次；Android 8 之前读取全局 `INSTALL_NON_MARKET_APPS`，关闭时先引导到安全设置中的未知来源开关，同时仍保留直接尝试安装。`ApkInstallReceiver` 的确认页与 `ACTION_VIEW` 回退共用这套延迟逻辑。核对 `UpdatePaneRobolectricTest`、`AppUpdateRobolectricTest` 与 `internal/core/update.go`。
+Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，依次尝试 `gh-proxy.com`、`ghproxy.net` 与 GitHub 直连。每条线路等待响应头最多 3 秒。保留 `mygo.json` 的本地更新公钥、`justream` 文件名前缀和独立版本号。电视设置仅显示版本号。Android 包名 `com.tv.justream`，版本名从 `0.1.0` 起。正式工作流以 `100000 + github.run_number` 递增 `versionCode`，本地构建可通过 `-PversionCode=<数字>` 指定。`tv/android/.gitignore` 排除本地签名文件和版本计数文件，`tv/android/gradle.properties` 启用配置缓存（`go-core.gradle.kts` 使用 `ProcessBuilder` 校验 ELF 以保持配置缓存兼容）。Android 更新页在下载前重新检查失败时沿用上次已发现的版本继续下载，并把检查失败写入核心日志。已提交的安装会话 8 秒内没有任何状态时放弃该会话并回退 `ACTION_VIEW`；每次安装前先清理遗留会话，已放弃会话迟到的 `ABORTED` 不作为用户取消。Android 10+ 在应用处于后台时不直接拉起系统安装确认，而是等 `MainActivity.onStart` 回到前台后打开一次；Android 8 之前读取全局 `INSTALL_NON_MARKET_APPS`，关闭时先引导到安全设置中的未知来源开关，同时仍保留直接尝试安装。`ApkInstallReceiver` 的确认页与 `ACTION_VIEW` 回退共用这套延迟逻辑。核对 `UpdatePaneRobolectricTest`、`AppUpdateRobolectricTest` 与 `internal/core/update.go`。
 
 主要文件有 `internal/app/update.go`、`internal/core/update.go`、`internal/netproxy/github_release.go`、`internal/netproxy/mirror.go`、`tv/android/app/build.gradle.kts`、`ui/AppUpdate.kt`、`.github/workflows/release.yml`。
 
@@ -63,7 +63,7 @@ JuStream 固定保留 5 个频道：红果、B 站、人人、MyTV/TVBox 与聚�
 Windows、Android 手机、平板与 TV 固定保留上述 5 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/Panes.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示已退役平台的画质或布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
-- 直连设置见 `internal/netproxy/proxy.go`、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。
+- 直连设置与连接池见 `internal/netproxy/proxy.go`（`SharedTransport` / `SharedClient` 供 WebDAV、空降助手、伴侣与媒体短请求复用连接池，核对 `internal/netproxy/proxy_test.go`）、`internal/davsync/config.go`（桌面与核心共用 `webdav.json` 读写，核对 `internal/davsync/config_test.go`）、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。`internal/live/types.go` 与 `internal/live/input.go` 已移除已退役的 Twitch 平台识别与命令解析。
 
 海外网页代理随平台一起跳过。2026-12-17 已彻底移除 YouTube、TikTok 与 SABR 链路：`internal/yt`、`internal/tiktok`、`internal/media/sabr*.go` 及 Android 对应页面、图标均已删除；历史配置键（如 `tiktokRegion`）只在保存时清理，旧链接在打开时直接拒绝，YouTube/TikTok 仅作为退役来源出现在兼容校验中。搜索、快捷键、配置备份和伴侣管理页都不再提供这些入口。
 
@@ -219,7 +219,7 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ### 固定深色外观
 
-手机、平板与 TV 统一使用固定深色 App 外观。`ui/theme/TvTheme.kt` 的 `MyDouyinTvTheme` 不再提供浅色切换，`MainActivity.kt` 固定黑色窗口背景和浅色系统栏图标，`ui/AppRoot.kt`、`ui/AppViewModel.kt`、`ui/Panes.kt` 与 `PhoneLongPlayerScreen.kt` 移除外观主题状态、持久化和设置入口，旧的 `themeMode` 偏好不再生效。阅读器的纸张主题仍由 `readerPaperTheme` 独立选择。用 `ThemeModeTest` 和 `PhoneRedesignUiTest` 核对设置页不再出现「外观主题」「浅色」「跟随系统」，系统切换浅色后 App 仍保持深色。
+手机、平板与 TV 统一使用固定深色 App 外观。`ui/theme/TvTheme.kt` 的 `MyDouyinTvTheme` 不再提供浅色切换，`MainActivity.kt` 固定黑色窗口背景和浅色系统栏图标，`ui/AppRoot.kt`、`ui/AppViewModel.kt`、`ui/Panes.kt` 与 `PhoneLongPlayerScreen.kt` 移除外观主题状态、持久化和设置入口，旧的 `themeMode` 偏好不再生效。用 `ThemeModeTest` 和 `PhoneRedesignUiTest` 核对设置页不再出现「外观主题」「浅色」「跟随系统」，系统切换浅色后 App 仍保持深色。
 
 ### 界面模式与模拟器调试
 
@@ -247,7 +247,7 @@ Android 设置「外观 → 界面模式」提供「自动 / 电视 / 移动端�
 
 ### 播放器菜单
 
-电视短视频播放信息只在操作菜单展开且未清屏时显示。操作菜单顶部保留进度文字与进度条，操作项保持胶囊按钮样式，不再提供快退、快进、下载封面、定时和切换平台按钮；`shortFeedButtons` 不再生成这些菜单项。长视频功能面板在解析中与已打开状态下也不再生成「切换平台」入口，所有播放器菜单都不承担平台切换；下载封面与定时仍保留在详情页、长视频抽屉等既有入口，平台切换从播放器外的导航或平台选择器进入。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态。
+电视短视频播放信息只在操作菜单展开且未清屏时显示。长视频 `PlayerChrome` 将播放进度轮询隔离到 `LongProgressSection`，短视频 `ShortFeedPlayer` 在无进度条/菜单/预览显示时暂停轮询，降低老旧 Android TV 的 Compose 重组开销。操作菜单顶部保留进度文字与进度条，操作项保持胶囊按钮样式，不再提供快退、快进、下载封面、定时和切换平台按钮；`shortFeedButtons` 不再生成这些菜单项。长视频功能面板在解析中与已打开状态下也不再生成「切换平台」入口，所有播放器菜单都不承担平台切换；下载封面与定时仍保留在详情页、长视频抽屉等既有入口，平台切换从播放器外的导航或平台选择器进入。红果取消清屏开关，选集标题显示当前季和总集数；多季短剧在选集抽屉与详情页展示与桌面版一致的选季与选集布局（每组 10 季与每组 30 集的左对齐换行分组胶囊、左右边距一致的 5 列对齐季/集网格、同区滚动、高亮当前季并标注待上线季，支持直接切季）。季名先从关联季提取，再从标题回退。切集时区分封面和延迟加载提示，避免短暂切换时闪烁。电视上的短视频弹幕绘制在整屏顶层，仍受弹幕区域与行数设置约束，竖屏视频不再被限制在中间舞台宽度；手机弹幕留在舞台内并保留安全区边距。舞台布局拆分在 `player/ShortStageLayout.kt`，不把重复定义放回 `PlayerScreens.kt`；滑动预览、简介页签与三列封面使用的 `SHORT_SLIDE_NEIGHBOR_TAG` 等常量放在该文件，`PlayerScreens.kt` 保留 MyTV 综艺自动选线按钮。`Models.kt` 不使用 `ProxyUpdate`；`AppViewModel.kt` 保留 TVBox 站切换状态。
 
 主要文件有 `internal/core/model.go`、`internal/core/mode_hongguo.go`、`core/Models.kt`、`ui/AppViewModel.kt`、`ui/DetailScreen.kt`、`player/PlayerScreens.kt`、`player/ShortStageLayout.kt`、`ui/HongguoNextSeasonTest.kt`、`player/ShortProgressUiTest.kt` 和 `player/TvPortraitDanmakuWidth1017Test.kt`。
 
@@ -317,7 +317,7 @@ TVBox 可一键添加内置 CineFlow 源。
 
 搜索和文本字段调用系统文本键盘；TV 搜索框按确认键唤起电视系统输入法、语音输入或外接蓝牙键盘输入中文，聚焦输入框时可打印按键直达输入框而非被快捷键截获（`MainActivity.kt`、`ui/Panes.kt`）。订阅与电脑地址使用 URI 键盘，配对码使用数字键盘，保留手机扫码输入。原 T9 输入面板移除，`ui/SearchInitials.kt` 保留首字母检索。TV 界面所有按钮与状态图标统一由 `ui/theme/Glyph.kt` 矢量绘制或纯文本表达，避免老旧 Android TV 字体缺字方框，由 `OldTvGlyphsTest` 静态校验。TV 片库切换分类时保留筛选行和当前焦点，展开筛选后遥控器上下键按筛选行步进（`ui/BrowsePanes.kt`、`ui/AppViewModel.kt`）。WebDAV 云同步在桌面与 Android 核心共用 `internal/tvbox/backup.go` 同步影视订阅源并脱敏本机路径与凭据（`internal/core/webdav_test.go`、`ui/WebDavSync.kt`）；Android 离线下载将已完成多集短剧按剧归组并支持一键删除整部剧（`ui/phone/DownloadsStore.kt`、`PhoneDownloadsTab.kt`、`DownloadsDramaDelete1145Test`）。
 
-Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。调试包同时生成 `arm64-v8a` 与 `x86_64` 内核，发布包只保留 `arm64-v8a`。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Android 单元测试启用并发分叉（`maxParallelForks` 2–4、`forkEvery = 30`、`maxHeapSize = "1536m"`），避免 Robolectric/Compose 多 SDK 沙箱在同一进程堆累积触发 OOM 卡死。Bash 打包和发布工作流仍使用各自预编译核心。
+Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。调试包同时生成 `arm64-v8a` 与 `x86_64` 内核，发布包只保留 `arm64-v8a`。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Android 单元测试启用并发分叉（`maxParallelForks` 2–4、`forkEvery = 30`、`maxHeapSize = "1536m"`），并引入 `ui/ComposeTestFast.kt`（`runMain`/`idleMain`/`awaitMain`）、无副作用 `startRuntime` 与非 SDK 敏感测试单 SDK 统一，避免 Robolectric 空根 2 秒等待与多 SDK 沙箱 OOM。Bash 打包和发布工作流仍使用各自预编译核心。
 
 主要文件有 `ui/SystemInputField.kt`、`ui/CompanionManual.kt`、`tv/android/app/src/main/AndroidManifest.xml`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`。
 
@@ -329,7 +329,7 @@ Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID
 - 伴侣服务的 `docker-compose.yml` 从本地源码构建镜像，配套维护 `deploy/README.md` 和部署测试；R2、Pages 与 TVBox 引擎发布脚本只在显式配置目标后运行。
 - `cmd/drama-preview/main.go` 明确嵌入 `clips/1.mp4` 和 `clips/2.mp4`，根目录 `.gitignore` 对这两个样片放行。
 - README 和 `AGENTS.md` 维护当前构建、行为与验证约定；`docs/index.html`、`ROADMAP.md` 和 `PROGRESS.md` 均以 JuStream 当前状态为准。
-- `.github/workflows/pr-check.yml` 只执行产品验证：监听与品牌约定、Go 短测试、发布脚本检查、Windows 测试、Android 单元/界面测试和调试包构建。旧仓库的 PR 模板配额、议题分类和贡献者规则已删除。
+- `.github/workflows/pr-check.yml` 只执行产品验证：监听与品牌约定、Go 短测试（含 `./cmd/linesearch`）、发布脚本检查、Windows 测试、Android 单元/界面测试和调试包双 ABI（`arm64-v8a` + `x86_64`）校验。旧仓库的 PR 模板配额、议题分类和贡献者规则已删除。
 - 桌面端、伴侣诊断页与 Android 的反馈按钮不再依赖已删除的议题模板，统一通过 GitHub `title` / `body` 参数预填问题描述、运行环境和经过长度限制的诊断信息。
 - `.github/workflows/source-audit.yml` 每周及手动触发内置源与懂片帝线路体检，报告作为 Actions artifact 保存，不向公共站点发布。
 

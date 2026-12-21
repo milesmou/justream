@@ -33,6 +33,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import dev.margbug.mydouyin.tv.BuildConfig
+import dev.margbug.mydouyin.tv.ui.awaitMain
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
@@ -105,16 +106,16 @@ class PlaybackStabilityAndDiagnosticsTest {
                 val path = request.requestUrl!!.encodedPath
                 if (request.method == "DELETE") {
                     closed += path.substringAfterLast('/')
-                    return MockResponse().setBody("{}")
+                    return MockResponse().addHeader("Connection", "close").setBody("{}")
                 }
                 if (path == "/api/v1/health") {
-                    return MockResponse().setBody("""{"ok":true,"remoteWebUrl":"$mockRemoteWebUrl"}""")
+                    return MockResponse().addHeader("Connection", "close").setBody("""{"ok":true,"remoteWebUrl":"$mockRemoteWebUrl"}""")
                 }
                 if (path == "/api/v1/diagnostics/snapshot" && request.method == "POST") {
                     uploadedDiagnostics += CoreJson.decodeFromString<DiagnosticsSnapshot>(request.body.readUtf8())
-                    return MockResponse().setBody("""{"ok":true}""")
+                    return MockResponse().addHeader("Connection", "close").setBody("""{"ok":true}""")
                 }
-                if (path != "/api/v1/play") return MockResponse().setResponseCode(404)
+                if (path != "/api/v1/play") return MockResponse().addHeader("Connection", "close").setResponseCode(404)
                 val req = CoreJson.decodeFromString<PlayRequest>(request.body.readUtf8())
                 plays += req.id
                 requestedQualities += req.quality
@@ -130,7 +131,7 @@ class PlaybackStabilityAndDiagnosticsTest {
                 }
                 val sid = if (req.source == Mode.BILI || autoLadder) "sid-${req.id}-$active" else "sid-${req.id}"
                 val session = PlaySession(sid, req.source, req.id, streamUrl = server.url("/video").toString(), qualities = qualities)
-                return MockResponse().setBody(CoreJson.encodeToString(session))
+                return MockResponse().addHeader("Connection", "close").setBody(CoreJson.encodeToString(session))
             }
         }
         server.start()
@@ -144,7 +145,7 @@ class PlaybackStabilityAndDiagnosticsTest {
         org.robolectric.Shadows.shadowOf(app.packageManager)
             .setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        vm = AppViewModel(app)
+        vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
         waitFor { vm.core != CoreUi.Starting }
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true
@@ -156,10 +157,7 @@ class PlaybackStabilityAndDiagnosticsTest {
         }
     }
 
-    private fun waitFor(condition: () -> Boolean) = compose.waitUntil(5_000) {
-        ShadowLooper.idleMainLooper()
-        condition()
-    }
+    private fun waitFor(condition: () -> Boolean) = compose.awaitMain(5_000, condition)
 
     @After fun tearDown() {
         releaseB.countDown()

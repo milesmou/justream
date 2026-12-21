@@ -53,7 +53,7 @@ class TabletSidebar894Test {
     }
 
     @After fun tearDown() {
-        compose.runOnIdle { vm.playback.close() }
+        compose.runMain { vm.playback.close() }
         repeat(20) {
             ShadowLooper.idleMainLooper()
             Thread.sleep(10)

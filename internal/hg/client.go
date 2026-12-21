@@ -364,7 +364,7 @@ func newPlaybackConfigHTTPClient() *http.Client {
 }
 
 func newMediaHTTPClient(_ bool) *http.Client {
-	return &http.Client{Transport: netproxy.NewTransport()}
+	return netproxy.SharedClient(0)
 }
 
 func newHTTPTransport(_ bool) *http.Transport {
