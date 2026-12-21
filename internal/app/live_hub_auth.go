@@ -20,6 +20,7 @@ import (
 	"douyin/internal/bili"
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/huya"
+	"douyin/internal/live/livehub"
 )
 
 const (
@@ -612,25 +613,17 @@ func (a *app) liveImportCookieText(p livepkg.Platform, raw string) {
 
 func (a *app) liveSaveCookies(p livepkg.Platform, list []livepkg.Cookie) error {
 	l := a.ensureLive()
+	if p == livepkg.PlatformDouyu {
+		l.douyuPersistMu.Lock()
+		defer l.douyuPersistMu.Unlock()
+	}
 	header, ok := formatCookiePairs(list)
 	if !ok {
 		return errors.New("空 Cookie")
 	}
 	path := a.liveCookiePath(p)
 	if path != "" {
-		data, err := json.MarshalIndent(list, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, data, 0o600); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			_ = os.Remove(tmp)
+		if err := writeLiveCookieListAtomic(path, list); err != nil {
 			return err
 		}
 	}
@@ -640,9 +633,114 @@ func (a *app) liveSaveCookies(p livepkg.Platform, list []livepkg.Cookie) error {
 		l.huyaCookieStr, l.huyaLoggedIn = header, true
 	case livepkg.PlatformDouyu:
 		l.douyuCookieStr, l.douyuLoggedIn = header, true
+		l.douyuCookieUpdatedAt = time.Now()
 	}
 	l.cookieMu.Unlock()
 	return nil
+}
+
+func writeLiveCookieListAtomic(path string, list []livepkg.Cookie) error {
+	data, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// liveMergeDouyuCookies merges renewed Set-Cookie headers returned by Douyu
+// HTTP responses into douyu-cookies.json and the live in-memory header without
+// clobbering unrelated cookies or resurrecting a logged-out session (#1307).
+func (a *app) liveMergeDouyuCookies(incoming []*http.Cookie) {
+	if len(incoming) == 0 || a == nil {
+		return
+	}
+	l := a.ml
+	if l == nil {
+		return
+	}
+	l.douyuPersistMu.Lock()
+	defer l.douyuPersistMu.Unlock()
+
+	l.cookieMu.RLock()
+	loggedIn := l.douyuLoggedIn
+	curHeader := l.douyuCookieStr
+	l.cookieMu.RUnlock()
+	if !loggedIn || strings.TrimSpace(curHeader) == "" {
+		return
+	}
+
+	path := a.liveCookiePath(livepkg.PlatformDouyu)
+	var existing []livepkg.Cookie
+	if path != "" {
+		if raw, err := os.ReadFile(path); err == nil {
+			existing = parseLiveCookieListBytes(raw, ".douyu.com")
+		}
+	}
+	if len(existing) == 0 {
+		existing = parseLiveCookieListBytes([]byte(curHeader), ".douyu.com")
+	}
+
+	now := time.Now()
+	merged, changed := livehub.MergeCookies(existing, incoming, ".douyu.com", now)
+	if !changed {
+		return
+	}
+	header, ok := formatCookiePairs(merged)
+	if !ok {
+		return
+	}
+	if path != "" {
+		if err := writeLiveCookieListAtomic(path, merged); err != nil {
+			log.Printf("mylive: persist refreshed douyu cookies: %v", err)
+			return
+		}
+	}
+	l.cookieMu.Lock()
+	if l.douyuLoggedIn {
+		l.douyuCookieStr = header
+		l.douyuCookieUpdatedAt = now
+	}
+	l.cookieMu.Unlock()
+}
+
+func parseLiveCookieListBytes(raw []byte, defaultDomain string) []livepkg.Cookie {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return nil
+	}
+	var list []livepkg.Cookie
+	if json.Unmarshal([]byte(trimmed), &list) == nil && len(list) > 0 {
+		return list
+	}
+	var env struct {
+		Cookie  string           `json:"cookie"`
+		Cookies []livepkg.Cookie `json:"cookies"`
+	}
+	if json.Unmarshal([]byte(trimmed), &env) == nil {
+		if len(env.Cookies) > 0 {
+			return env.Cookies
+		}
+		trimmed = strings.TrimSpace(env.Cookie)
+	}
+	for part := range strings.SplitSeq(trimmed, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"`)
+		if ok && k != "" && v != "" {
+			list = append(list, livepkg.Cookie{Name: k, Value: v, Domain: defaultDomain, Path: "/"})
+		}
+	}
+	return list
 }
 
 func (a *app) liveLogoutPlatform(p livepkg.Platform) {
@@ -654,6 +752,10 @@ func (a *app) liveLogoutPlatform(p livepkg.Platform) {
 		return
 	}
 	a.liveDestroyAuthWebView()
+	if p == livepkg.PlatformDouyu {
+		l.douyuPersistMu.Lock()
+		defer l.douyuPersistMu.Unlock()
+	}
 	if path := a.liveCookiePath(p); path != "" {
 		_ = os.Remove(path)
 	}
@@ -675,6 +777,7 @@ func (a *app) liveLogoutPlatform(p livepkg.Platform) {
 		l.huyaCookieStr, l.huyaLoggedIn = "", false
 	case livepkg.PlatformDouyu:
 		l.douyuCookieStr, l.douyuLoggedIn = "", false
+		l.douyuCookieUpdatedAt = time.Time{}
 	}
 	l.cookieMu.Unlock()
 	a.toast = "已退出 " + livePlatformLabel(p) + " 账号"

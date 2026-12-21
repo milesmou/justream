@@ -558,6 +558,7 @@ func (a *app) applyMode(next appMode) {
 // releaseIdleWebViews destroys background WebViews that have no active eval,
 // login modal, or pinned layout so hidden windows do not keep WebContent alive.
 func (a *app) releaseIdleWebViews() {
+	cctvH5E.destroyIfIdle()
 }
 
 // scheduleHeapTrim coalesces an asynchronous FreeOSMemory pass after dropping

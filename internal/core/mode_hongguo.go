@@ -471,6 +471,9 @@ func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, _ strin
 		if _, followed := records[latest.SeriesID]; followed || id == latest.SeriesID {
 			continue
 		}
+		if at, unfollowed := h.hist.UnfollowedAt(latest.SeriesID); unfollowed && !latest.UpdatedAt.After(at) {
+			continue
+		}
 		rec, origin := resumes[latest.SeriesID], records[id]
 		if !rec.resume || origin.shelfIndex < rec.shelfIndex {
 			rec.shelfIndex = origin.shelfIndex
@@ -501,6 +504,7 @@ func (h *hongguoMode) trackFavorites(ctx context.Context, signedIn bool, _ strin
 		card := h.entryCard(r.entry)
 		if r.resume {
 			card.Subtitle = strings.TrimSuffix("续看 · "+card.Subtitle, " · ")
+			card.Extra["resumeSeason"] = true
 		}
 		out = append(out, card)
 	}
@@ -686,7 +690,7 @@ func (h *hongguoMode) RemoveHistory(id string) error {
 }
 
 func (h *hongguoMode) entryCard(e hg.WatchEntry) MediaCard {
-	c := h.card(hg.Series{ID: e.SeriesID, Title: e.Title, CoverURL: e.CoverURL, EpisodeCount: e.EpisodeCount})
+	c := h.card(hg.Series{ID: e.SeriesID, AlbumID: e.AlbumID, Title: e.Title, CoverURL: e.CoverURL, EpisodeCount: e.EpisodeCount})
 	c.Episode, c.ProgressSec = e.EpisodeIndex, int(e.Position.Seconds())
 	if e.EpisodeIndex > 0 {
 		c.Subtitle = "看到第" + strconv.Itoa(e.EpisodeIndex) + "集"
@@ -744,6 +748,9 @@ func (h *hongguoMode) card(s hg.Series) MediaCard {
 	}
 	if s.FollowCount > 0 {
 		extra["followCount"] = s.FollowCount
+	}
+	if albumID := strings.TrimSpace(s.AlbumID); albumID != "" && albumID != "0" {
+		extra["albumId"] = albumID
 	}
 	return MediaCard{
 		Source: ModeHongguo, ID: s.ID, Title: s.Title, Subtitle: s.DisplayStatus(),
@@ -888,6 +895,18 @@ func (h *hongguoMode) Detail(ctx context.Context, q DetailQuery) (Detail, error)
 	return d, nil
 }
 
+func (h *hongguoMode) cacheSeasons(id string, seasons []hg.Season) {
+	if len(seasons) == 0 {
+		return
+	}
+	h.seasons.put(id, seasons)
+	for _, sn := range seasons {
+		if sid := strings.TrimSpace(sn.SeriesID); sid != "" && sid != id {
+			h.seasons.put(sid, seasons)
+		}
+	}
+}
+
 var hgSeasonLabel = regexp.MustCompile(`第\s*[0-9０-９一二三四五六七八九十百零〇两]+\s*季`)
 
 func (h *hongguoMode) relatedWorks(ctx context.Context, s hg.Series) ([]MediaCard, string, []Season) {
@@ -896,25 +915,24 @@ func (h *hongguoMode) relatedWorks(ctx context.Context, s hg.Series) ([]MediaCar
 		PreloadedSeasons: preloaded,
 		Timeout:          hg.DefaultRelatedTimeout,
 	})
-	if len(rel.Seasons) > 0 {
-		h.seasons.put(s.ID, rel.Seasons)
-	}
+	h.cacheSeasons(s.ID, rel.Seasons)
 	var seasonLabel string
 	var seasons []Season
 	if len(rel.Seasons) > 0 {
 		seasons = make([]Season, 0, len(rel.Seasons))
 		for i, season := range rel.Seasons {
+			snID := strings.TrimSpace(season.SeriesID)
 			base := adaptFirst(season.Label, season.Title, "第"+strconv.Itoa(i+1)+"季")
-			if season.SeriesID == s.ID && seasonLabel == "" {
+			if snID == s.ID && seasonLabel == "" {
 				seasonLabel = hgSeasonLabel.FindString(season.Label)
 			}
 			seasons = append(seasons, Season{
-				SeriesID: season.SeriesID,
+				SeriesID: snID,
 				Label:    base,
 				Title:    season.Title,
 				Upcoming: season.IsUpcoming(),
 				Status:   season.DisplayStatus(),
-				Current:  season.SeriesID == s.ID,
+				Current:  (snID != "" && snID == s.ID) || (snID == "" && season.Current),
 			})
 		}
 	}
@@ -1220,7 +1238,7 @@ func (h *hongguoMode) listSeasons(ctx context.Context, id string) ([]hg.Season, 
 	if err != nil {
 		return nil, false
 	}
-	h.seasons.put(id, seasons)
+	h.cacheSeasons(id, seasons)
 	return seasons, true
 }
 
@@ -1438,9 +1456,36 @@ func (h *hongguoMode) Interact(ctx context.Context, in Interaction) (PlayActions
 	if in.Action != "collect" {
 		return PlayActions{}, ErrUnsupported("红果短剧只支持追剧")
 	}
-	s, err := h.getSeries(ctx, in.ID)
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return PlayActions{}, errBadRequest("缺少剧集 ID")
+	}
+	s, err := h.getSeries(ctx, id)
 	if err != nil {
-		return PlayActions{}, err
+		if in.On {
+			return PlayActions{}, err
+		}
+		// Allow unfollowing even when upstream metadata for a delisted season fails (#1267).
+		s = hg.Series{ID: id}
+	}
+	if h.signedIn() {
+		favs, err := h.acct.SetCloudFavorite(ctx, s.ID, in.On)
+		if err != nil {
+			return PlayActions{}, hgError(err)
+		}
+		h.mu.Lock()
+		if len(favs) > 0 || !in.On {
+			favSet := make(map[string]hg.Series, len(favs))
+			for _, f := range favs {
+				if f.Series.ID != "" {
+					favSet[f.Series.ID] = f.Series
+				}
+			}
+			h.cloudFavs = favSet
+		} else {
+			h.cloudFavs[s.ID] = s
+		}
+		h.mu.Unlock()
 	}
 	// A season is followed by its own id only: never by another season of
 	// its drama (#1078).
@@ -1449,16 +1494,7 @@ func (h *hongguoMode) Interact(ctx context.Context, in Interaction) (PlayActions
 			return PlayActions{}, err
 		}
 	}
-	if h.signedIn() {
-		_, _ = h.acct.SetCloudFavorite(ctx, s.ID, in.On)
-		h.mu.Lock()
-		if in.On {
-			h.cloudFavs[s.ID] = s
-		} else {
-			delete(h.cloudFavs, s.ID)
-		}
-		h.mu.Unlock()
-	}
+	_ = h.hist.SetUnfollowed(s.ID, !in.On)
 	return PlayActions{CanCollect: true, Collected: h.isFavorited(s.ID), FavoriteCount: s.FollowCount}, nil
 }
 

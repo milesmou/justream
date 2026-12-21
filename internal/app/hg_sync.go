@@ -528,6 +528,9 @@ func hgMergedProgress(h *hgApp, seriesID string) (hg.WatchEntry, bool) {
 	if !hasCloud || !hg.ShouldPreferCloudProgress(local, hasLocal, cloud) {
 		if hasCloud && hasLocal {
 			local.MarkCloudProgress(cloud.EpisodeIndex, cloud.Position, cloud.Duration) // played through there
+			if local.Duration == 0 && local.EpisodeIndex == cloud.EpisodeIndex && cloud.Duration > 0 {
+				local.Duration = cloud.Duration
+			}
 		}
 		return local, hasLocal
 	}
@@ -807,8 +810,14 @@ func hgMergeHistory(hist *hg.HistoryStore, cloud []hg.CloudProgress) []hgTrackEn
 		if ok {
 			if hg.ShouldPreferCloudProgress(out[i].WatchEntry, true, p) {
 				out[i].WatchEntry = hgApplyCloudProgress(out[i].WatchEntry, p)
-			} else if p.UpdatedAt.After(out[i].UpdatedAt) {
-				out[i].UpdatedAt = p.UpdatedAt // watched there last, not as far
+			} else {
+				out[i].MarkCloudProgress(p.EpisodeIndex, p.Position, p.Duration)
+				if out[i].Duration == 0 && out[i].EpisodeIndex == p.EpisodeIndex && p.Duration > 0 {
+					out[i].Duration = p.Duration
+				}
+				if p.UpdatedAt.After(out[i].UpdatedAt) {
+					out[i].UpdatedAt = p.UpdatedAt // watched there last, not as far
+				}
 			}
 			if out[i].EpisodeCount == 0 {
 				out[i].EpisodeCount = p.EpisodeCount
@@ -816,15 +825,7 @@ func hgMergeHistory(hist *hg.HistoryStore, cloud []hg.CloudProgress) []hgTrackEn
 		} else {
 			i = len(out)
 			at[p.Series.ID] = i
-			out = append(out, hgTrackEntry{WatchEntry: hg.WatchEntry{
-				SeriesID:     p.Series.ID,
-				EpisodeID:    p.EpisodeID,
-				EpisodeIndex: p.EpisodeIndex,
-				Position:     p.Position,
-				Duration:     p.Duration,
-				UpdatedAt:    p.UpdatedAt,
-				EpisodeCount: p.EpisodeCount,
-			}})
+			out = append(out, hgTrackEntry{WatchEntry: hgApplyCloudProgress(hg.WatchEntry{}, p)})
 		}
 		out[i].InCloud = true
 		out[i].fill(p.Series)

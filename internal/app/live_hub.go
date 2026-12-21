@@ -234,11 +234,13 @@ type liveApp struct {
 	img         *images
 	err         string
 
-	cookieMu       sync.RWMutex
-	huyaCookieStr  string
-	douyuCookieStr string
-	huyaLoggedIn   bool
-	douyuLoggedIn  bool
+	cookieMu             sync.RWMutex
+	douyuPersistMu       sync.Mutex
+	huyaCookieStr        string
+	douyuCookieStr       string
+	huyaLoggedIn         bool
+	douyuLoggedIn        bool
+	douyuCookieUpdatedAt time.Time
 
 	windows   []*liveWindow
 	nextWinID uint64
@@ -421,6 +423,7 @@ func formatCookiePairs(list []livepkg.Cookie) (string, bool) {
 func (l *liveApp) reloadDiskCookies(a *app) {
 	var hyStr, dyuStr string
 	var hyIn, dyuIn bool
+	var dyuAt time.Time
 	if p := a.liveCookiePath(livepkg.PlatformHuya); p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			hyStr, hyIn = parseCookieHeaderFromBytes(b)
@@ -429,11 +432,17 @@ func (l *liveApp) reloadDiskCookies(a *app) {
 	if p := a.liveCookiePath(livepkg.PlatformDouyu); p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			dyuStr, dyuIn = parseCookieHeaderFromBytes(b)
+			if dyuIn {
+				if st, serr := os.Stat(p); serr == nil {
+					dyuAt = st.ModTime()
+				}
+			}
 		}
 	}
 	l.cookieMu.Lock()
 	l.huyaCookieStr, l.huyaLoggedIn = hyStr, hyIn
 	l.douyuCookieStr, l.douyuLoggedIn = dyuStr, dyuIn
+	l.douyuCookieUpdatedAt = dyuAt
 	l.cookieMu.Unlock()
 }
 
@@ -447,6 +456,12 @@ func (l *liveApp) douyuCookies() string {
 	l.cookieMu.RLock()
 	defer l.cookieMu.RUnlock()
 	return l.douyuCookieStr
+}
+
+func (l *liveApp) douyuCookiesUpdatedAt() time.Time {
+	l.cookieMu.RLock()
+	defer l.cookieMu.RUnlock()
+	return l.douyuCookieUpdatedAt
 }
 
 func (a *app) livePlatformLoggedIn(l *liveApp, p livepkg.Platform) bool {
@@ -497,11 +512,13 @@ func (a *app) ensureLive() *liveApp {
 
 	biliSvc := a.ensureBili().svc
 	cfg := livehub.Config{
-		HTTPClient:   hc,
-		FollowsPath:  a.liveFollowsPath(),
-		HuyaCookies:  l.huyaCookies,
-		DouyuCookies: l.douyuCookies,
-		Bili:         biliSvc,
+		HTTPClient:            hc,
+		FollowsPath:           a.liveFollowsPath(),
+		HuyaCookies:           l.huyaCookies,
+		DouyuCookies:          l.douyuCookies,
+		DouyuCookiesUpdated:   a.liveMergeDouyuCookies,
+		DouyuCookiesUpdatedAt: l.douyuCookiesUpdatedAt,
+		Bili:                  biliSvc,
 	}
 	newHub := a.newLiveHub
 	if newHub == nil {

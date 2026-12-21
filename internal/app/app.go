@@ -1308,6 +1308,7 @@ func (a *app) shutdownBeforeDestroy() {
 	a.rrClose()
 	a.tvClose()
 	a.liveClose()
+	cctvH5E.close()
 	a.stopCompanion()
 	if a.win != nil && shutdownPlayback != nil {
 		shutdownPlayback()
