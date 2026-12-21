@@ -235,7 +235,8 @@ type app struct {
 	biliLinks   map[string][]bili.CommentSegment
 
 	// A slideshow's or live view's clock; a test can put its own.
-	now func() time.Time
+	now       func() time.Time
+	appActive func() bool // whether the app is the active one: mygo's, a test's own
 
 	stopSuggest func() // cancels the shared search box's timer and pending result
 
@@ -281,6 +282,8 @@ type app struct {
 	muted           bool
 	clear           bool    // 清屏: the video alone, without its text, rail or bullet comments
 	clearDanmaku    bool    // 清屏时保留弹幕 (#902)
+	liveDanmakuOff  bool    // MyLive's 全部弹幕 off (#1193)
+	liveHideGifts   bool    // 屏蔽礼物: live chats leave out gift messages (#1137)
 	keepOverlay     bool    // 沉浸播放 off: the bar, caption and rail stay while playing (#143)
 	revealOnSwitch  bool    // 切换视频时显示文案: in 沉浸播放 a switch shows the caption and bar until they idle out again (#765)
 	keepIdleCaption bool    // 空闲时保留标题: in 沉浸播放 keep a single unshaded author + title line after controls hide (#795)
@@ -1417,20 +1420,8 @@ func Run() error {
 			})
 		}
 		a.win.OnClose(a.onMainClose)
-		// Leaving the window, the user may look for what was watched on the phone.
-		// 切走窗口时 (#220): Windows reports no app going inactive, so the
-		// window's blur, and the app no longer active once things settle.
-		a.win.OnBlur(func() {
-			if a.blurAction != blurKeep {
-				time.AfterFunc(blurSettle, func() {
-					a.post(func() {
-						if !mygo.App.IsActive() {
-							a.leftApp()
-						}
-					})
-				})
-			}
-		})
+		a.win.OnBlur(a.windowBlurred)
+		mygo.App.OnActivate(a.reopened)
 		// mygo clears native key state on blur, so clear app-owned held player
 		// shortcuts at the same boundary instead of waiting for a missing KeyUp.
 		a.win.OnBlur(a.clearHeldPlayerKey)

@@ -46,6 +46,9 @@ import dev.margbug.mydouyin.tv.core.StreamType
 import dev.margbug.mydouyin.tv.core.SubtitleTrack
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.legacyAmlogic
+import java.io.EOFException
+import java.net.ProtocolException
+import java.net.SocketException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -251,10 +254,7 @@ class PlaybackController(
         override fun onPlaybackStateChanged(state: Int) {
             if (switching) return
             buffering = state == Player.STATE_BUFFERING
-            if (state == Player.STATE_READY) {
-                vodStreamReady = true
-                vodStreamRecoveryAttempts = 0
-            }
+            if (state == Player.STATE_READY) vodStreamReady = true
             if (state == Player.STATE_ENDED) fireEnded()
             checkLiveStall(state, player?.playWhenReady == true)
             syncAudioService()
@@ -415,6 +415,10 @@ class PlaybackController(
             speedOverride = null
             boosted = false
         }
+        if (!sameItem) {
+            sponsorDone.clear()
+            sponsorSkip = null
+        }
         val sameHongguoDrama = sameItem && session.source == Mode.HONGGUO
         if (!sameEpisode && !sameHongguoDrama) manualLandscape = null
         measuredAspect = null
@@ -482,7 +486,7 @@ class PlaybackController(
         resetLiveRecovery()
         vodStreamReady = false
         vodStreamRecoveryKey = null
-        vodStreamRecoveryAttempts = 0
+        vodStreamRecoveries.clear()
     }
 
     internal fun resetLiveRecovery() {
@@ -497,7 +501,11 @@ class PlaybackController(
     /** True once the current VOD stream became ready or painted a frame, so a later error means mid-play failure (#1127). */
     private var vodStreamReady = false
     private var vodStreamRecoveryKey: String? = null
-    private var vodStreamRecoveryAttempts = 0
+    /**
+     * When the stream of [vodStreamRecoveryKey] was last resolved again. A refreshed stream becomes ready
+     * before it can break at the same spot again, so the budget is by time, not reset by readiness (#1198).
+     */
+    private val vodStreamRecoveries = ArrayList<Long>()
     private val softwareLag = SoftwareDecodeLag()
 
     /** The title ([titleKey]) whose video decodes in software because hardware garbles it (#1030). */
@@ -616,9 +624,26 @@ class PlaybackController(
         p.release()
     }
 
+    /**
+     * The stream was cut off under the player: its connection closed short of the length it promised,
+     * was reset or went quiet. OkHttp reports the short body as `ProtocolException: unexpected end of
+     * stream`, which Media3 files under CONNECTION_FAILED (#1198).
+     */
+    private fun interruptedStream(e: PlaybackException): Boolean = when (e.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> true
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        -> generateSequence(e.cause) { it.cause }.take(8).any {
+            it is ProtocolException || it is EOFException || it is SocketException ||
+                it.message.orEmpty().contains("unexpected end of stream", ignoreCase = true)
+        }
+        else -> false
+    }
+
     private fun recoverableVodStreamError(e: PlaybackException): Boolean =
         e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-            e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+            interruptedStream(e)
 
     private fun tryVodStreamRecovery(s: PlaySession, e: PlaybackException): Boolean {
         if (s.isLive || s.source != Mode.TVBOX || !vodStreamReady || !recoverableVodStreamError(e)) return false
@@ -626,10 +651,12 @@ class PlaybackController(
         val key = listOf(r.source.id, r.id, r.routeId, r.episodeIndex, r.episodeId, r.quality, r.audioQuality).joinToString("|")
         if (key != vodStreamRecoveryKey) {
             vodStreamRecoveryKey = key
-            vodStreamRecoveryAttempts = 0
+            vodStreamRecoveries.clear()
         }
-        if (vodStreamRecoveryAttempts >= 1) return false
-        vodStreamRecoveryAttempts++
+        val now = clockMs()
+        vodStreamRecoveries.removeAll { now - it >= VOD_STREAM_RECOVERY_WINDOW_MS }
+        if (vodStreamRecoveries.size >= MAX_VOD_STREAM_RECOVERIES) return false
+        vodStreamRecoveries += now
         val positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
         diagnostics.record("stream_recovery ${e.errorCodeName} @${positionMs}ms")
         return onVodStreamError(e, positionMs)
@@ -704,8 +731,13 @@ class PlaybackController(
             PlaybackException.ERROR_CODE_DECODING_FAILED -> true
             else -> false
         }
-        if (recoverable && recoverVod()) return
-        error = "播放失败：${e.errorCodeName}"
+        val tvboxInterrupted = s != null && !s.isLive && s.source == Mode.TVBOX && vodStreamReady && interruptedStream(e)
+        if (!tvboxInterrupted && recoverable && recoverVod()) return
+        error = if (s != null && !s.isLive && interruptedStream(e)) {
+            "播放中断：网络连接断开（${e.errorCodeName}），按确认键重试"
+        } else {
+            "播放失败：${e.errorCodeName}"
+        }
         syncAudioService()
     }
 
@@ -912,7 +944,6 @@ class PlaybackController(
         if (measuredAspect == null) player?.videoSize?.let(::onVideoSize)
         renderedFirstFrame = true
         vodStreamReady = true
-        vodStreamRecoveryAttempts = 0
         preserveSeriesFrame = false
         firstFrameJob?.cancel()
         firstFrameJob = null
@@ -1188,6 +1219,36 @@ class PlaybackController(
         }
     }
 
+    /** The skip just made by 空降助手, offering 撤销 for [SPONSOR_UNDO_MS]; null when none is (#1140). */
+    var sponsorSkip: SponsorSkip? by mutableStateOf(null)
+        private set
+
+    /** The segments of this video skipped already, or gone back into by 撤销: each skips once. */
+    private val sponsorDone = mutableSetOf<String>()
+
+    /**
+     * Skips the SponsorBlock segment [positionMs] has played into, when 空降助手 is on, and lets the
+     * 撤销 offer lapse; the position it seeks to, or null (#1140).
+     */
+    internal fun sponsorTick(positionMs: Long): Long? {
+        sponsorSkip?.let { if (clockMs() - it.atMs > SPONSOR_UNDO_MS) sponsorSkip = null }
+        val s = session ?: return null
+        if (s.isLive || switching || !skipsSponsors(s, settings())) return null
+        val seg = s.skipSegments.skipAt(positionMs, sponsorDone) ?: return null
+        sponsorDone += seg.id
+        val to = (seg.endSec * 1000).toLong()
+        sponsorSkip = SponsorSkip(SponsorCategory.of(seg.category)?.label ?: seg.category, positionMs, clockMs())
+        seekTo(to)
+        return to
+    }
+
+    /** 撤销: back to where the last skip left, which stays done (#1140). */
+    fun undoSponsorSkip() {
+        val skip = sponsorSkip ?: return
+        sponsorSkip = null
+        seekTo(skip.backMs)
+    }
+
     fun setPlaybackSpeed(value: Float) {
         if (session?.isLive == true) return
         speedOverride = value
@@ -1445,6 +1506,7 @@ class PlaybackController(
                         if (softwareDecodeFailed(s, "SOFTWARE_DECODE_LAG", p.videoFormat)) continue
                     }
                 }
+                sponsorTick(p.currentPosition)
                 // Skip the outro: treat reaching it like the end.
                 val dur = durationMs()
                 val pos = p.currentPosition
@@ -1545,6 +1607,9 @@ class PlaybackController(
         const val DEFAULT_TARGET_BUFFER_BYTES = 32 * 1024 * 1024
         const val MAX_BEHIND_LIVE_WINDOW_RECOVERIES = 3
         const val BEHIND_LIVE_WINDOW_RESET_MS = 30_000L
+        /** How many times a TVBox stream that broke mid-play is resolved again within [VOD_STREAM_RECOVERY_WINDOW_MS] (#1198). */
+        const val MAX_VOD_STREAM_RECOVERIES = 3
+        const val VOD_STREAM_RECOVERY_WINDOW_MS = 120_000L
         const val MAX_LIVE_CHAT = 80
         /** Long enough to answer a message and come back; short enough to give the memory back (#1067). */
         const val BACKGROUND_HOLD_MS = 90_000L

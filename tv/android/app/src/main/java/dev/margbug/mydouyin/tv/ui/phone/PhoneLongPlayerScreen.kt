@@ -108,6 +108,7 @@ import dev.margbug.mydouyin.tv.core.DownloadRequest
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.core.SkipSegment
 import dev.margbug.mydouyin.tv.core.SeekPreview
 import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.image.downloadCover
@@ -128,6 +129,8 @@ import dev.margbug.mydouyin.tv.player.drawChapterMarks
 import dev.margbug.mydouyin.tv.player.longStageTap
 import dev.margbug.mydouyin.tv.player.playerWheel
 import dev.margbug.mydouyin.tv.player.SeekPreviewThumb
+import dev.margbug.mydouyin.tv.player.SponsorSkip
+import dev.margbug.mydouyin.tv.player.drawSkipSegments
 import dev.margbug.mydouyin.tv.player.seekBarInput
 import dev.margbug.mydouyin.tv.player.touchSeekPosition
 import dev.margbug.mydouyin.tv.remote.KeyInput
@@ -494,6 +497,9 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 StageStatus(vm, pb, state.live, Modifier.align(Alignment.Center))
                 if (pb.boosted) {
                     SpeedBoostBadge(Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 44.dp))
+                }
+                pb.sponsorSkip?.let { skip ->
+                    SponsorSkipPill(skip, pb::undoSponsorSkip, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (fullscreen) 96.dp else 52.dp))
                 }
                 (scrub ?: barPreviewMs?.let { ms -> ScrubState(position.value, ms, pb.durationMs(), session?.chapters?.let { ch -> ch.getOrNull(ch.activeChapterIndex(ms))?.title }) })?.let {
                     ScrubPill(it, seekPreview, if (fullscreen) 176.dp else 120.dp, Modifier.align(Alignment.Center))
@@ -929,7 +935,8 @@ private fun StageBottomBar(
     val playIcon = if (pb.isPlaying) PhoneIcons.Pause else PhoneIcons.Play
     val play = { pb.togglePlayPause(); onPoke() }
     val scrubber: @Composable (Modifier) -> Unit = { mod ->
-        if (s.isLive) Spacer(mod) else StageScrubber(shown, duration, s, { preview = it; onPreview(it) }, { pb.seekTo(it); onPoke() }, mod)
+        val segments = if (vm.skipsSponsors(s)) s.skipSegments else emptyList()
+        if (s.isLive) Spacer(mod) else StageScrubber(shown, duration, s, segments, { preview = it; onPreview(it) }, { pb.seekTo(it); onPoke() }, mod)
     }
     Column(
         modifier.fillMaxWidth()
@@ -967,9 +974,24 @@ private fun StageBottomBar(
     }
 }
 
+/** 空降助手's skip just made, with 撤销 to go back (#1140). */
+@Composable
+private fun SponsorSkipPill(skip: SponsorSkip, onUndo: () -> Unit, modifier: Modifier) {
+    Row(
+        modifier.background(Color(0xB3000000), CircleShape).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PhoneText("已跳过「${skip.label}」", style = PhoneTypography.label, color = Color.White, maxLines = 1)
+        StageTextButton("撤销", onUndo, active = true)
+    }
+}
+
 /** The HUD's seek bar with chapter ticks: a press jumps, a drag previews, lifting seeks. */
 @Composable
-private fun StageScrubber(positionMs: Long, durationMs: Long, s: PlaySession, onPreview: (Long?) -> Unit, onSeek: (Long) -> Unit, modifier: Modifier) {
+private fun StageScrubber(
+    positionMs: Long, durationMs: Long, s: PlaySession, segments: List<SkipSegment>,
+    onPreview: (Long?) -> Unit, onSeek: (Long) -> Unit, modifier: Modifier,
+) {
     val accent = LocalAccent.current
     val fraction = (positionMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
     Canvas(
@@ -990,6 +1012,7 @@ private fun StageScrubber(positionMs: Long, durationMs: Long, s: PlaySession, on
         val track = size.width - inset * 2
         drawRoundRect(Color(0x55FFFFFF), Offset(inset, top), Size(track, thick), CornerRadius(thick / 2))
         drawRoundRect(accent, Offset(inset, top), Size(track * fraction, thick), CornerRadius(thick / 2))
+        drawSkipSegments(segments, durationMs, thick, inset)
         drawChapterMarks(s.chapters, durationMs, inset)
         drawCircle(accent, 6.dp.toPx(), Offset(inset + track * fraction, center.y))
     }

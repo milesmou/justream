@@ -39,17 +39,56 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
 import java.io.File
 
-/** One heading of the downloads list: its phase (null for library search results) and the jobs under it. */
-internal data class DownloadGroup(val title: String, val subtitle: String, val phase: DownloadPhase?, val items: List<DownloadItem>)
+/**
+ * One heading of the downloads list: its phase (null for library search results) and the jobs under it.
+ * A [drama] group holds one drama's finished episodes in episode order, each row named by its episode (#1068).
+ */
+internal data class DownloadGroup(
+    val title: String,
+    val subtitle: String,
+    val phase: DownloadPhase?,
+    val items: List<DownloadItem>,
+    val drama: Boolean = false,
+)
 
-/** 正在下载, 已下载 (with the bytes on disk), 失败与已取消, each only when it has jobs. */
-internal fun downloadGroups(items: List<DownloadItem>): List<DownloadGroup> = DownloadPhase.entries.mapNotNull { phase ->
+/**
+ * 正在下载, 已下载 (with the bytes on disk), 失败与已取消, each only when it has jobs. A drama with two or more
+ * finished episodes gets a group of its own under its title, its episodes in order (#1068).
+ */
+internal fun downloadGroups(items: List<DownloadItem>): List<DownloadGroup> = DownloadPhase.entries.flatMap { phase ->
     val group = items.filter { it.phase == phase }
-    if (group.isEmpty()) return@mapNotNull null
-    var subtitle = "${group.size} 个"
-    if (phase == DownloadPhase.COMPLETED) subtitle += " · 共 ${formatBytes(group.sumOf { maxOf(it.bytesTotal, it.bytesDone) })}"
-    DownloadGroup(phase.title, subtitle, phase, group)
+    if (group.isEmpty()) return@flatMap emptyList()
+    if (phase != DownloadPhase.COMPLETED) return@flatMap listOf(DownloadGroup(phase.title, "${group.size} 个", phase, group))
+    val dramas = group.groupBy { it.source to it.id }.values
+        .filter { episodes -> episodes.distinctBy { it.episodeIndex }.size > 1 }
+        .map { episodes -> episodes.sortedBy { it.episodeIndex } }
+    val inDramas = dramas.flatten().map { it.jobId }.toSet()
+    val singles = group.filterNot { it.jobId in inDramas }
+    buildList {
+        if (singles.isNotEmpty()) add(DownloadGroup(phase.title, "${singles.size} 个 · 共 ${bytesOf(singles)}", phase, singles))
+        dramas.forEach { episodes ->
+            val title = episodes.first().title.ifBlank { "短剧" }
+            add(DownloadGroup(title, "已下载 ${episodes.size} 集 · 共 ${bytesOf(episodes)}", phase, episodes, drama = true))
+        }
+    }
 }
+
+private fun bytesOf(items: List<DownloadItem>): String = formatBytes(items.sumOf { maxOf(it.bytesTotal, it.bytesDone) })
+
+/**
+ * The confirm sheet's title and message for deleting [items]: one download, or a drama group's finished episodes
+ * at once (#1145), which leaves the drama's episodes still downloading alone.
+ */
+internal fun downloadDeletePrompt(items: List<DownloadItem>): Pair<String, String> {
+    val first = items.first()
+    if (items.size == 1) {
+        return "删除「${first.title}」？" to if (first.phase == DownloadPhase.COMPLETED) "下载的文件会从本机删除" else ""
+    }
+    return "删除整部剧「${first.title.ifBlank { "短剧" }}」？" to
+        "已下载的 ${items.size} 集（共 ${bytesOf(items)}）会从本机删除，正在下载的集不受影响"
+}
+
+internal const val DELETE_DRAMA_LABEL = "删除整部剧"
 
 /** Only a single-file download can leave the app; an HLS download is a folder of segments the core serves. */
 internal fun DownloadItem.canExport(): Boolean = phase == DownloadPhase.COMPLETED && filePath.isNotEmpty() && !streamType.equals("hls", ignoreCase = true)
@@ -68,16 +107,28 @@ internal fun exportDownload(context: Context, item: DownloadItem): Boolean {
     }.isSuccess
 }
 
-/** The 离线下载 tab's rows: [onDelete] asks before deleting, [onExport] shares the file. */
+/**
+ * The 离线下载 tab's rows: [onDelete] asks before deleting one download, or a drama group's episodes all at once from
+ * its heading (#1145); [onExport] shares the file.
+ */
 internal fun LazyListScope.phoneDownloadItems(
     vm: AppViewModel,
     groups: List<DownloadGroup>,
     onExport: (DownloadItem) -> Unit,
-    onDelete: (DownloadItem) -> Unit,
+    onDelete: (List<DownloadItem>) -> Unit,
 ) {
     groups.forEach { group ->
-        item(key = "downloads:${group.title}") {
-            PhoneSectionGroup(title = "${group.title} · ${group.subtitle}", modifier = Modifier.padding(horizontal = 16.dp)) {
+        val key = group.items.first().takeIf { group.drama }?.let { "downloads:drama:${it.source.id}/${it.id}" } ?: "downloads:${group.title}"
+        item(key = key) {
+            PhoneSectionGroup(
+                title = "${group.title} · ${group.subtitle}",
+                modifier = Modifier.padding(horizontal = 16.dp),
+                trailingHeader = if (group.drama) {
+                    { RowAction(PhoneIcons.Trash, DELETE_DRAMA_LABEL) { onDelete(group.items) } }
+                } else {
+                    null
+                },
+            ) {
                 group.items.forEachIndexed { i, item ->
                     DownloadRow(vm, item, onExport, onDelete)
                     if (i < group.items.lastIndex) PhoneHairlineDivider(Modifier.padding(start = 122.dp))
@@ -88,7 +139,13 @@ internal fun LazyListScope.phoneDownloadItems(
 }
 
 @Composable
-private fun DownloadRow(vm: AppViewModel, item: DownloadItem, onExport: (DownloadItem) -> Unit, onDelete: (DownloadItem) -> Unit) {
+private fun DownloadRow(
+    vm: AppViewModel,
+    item: DownloadItem,
+    onExport: (DownloadItem) -> Unit,
+    onDelete: (List<DownloadItem>) -> Unit,
+    episodeTitle: Boolean = false,
+) {
     val tokens = MyDouyinColors.current
     val accent = modeAccentFor(item.source, vm.modeInfo(item.source), tokens.isDark)
     val phase = item.phase
@@ -138,11 +195,11 @@ private fun DownloadRow(vm: AppViewModel, item: DownloadItem, onExport: (Downloa
             DownloadPhase.ACTIVE -> RowAction(PhoneIcons.Close, "取消下载") { vm.downloads.cancel(item) }
             DownloadPhase.COMPLETED -> {
                 if (item.canExport()) RowAction(PhoneIcons.Share, "导出") { onExport(item) }
-                RowAction(PhoneIcons.Trash, "删除") { onDelete(item) }
+                RowAction(PhoneIcons.Trash, "删除") { onDelete(listOf(item)) }
             }
             DownloadPhase.FAILED -> {
                 RowAction(PhoneIcons.Refresh, "重试") { vm.downloads.retry(item) }
-                RowAction(PhoneIcons.Trash, "删除") { onDelete(item) }
+                RowAction(PhoneIcons.Trash, "删除") { onDelete(listOf(item)) }
             }
         }
     }

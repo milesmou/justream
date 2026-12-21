@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,6 +46,8 @@ import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.remote.openActionFor
 import dev.margbug.mydouyin.tv.ui.phone.PhoneContextMenuSheet
+import dev.margbug.mydouyin.tv.ui.theme.Glyph
+import dev.margbug.mydouyin.tv.ui.theme.GlyphIcon
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -69,7 +72,7 @@ internal enum class RailFocusItem {
 internal data class ContextMenuAction(
     val id: String,
     val label: String,
-    val leading: String? = null,
+    val leading: Glyph? = null,
     val primary: Boolean = false,
     val destructive: Boolean = false,
     val onSelect: () -> Unit,
@@ -98,7 +101,7 @@ internal fun cardSupportsCreatorMenu(card: MediaCard): Boolean =
         )
 
 private fun coverAction(vm: AppViewModel, url: String) =
-    ContextMenuAction("download_cover", "下载封面", "↓") {
+    ContextMenuAction("download_cover", "下载封面", Glyph.Download) {
         vm.closeModal()
         vm.downloadCover(url)
     }
@@ -122,7 +125,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 ContextMenuAction(
                     id = "refresh",
                     label = "刷新当前内容",
-                    leading = "↻",
+                    leading = Glyph.Refresh,
                     primary = true,
                 ) {
                     vm.closeModal()
@@ -134,7 +137,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                     ContextMenuAction(
                         id = "search_mode",
                         label = modeSearchButtonLabel(modeInfo),
-                        leading = "⌕",
+                        leading = Glyph.Search,
                     ) {
                         vm.dismissContextMenuForAction()
                         vm.openModeSearch()
@@ -196,7 +199,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                     ContextMenuAction(
                         id = "play",
                         label = "立即播放",
-                        leading = "▶",
+                        leading = Glyph.Play,
                         primary = true,
                     ) {
                         vm.dismissContextMenuForAction()
@@ -208,7 +211,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                         else -> if (det.collected) "取消收藏" else "收藏"
                     }
                     add(
-                        ContextMenuAction(id = "collect", label = label, leading = if (det.collected) "★" else "☆") {
+                        ContextMenuAction(id = "collect", label = label, leading = if (det.collected) Glyph.Star else Glyph.StarOutline) {
                             vm.closeModal()
                             vm.toggleDetailAction(InteractAction.COLLECT)
                         },
@@ -230,14 +233,14 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
             }
             if (card != null && card.cover.isNotBlank()) add(coverAction(vm, vm.coverUrl(card)))
             add(
-                ContextMenuAction(id = "refresh", label = "刷新详情", leading = "↻") {
+                ContextMenuAction(id = "refresh", label = "刷新详情", leading = Glyph.Refresh) {
                     vm.closeModal()
                     vm.refreshCurrentBrowseList()
                 },
             )
             if (searchable) {
                 add(
-                    ContextMenuAction(id = "search_mode", label = modeSearchButtonLabel(modeInfo), leading = "⌕") {
+                    ContextMenuAction(id = "search_mode", label = modeSearchButtonLabel(modeInfo), leading = Glyph.Search) {
                         vm.dismissContextMenuForAction()
                         vm.openModeSearch()
                     },
@@ -280,7 +283,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                     ContextMenuAction(
                         id = "play",
                         label = "立即播放",
-                        leading = "▶",
+                        leading = Glyph.Play,
                         primary = true,
                     ) {
                         vm.dismissContextMenuForAction()
@@ -302,7 +305,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                     ContextMenuAction(
                         id = "creator",
                         label = "进入作者主页",
-                        leading = "👤",
+                        leading = Glyph.User,
                         primary = card.isUserCard,
                     ) {
                         vm.dismissContextMenuForAction()
@@ -350,7 +353,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                     ContextMenuAction(
                         id = "search_mode",
                         label = modeSearchButtonLabel(modeInfo),
-                        leading = "⌕",
+                        leading = Glyph.Search,
                     ) {
                         vm.dismissContextMenuForAction()
                         vm.openModeSearch()
@@ -361,7 +364,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 ContextMenuAction(
                     id = "refresh",
                     label = "刷新当前列表",
-                    leading = "↻",
+                    leading = Glyph.Refresh,
                 ) {
                     vm.closeModal()
                     vm.refreshCurrentBrowseList()
@@ -399,14 +402,14 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 )
             }
             add(
-                ContextMenuAction(id = "refresh", label = "刷新当前列表", leading = "↻", primary = !canFollow) {
+                ContextMenuAction(id = "refresh", label = "刷新当前列表", leading = Glyph.Refresh, primary = !canFollow) {
                     vm.closeModal()
                     vm.refreshCurrentBrowseList()
                 },
             )
             if (searchable) {
                 add(
-                    ContextMenuAction(id = "search_mode", label = modeSearchButtonLabel(modeInfo), leading = "⌕") {
+                    ContextMenuAction(id = "search_mode", label = modeSearchButtonLabel(modeInfo), leading = Glyph.Search) {
                         vm.dismissContextMenuForAction()
                         vm.openModeSearch()
                     },
@@ -431,7 +434,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
     val actions = buildList {
         if (vm.page != Page.SETTINGS) {
             add(
-                ContextMenuAction(id = "refresh", label = "刷新当前列表", leading = "↻", primary = true) {
+                ContextMenuAction(id = "refresh", label = "刷新当前列表", leading = Glyph.Refresh, primary = true) {
                     vm.closeModal()
                     vm.refreshCurrentBrowseList()
                 },
@@ -442,7 +445,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
                 ContextMenuAction(
                     id = "search_mode",
                     label = modeSearchButtonLabel(modeInfo),
-                    leading = "⌕",
+                    leading = Glyph.Search,
                     primary = vm.page == Page.SETTINGS,
                 ) {
                     vm.dismissContextMenuForAction()
@@ -533,14 +536,16 @@ internal fun ContextMenuModal(vm: AppViewModel, returnTo: RemoteState) {
                         focusedContainer = TvColors.danger.copy(alpha = 0.65f),
                         focusScale = 1.02f,
                     ) {
-                        Text(
-                            text = listOfNotNull(action.leading, action.label).joinToString(" "),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TvColors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                        )
+                        Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            action.leading?.let { GlyphIcon(it, TvColors.text, Modifier.padding(end = 6.dp)) }
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TvColors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 } else {
                     PillButton(

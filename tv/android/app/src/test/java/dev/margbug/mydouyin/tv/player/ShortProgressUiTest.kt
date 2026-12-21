@@ -403,7 +403,7 @@ class ShortProgressUiTest {
 
         composeRule.runOnIdle { vm.playback.boost(true) }
         composeRule.onAllNodes(speedBadge).assertCountEquals(1)
-        composeRule.onNodeWithText("▶▶ 2× 倍速中").assertIsDisplayed()
+        composeRule.onNodeWithText("2× 倍速中").assertIsDisplayed()
 
         composeRule.runOnIdle { vm.playback.boost(false) }
         composeRule.onAllNodes(speedBadge).assertCountEquals(0)
@@ -783,7 +783,7 @@ class ShortProgressUiTest {
         }
         composeRule.onNodeWithContentDescription("播放进度").assertExists()
         clock.assertExists()
-        composeRule.onNodeWithText("+10s → 01:10").assertExists()
+        composeRule.onNodeWithText("+10s › 01:10").assertExists()
         composeRule.runOnIdle {
             vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
             assertEquals(70_000L, fakePlayer.seeks.last())

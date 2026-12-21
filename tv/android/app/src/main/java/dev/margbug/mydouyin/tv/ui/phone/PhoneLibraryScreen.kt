@@ -161,7 +161,7 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     val shelves = remember(vm) { LibraryShelves(vm, scope) }
     var menu by remember { mutableStateOf<CardMenuTarget?>(null) }
-    var deleting by remember { mutableStateOf<DownloadItem?>(null) }
+    var deleting by remember { mutableStateOf<List<DownloadItem>?>(null) }
     val context = LocalContext.current
     val trimmed = query.trim()
 
@@ -242,12 +242,9 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
         }
     }
     menu?.let { PhoneCardActionSheet(vm, it) { menu = null } }
-    deleting?.let { item ->
-        PhoneConfirmSheet(
-            title = "删除「${item.title}」？",
-            message = if (item.phase == DownloadPhase.COMPLETED) "下载的文件会从本机删除" else "",
-            onConfirm = { vm.downloads.delete(item) },
-        ) { deleting = null }
+    deleting?.let { items ->
+        val (title, message) = downloadDeletePrompt(items)
+        PhoneConfirmSheet(title = title, message = message, onConfirm = { vm.downloads.delete(items) }) { deleting = null }
     }
 }
 
@@ -348,7 +345,7 @@ private fun LibrarySearchResults(
     contentWidth: Dp,
     bottom: Dp,
     onLong: (MediaCard, List<MediaCard>) -> Unit,
-    onDelete: (DownloadItem) -> Unit,
+    onDelete: (List<DownloadItem>) -> Unit,
     onExport: (DownloadItem) -> Unit,
 ) {
     val history = vm.history.let { (it as? Load.Ready)?.value.orEmpty() }.filter {

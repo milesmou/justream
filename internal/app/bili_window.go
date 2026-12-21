@@ -77,6 +77,9 @@ type biliWindow struct {
 
 	awayMin bool
 	awayOff bool
+	// autoPaused is the player 切走窗口时's 自动暂停 paused, to play on as
+	// the user comes back (#1165).
+	autoPaused *biliPlayer
 
 	dlPickerOpen     bool
 	dlPickerSource   biliDownloadSourceKind
@@ -907,17 +910,12 @@ func (bw *biliWindow) ensureOSWindow() {
 		}
 	})
 	w.SetAlwaysOnTop(bw.pinned)
-	w.OnMinimize(func() {
-		bw.awayMin = true
-		a.syncFollowAway()
-	})
-	w.OnRestore(func() {
-		bw.awayMin = false
-		a.syncFollowAway()
-	})
+	w.OnMinimize(bw.minimized)
+	w.OnRestore(bw.restored)
 	w.OnBlur(func() {
 		bw.awayOff = true
 		a.syncFollowAway()
+		a.windowBlurred()
 	})
 	w.OnFocus(func() {
 		bw.recordFocus()
@@ -946,12 +944,56 @@ func (bw *biliWindow) ensureOSWindow() {
 	})
 }
 
+// minimized follows 切走窗口时 as the window goes to the Dock or taskbar,
+// though another window of the app may take the keyboard: 自动暂停 pauses
+// the video until the window is back (#1165).
+func (bw *biliWindow) minimized() {
+	bw.awayMin = true
+	if bw.app.blurAction == blurPause {
+		bw.autoPause()
+	}
+	bw.app.syncFollowAway()
+}
+
+func (bw *biliWindow) restored() {
+	bw.awayMin = false
+	bw.comeBack()
+	bw.app.syncFollowAway()
+}
+
+// autoPause pauses the window's video for comeBack to play on, if it plays
+// or is still opening, which then opens paused (pauseOnOpen).
+func (bw *biliWindow) autoPause() {
+	bp := bw.player
+	if bw.closed || bp == nil || bp.paused || bp.finished {
+		return
+	}
+	bw.autoPaused = bp
+	if bp.pl.vp != nil {
+		bw.app.biliTogglePlayFor(bp)
+	}
+}
+
+// comeBack plays on what autoPause paused, once the window is in sight: not
+// what the user paused, nor what they played or replaced since.
+func (bw *biliWindow) comeBack() {
+	bp := bw.autoPaused
+	if bp == nil || bw.awayMin {
+		return
+	}
+	bw.autoPaused = nil
+	if bp == bw.player && bp.paused && !bp.finished && bp.pl.vp != nil {
+		bw.app.biliTogglePlayFor(bp)
+		bw.blurClick.arm(bw.app.clockNow())
+	}
+}
+
 func (bw *biliWindow) pictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 	a := bw.app
 	return func(ev ui.InputEvent) bool {
 		switch {
 		case ev.Kind == ui.InputPointerDown && ev.Button == 0:
-			bw.blurClick.onPointerDown(a.clockNow(), ev.Clicks, a.blurResume != nil)
+			bw.blurClick.onPointerDown(a.clockNow(), ev.Clicks, bw.autoPaused != nil)
 			return true
 		case ev.Kind == ui.InputPointerUp && ev.Button == 0:
 			suppressed := bw.blurClick.onPointerUp(a.clockNow(), ev.Clicks, ev.Canceled, true)
@@ -1270,7 +1312,7 @@ func (bw *biliWindow) view(c *ui.Context) {
 	modalOpen := (bp != nil && bp.favOpen) || bw.dlPickerOpen || bw.picViewer.open
 	bw.video.off = bp == nil || modalOpen
 
-	inputFocused := bp != nil && (c.Focused(bp.dmInputBox) || c.Focused(bp.cmInputBox))
+	inputFocused := c.FocusTakesText()
 
 	root := ui.Box(c.Key(fmt.Sprintf("bili-win-root-%d", bw.id))).Fill().Font(t.Font)
 	bw.registerShortcuts(c, root, modalOpen || inputFocused)

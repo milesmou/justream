@@ -52,6 +52,8 @@ func contractFixtures() map[string]any {
 	settings.KnownModes = append([]Mode(nil), AllModes...)
 	settings.TapToPause = TapToPauseSingle
 	settings.BackgroundPlayback = true
+	settings.BiliSponsor = true
+	settings.BiliSponsorServer = "https://bsb.example.com"
 	return map[string]any{
 		"startCoreConfig": Config{
 			DeviceID:        "android-tv-uuid",
@@ -492,7 +494,7 @@ func contractFixtures() map[string]any {
 			URL:        new("https://dav.jianguoyun.com/dav/MyDouyin/"),
 			Passphrase: new("correct horse"),
 		},
-		"webdavResult": WebDAVResult{Logins: 3},
+		"webdavResult": WebDAVResult{Logins: 3, TVBoxSubscriptions: 2},
 		"diagnosticsSnapshot": DiagnosticsSnapshot{
 			Report:    "MyDouyin 0.3.12-tv (312)\n设备  Dangbei B3\nAndroid 9  SDK=28",
 			Version:   "0.3.12",

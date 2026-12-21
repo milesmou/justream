@@ -416,6 +416,8 @@ data class PlaySession(
     val videoCodec: String = "",
     /** Where the seek preview frames come from ([SeekPreview]), "" when there are none (#861). */
     val seekPreviewEndpoint: String = "",
+    /** SponsorBlock stretches for B站空降助手 (#1140). */
+    val skipSegments: List<SkipSegment> = emptyList(),
 ) {
     val streamKind: StreamType
         get() = when (streamType.lowercase()) {
@@ -911,6 +913,19 @@ data class TvSettings(
     val tapToPause: TapToPause = TapToPause.DOUBLE,
     /** A phone video keeps playing its sound after the app leaves the screen, with a media notification. */
     val backgroundPlayback: Boolean = false,
+    /** B站空降助手 (#1140): Core asks [biliSponsorServer], a SponsorBlock-compatible server, for the segments to skip. */
+    val biliSponsor: Boolean = false,
+    /** Empty until the user sets one: bsbsb.top stopped in 2026-12 (#1108). */
+    val biliSponsorServer: String = "",
+)
+
+@Serializable
+data class SkipSegment(
+    val id: String = "",
+    val category: String = "",
+    val action: String = "",
+    val startSec: Double = 0.0,
+    val endSec: Double = 0.0,
 )
 
 @Serializable
@@ -1028,7 +1043,10 @@ data class WebDavPatch(
 
 /** `POST /api/v1/webdav/upload` and `/restore`: the login files the folder holds, or this device took in. */
 @Serializable
-data class WebDavResult(val logins: Int = 0)
+data class WebDavResult(
+    val logins: Int = 0,
+    val tvboxSubscriptions: Int = 0,
+)
 
 @Serializable
 data class ErrorDetail(

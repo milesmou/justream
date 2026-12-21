@@ -903,7 +903,9 @@
       "live"
     ],
     "tapToPause": "single",
-    "backgroundPlayback": true
+    "backgroundPlayback": true,
+    "biliSponsor": true,
+    "biliSponsorServer": "https://bsb.example.com"
   },
   "startCoreConfig": {
     "deviceId": "android-tv-uuid",
@@ -1001,7 +1003,8 @@
     "passphrase": "correct horse"
   },
   "webdavResult": {
-    "logins": 3
+    "logins": 3,
+    "tvboxSubscriptions": 2
   },
   "webdavView": {
     "url": "https://dav.jianguoyun.com/dav/MyDouyin/",

@@ -424,9 +424,9 @@ class TvSingleModeSearchAndContextMenuTest {
         }
         pumpFrames()
         assertEquals(ShortPhase.ACTION_DOCK, (vm.remote as? RemoteState.ShortFeed)?.phase)
-        composeRule.onNode(hasText("♥ 取消点赞") and hasClickAction()).assertExists()
-        composeRule.onNode(hasText("★ 收藏") and hasClickAction()).assertExists()
-        composeRule.onNode(hasText("👤 作者主页") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("取消点赞") and hasClickAction()).assertExists()
+        composeRule.onNode(hasText("收藏") and hasClickAction()).assertExists()
+        composeRule.onNode(hasText("作者主页") and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("弹幕：关") and hasClickAction()).assertExists()
         composeRule.onNode(hasText("快进", substring = true) and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("快退", substring = true) and hasClickAction()).assertDoesNotExist()

@@ -364,6 +364,22 @@ type PlaySession struct {
 	// SeekPreviewEndpoint is where the frames shown over the progress bar
 	// while seeking come from (GET, a SeekPreview), "" when there are none.
 	SeekPreviewEndpoint string `json:"seekPreviewEndpoint,omitempty"`
+	// SkipSegments are the stretches the SponsorBlock community marked
+	// (B站 with 空降助手 on, #1140), for clients to skip, offer or
+	// color by Category.
+	SkipSegments []SkipSegment `json:"skipSegments,omitempty"`
+}
+
+// SkipSegment is a stretch of a video: Action is skip or mute over
+// StartSec..EndSec, poi a highlight at StartSec, full the whole video.
+// Category is SponsorBlock's: sponsor, selfpromo, interaction, intro,
+// outro, preview, music_offtopic, poi_highlight, filler, exclusive_access.
+type SkipSegment struct {
+	ID       string  `json:"id"`
+	Category string  `json:"category"`
+	Action   string  `json:"action"`
+	StartSec float64 `json:"startSec"`
+	EndSec   float64 `json:"endSec"`
 }
 
 // SeekPreview is a video's seek preview: Count small frames of Width×Height

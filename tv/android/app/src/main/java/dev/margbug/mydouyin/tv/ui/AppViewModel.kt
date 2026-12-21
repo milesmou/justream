@@ -79,6 +79,7 @@ import dev.margbug.mydouyin.tv.player.onMobileData
 import dev.margbug.mydouyin.tv.player.AudioPlaybackService
 import dev.margbug.mydouyin.tv.player.PhoneAudioManager
 import dev.margbug.mydouyin.tv.player.PlaybackController
+import dev.margbug.mydouyin.tv.player.skipsSponsors
 import dev.margbug.mydouyin.tv.player.saveVideo
 import dev.margbug.mydouyin.tv.player.sessionShareUrl
 import dev.margbug.mydouyin.tv.player.shareIntent
@@ -157,6 +158,8 @@ data class FeedState(
     val failedShelves: Set<String> = emptySet(),
     /** A first page is being re-fetched behind the one on screen. */
     val refreshing: Boolean = false,
+    /** The page a new filter replaces: its filter rows stay up, focus and all, while the next loads (#1162). */
+    val previous: FeedPage? = null,
 )
 
 // The core puts the effective site first, including after automatic failover.
@@ -416,6 +419,15 @@ internal fun dedupCards(base: List<MediaCard>, extra: List<MediaCard>): List<Med
     val seen = base.mapTo(HashSet(base.size + extra.size)) { "${it.source.id}:${it.id}" }
     val fresh = extra.filter { seen.add("${it.source.id}:${it.id}") }
     return if (fresh.isEmpty()) base else base + fresh
+}
+
+internal const val BILI_HOME_REFRESH_CAP = 700
+
+/** Puts a freshly fetched B站首页推荐 batch above the cards already loaded in this session. */
+internal fun mergeBiliHomeRefresh(previous: FeedPage, fresh: FeedPage, cap: Int = BILI_HOME_REFRESH_CAP): FeedPage {
+    val head = dedupCards(emptyList(), fresh.items)
+    val merged = dedupCards(head, previous.items).take(cap.coerceAtLeast(0))
+    return fresh.copy(items = merged)
 }
 
 internal fun SearchSection.mergePage(next: SearchSection): SearchSection =
@@ -949,6 +961,25 @@ class AppViewModel internal constructor(
         playerInputTick++
     }
 
+    private var sponsorOkHeld = false
+
+    /**
+     * B站空降助手's 撤销 on a remote (#1140): OK while a skip's notice shows goes back over it instead
+     * of pausing. True when [input] was that press, or its repeats and release.
+     */
+    private fun sponsorUndoKey(input: KeyInput): Boolean {
+        if (input.key != RemoteKey.OK) return false
+        if (sponsorOkHeld) {
+            if (input.phase == KeyPhase.UP) sponsorOkHeld = false
+            return true
+        }
+        val r = remote as? RemoteState.LongPlayer ?: return false
+        if (r.phase != LongPhase.Playing || input.phase != KeyPhase.DOWN || input.repeat > 0 || playback.sponsorSkip == null) return false
+        sponsorOkHeld = true
+        playback.undoSponsorSkip()
+        return true
+    }
+
     /** Feeds one key into the state machine; false hands it to Compose focus. */
     fun onKey(input: KeyInput): Boolean {
         if (restoreFocusKey == FOCUS_FIRST) restoreFocusKey = null
@@ -959,6 +990,7 @@ class AppViewModel internal constructor(
             }
             return false
         }
+        if (sponsorUndoKey(input)) return true
         if (diagnosticsOpen) {
             if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN) {
                 closeDiagnostics()
@@ -1200,9 +1232,9 @@ class AppViewModel internal constructor(
     private fun showError(e: Throwable) {
         val detail = (e as? CoreException)?.detail
         val hint = when (detail?.action) {
-            ErrorAction.LOGIN -> "（到 设置 → 平台与账号 扫码登录）"
+            ErrorAction.LOGIN -> "（到 设置 › 平台与账号 扫码登录）"
             ErrorAction.COMPANION -> if (detail.code == NEED_LOCAL_T3) "（需要桌面伴侣，或在设置开启本机解析 T3）" else "（需要桌面伴侣在线）"
-            else -> if (detail?.code == NEED_SOURCE) "（MyTV → 片源，或用手机扫码助手粘贴订阅）" else ""
+            else -> if (detail?.code == NEED_SOURCE) "（MyTV › 片源，或用手机扫码助手粘贴订阅）" else ""
         }
         showToast((detail?.message ?: e.message ?: "出错了") + hint, ToastLevel.ERROR)
     }
@@ -1382,13 +1414,21 @@ class AppViewModel internal constructor(
         val key = feedKey(m, channel)
         val st = feeds[key] ?: return
         if (st.refreshing) return
+        val previous = st.load.valueOrNull
         // Dropping loadingMore makes an append still in flight stand down instead of landing on the new page.
         feeds[key] = st.copy(refreshing = true, loadingMore = false)
         viewModelScope.launch {
             val r = runCatching { c.feed(m, channel, "", st.filter) }
             val now = feeds[key]?.takeIf { it.refreshing } ?: return@launch
             feeds[key] = r.fold(
-                { FeedState(Load.Ready(it), now.filter) },
+                {
+                    val page = if (m == Mode.BILI && channel == "home" && st.filter.isEmpty() && previous != null) {
+                        mergeBiliHomeRefresh(previous, it)
+                    } else {
+                        it
+                    }
+                    FeedState(Load.Ready(page), now.filter)
+                },
                 {
                     showError(it)
                     now.copy(refreshing = false)
@@ -1400,6 +1440,10 @@ class AppViewModel internal constructor(
     /** Whether the current top tab is re-fetching behind the page on screen. */
     val browseRefreshing: Boolean
         get() = currentChannel()?.let { feeds[feedKey(mode, it.id)] }?.refreshing == true
+
+    /** Increments when a browse refresh starts so the visible editorial list can return to item zero. */
+    var browseRefreshGeneration by mutableIntStateOf(0)
+        private set
 
     /** Steps to the neighbouring top tab, [step] -1 for the previous and +1 for the next; false at either end. */
     fun stepChannel(step: Int): Boolean {
@@ -1430,9 +1474,10 @@ class AppViewModel internal constructor(
         val library = m == Mode.TVBOX && channel == "library"
         val previous = feeds[key]?.takeIf { library && it.load is Load.Ready }
         val site = filter["site"]?.takeIf { previous != null && filter.size == 1 }
+        val shown = feeds[key]
         val pending = if (site != null && previous != null) {
             previous.copy(loadingMore = true, switchingSite = site)
-        } else FeedState(Load.Loading, filter)
+        } else FeedState(Load.Loading, filter, previous = shown?.load?.valueOrNull ?: shown?.previous)
         if (feeds[key] == pending) return
         feeds[key] = pending
         viewModelScope.launch {
@@ -1492,11 +1537,19 @@ class AppViewModel internal constructor(
             val current = feeds[key] ?: return@launch
             val base = current.load.valueOrNull ?: return@launch
             if (current !== pending) return@launch
-            val merged = if (next == null) base else base.copy(
-                items = dedupCards(base.items, next.items),
-                nextCursor = next.nextCursor,
-                hasMore = next.hasMore,
-            )
+            val merged = if (next == null) base else {
+                val items = dedupCards(base.items, next.items)
+                val boundedItems = if (m == Mode.BILI && channel == "home" && st.filter.isEmpty()) {
+                    items.take(BILI_HOME_REFRESH_CAP)
+                } else {
+                    items
+                }
+                base.copy(
+                    items = boundedItems,
+                    nextCursor = next.nextCursor,
+                    hasMore = next.hasMore,
+                )
+            }
             feeds[key] = st.copy(load = Load.Ready(merged))
             playbackQueue?.let { q -> if (q.feedKey == key && next != null && next.items.isNotEmpty()) playbackQueue = q.append(next.items) }
         }
@@ -1981,6 +2034,11 @@ class AppViewModel internal constructor(
 
     /** Refreshes the active browse/history/search/creator list (#466). */
     fun refreshCurrentBrowseList() {
+        if (page == Page.FEED) {
+            currentChannel()?.takeUnless { it.kind == ChannelKind.SOURCES || it.kind == ChannelKind.DISK }?.let {
+                browseRefreshGeneration++
+            }
+        }
         when {
             remote == RemoteState.DetailSheet -> detail?.card?.let(::fetchDetail)
             remote == RemoteState.CreatorSheet -> reloadCreator()
@@ -2495,8 +2553,8 @@ class AppViewModel internal constructor(
         if (sleepTimer.onMediaEnded()) return
         val s = playback.session ?: return
         val inShortFeed = inShortFeed
-        // On a phone a single short video loops, as the apps it comes from (iOS); a drama binges on.
-        if (touchRouting && inShortFeed && loopsOnPhone(s)) {
+        // With 自动连播 off, a phone short loops, as the apps it comes from (iOS). With it on, the feed moves on (#1144).
+        if (touchRouting && inShortFeed && !settings.autoplayNext && loopsOnPhone(s)) {
             playback.player?.let {
                 it.repeatMode = Player.REPEAT_MODE_ONE
                 it.seekTo(0)
@@ -2504,6 +2562,7 @@ class AppViewModel internal constructor(
             }
             return
         }
+        if (touchRouting && inShortFeed && s.source == Mode.HONGGUO && !settings.autoplayNext) return
         when (val action = nextPlaybackAfterEnd(s, isShortFeed = inShortFeed, autoplayNext = settings.autoplayNext)) {
             EndOfPlaybackAction.None -> Unit
             is EndOfPlaybackAction.Episode -> playEpisode(action.index)
@@ -3250,6 +3309,9 @@ class AppViewModel internal constructor(
 
     fun clearInput() = setSearchText("")
 
+    /** The search box has focus, so the keys a keyboard types go into it, not to T9 (#1203). */
+    var searchFieldFocused = false
+
     private var suggestJob: Job? = null
     private var searchJob: Job? = null
 
@@ -3625,7 +3687,7 @@ class AppViewModel internal constructor(
             showToast("打不开系统权限页，正在尝试直接调用安装器…")
             installUpdate(force = true)
         } else {
-            showToast("请在系统设置 → 安全里允许 聚合视频 安装未知应用")
+            showToast("请在系统设置 › 安全里允许 聚合视频 安装未知应用")
         }
     }
 
@@ -3643,6 +3705,14 @@ class AppViewModel internal constructor(
     // ---------------------------------------------------------------- settings & accounts
 
     fun updateSettings(transform: (TvSettings) -> TvSettings) = saveSettings(transform) {}
+
+    /** Saves B站空降助手's server; Core says what is wrong with an address it cannot ask (#1140). */
+    fun saveBiliSponsorServer(raw: String) = saveSettings({ it.copy(biliSponsorServer = raw.trim()) }) {
+        showToast(if (raw.isBlank()) "已清除空降助手服务器" else "空降助手服务器已保存")
+    }
+
+    /** Whether 空降助手 skips and colors [s]'s segments (#1140). */
+    internal fun skipsSponsors(s: PlaySession): Boolean = skipsSponsors(s, settings)
 
     /** [then] runs once the core has the new settings. */
     private fun saveSettings(transform: (TvSettings) -> TvSettings, then: () -> Unit) {
@@ -3903,13 +3973,14 @@ class AppViewModel internal constructor(
                 webdav = c.saveWebDav(patch)
                 when (action) {
                     "test" -> c.webdavTest().let { "WebDAV 连接正常" }
-                    "upload" -> "已加密上传登录账号到 WebDAV（云端共 ${c.webdavUpload().logins} 个登录文件）"
+                    "upload" -> webdavUploadedMessage(c.webdavUpload())
                     else -> {
-                        val n = c.webdavRestore().logins
+                        val res = c.webdavRestore()
                         refreshAuth()
                         loadModes()
                         invalidateAllModes()
-                        "已从 WebDAV 恢复 $n 个登录文件"
+                        if (res.tvboxSubscriptions > 0) refreshSources()
+                        webdavRestoredMessage(res)
                     }
                 }
             }.onSuccess { showToast(it) }.onFailure(::showError)

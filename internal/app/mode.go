@@ -172,6 +172,7 @@ func (a *app) ensureHG() *hgApp {
 	}
 	h.res = res
 	a.hg = h
+	a.hgTakeSyncedHistory() // what a paired device synced before MyHongguo opened
 	// A mode can load Discover before the main window checks cloud data.
 	if api := a.hgAccount(); api == nil || !api.LoggedIn() {
 		for _, ch := range hgDiscoverChannels {

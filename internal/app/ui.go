@@ -440,7 +440,8 @@ func (a *app) view(c *ui.Context) {
 		rrInputFocused && c.Focused(a.rr.searchBox) || tvInputFocused && c.Focused(a.tv.searchBox) ||
 		mlInputFocused && c.Focused(a.ml.searchBox)
 	composerFocused := settingsInputFocused || biliPlayerInputFocused
-	otherInput := !pageSearch && (rrInputFocused || tvInputFocused || mlInputFocused)
+	// Any other field taking text keeps the keys too, as Hongguo's 弹幕 bar (#1222): no list of boxes stays whole.
+	otherInput := !pageSearch && (rrInputFocused || tvInputFocused || mlInputFocused || c.FocusTakesText())
 	textFocused := composerFocused || pageSearch || otherInput
 	if !modalOpen && !composerFocused && !otherInput {
 		groups := a.visibleModeGroups()
@@ -1914,8 +1915,19 @@ func toggleChip(c *ui.Context, label string, on bool) ui.Element {
 		b.Background(ui.RGBA(255, 255, 255, 0.1))
 	}
 	return b.Children(func() {
-		ui.Box(c).Width(26).Height(15).Radius(8).Background(onOff(on, vid.accent, ui.RGBA(255, 255, 255, 0.3))).Children(func() {
-			ui.Box(c).Absolute().Top(2).Left(onOff[float32](on, 13, 2)).Size(11, 11).Radius(6).Background(white)
+		track := onOff(on, vid.accent, ui.RGBA(255, 255, 255, 0.3))
+		ui.Box(c).Width(26).Height(15).Draw(func(p *ui.Painter, r ui.Rect) {
+			// Laid out as two boxes, the track's and the knob's edges each
+			// round to a device pixel of their own: at 2x with 界面大小 110%
+			// the knob sat half a pixel low (#1192). The knob goes in from
+			// the track's rounded edges by whole pixels instead.
+			s := p.Scale()
+			px := func(v float32) float32 { return float32(math.Round(float64(v*s))) / s }
+			x0, y0, x1, y1 := px(r.X), px(r.Y), px(r.X+r.W), px(r.Y+r.H)
+			p.Fill(ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, track, (y1-y0)/2)
+			inset := px(2)
+			d := y1 - y0 - 2*inset
+			p.Fill(ui.Rect{X: onOff(on, x1-inset-d, x0+inset), Y: y0 + inset, W: d, H: d}, white, d/2)
 		})
 		ui.Text(c, tl(label)).FontSize(12.5).FontWeight(500).TextColor(onOff(on, white, ui.RGBA(255, 255, 255, 0.75)))
 	})

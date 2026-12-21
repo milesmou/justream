@@ -44,6 +44,21 @@ func (a *app) recordItem(it hub.Item) {
 	a.hubRev++
 	a.hubLast = it
 	a.companionClientHistoryChanged()
+	if a.comp.srv != nil {
+		a.comp.srv.HistoryChanged()
+	}
+}
+
+// hgTakeSyncedHistory moves each drama on to where a paired device's record
+// on the shared timeline has it, so a 历史 card plays from where it says
+// (#1156).
+func (a *app) hgTakeSyncedHistory() {
+	if a.hg == nil || a.hg.hist == nil || a.hub == nil {
+		return
+	}
+	if a.hg.hist.MergeSynced(a.hub.Recent(0)) > 0 {
+		a.hg.trackRev++
+	}
 }
 
 // currentHubSource is the hub source the active mode stands for.

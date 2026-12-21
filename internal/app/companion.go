@@ -219,9 +219,10 @@ func (a *app) companionStatusPill() (string, bool) {
 
 func (a *app) companionHandlers() companion.Handlers {
 	return companion.Handlers{
-		Export:    a.companionExport,
-		History:   a.hub,
-		EngineURL: a.companionEngine,
+		Export:        a.companionExport,
+		History:       a.hub,
+		HistorySynced: func() { a.post(a.hgTakeSyncedHistory) },
+		EngineURL:     a.companionEngine,
 	}
 }
 

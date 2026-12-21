@@ -197,7 +197,7 @@ internal fun ManualCompanionField(
     ) {
         Text("手动输入电脑地址", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
         Text(
-            "填写电脑「设置 → 客厅伴侣服务」里显示的 IP:端口（如 192.168.31.88:54321），也可只填 IP 自动查端口。",
+            "填写电脑「设置 › 客厅伴侣服务」里显示的 IP:端口（如 192.168.31.88:54321），也可只填 IP 自动查端口。",
             style = MaterialTheme.typography.bodySmall,
             color = TvColors.textDim,
         )

@@ -8,13 +8,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
@@ -35,6 +41,7 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneCardStyle
 import dev.margbug.mydouyin.tv.ui.phone.phoneBrowseSections
 import dev.margbug.mydouyin.tv.ui.phone.phoneGridColumns
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.encodeToString
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -245,6 +252,39 @@ class PhoneBrowseUiTest {
         val interact = core.requests.single { it.first.requestUrl!!.encodedPath == "/api/v1/play/interact" }.second
         assertTrue(interact, interact.contains("\"action\":\"collect\"") && interact.contains("\"id\":\"BV5\""))
         assertEquals("已加入收藏「B站视频5」", vm.toast?.message)
+    }
+
+    @Test
+    fun biliHomeRefreshHeaderAndDiscoverTapReturnEditorialFeedToTop() {
+        val feedCalls = AtomicInteger()
+        core.route = { req, _ ->
+            when (req.requestUrl!!.encodedPath) {
+                "/api/v1/modes/bili/channels" -> PhoneTestCore.json("""{"channels":[{"id":"home","title":"推荐","kind":"grid"}]}""")
+                "/api/v1/modes/bili/feed" -> {
+                    feedCalls.incrementAndGet()
+                    PhoneTestCore.json(
+                        CoreJson.encodeToString(
+                            FeedPage(items = List(20) { MediaCard(Mode.BILI, "BV$it", "B站视频$it", aspect = Aspect.LANDSCAPE) }),
+                        ),
+                    )
+                }
+                else -> null
+            }
+        }
+        val vm = core.readyVm(Mode.BILI)
+        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
+        core.await { feedCalls.get() >= 1 && vm.feeds[vm.feedKey(Mode.BILI, "home")]?.load is Load.Ready }
+
+        val verticalScroll = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        compose.onNode(hasScrollToIndexAction() and verticalScroll).performScrollToNode(hasText("B站视频10"))
+        compose.onNodeWithContentDescription("刷新").performClick()
+        core.await { feedCalls.get() >= 2 && !vm.browseRefreshing }
+        compose.onNodeWithText("B站视频0").assertIsDisplayed()
+
+        compose.onNode(hasScrollToIndexAction() and verticalScroll).performScrollToNode(hasText("B站视频10"))
+        compose.onNodeWithText("发现").performClick()
+        core.await { feedCalls.get() >= 3 && !vm.browseRefreshing }
+        compose.onNodeWithText("B站视频0").assertIsDisplayed()
     }
 
     @Test

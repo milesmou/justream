@@ -93,6 +93,8 @@ type settings struct {
 	KeepIdleCaption       bool                `json:"keepIdleCaption,omitempty"`       // 空闲时保留标题 in 沉浸播放 (#795)
 	ClearScreen           bool                `json:"clearScreen,omitempty"`           // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku          bool                `json:"clearDanmaku,omitempty"`          // 清屏时保留弹幕, as the bar's 弹幕 or B left it in 清屏 (#902)
+	LiveDanmakuOff        bool                `json:"liveDanmakuOff,omitempty"`        // MyLive's 全部弹幕 off (#1193); absent, as in older files, it is on
+	LiveHideGifts         bool                `json:"liveHideGifts,omitempty"`         // 屏蔽直播礼物消息: live chats leave out gifts (#1137)
 	CommentsBelow         bool                `json:"commentsBelow,omitempty"`         // 互动面板位置 下方: every mode's comments and live chat open under the video (#207, #325)
 	CommentsHeight        float32             `json:"commentsHeight,omitempty"`        // their height there, as the divider left it; 0 for the default
 	BiliDrawerWidth       float32             `json:"biliDrawerWidth,omitempty"`       // MyBili video's side panel's, as its edge left it; 0 for the default (#349)
@@ -217,6 +219,8 @@ func (s settings) equal(other settings) bool {
 		s.KeepIdleCaption == other.KeepIdleCaption &&
 		s.ClearScreen == other.ClearScreen &&
 		s.ClearDanmaku == other.ClearDanmaku &&
+		s.LiveDanmakuOff == other.LiveDanmakuOff &&
+		s.LiveHideGifts == other.LiveHideGifts &&
 		s.CommentsBelow == other.CommentsBelow &&
 		s.CommentsHeight == other.CommentsHeight &&
 		s.BiliDrawerWidth == other.BiliDrawerWidth &&
@@ -610,6 +614,8 @@ func (a *app) loadSettings(file string) {
 	a.keepIdleCaption = s.KeepIdleCaption
 	a.setClear(s.ClearScreen)
 	a.clearDanmaku = s.ClearDanmaku
+	a.liveDanmakuOff = s.LiveDanmakuOff
+	a.liveHideGifts = s.LiveHideGifts
 	a.commentsBelow, a.commentsH = s.CommentsBelow, max(0, s.CommentsHeight)
 	a.biliDrawerW = max(0, s.BiliDrawerWidth)
 	a.dockLabels = s.DockLabels
@@ -733,6 +739,8 @@ func (a *app) current() settings {
 		KeepIdleCaption:       a.keepIdleCaption,
 		ClearScreen:           a.clear,
 		ClearDanmaku:          a.clearDanmaku,
+		LiveDanmakuOff:        a.liveDanmakuOff,
+		LiveHideGifts:         a.liveHideGifts,
 		CommentsBelow:         a.commentsBelow,
 		CommentsHeight:        a.commentsH,
 		BiliDrawerWidth:       a.biliDrawerW,
@@ -1944,6 +1952,9 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 			s.seg("commentsBelow", "互动面板位置选择", cur, []string{"右侧", "下方"}, func(v string) {
 				a.commentsBelow = v == "下方"
 			})
+		})
+		s.row("屏蔽直播礼物消息", "直播互动栏不再显示「送出礼物」消息，普通弹幕照常显示", func() {
+			ui.Switch(c.Key("liveHideGifts"), &a.liveHideGifts).Label(tl("屏蔽直播礼物消息开关"))
 		})
 	})
 

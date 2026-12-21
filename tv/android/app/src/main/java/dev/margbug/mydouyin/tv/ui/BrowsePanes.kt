@@ -2,6 +2,7 @@ package dev.margbug.mydouyin.tv.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
@@ -38,7 +40,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -61,6 +71,7 @@ import dev.margbug.mydouyin.tv.ui.phone.CardMenuTarget
 import dev.margbug.mydouyin.tv.ui.phone.PhoneCardActionSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneContinueResumeStrip
 import dev.margbug.mydouyin.tv.ui.phone.PhoneDockBottomClearance
+import dev.margbug.mydouyin.tv.ui.theme.Glyph
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -121,7 +132,7 @@ internal fun ModeSearchBar(vm: AppViewModel, info: ModeInfo, tab: ChannelTab) {
         PillButton(
             text = modeSearchButtonLabel(info),
             onClick = { vm.openModeSearch() },
-            leading = "⌕",
+            leading = Glyph.Search,
             onFocus = { if (it) vm.onNonCardContentFocused() },
         )
     }
@@ -144,17 +155,16 @@ internal fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
     val state = vm.feeds[key]
     LaunchedEffect(key, state == null) { if (state == null) vm.reloadFeed() }
     if (state == null) return StatusMessage("加载中…")
-    when (val load = state.load) {
-        Load.Loading -> StatusMessage("加载中…")
-        is Load.Failed -> ErrorPane(vm, load.error) { vm.reloadFeed() }
-        is Load.Ready -> {
-            val page = load.value
-            val asGrid = tab.kind == ChannelKind.GRID || tab.kind == ChannelKind.SHORT_FEED || tab.kind == ChannelKind.LIVE ||
-                page.shelves.isEmpty()
-            if (asGrid) {
-                GridFeed(vm, key, tab, page, state, filtersExpanded) { filtersExpanded = !filtersExpanded }
-            } else ShelvesFeed(vm, key, page, state)
-        }
+    val load = state.load
+    // A grid reloading for a new filter keeps its filter rows in place, so the pill picked keeps focus (#1162).
+    val page = load.valueOrNull ?: state.previous.takeIf { load is Load.Loading }
+    val gridKind = tab.kind == ChannelKind.GRID || tab.kind == ChannelKind.SHORT_FEED || tab.kind == ChannelKind.LIVE
+    when {
+        page != null && (gridKind || page.shelves.isEmpty()) ->
+            GridFeed(vm, key, tab, page, state, filtersExpanded, loading = load !is Load.Ready) { filtersExpanded = !filtersExpanded }
+        load is Load.Ready -> ShelvesFeed(vm, key, load.value, state)
+        load is Load.Failed -> ErrorPane(vm, load.error) { vm.reloadFeed() }
+        else -> StatusMessage("加载中…")
     }
 }
 
@@ -177,7 +187,7 @@ private fun HeroHeader(card: MediaCard?, compact: Boolean = false) {
     Column(Modifier.fillMaxWidth().height(if (compact) 136.dp else 176.dp).padding(top = 4.dp, end = 280.dp), verticalArrangement = Arrangement.Bottom) {
         if (card == null) return@Column
         Text(card.title, style = MaterialTheme.typography.headlineMedium, color = TvColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val meta = listOf(card.score.takeIf { it.isNotEmpty() }?.let { "★ $it" }, card.badge, card.author, card.subtitle)
+        val meta = listOf(card.score.takeIf { it.isNotEmpty() }?.let { "评分 $it" }, card.badge, card.author, card.subtitle)
             .filter { !it.isNullOrEmpty() }.joinToString("  ·  ")
         if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
         if (card.progressSec > 0) {
@@ -359,10 +369,32 @@ internal fun GridFilters(
     onSelect: (String, String) -> Unit,
 ) {
     if (groups.isEmpty()) return
+    val isTv = LocalIsTv.current
+    // On a TV ↑/↓ step the rows shown one by one, and → stops at a row's end: left to the 2D search,
+    // ↓ from 收起筛选 stayed in its row and the rows below sent focus up to 站点 (#1166).
+    val rowCount = when {
+        !isTv || groups.size < 2 || (sideBySide && groups.size == 2) -> 0
+        filtersExpanded -> groups.size
+        else -> 2
+    }
+    val rowFocus = remember(groups.size) { List(groups.size) { FocusRequester() } }
+    fun Modifier.filterRowFocus(i: Int): Modifier = if (i >= rowCount) this else this
+        .focusRequester(rowFocus[i])
+        .onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val to = when (e.key) {
+                Key.DirectionUp -> i - 1
+                Key.DirectionDown -> i + 1
+                else -> return@onPreviewKeyEvent false
+            }
+            to in 0 until rowCount && rowFocus[to].requestFocus()
+        }
+        .focusRestorer()
+        .focusGroup()
     Column(Modifier.padding(bottom = 8.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         @Composable
         fun FilterRow(group: FilterGroup, showToggle: Boolean = false) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.filterRowFocus(groups.indexOf(group)), verticalAlignment = Alignment.CenterVertically) {
                 Text(group.label, style = MaterialTheme.typography.labelMedium, color = TvColors.textDim, modifier = Modifier.width(56.dp))
                 if (showToggle) {
                     val count = activeExtraFilterCount(groups, filter)
@@ -374,9 +406,10 @@ internal fun GridFilters(
                     PillButton(label, toggleFilters, selected = filtersExpanded || count > 0)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)) {
-                    itemsIndexed(group.options, key = { i, opt -> "${opt.value}:$i" }) { _, opt ->
+                    itemsIndexed(group.options, key = { i, opt -> "${opt.value}:$i" }) { i, opt ->
                         val selected = (filter[group.key] ?: group.options.first().value) == opt.value
-                        PillButton(opt.label, { onSelect(group.key, opt.value) }, selected = selected)
+                        val rowEnd = if (isTv && i == group.options.lastIndex) Modifier.focusProperties { right = FocusRequester.Cancel } else Modifier
+                        PillButton(opt.label, { onSelect(group.key, opt.value) }, modifier = rowEnd, selected = selected)
                     }
                 }
             }
@@ -401,7 +434,7 @@ internal fun GridFilters(
 @Composable
 private fun GridFeed(
     vm: AppViewModel, key: String, tab: ChannelTab, page: FeedPage, state: FeedState,
-    filtersExpanded: Boolean, toggleFilters: () -> Unit,
+    filtersExpanded: Boolean, loading: Boolean, toggleFilters: () -> Unit,
 ) {
     var menu by remember(key) { mutableStateOf<CardMenuTarget?>(null) }
     menu?.let { PhoneCardActionSheet(vm, it) { menu = null } }
@@ -443,6 +476,10 @@ private fun GridFeed(
                 modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
             )
         }
+        if (loading) {
+            StatusMessage("加载中…")
+            return@Column
+        }
         // A page left with less than a row once live rooms and 图文 are dropped fetches the next
         // at once: a TV loads more only as focus nears the end, which one card never asks for (#377).
         if (page.hasMore && items.size < 6) LaunchedEffect(key, page.nextCursor) { vm.loadMore(mode, tab.id) }
@@ -458,6 +495,14 @@ private fun GridFeed(
             val dense = !isTv && aspect == Aspect.VERTICAL && columns >= 3 && maxWidth < CompactTouchWidth
             val spacing = if (hongguo) 12.dp else if (dense) 8.dp else 16.dp
             val grid = rememberLazyGridState()
+            var handledRefreshGeneration by remember(key) { mutableIntStateOf(vm.browseRefreshGeneration) }
+            LaunchedEffect(vm.browseRefreshGeneration, key) {
+                val generation = vm.browseRefreshGeneration
+                if (generation > handledRefreshGeneration) {
+                    handledRefreshGeneration = generation
+                    grid.scrollToItem(0)
+                }
+            }
             if (!isTv && page.hasMore) {
                 LaunchedEffect(grid, key, page.nextCursor, columns, items.size) {
                     snapshotFlow {

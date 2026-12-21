@@ -2,6 +2,7 @@ package dev.margbug.mydouyin.tv.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
+import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.ModalKind
@@ -68,10 +70,12 @@ class BiliDynamicPostUiTest {
 
     private lateinit var server: MockWebServer
     private val feedFilters = CopyOnWriteArrayList<String>()
+    private val commentIds = CopyOnWriteArrayList<String>()
 
     @Before
     fun setUp() {
         feedFilters.clear()
+        commentIds.clear()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -79,7 +83,7 @@ class BiliDynamicPostUiTest {
                 return when (url.encodedPath) {
                     "/api/v1/auth/status" -> MockResponse().setResponseCode(200).setBody("""{"modes":{"bili":{"signedIn":true,"account":"测试号"}}}""")
                     "/api/v1/modes" -> MockResponse().setResponseCode(200).setBody(
-                        """{"modes":[{"id":"bili","name":"MyBili","label":"哔哩哔哩","ready":true,"signedIn":true}]}""",
+                        """{"modes":[{"id":"bili","name":"MyBili","label":"哔哩哔哩","ready":true,"signedIn":true,"capabilities":["comments"]}]}""",
                     )
                     "/api/v1/modes/bili/channels" -> MockResponse().setResponseCode(200).setBody(
                         """{"channels":[{"id":"dynamic","title":"动态","kind":"grid"}]}""",
@@ -97,6 +101,12 @@ class BiliDynamicPostUiTest {
                                 {"kind":"paragraph","runs":[{"text":"最后一段"},{"text":"链接","url":"https://www.bilibili.com/"}]}
                             ]}}""",
                         )
+                    }
+                    "/api/v1/modes/bili/comments" -> {
+                        val id = url.queryParameter("id").orEmpty()
+                        commentIds += id
+                        if (id != "comment:11:998877665544332211") return MockResponse().setResponseCode(404)
+                        MockResponse().setBody("""{"items":[{"id":"c1","author":"动态评论者","text":"动态评论正文"}],"canPost":true,"total":1}""")
                     }
                     "/api/v1/modes/bili/feed" -> {
                         val filter = url.queryParameter("filter").orEmpty()
@@ -120,7 +130,7 @@ class BiliDynamicPostUiTest {
                                   "source":"bili","id":"dyn:200","title":"开箱图文标题","subtitle":"影视飓风 · 2小时前","author":"影视飓风","authorId":"99",
                                   "cover":"http://127.0.0.1/img/p1.jpg","aspect":"16:9","badge":"图文 · 2图",
                                   "extra":{
-                                    "kind":"dynamic","dynamicType":"draw","dynamicId":"200","pubTime":"2小时前","topic":"摄影",
+                                    "kind":"dynamic","dynamicType":"draw","dynamicId":"200","commentTarget":"comment:11:998877665544332211","pubTime":"2小时前","topic":"摄影",
                                     "postTitle":"开箱报告","text":"第一行正文\n第二行详细内容",
                                     "images":["http://127.0.0.1/img/p1.jpg","http://127.0.0.1/img/p2.jpg"]
                                   }
@@ -222,6 +232,11 @@ class BiliDynamicPostUiTest {
             }
         }
         composeRule.runOnIdle {
+            AppViewModel::class.java.getDeclaredField("modes\$delegate").apply {
+                isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                (get(vm) as MutableState<List<ModeInfo>>).value = listOf(ModeInfo(Mode.BILI))
+            }
             vm.selectMode(Mode.BILI)
             vm.intent(UiIntent.EnterContent)
         }
@@ -292,6 +307,49 @@ class BiliDynamicPostUiTest {
         pumpFrames()
         composeRule.onNodeWithText("动态视频卡片").assertIsDisplayed()
         composeRule.onNodeWithText("开箱图文标题").assertDoesNotExist()
+    }
+
+    @Test
+    fun phoneDynamicPostOpensBiliCommentsFromCardTarget() {
+        val vm = createReadyVm()
+        val card = MediaCard(
+            source = Mode.BILI,
+            id = "dyn:200",
+            title = "图文动态",
+            author = "影视飓风",
+            extra = buildJsonObject {
+                put("kind", "dynamic")
+                put("dynamicType", "draw")
+                put("postTitle", "开箱报告")
+                put("text", "第一行正文\n第二行详细内容")
+                put("commentTarget", "comment:11:998877665544332211")
+                put("images", JsonArray(listOf(JsonPrimitive("https://i0.hdslb.com/p1.jpg"))))
+            },
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(LocalIsTv provides false) {
+                Box(Modifier.size(412.dp, 860.dp)) { AppRoot(vm) }
+            }
+        }
+        composeRule.runOnIdle {
+            AppViewModel::class.java.getDeclaredField("modes\$delegate").apply {
+                isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                (get(vm) as MutableState<List<ModeInfo>>).value = listOf(ModeInfo(Mode.BILI))
+            }
+            vm.openDynamicPost(card)
+        }
+        pumpFrames()
+
+        composeRule.onNodeWithText("开箱报告").assertIsDisplayed()
+        composeRule.onNodeWithText("第一行正文\n第二行详细内容").assertIsDisplayed()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("评论"))
+        composeRule.onNodeWithText("评论").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            ShadowLooper.idleMainLooper()
+            commentIds.contains("comment:11:998877665544332211")
+        }
+        composeRule.onNodeWithText("动态评论正文").assertIsDisplayed()
     }
 
     private fun openArticle(tv: Boolean): AppViewModel {

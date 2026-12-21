@@ -113,9 +113,14 @@ android {
 }
 
 // Robolectric's Compose/QR tests exhaust Gradle's 512 MiB default worker heap on Windows
-// after the full suite has accumulated sandboxes; 2 GiB keeps the whole run in one worker.
+// after the full suite has accumulated sandboxes; parallel forks with periodic recycling keep
+// multi-SDK sandboxes from piling up in a single heap.
 tasks.withType<Test>().configureEach {
-    maxHeapSize = "2g"
+    maxHeapSize = "1536m"
+    maxParallelForks = providers.gradleProperty("testParallelForks")
+        .map(String::toInt)
+        .getOrElse((Runtime.getRuntime().availableProcessors() / 3).coerceIn(2, 4))
+    forkEvery = 30
 }
 
 dependencies {

@@ -673,6 +673,11 @@ var upstreamIdle = 15 * time.Second
 // before any response body byte is written to the player (#392).
 const proxyRetryMax = 2
 
+// proxyResumeMax is how many times one player request asks the upstream again
+// from where its body broke off. The player was promised the whole range, and a
+// short body reaches Media3 as "unexpected end of stream" (#1198).
+const proxyResumeMax = 3
+
 var (
 	proxyRetryDelay       = 300 * time.Millisecond
 	redirectHopTimeout    = 3 * time.Second
@@ -768,6 +773,93 @@ func emptyUpstreamResponse(resp *http.Response) bool {
 func emptyUpstreamError(resp *http.Response) error {
 	return fmt.Errorf("media: upstream HTTP %d returned an empty body (content-range=%q content-length=%q)",
 		resp.StatusCode, resp.Header.Get("Content-Range"), resp.Header.Get("Content-Length"))
+}
+
+// rootSpan is the byte span resp's body carries, when the player was told its
+// length and a later Range request can pick it up again part way.
+func rootSpan(resp *http.Response) (start, end int64, ok bool) {
+	if resp.Uncompressed || resp.Header.Get("Content-Encoding") != "" {
+		return 0, 0, false
+	}
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		start, end, _, ok = parseContentRange(resp.Header.Get("Content-Range"))
+		return start, end, ok
+	case http.StatusOK:
+		return 0, resp.ContentLength - 1, resp.ContentLength > 0
+	}
+	return 0, 0, false
+}
+
+// trackedWriter remembers a failed write, telling the player's leaving from
+// the upstream's, and hands each write on at once, as io.Copy into the
+// ResponseWriter did: a slow upstream's bytes must not wait in its buffer.
+type trackedWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (t *trackedWriter) Write(p []byte) (int, error) {
+	n, err := t.w.Write(p)
+	if err != nil {
+		t.err = err
+	} else if f, ok := t.w.(http.Flusher); ok {
+		f.Flush()
+	}
+	return n, err
+}
+
+// relayRootRange writes bytes pos..end of the root to w, from body when one is
+// already open there (nil: none yet). When the upstream breaks off short of
+// end, it asks again from where it stopped, up to proxyResumeMax times, so the
+// player gets every byte its Content-Length promised (#1198).
+func (r *proxyRoute) relayRootRange(ctx context.Context, w io.Writer, body io.Reader, pos, end int64) (written int64) {
+	out := &trackedWriter{w: w}
+	var open io.Closer
+	defer func() {
+		if open != nil {
+			_ = open.Close()
+		}
+	}()
+	for attempt := 0; ; attempt++ {
+		if body == nil {
+			resp, err := r.fetchRoot(ctx, http.MethodGet, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", pos, end)}})
+			if err == nil {
+				start, _, ok := rootSpan(resp)
+				if !ok || start != pos && (resp.StatusCode != http.StatusOK || start != 0) {
+					VideoDiagf("proxy resume got HTTP %d range=%q for bytes=%d-%d", resp.StatusCode, resp.Header.Get("Content-Range"), pos, end)
+					_ = resp.Body.Close()
+					return
+				}
+				open = resp.Body
+				body = &progressReader{r: resp.Body, onBytes: r.noteBytes}
+				if start != pos {
+					// The upstream ignored Range: skip to where the player is.
+					if _, err = io.CopyN(io.Discard, body, pos); err != nil {
+						body = nil
+					}
+				}
+			}
+		}
+		if body != nil {
+			n, err := io.CopyN(out, body, end-pos+1)
+			pos += n
+			written += n
+			if err == nil || out.err != nil || ctx.Err() != nil {
+				return
+			}
+			VideoDiagf("proxy upstream broke off at %d of %d: %v", pos, end, err)
+		}
+		if open != nil {
+			_ = open.Close()
+			open = nil
+		}
+		body = nil
+		if attempt >= proxyResumeMax || !sleepCtx(ctx, proxyRetryDelay) {
+			VideoDiagf("proxy gave up resuming at %d of %d after %d attempts", pos, end, attempt+1)
+			return
+		}
+	}
 }
 
 // fetch sends req through client; a read of the response's body fails
@@ -2455,17 +2547,20 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 	if method == http.MethodGet {
 		body = &progressReader{r: body, onBytes: route.noteBytes}
+		out := io.Writer(w)
 		if route.renamesHEV1(r.URL.Path, ct) {
 			pw := &hev1PatchWriter{dst: w}
-			_, _ = io.Copy(pw, body)
-			_ = pw.Flush()
-			return
-		}
-		if route.live && resp.ContentLength < 0 {
+			defer pw.Flush()
+			out = pw
+		} else if route.live && resp.ContentLength < 0 {
 			copyLiveFlushing(w, body)
 			return
 		}
-		_, _ = io.Copy(w, body)
+		if start, end, ok := rootSpan(resp); ok && isRoot && !route.live {
+			route.relayRootRange(reqCtx, out, body, start, end)
+			return
+		}
+		_, _ = io.Copy(out, body)
 	}
 }
 
@@ -2802,22 +2897,8 @@ func (p *streamProxy) serveCachedHead(w http.ResponseWriter, r *http.Request, ro
 	stop := context.AfterFunc(route.ctx, cancel)
 	defer stop()
 
-	resp, err := route.fetchRoot(reqCtx, http.MethodGet, http.Header{
-		"Range": {fmt.Sprintf("bytes=%d-%d", pos, end)},
-	})
-	if err != nil {
-		return true
-	}
-	defer resp.Body.Close()
 	tailFirst = time.Since(t0)
-	countedBody := &progressReader{r: resp.Body, onBytes: route.noteBytes}
-	if resp.StatusCode == http.StatusPartialContent {
-		fromFallback, _ = io.CopyN(out, countedBody, end-pos+1)
-	} else if resp.StatusCode == http.StatusOK {
-		if _, err := io.CopyN(io.Discard, countedBody, pos); err == nil {
-			fromFallback, _ = io.CopyN(out, countedBody, end-pos+1)
-		}
-	}
+	fromFallback = route.relayRootRange(reqCtx, out, nil, pos, end)
 	return true
 }
 
@@ -2858,7 +2939,7 @@ func (p *streamProxy) serveVODCached(
 			out = pw
 		}
 	}
-	streamAndCache := func(src io.Reader, pos *int64, limitEnd int64, counter *int64) bool {
+	streamAndCache := func(src io.Reader, pos *int64, limitEnd int64, counter *int64) (ok, writeErr bool) {
 		fl, canFlush := w.(http.Flusher)
 		for *pos <= limitEnd {
 			want := min(int64(len(buf)), limitEnd-*pos+1)
@@ -2868,7 +2949,7 @@ func (p *streamProxy) serveVODCached(
 				chunk := buf[:n]
 				route.vodCache.put(*pos, chunk)
 				if _, werr := out.Write(chunk); werr != nil {
-					return false
+					return false, true
 				}
 				if canFlush {
 					fl.Flush()
@@ -2878,13 +2959,23 @@ func (p *streamProxy) serveVODCached(
 			}
 			if err != nil {
 				// A body may hand back its last bytes with io.EOF.
-				return *pos > limitEnd
+				return *pos > limitEnd, false
 			}
 		}
-		return true
+		return true, false
 	}
 
-	pos := start
+	// An upstream body that breaks off mid-hole is asked for again from pos: the
+	// player was promised reqLen bytes (#1198).
+	pos, drops := start, 0
+	brokeOff := func() bool {
+		if r.Context().Err() != nil || route.ctx.Err() != nil {
+			return false
+		}
+		drops++
+		VideoDiagf("proxy upstream broke off at %d of %d (drop %d)", pos, end, drops)
+		return drops <= proxyResumeMax && sleepCtx(r.Context(), proxyRetryDelay)
+	}
 	for pos <= end {
 		if cached := route.vodCache.readPrefix(pos, end-pos+1); len(cached) > 0 {
 			first := !headersSent
@@ -2909,7 +3000,7 @@ func (p *streamProxy) serveVODCached(
 				*restState, *tailFirst = "used", time.Since(t0)
 				ensureHeaders()
 				stop := context.AfterFunc(r.Context(), func() { rest.Close() })
-				complete := streamAndCache(rest, &pos, end, fromRest)
+				complete, writeErr := streamAndCache(rest, &pos, end, fromRest)
 				if stop() {
 					if complete && route.slowMP4 {
 						route.keepHead(rest, pos)
@@ -2917,7 +3008,7 @@ func (p *streamProxy) serveVODCached(
 						rest.Close()
 					}
 				}
-				if pos > end || r.Context().Err() != nil {
+				if writeErr || pos > end || r.Context().Err() != nil {
 					return true
 				}
 				*restState = "dropped"
@@ -2965,14 +3056,14 @@ func (p *streamProxy) serveVODCached(
 		switch resp.StatusCode {
 		case http.StatusPartialContent:
 			ensureHeaders()
-			ok := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
+			ok, writeErr := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
 			if stop() && ok && resume {
 				route.keepHead(&continuedBody{resp.Body, cancel}, pos)
 				return true
 			}
 			_ = resp.Body.Close()
 			cancel()
-			if !ok {
+			if !ok && (writeErr || !brokeOff()) {
 				return true
 			}
 		case http.StatusOK:
@@ -2988,11 +3079,11 @@ func (p *streamProxy) serveVODCached(
 				}
 			}
 			ensureHeaders()
-			ok := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
+			ok, writeErr := streamAndCache(resp.Body, &pos, holeEnd, fromFallback)
 			_ = resp.Body.Close()
 			stop()
 			cancel()
-			if !ok {
+			if !ok && (writeErr || !brokeOff()) {
 				return true
 			}
 		default:

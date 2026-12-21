@@ -41,12 +41,12 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 
 ### 上游选择性同步
 
-JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.26` / `mobile-v0.4.6`（commit `48aea541f35ce8bf2f22087e975817b7f91fee97`，2026-12-20），上次参考为 `v0.3.24`（commit `19cf411524cc730941ebd0179a9d6c3584222daf`，2026-12-18）。本次实际参考并选择性适配的上游提交为 `39f763ca`、`d9849893`、`d87ae6de`、`503dadd2`、`31933f29`、`d11d3b7a`、`0192f6ce`、`aeeab0a6`、`d5688e1c`、`dda5a7f3`、`f5c93ca8`、`c7bea24d`、`a839e184`、`7bb42fc9`、`1cec66d0`、`ca336a2a`、`1b625987`，以及 #1030 的最终状态 `f2fbd726`（取代中间提交 `29ad8ae3`）。
+JuStream 以 `margbug01/MyDouyin` 为外部参考上游，不整仓同步。最近一次选择性吸收为 `v0.3.27` / `mobile-v0.4.7` 及后续修复（参考至 commit `78d6a6831a938d62e2f253f93f4cfbab573d93fc`，2026-12-21），上次参考为 `v0.3.26` / `mobile-v0.4.6`（commit `48aea541f35ce8bf2f22087e975817b7f91fee97`，2026-12-20）。本次实际参考并选择性适配的上游提交为 `d8df7a44`、`26f75e3a`、`f81c5ac5`、`f677298c`、`53861acf`、`db0cb291`、`5aec65d4`、`7e54e946`、`4f459a1b`、`b107d934`、`4676664b`、`96481403`、`8c629b84`、`2dd54906`、`d094da68`、`a4ac6830`、`8d4152ee`、`03edf591`、`5ee2dfef`、`03354774`、`7fa63083`、`7618a1be`、`75c8b03f`、`453a9e36`、`3cd91352`、`b59b5a47`、`ba4f2bfa`、`78d6a683`。
 
-- 本次数据源与播放修复包括：红果按各季自身 ID 追剧，未看完只统计未看完季，选集抽屉的追剧状态跟随当前预览季；人人登录/VIP 不可用画质明确标记并在选择时拒绝，不再静默降成 SD；B 站合集播放时手机选集仍保留独立分 P 入口，空降助手服务停止时的中文错误文案改为提示服务不可用或地址有误。
-- 本次 TVBox 与桌面修复包括：JVM/T3 伴侣缺少 Android `DexClassLoader` 时给出可操作提示，配对电视支持时回退电视本机解析；空响应和过期 TVBox 流重新解析一次并保持进度；Windows 主窗失焦清除仍按住的临时倍速；macOS 分段 MP4 不再挂会卡住倍速切换的 `MTAudioProcessingTap`，按首个 AAC 片段响度设置音量均衡。
-- 本次 Android 修复包括：播放器释放超时只记诊断且不拖垮后续会话；仅 MTK 电视 AVC 竖屏 1080P/3:4 先保持原画质改软件解码，软件不可用、失败或 6 秒窗口内丢帧至少 30 且多于显示帧时再降档；非低内存手机离开点播 90 秒内暂停保留播放器和缓冲，超时或内存压力才释放；Android 10+ 在应用离屏时不丢更新安装确认，回到前台后打开一次，Android 8 前读取全局未知来源开关并在安全设置中开启；内核普通请求、封面请求、桥接检查、更新检查和重置连接分别使用独立队列或调用并始终携带内核 token；手机横屏短剧在左右边缘上下滑调亮度/音量，中间仍切集。
-- 本次跳过上游的抖音、喜马拉雅专用分支，以及与本仓库平台取舍不符的新功能、无关重构、整套 UI 改版和退役平台能力；保留 JuStream 品牌、版本、发布配置、既有频道和手机/TV 本地布局。此前版本中仍生效的红果合集与进度、B 站风控、通用历史、Windows 媒体、TVBox HTTPS、Android 安装与播放诊断能力继续保留，`v0.3.24` 曾吸收的抖音专属内容仍属退役范围。
+- 本次媒体与红果修复包括：代理层对中途断开的网盘/直连流按已写字节断点续传（最多重试 `proxyResumeMax` 次），Android TVBox 播放中断后在 2 分钟窗口内最多重解析续播 3 次；仅声明横屏尺寸的旧解码器（如 rk3128）仅在宽高互换仍不支持时才回退软解；Linux GStreamer 硬件解码器探测在缺少 `gst-inspect-1.0` 时依次回退读取 GStreamer 注册表缓存与 `libgstreamer`；红果「未看完」卡片与继续观看只针对未看完季、已看完的追剧不再落入未看完，多季剧卡片展示「共 N 季 · 合计 M 集」，配对设备同步的红果观看记录会即时汇入并用于起播续播，红果核心起播不再阻塞云历史同步（跳过 iOS 与未引入的 `DramaInfo` 字段）。
+- 本次桌面端修复包括：主窗口、B 站独立窗口与聚合直播通过 `FocusTakesText()` 统一识别任意聚焦文本输入框，避免输入弹幕时方向键误切集；B 站折叠长评支持拖拽划选；切走应用或最小化 B 站独立窗口时按「切走窗口时」设置自动暂停并记忆恢复；MyLive 缩到托盘时静音所有播放中的直播格，macOS 点击 Dock/启动台重新打开已隐藏窗口；桌面拨动开关旋钮在不同缩放倍率下保持垂直居中；MyLive 跨重启记住「全部弹幕」开关；直播互动栏支持「屏蔽直播礼物消息」（仅保留 B 站共享互动栏与设置项，跳过已退役抖音直播间代码）。
+- 本次 Android 与 TV 修复/增强包括：Android TV 与触屏接入 B 站空降助手（`biliSponsor` / `biliSponsorServer`，进度条着色、自动跳过与 OK/按钮撤销，沿用本地设置页，跳过 YouTube 分支）；WebDAV 云同步带上 MyTV 影视订阅源，桌面与核心共用 `internal/tvbox/backup.go`（移除外部播放器字段）；离线下载将多集已完成短剧按剧归组并支持「删除整部剧」；恢复 B 站简介文本可选中复制；B 站动态详情页支持查看评论；B 站首页刷新保留历史卡片并支持重置；修复手机短视频「自动连播下一集」不前进的问题；TV 片库切换分类时保留筛选行与焦点、展开筛选后遥控器上下键按行步进；老旧 TV 缺字 Unicode 符号与 emoji 替换为 `ui/theme/Glyph.kt` 矢量图标与纯文本（由 `OldTvGlyphsTest` 守卫）；TV 搜索框支持系统输入法、语音与外接键盘输入中文；Gradle 单测启用并发分叉与 `forkEvery = 30` 防止 Robolectric 全量跑测 OOM。
+- 本次跳过已退役平台提交（抖音 `6ddae6f3`、`3131bd11`、`190c8424`，插件与小红书 `a2a22b41`、`2d8b99b9`、`4af68033`、`f95b2608`，微信读书与番茄 `9f8d87b0`、`aaf6c66e`）、浏览器标签页改版（`02ea0088`、`eb4a5e78`、`5b77b7de`、`68bd9840`、`51faf8b0`）、未选入的桌面手势/快捷键/无痕/外观新开关提交（`1b85c8ea`、`267270d8`、`d2f66c0a`、`8a9aaf9b`、`0ad07e1c`、`89d661b1`、`14e242ae`、`beb5fe31`、`7ed7a0da`、`56a1b2cf`、`023c66f4`、`995307a9`、`4eb4f215`、`e3f2b8e5`、`86e1778e`、`0ada2230`、`403d1b6d`、`74a330f0`、`bd3d8cda`、`869db65e`），以及上游发布与自动化配置（`63ef549d`、`08b692d0`）。此前版本中仍生效的能力与兼容边界继续保留。
 
 同步时先比较最近一次参考提交与目标任务标签或提交，仅吸收符合 JuStream 平台取舍的数据源新增、更新和修复，以及经核实影响现有功能的必要缺陷修复和优化。跳过插件运行时与插件市场、微信读书、小红书、番茄、喜马拉雅、YouTube、TikTok、SABR、Twitch 海外代理、iOS 与 Web 客户端、NAS 转码、无关重构和未按本地设计吸收的 UI 改版；已退役的抖音能力同样跳过。保留 JuStream 品牌、版本号、发布与更新配置，只带入所需依赖、翻译与测试。每次同步在同一次提交中更新 `README.md` 的「上游参考与选择性同步」和本节，记录参考标签或提交、日期、当前仍生效的合入内容、跳过范围，并运行受影响平台的构建与测试。核对方法：`go test -short . -run TestJuStreamPolicy`。
 
@@ -83,7 +83,7 @@ Windows、Android 手机、平板与 TV 固定保留上述 5 个频道；懂片�
 
 人人片源返回的画质若当前账号未登录或没有 VIP 权限，画质选项会明确标记「登录/VIP」；用户仍选择该档时，`internal/core/mode_renren.go` 返回对应的登录或会员错误，不会静默改用 SD 播放。用 `TestRenrenQualityNeedsLoginOrVIP` 核对不可播放档位的标记与拒绝路径，可播放档位保持原顺序。
 
-B 站合集正在播放时，合集与普通分 P 是两个独立选择入口。Android 手机长播放器的选集页在合集激活时读取非合集 route 的分 P 列表，并按当前条目的 `ref` 定位分 P；点击分 P 走 `playRouteEpisode`，不会把合集选集索引误当成视频分 P。核心回归由 `internal/core/mode_bili_1128_test.go` 核对，手机入口由 `BiliCollectionSplitTest.activeCollectionStillUsesTheInactivePartsRouteForThePhonePicker` 核对。空降助手返回网页、登录页或纯文本停止服务响应时，`internal/bili/sponsorblock.go` 提示「这个地址没有可用的空降助手服务，可能已停止服务或地址有误」，不再误报为服务器协议不符；核对 `TestSponsorClientStoppedServer`。
+B 站合集正在播放时，合集与普通分 P 是两个独立选择入口。Android 手机长播放器的选集页在合集激活时读取非合集 route 的分 P 列表，并按当前条目的 `ref` 定位分 P；点击分 P 走 `playRouteEpisode`，不会把合集选集索引误当成视频分 P。核心回归由 `internal/core/mode_bili_1128_test.go` 核对，手机入口由 `BiliCollectionSplitTest.activeCollectionStillUsesTheInactivePartsRouteForThePhonePicker` 核对。空降助手返回网页、登录页或纯文本停止服务响应时，`internal/bili/sponsorblock.go` 提示「这个地址没有可用的空降助手服务，可能已停止服务或地址有误」，不再误报为服务器协议不符；核对 `TestSponsorClientStoppedServer`。Android TV 与触屏现已接入 B 站空降助手（`biliSponsor` / `biliSponsorServer`，由用户填写兼容 SponsorBlock 协议的服务器地址），在 `internal/core/mode_bili.go` 并发查询片段并随 `PlaySession.skipSegments` 下发，客户端由 `player/SponsorBlock.kt`、`player/PlaybackController.kt`、`player/PlayerScreens.kt` 和 `ui/phone/PhoneLongPlayerScreen.kt` 绘制片段色块、自动跳过赞助/片头/片尾并提供 5 秒撤销；核对 `internal/core/mode_bili_sponsor_1140_test.go` 与 `ContractJsonTest`。Android 端同时恢复 B 站视频简介可选中复制（`BiliDescription811Test`）、支持 B 站动态评论弹窗（`BiliDynamicPostUiTest`、`internal/core/mode_bili_dynamic_test.go`）以及 B 站首页刷新保留卡片与重置（`BiliPhoneGroup24Test`、`PhoneBrowseUiTest`）。桌面端 B 站折叠长评支持拖拽划选（`internal/app/bili_comments.go`、`bili_test.go`），切走应用或最小化 B 站独立窗口时按「切走窗口时」自动暂停并在返回后恢复（`internal/app/bili_window.go`、`tray.go`、`bili_window_blur_1165_test.go`）。
 
 ### Windows 媒体回环代理绕过
 
@@ -269,9 +269,9 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 
 ### 播放恢复与诊断
 
-在 `player/PlaybackController.kt` 中，解码器初始化时按平台声明的能力核对视频宽高，不把竖屏尺寸转成横屏接受。只有电视上的 `OMX.MTK.VIDEO.DECODER.AVC` 会在竖屏且高度大于 1280 或宽度至少 1080 时被标记为旧的 TV 排版缺陷；HEVC 不在该缺陷范围。遇到尺寸不受支持或该缺陷时先保持原画质重建为软件视频解码器优先，播放进度和标题内后续集沿用；软件解码器不可用、解码失败，或 6 秒播放窗口内至少丢 30 帧且丢帧数多于显示帧数时，才回到硬件并把画质降到下一档。没有更低画质时保留软件解码。红果其他解码失败仍走本地会话刷新和预加载恢复，其他点播失败再调用 `ui/AppViewModel.kt` 的画质降档逻辑。
+在 `player/PlaybackController.kt` 中，解码器初始化时按平台声明的能力核对视频宽高；对于仅声明横屏尺寸的旧解码器（如 rk3128 的 `OMX.rk.video_decoder.avc`），仅在原始尺寸与宽高互换后均返回不支持时才判定超出硬解能力，保留竖屏 720P/1080P 硬解。只有电视上的 `OMX.MTK.VIDEO.DECODER.AVC` 会在竖屏且高度大于 1280 或宽度至少 1080 时被标记为旧的 TV 排版缺陷；HEVC 不在该缺陷范围。遇到尺寸不受支持或该缺陷时先保持原画质重建为软件视频解码器优先，播放进度和标题内后续集沿用；软件解码器不可用、解码失败，或 6 秒播放窗口内至少丢 30 帧且丢帧数多于显示帧数时，才回到硬件并把画质降到下一档。没有更低画质时保留软件解码。红果其他解码失败仍走本地会话刷新和预加载恢复，其他点播失败再调用 `ui/AppViewModel.kt` 的画质降档逻辑。
 
-Android 5.1、Android 6 及低内存设备构建播放器时，把释放和分离 Surface 的超时提高到 4 秒，避免旧硬件解码器尚未释放就拖住下一集；所有页面的播放器统一先移除旧监听器、清空视频表面再等待释放，超时只写入诊断。当前会话的 `ERROR_CODE_TIMEOUT` 只重建一次，旧玩家的迟到回调不能重开房间或把新会话置错。TVBox 代理拒绝显式 `Content-Length: 0` 的成功响应并允许回退源站；已经出帧的 TVBox 流遇到坏状态或容器错误时只重新解析一次，从原位置续播，手动重试会重新准备当前请求。相关回归为 `PlayerReleaseTimeout1054Test`、`MultiLivePoolTest`、`PlaybackStabilityAndDiagnosticsTest` 与 `TestStreamProxyRejectsEmptyRangedUpstreamResponse1127`。
+Android 5.1、Android 6 及低内存设备构建播放器时，把释放和分离 Surface 的超时提高到 4 秒，避免旧硬件解码器尚未释放就拖住下一集；所有页面的播放器统一先移除旧监听器、清空视频表面再等待释放，超时只写入诊断。当前会话的 `ERROR_CODE_TIMEOUT` 只重建一次，旧玩家的迟到回调不能重开房间或把新会话置错。媒体代理 `internal/media/proxy.go` 拒绝显式 `Content-Length: 0` 的成功响应并允许回退源站，并对中途断流的网盘/直连响应按已写字节断点续传（最多重试 `proxyResumeMax` 次）；已经出帧的 TVBox 流遇到坏状态、容器错误或连接中断（`ProtocolException` / `EOFException` / `SocketException` / 超时）时，在 2 分钟窗口内最多重新解析续播 3 次，超限后提示按确认键重试。相关回归为 `PlayerReleaseTimeout1054Test`、`MultiLivePoolTest`、`PlaybackStabilityAndDiagnosticsTest`、`TestStreamProxyRejectsEmptyRangedUpstreamResponse1127` 与 `internal/media/proxy_1198_test.go`。
 
 非低内存手机离开点播且未启用后台播放时，会暂停并保留播放器、缓冲和 core 会话 90 秒；回来后停留在原播放器直接继续，原本暂停则保持暂停。超时、收到 `TRIM_MEMORY_MODERATE` 或更严重的内存回调，或设备本来低内存时按旧路径释放，再由 `onStart` 从原进度重新解析。TV、直播、错误状态、睡眠暂停和正在切换的会话不进入保留状态，后台音频播放仍按原设置继续出声。核对 `BackgroundHold1067Test`、`VideoBackgroundPlaybackTest` 与 `PlaybackStabilityAndDiagnosticsTest`。
 
@@ -315,9 +315,9 @@ TVBox 可一键添加内置 CineFlow 源。
 
 ### 系统输入与本地构建
 
-搜索和文本字段调用系统文本键盘。订阅与电脑地址使用 URI 键盘，配对码使用数字键盘，保留手机扫码输入。原 T9 输入面板移除，`ui/SearchInitials.kt` 保留首字母检索。
+搜索和文本字段调用系统文本键盘；TV 搜索框按确认键唤起电视系统输入法、语音输入或外接蓝牙键盘输入中文，聚焦输入框时可打印按键直达输入框而非被快捷键截获（`MainActivity.kt`、`ui/Panes.kt`）。订阅与电脑地址使用 URI 键盘，配对码使用数字键盘，保留手机扫码输入。原 T9 输入面板移除，`ui/SearchInitials.kt` 保留首字母检索。TV 界面所有按钮与状态图标统一由 `ui/theme/Glyph.kt` 矢量绘制或纯文本表达，避免老旧 Android TV 字体缺字方框，由 `OldTvGlyphsTest` 静态校验。TV 片库切换分类时保留筛选行和当前焦点，展开筛选后遥控器上下键按筛选行步进（`ui/BrowsePanes.kt`、`ui/AppViewModel.kt`）。WebDAV 云同步在桌面与 Android 核心共用 `internal/tvbox/backup.go` 同步影视订阅源并脱敏本机路径与凭据（`internal/core/webdav_test.go`、`ui/WebDavSync.kt`）；Android 离线下载将已完成多集短剧按剧归组并支持一键删除整部剧（`ui/phone/DownloadsStore.kt`、`PhoneDownloadsTab.kt`、`DownloadsDramaDelete1145Test`）。
 
-Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。调试包同时生成 `arm64-v8a` 与 `x86_64` 内核，发布包只保留 `arm64-v8a`。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Android 单元测试进程使用 2 GiB 堆，避免 Windows 上 Robolectric/Compose 全量套件超过 Gradle 默认的 512 MiB 上限。Bash 打包和发布工作流仍使用各自预编译核心。
+Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。调试包同时生成 `arm64-v8a` 与 `x86_64` 内核，发布包只保留 `arm64-v8a`。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Android 单元测试启用并发分叉（`maxParallelForks` 2–4、`forkEvery = 30`、`maxHeapSize = "1536m"`），避免 Robolectric/Compose 多 SDK 沙箱在同一进程堆累积触发 OOM 卡死。Bash 打包和发布工作流仍使用各自预编译核心。
 
 主要文件有 `ui/SystemInputField.kt`、`ui/CompanionManual.kt`、`tv/android/app/src/main/AndroidManifest.xml`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`。
 

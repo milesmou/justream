@@ -272,6 +272,9 @@ class MainActivity : ComponentActivity() {
         }
         // Let Compose handle field editing, focus traversal and activation on touch devices.
         // Player keys still use the shared seek/transport state machine.
+        if (typesIntoSearch(tvUi, vm.page == Page.SEARCH, vm.searchFieldFocused, event.isPrintingKey)) {
+            return super.dispatchKeyEvent(event)
+        }
         if (!tvUi && (code == KeyEvent.KEYCODE_BACK ||
                 vm.remote !is RemoteState.LongPlayer && vm.remote !is RemoteState.ShortFeed &&
                 (event.isPrintingKey || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
@@ -483,6 +486,14 @@ internal fun shouldRestoreTouchMode(hasTouchscreen: Boolean, action: Int, source
     hasTouchscreen && action == MotionEvent.ACTION_DOWN &&
         (source and InputDevice.SOURCE_TOUCHSCREEN == InputDevice.SOURCE_TOUCHSCREEN ||
             tool == MotionEvent.TOOL_TYPE_FINGER || tool == MotionEvent.TOOL_TYPE_STYLUS)
+
+/**
+ * A printing key goes to the search box before the remote's meaning of it (digits for T9, space for
+ * play): on a phone always, on TV while the box has focus, so a Bluetooth keyboard or an input method
+ * sending key events types there (#1203).
+ */
+internal fun typesIntoSearch(isTv: Boolean, onSearchPage: Boolean, searchFieldFocused: Boolean, printing: Boolean): Boolean =
+    printing && onSearchPage && (!isTv || searchFieldFocused)
 
 /** Hardware remote / D-pad keys that promote an undetected AOSP TV box into TV focus mode. */
 internal fun isTvPromotionKey(code: Int, touchscreen: Boolean = false): Boolean = !touchscreen && when (code) {
