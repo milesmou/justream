@@ -6,7 +6,7 @@ import (
 	"math"
 	"regexp"
 	"runtime"
-
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -613,10 +613,7 @@ func (a *app) view(c *ui.Context) {
 		c.Toast(tl(a.toast))
 		a.toast = ""
 	}
-	for _, t := range a.saveToasts {
-		c.AddToast(t)
-	}
-	a.saveToasts = nil
+	a.flushSaveToasts(c)
 	if a.mode == modeHongguo && a.pip != nil { // 小窗 follows what this window plays
 		a.pip.Invalidate()
 	}
@@ -624,6 +621,107 @@ func (a *app) view(c *ui.Context) {
 	a.liveInvalidateWindows()
 }
 
+type saveProgressToast struct {
+	id    string
+	title string
+}
+
+// flushSaveToasts drains queued download progress and outcome toasts.
+// In-flight updates (Timeout < 0) mutate saveProgress in place instead of
+// calling c.AddToast on every progress tick, which resets mygo's toast age and
+// restarts its fade-in animation (causing strobing on fast downloads, #1246).
+// Final outcomes (Timeout >= 0) clear the active progress pill and show via
+// mygo's standard timed toast.
+func (a *app) flushSaveToasts(c *ui.Context) {
+	if len(a.saveToasts) > 0 {
+		queued := a.saveToasts
+		a.saveToasts = nil
+		for _, t := range queued {
+			if t.Timeout < 0 && t.ID != "" {
+				if i := slices.IndexFunc(a.saveProgress, func(p saveProgressToast) bool { return p.id == t.ID }); i >= 0 {
+					a.saveProgress[i].title = t.Title
+				} else {
+					a.saveProgress = append(a.saveProgress, saveProgressToast{id: t.ID, title: t.Title})
+					c.CloseToast(t.ID)
+				}
+				continue
+			}
+			if t.ID != "" {
+				a.saveProgress = slices.DeleteFunc(a.saveProgress, func(p saveProgressToast) bool { return p.id == t.ID })
+			}
+			c.AddToast(t)
+		}
+	}
+	if len(a.saveProgress) == 0 {
+		return
+	}
+	a.renderSaveProgressViewport(c)
+}
+
+// renderSaveProgressViewport shares the bottom toast viewport between any
+// timed mygo toasts and steady in-flight download progress pills so they stack
+// cleanly without overlapping or re-triggering entrance animations.
+func (a *app) renderSaveProgressViewport(c *ui.Context) {
+	t := c.Theme()
+	fill, text := t.Inverse, t.InverseText
+	if fill == ui.Transparent {
+		fill = t.Text
+	}
+	if text == ui.Transparent {
+		text = t.Background
+	}
+	w, _ := c.Size()
+	maxW := max(0, w-t.Space(12))
+	const fade = 200 * time.Millisecond
+	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
+		viewport.Bottom(t.Space(6)).AlignItems(ui.Center).Gap(t.Space(2))
+		for _, ts := range toasts {
+			p := ui.ToastBase(c, ts)
+			box := p.Root.Row().AlignItems(ui.Center).Gap(t.Space(4)).
+				Padding(t.Space(2.5), t.Space(4)).Radius(t.Space(2)).MaxWidth(maxW).
+				Background(fill).TextColor(text).
+				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.25))
+			if left := p.Left(); left > 0 {
+				if left < fade {
+					box.Opacity(float32(left) / float32(fade))
+					c.AnimationFrame()
+				} else {
+					c.After(left - fade)
+				}
+			}
+			box.Children(func() {
+				if ts.Description == "" {
+					rawText(c, ts.Title)
+				} else {
+					ui.Column(c).Shrink(1).Gap(t.Space(0.5)).Children(func() {
+						rawText(c, ts.Title).FontWeight(600)
+						rawText(c, ts.Description).TextColor(text.Alpha(0.75))
+					})
+				}
+				if ts.Action == "" {
+					return
+				}
+				b := p.ActionButton().Padding(t.Space(1), t.Space(2.5)).Radius(t.Radius).
+					TextColor(t.Accent.Mix(text, 0.35)).FontWeight(600)
+				if b.Hovered() {
+					b.Background(text.Alpha(0.12))
+				}
+				b.Children(func() { rawText(c, ts.Action) })
+			})
+		}
+		start := max(0, len(a.saveProgress)-3)
+		for _, sp := range a.saveProgress[start:] {
+			ui.Row(c.Key("save-progress:"+sp.id)).Role(ui.RoleStatus).
+				AlignItems(ui.Center).Gap(t.Space(4)).
+				Padding(t.Space(2.5), t.Space(4)).Radius(t.Space(2)).MaxWidth(maxW).
+				Background(fill).TextColor(text).
+				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.25)).
+				Children(func() {
+					rawText(c, sp.title).FontFeatures("tnum")
+				})
+		}
+	})
+}
 // The search field's room in the top bar, between what is at its left (back
 // and the title, or the brand) and the buttons at the right, each as laid out
 // the frame before: the buttons are as many and as wide as the mode, the

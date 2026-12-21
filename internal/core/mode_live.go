@@ -279,12 +279,26 @@ func (m *liveMode) feedRecBili(ctx context.Context, cursor string) (FeedPage, er
 	return out, nil
 }
 
-func (m *liveMode) feedFollowed(ctx context.Context, tab, group string) (FeedPage, error) {
-	fs := m.hub.Follows()
-	if fs == nil {
-		return FeedPage{Items: []MediaCard{}}, nil
+func liveTabMatchesPlatform(tab string, p live.Platform) bool {
+	switch tab {
+	case liveChHuya:
+		return p == live.PlatformHuya
+	case liveChDouyu:
+		return p == live.PlatformDouyu
+	case liveChBili:
+		return p == live.PlatformBili
+	default:
+		return true
 	}
-	all := fs.List()
+}
+
+func (m *liveMode) feedFollowed(ctx context.Context, tab, group string) (FeedPage, error) {
+	var all []live.Channel
+	var groups []string
+	if fs := m.hub.Follows(); fs != nil {
+		all = fs.List()
+		groups = fs.Groups()
+	}
 	filtered := make([]live.Channel, 0, len(all))
 	for _, ch := range all {
 		if !live.IsLivePlatform(ch.Platform) {
@@ -293,27 +307,75 @@ func (m *liveMode) feedFollowed(ctx context.Context, tab, group string) (FeedPag
 		if group != "" && ch.Group != group {
 			continue
 		}
-		switch tab {
-		case liveChHuya:
-			if ch.Platform != live.PlatformHuya {
-				continue
-			}
-		case liveChDouyu:
-			if ch.Platform != live.PlatformDouyu {
-				continue
-			}
-		case liveChBili:
-			if ch.Platform != live.PlatformBili {
-				continue
-			}
+		if !liveTabMatchesPlatform(tab, ch.Platform) {
+			continue
 		}
 		filtered = append(filtered, ch)
 	}
-	if len(filtered) == 0 {
+	wantAccountFollows := m.hub != nil && tab != liveChHuya
+	if len(filtered) == 0 && !wantAccountFollows {
 		return FeedPage{Items: []MediaCard{}}, nil
 	}
 
-	statuses := m.hub.CheckStatuses(ctx, filtered)
+	var (
+		statuses map[string]live.RoomStatus
+		acctRes  []live.AccountFollows
+		wg       sync.WaitGroup
+	)
+	if len(filtered) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses = m.hub.CheckStatuses(ctx, filtered)
+		}()
+	}
+	if wantAccountFollows {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			acctRes = m.hub.AccountFollows(ctx)
+		}()
+	}
+	wg.Wait()
+
+	key := func(p live.Platform, roomID string) string {
+		return live.ChannelDedupKey(live.Channel{Platform: p, RoomID: roomID})
+	}
+	acctByKey := map[string]live.RoomStatus{}
+	for _, af := range acctRes {
+		if af.Sync != live.FollowSynced {
+			continue
+		}
+		for _, st := range af.Rooms {
+			rid := strings.TrimSpace(st.RoomID)
+			if !live.IsLivePlatform(st.Platform) || rid == "" {
+				continue
+			}
+			if st.State == "" {
+				st.State = live.StateLive
+			}
+			acctByKey[key(st.Platform, rid)] = st
+			if realID := strings.TrimSpace(st.RealRoomID); realID != "" {
+				acctByKey[key(st.Platform, realID)] = st
+			}
+		}
+	}
+
+	have := make(map[string]bool, len(all)*2)
+	for _, ch := range all {
+		if !live.IsLivePlatform(ch.Platform) {
+			continue
+		}
+		have[key(ch.Platform, ch.RoomID)] = true
+		st, ok := statuses[ch.ID]
+		if !ok {
+			st = statuses[encodeLiveRoomID(ch.Platform, ch.RoomID)]
+		}
+		if realID := strings.TrimSpace(st.RealRoomID); realID != "" {
+			have[key(ch.Platform, realID)] = true
+		}
+	}
+
 	type entry struct {
 		ch live.Channel
 		st live.RoomStatus
@@ -327,10 +389,58 @@ func (m *liveMode) feedFollowed(ctx context.Context, tab, group string) (FeedPag
 		if st.Platform == "" {
 			st = live.RoomStatus{Platform: ch.Platform, RoomID: ch.RoomID, State: live.StateOffline}
 		}
+		if st.State == live.StateUnknown {
+			if ast, ok := acctByKey[key(ch.Platform, ch.RoomID)]; ok {
+				st = ast
+			}
+		}
 		if tab == liveChLive && st.State != live.StateLive {
 			continue
 		}
 		entries = append(entries, entry{ch: ch, st: st})
+	}
+
+	for _, af := range acctRes {
+		if af.Sync != live.FollowSynced {
+			continue
+		}
+		for _, st := range af.Rooms {
+			rid := strings.TrimSpace(st.RoomID)
+			if !live.IsLivePlatform(st.Platform) || rid == "" || !liveTabMatchesPlatform(tab, st.Platform) {
+				continue
+			}
+			if st.State == "" {
+				st.State = live.StateLive
+			}
+			if tab == liveChLive && st.State != live.StateLive {
+				continue
+			}
+			k := key(st.Platform, rid)
+			realKey := ""
+			if realID := strings.TrimSpace(st.RealRoomID); realID != "" {
+				realKey = key(st.Platform, realID)
+			}
+			if have[k] || (realKey != "" && have[realKey]) {
+				continue
+			}
+			matchedGroup := firstNonEmptyString(live.MatchGroup(st.Category, st.Title, st.Anchor, groups), "综合")
+			if group != "" && matchedGroup != group {
+				continue
+			}
+			have[k] = true
+			if realKey != "" {
+				have[realKey] = true
+			}
+			ch := live.Channel{
+				FromAccount: true,
+				Platform:    st.Platform,
+				RoomID:      rid,
+				Name:        firstNonEmptyString(st.Anchor, st.Title, livePlatformLabel(st.Platform)+" "+rid),
+				Group:       matchedGroup,
+				URL:         live.CanonicalURL(st.Platform, rid),
+			}
+			entries = append(entries, entry{ch: ch, st: st})
+		}
 	}
 
 	slices.SortStableFunc(entries, func(a, b entry) int {
@@ -437,6 +547,47 @@ func (m *liveMode) biliRoomCard(r bili.LiveRoom) MediaCard {
 	}
 }
 
+func (m *liveMode) searchRoomCard(r live.SearchRoom) MediaCard {
+	rid := strings.TrimSpace(r.RoomID)
+	author := firstNonEmptyString(r.Anchor, livePlatformLabel(r.Platform)+" "+rid)
+	title := firstNonEmptyString(r.Title, author)
+	sub := strings.TrimSpace(r.Category)
+	if hot := strings.TrimSpace(r.OnlineText); hot != "" {
+		if !strings.HasSuffix(hot, "人气") {
+			hot += "人气"
+		}
+		sub = strings.TrimPrefix(sub+" · "+hot, " · ")
+	} else if r.Online > 0 {
+		sub = strings.TrimPrefix(sub+" · "+adaptCount(r.Online)+"人气", " · ")
+	}
+	rawCover := normalizeLiveCoverURL(firstNonEmptyString(r.Cover, r.Avatar))
+	state := r.State
+	if state == "" {
+		state = live.StateOffline
+	}
+	extra := map[string]any{
+		"platform": string(r.Platform),
+		"roomId":   rid,
+		"state":    string(state),
+	}
+	if rawCover != "" {
+		extra["rawCover"] = rawCover
+	}
+	return MediaCard{
+		Source:      ModeLive,
+		ID:          encodeLiveRoomID(r.Platform, rid),
+		Title:       title,
+		Subtitle:    sub,
+		Author:      author,
+		Cover:       m.e.ImageURL(ModeLive, rawCover),
+		CoverFormat: "auto",
+		Aspect:      Aspect16x9,
+		Badge:       liveBadge(r.Platform, state),
+		IsLive:      true,
+		Extra:       extra,
+	}
+}
+
 func (m *liveMode) Search(ctx context.Context, q, cursor string) (SearchSection, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -446,10 +597,11 @@ func (m *liveMode) Search(ctx context.Context, q, cursor string) (SearchSection,
 	seen := map[string]bool{}
 	var items []MediaCard
 	appendCard := func(c MediaCard) {
-		if c.ID == "" || seen[c.ID] {
+		key := strings.ToLower(strings.TrimSpace(c.ID))
+		if key == "" || seen[key] {
 			return
 		}
-		seen[c.ID] = true
+		seen[key] = true
 		items = append(items, c)
 	}
 
@@ -511,24 +663,135 @@ func (m *liveMode) Search(ctx context.Context, q, cursor string) (SearchSection,
 		}
 	}
 
+	// 2. Concurrent keyword search across Bilibili and livehub providers
+	// (Huya, Douyu) on page 1; subsequent pages continue paging Bilibili
+	// without repeating hub results (#1229).
 	page := max(1, adaptAtoi(cursor))
-	var biliMore bool
-	if m.bili != nil {
-		var biliList []bili.LiveRoom
-		var biliErr error
-		biliList, biliMore, biliErr = m.bili.SearchLive(ctx, q, page)
+	var (
+		wg          sync.WaitGroup
+		biliQueried bool
+		biliList    []bili.LiveRoom
+		biliMore    bool
+		biliErr     error
+		hubLists    [][]live.SearchRoom
+		hubErrs     []error
+	)
+
+	if m.bili != nil && (cursor == "" || page > 0) {
+		biliQueried = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			biliList, biliMore, biliErr = m.bili.SearchLive(ctx, q, page)
+		}()
+	}
+
+	if cursor == "" && m.hub != nil {
+		hubPlatforms := []live.Platform{live.PlatformHuya, live.PlatformDouyu}
+		hubLists = make([][]live.SearchRoom, len(hubPlatforms))
+		hubErrs = make([]error, len(hubPlatforms))
+		for i, plat := range hubPlatforms {
+			wg.Add(1)
+			go func(idx int, p live.Platform) {
+				defer wg.Done()
+				hubLists[idx], hubErrs[idx] = m.hub.Search(ctx, q, p)
+			}(i, plat)
+		}
+	}
+
+	wg.Wait()
+
+	type searchCard struct {
+		card  MediaCard
+		state live.LiveState
+	}
+	streams := make([][]searchCard, 0, 1+len(hubLists))
+	if len(biliList) > 0 {
+		bCards := make([]searchCard, 0, len(biliList))
 		for _, r := range biliList {
-			if r.RoomID > 0 {
-				appendCard(m.biliRoomCard(r))
+			if r.RoomID <= 0 {
+				continue
+			}
+			st := live.StateOffline
+			switch r.LiveStatus {
+			case 1:
+				st = live.StateLive
+			case 2:
+				st = live.StateReplay
+			}
+			bCards = append(bCards, searchCard{card: m.biliRoomCard(r), state: st})
+		}
+		if len(bCards) > 0 {
+			streams = append(streams, bCards)
+		}
+	}
+	for _, list := range hubLists {
+		if len(list) == 0 {
+			continue
+		}
+		hCards := make([]searchCard, 0, len(list))
+		for _, r := range list {
+			if !live.IsLivePlatform(r.Platform) || strings.TrimSpace(r.RoomID) == "" {
+				continue
+			}
+			hCards = append(hCards, searchCard{card: m.searchRoomCard(r), state: r.State})
+		}
+		if len(hCards) > 0 {
+			streams = append(streams, hCards)
+		}
+	}
+
+	var liveCards, otherCards []MediaCard
+	maxLen := 0
+	for _, s := range streams {
+		if len(s) > maxLen {
+			maxLen = len(s)
+		}
+	}
+	for col := range maxLen {
+		for _, s := range streams {
+			if col >= len(s) {
+				continue
+			}
+			sc := s[col]
+			if sc.state == live.StateLive || sc.state == live.StateReplay {
+				liveCards = append(liveCards, sc.card)
+			} else {
+				otherCards = append(otherCards, sc.card)
 			}
 		}
-		if len(items) == 0 && biliErr != nil {
-			return SearchSection{}, biliErr
-		}
-		if items == nil {
-			items = []MediaCard{}
-		}
+	}
+	for _, c := range liveCards {
+		appendCard(c)
+	}
+	for _, c := range otherCards {
+		appendCard(c)
+	}
 
+	queried := 0
+	failed := 0
+	var firstErr error
+	recordErr := func(err error) {
+		if err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	if biliQueried {
+		queried++
+		recordErr(biliErr)
+	}
+	for _, err := range hubErrs {
+		queried++
+		recordErr(err)
+	}
+	if len(items) == 0 && queried > 0 && failed == queried {
+		return SearchSection{}, firstErr
+	}
+	if items == nil {
+		items = []MediaCard{}
 	}
 	var nextPage string
 	if biliMore {

@@ -979,15 +979,70 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 		return SearchSection{}, ErrUnsupported("这个订阅没有能搜索的站点")
 	}
 	_, _ = t.store.AddSearchHistory(q)
+
 	budget := tvboxSearchTimeout
-	if deadline, ok := ctx.Deadline(); ok && cfg.Diag.EnabledType3 > 0 && t.e.settings.Get().TVBoxLocalT3 {
-		// Return completed hits before the outer search handler times out.
-		remaining := time.Until(deadline)
-		budget = min(budget, remaining-min(remaining/10, 250*time.Millisecond))
+	var outerDeadline time.Time
+	var outerRemain time.Duration
+	hasDeadline := false
+	if deadline, ok := ctx.Deadline(); ok {
+		hasDeadline = true
+		outerDeadline = deadline
+		outerRemain = time.Until(deadline)
+		if outerRemain > 0 {
+			// Return completed hits before the outer /api/v1/search handler times out (#1233).
+			margin := min(outerRemain/5, 600*time.Millisecond)
+			budget = min(budget, max(outerRemain-margin, time.Millisecond))
+		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget)
+	searchCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	hits := t.svc.SearchSites(ctx, sites, q, nil)
+
+	idxByKey := make(map[string]int, len(sites))
+	for i, s := range sites {
+		if _, dup := idxByKey[s.Key]; !dup {
+			idxByKey[s.Key] = i
+		}
+	}
+	var hitsMu sync.Mutex
+	collected := make([]tvbox.SearchHit, len(sites))
+	seen := make([]bool, len(sites))
+	var extra []tvbox.SearchHit
+	done := make(chan []tvbox.SearchHit, 1)
+	go func() {
+		done <- t.svc.SearchSites(searchCtx, sites, q, func(h tvbox.SearchHit) {
+			hitsMu.Lock()
+			if i, ok := idxByKey[h.SiteKey]; ok && !seen[i] {
+				collected[i] = h
+				seen[i] = true
+			} else {
+				extra = append(extra, h)
+			}
+			hitsMu.Unlock()
+		})
+	}()
+
+	var hits []tvbox.SearchHit
+	if hasDeadline {
+		fallbackMargin := min(max(outerRemain, 0)/10, 150*time.Millisecond)
+		wait := max(time.Until(outerDeadline)-fallbackMargin, time.Millisecond)
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case hits = <-done:
+		case <-timer.C:
+			hitsMu.Lock()
+			for i, ok := range seen {
+				if ok {
+					hits = append(hits, collected[i])
+				}
+			}
+			hits = append(hits, extra...)
+			hitsMu.Unlock()
+		}
+	} else {
+		hits = <-done
+	}
+
 	var out SearchSection
 	succeeded := false
 	filtered := make([]tvbox.SearchHit, 0, len(hits))

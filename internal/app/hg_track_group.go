@@ -643,13 +643,15 @@ func (s hgTrackStatus) label() string {
 }
 
 // hgTrackGroupStatus is g's status, upcoming the reservations still to
-// come. A season stopped part way into an episode, its last one too, is
-// 继续观看: there is a place to resume.
+// come. Watched is hgGroupDone, as 已看完 files it and the seasons' tags say:
+// a season at its last episode is watched though it stopped part way into
+// it or plays it again (#346, #1216, #1237). A later season under way not
+// followed is still 继续观看 (#937).
 func hgTrackGroupStatus(g hgSeasonGroup[hgTrackEntry], upcoming []hgParsedSeason) hgTrackStatus {
 	started, partWay := false, false
 	for _, m := range g.All {
 		started = started || m.Item.EpisodeIndex > 0
-		partWay = partWay || hgPartWay(m.Item.WatchEntry) || hgPartWay(m.Item.next)
+		partWay = partWay || hgPartWay(m.Item.next)
 	}
 	switch {
 	case !partWay && hgGroupDone(g) && hgNewSeasonReserved(g, upcoming):

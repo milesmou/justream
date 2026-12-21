@@ -206,7 +206,7 @@ internal fun TouchPlayerSurface(
             if (view.resizeMode != targetResizeMode) view.resizeMode = targetResizeMode
             view.setKeepContentOnPlayerReset(keepContentOnReset)
             if (view.player !== pb.player) view.player = pb.player
-            pb.player?.let { if (it.videoScalingMode != targetScaling) it.videoScalingMode = targetScaling }
+            pb.videoScaling = targetScaling
         },
     )
 }

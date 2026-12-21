@@ -20,12 +20,12 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -93,6 +93,16 @@ internal fun amlogicCodecSelector(delegate: MediaCodecSelector) = MediaCodecSele
 }
 
 /**
+ * Video codecs that are in [mode] before their first input. Codec2 stamps each frame with the scaling
+ * in force when it decodes it, and Media3 sets the mode only at a codec's first output: the frames a
+ * new codec had already decoded showed uncropped under 铺满裁切, then the picture jumped to fill (#1204).
+ */
+@OptIn(UnstableApi::class)
+internal fun MediaCodecAdapter.Factory.startingIn(mode: () -> Int) = MediaCodecAdapter.Factory { configuration ->
+    this@startingIn.createAdapter(configuration).also { if (configuration.surface != null) it.setVideoScalingMode(mode()) }
+}
+
+/**
  * Owns the single ExoPlayer. TV SoCs allow one or two hardware decoders, so [suspend] (Activity
  * onStop) releases the player and its MediaCodecs outright, and [resume] (onStart) rebuilds it at
  * the saved position without the user noticing.
@@ -131,6 +141,13 @@ class PlaybackController(
 ) {
     var player: ExoPlayer? by mutableStateOf(null)
         private set
+
+    /** The decoder scaling the stage on screen asks for: every player and codec starts in it (#1204). */
+    @Volatile var videoScaling: Int = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+        set(value) {
+            field = value
+            player?.let { if (it.videoScalingMode != value) it.videoScalingMode = value }
+        }
     var session: PlaySession? by mutableStateOf(null)
         private set
     var request: PlayRequest? by mutableStateOf(null)
@@ -374,6 +391,7 @@ class PlaybackController(
         if (!switching && !endedFired) reportProgress(flush = true)
         // Media3 fixes the codec selector when the player is built.
         if (this.session.needsAmlogicHevcWorkaround != session.needsAmlogicHevcWorkaround ||
+            useMstarRenderer(this.session) != useMstarRenderer(session) ||
             builtSoftwareVideo != session.decodesInSoftware
         ) {
             player?.let(::releasePlayer)
@@ -1275,7 +1293,13 @@ class PlaybackController(
 
     private var loudnessProcessor: LoudnessAudioProcessor? = null
 
-    private fun buildRenderersFactory() = object : DefaultRenderersFactory(context) {
+    private fun useMstarRenderer(s: PlaySession?) =
+        isTv && android.os.Build.VERSION.SDK_INT == 26 && s != null && !s.isLive &&
+            s.source == Mode.HONGGUO && s.streamKind == StreamType.PROGRESSIVE
+
+    private fun buildRenderersFactory() = object : TvRenderersFactory(context, useMstarRenderer(session)) {
+        override fun getCodecAdapterFactory() = super.getCodecAdapterFactory().startingIn { videoScaling }
+
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enablePlaybackParams: Boolean): DefaultAudioSink {
             // A previous player can still reset its sink after release times out.
             val processor = LoudnessAudioProcessor()
@@ -1316,7 +1340,7 @@ class PlaybackController(
                 it.addListener(listener)
                 diagnostics.attach(it)
                 it.addAnalyticsListener(DecoderSizeWatch(isTv, ::onDecoderSizeUnsupported))
-                it.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                it.videoScalingMode = videoScaling
                 player = it
             }
     }

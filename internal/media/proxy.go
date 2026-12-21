@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,6 +95,10 @@ type StreamOptions struct {
 	// LiveDelay holds back live playlist publication by up to MaxLiveDelay
 	// (30 s) for multi-room delay alignment; zero keeps default live-edge playback.
 	LiveDelay time.Duration
+	// RefreshLive gives a live FLV or MPEG-TS a fresh address when, opened
+	// again after a break, its own is refused (HTTP 403): a CDN may serve a
+	// signed address once (#1092).
+	RefreshLive func(context.Context) (string, error)
 
 	// onSegmentAudio receives, now and then, the head of an HLS segment the
 	// proxy served (kind "ts" or "adts"), on a goroutine of its own, for the
@@ -349,20 +354,44 @@ var (
 )
 
 // preflightReach is how far into a file the preflight can read before its
-// deadline, at the rate the file's start came in: head bytes in took. A moov
-// past it would spend the whole deadline to be dropped, and with it the
+// deadline, at the rate the file came in: read bytes from at on in took. A
+// moov past it would spend the whole deadline to be dropped, and with it the
 // connection that goes on with the video: a 29-minute video's 1.9 MB moov
 // on a 60 KB/s hotspot waited 20 s for nothing (#522).
-func preflightReach(ctx context.Context, head int, took time.Duration) uint64 {
+func preflightReach(ctx context.Context, at int64, read int, took time.Duration) uint64 {
 	deadline, ok := ctx.Deadline()
 	if !ok || took <= 0 {
 		return math.MaxUint64
 	}
-	left := time.Until(deadline)
-	if left <= 0 {
-		return uint64(head)
+	return uint64(at) + uint64(read) + rateReach(read, took, time.Until(deadline))
+}
+
+// preloadMoovTime is the longest a preload reads a moov on past its head
+// for: a slow link keeps the rest of its bandwidth for the video playing
+// (#522), and reads the rest as the video opens.
+const preloadMoovTime = 2 * time.Second
+
+// rateReach is how many bytes come in within d at read bytes in took.
+func rateReach(read int, took, d time.Duration) uint64 {
+	if d <= 0 || took <= 0 {
+		return 0
 	}
-	return uint64(head) + uint64(min(float64(head)*left.Seconds()/took.Seconds(), 1<<40))
+	return uint64(min(float64(read)*d.Seconds()/took.Seconds(), 1<<40))
+}
+
+// keepMP4Head keeps the head of a split MP4, through its moov, for the next
+// route of source (#1201).
+func (r *proxyRoute) keepMP4Head(source string) {
+	if r.mp4 == nil || r.mp4.failed.Load() {
+		return
+	}
+	vodHeads.put(source, vodHead{data: r.mp4.head, total: r.headTotal, etag: r.headETag, modified: r.headMod})
+}
+
+// responseReachesEnd reports whether a 206 response runs to the file's end.
+func responseReachesEnd(resp *http.Response) bool {
+	_, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+	return ok && end == total-1
 }
 
 func (r *proxyRoute) currentSource() string {
@@ -1722,7 +1751,9 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 			resp         *http.Response
 			wantManifest bool
 			lastErr      error
+			kept         vodHead // the head of the file kept from a route before, which resp goes on from
 		)
+		splitsMP4 := vod && opts.SplitMP4Audio && splitAudioSupported && !route.passthrough && !opts.SourceReader
 		for _, cand := range cands {
 			candExt := urlExt(cand, fallbackExt)
 			candWantManifest := candExt == ".m3u8" || candExt == ".mpd"
@@ -1745,18 +1776,36 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 			for k, v := range hdrs {
 				req.Header.Set(k, v)
 			}
-			// Native live playback sniffs this response and keeps reading it
-			// after detecting TS or FLV. A one-byte range prevents both.
-			if !candWantManifest {
-				if vod && opts.preloadHead {
-					req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", vodHeadCacheSize-1))
-				} else if vod {
-					req.Header.Set("Range", "bytes=0-")
-				} else if route.passthrough {
-					req.Header.Set("Range", "bytes=0-0")
+			// A video split before goes on past the head kept of it (#1201).
+			var candKept vodHead
+			if splitsMP4 && !candWantManifest && cand == source {
+				if h, ok := vodHeads.get(source); ok && int64(len(h.data)) < h.total {
+					candKept = h
 				}
 			}
+			// Native live playback sniffs this response and keeps reading it
+			// after detecting TS or FLV. A one-byte range prevents both.
+			setRange := func(from int64) {
+				if !candWantManifest {
+					if vod && opts.preloadHead {
+						req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, from+vodHeadCacheSize-1))
+					} else if vod {
+						req.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
+					} else if route.passthrough {
+						req.Header.Set("Range", "bytes=0-0")
+					}
+				}
+			}
+			setRange(int64(len(candKept.data)))
 			r, ferr := fetch(probeClient, req)
+			if ferr == nil && len(candKept.data) > 0 && (r.StatusCode/100 == 2 || r.StatusCode == http.StatusRequestedRangeNotSatisfiable) && !candKept.continues(r) {
+				// The file is not the one kept: read it from the start.
+				r.Body.Close()
+				vodHeads.drop(source)
+				candKept = vodHead{}
+				setRange(0)
+				r, ferr = fetch(probeClient, req)
+			}
 			if ferr != nil {
 				lastErr = pDL.mapErr(ferr)
 				rDetach()
@@ -1785,6 +1834,7 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 				continue
 			}
 			setRouteSource(cand)
+			kept = candKept
 			wantManifest = candWantManifest
 			probeCtx, probeDL, stopProbe = pCtx, pDL, pStop
 			detach = rDetach
@@ -1814,6 +1864,9 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 				if !vod && opts.LiveDelay > 0 {
 					plan.setDelay(opts.LiveDelay)
 				}
+				if !vod {
+					plan.setRefresh(opts.RefreshLive)
+				}
 				route.flv = plan
 				ext = ".m3u8"
 			} else if !vod {
@@ -1829,6 +1882,7 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 					if opts.LiveDelay > 0 {
 						plan.setDelay(opts.LiveDelay)
 					}
+					plan.setRefresh(opts.RefreshLive)
 					route.flv = plan
 					ext = ".m3u8"
 				}
@@ -1933,8 +1987,10 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 				ext = ".mp3"
 			}
 			noHeadCache := opts.SourceReader || os.Getenv("MYDOUYIN_NO_HEAD_CACHE") == "1"
+			from := int64(len(kept.data))
+			toEnd := kept.continues(resp) && responseReachesEnd(resp) || from == 0 && wholeResponse(resp)
 			canMP4Split := opts.SplitMP4Audio && splitAudioSupported && !route.passthrough && !noHeadCache &&
-				resp.StatusCode == http.StatusPartialContent && (wholeResponse(resp) || opts.preloadHead) && resp.Header.Get("Content-Encoding") == ""
+				resp.StatusCode == http.StatusPartialContent && (toEnd || opts.preloadHead) && resp.Header.Get("Content-Encoding") == ""
 			tryMP4Split := canMP4Split && ext == ".mp4"
 			probeRange := !noHeadCache && resp.Header.Get("Content-Encoding") == "" &&
 				(resp.ContentLength <= 0 || resp.ContentLength > vodHeadCacheSize && net.ParseIP(resp.Request.URL.Hostname()).IsLoopback())
@@ -1945,9 +2001,10 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 					route.noteBytes(n)
 				}}
 				headFrom := time.Now()
-				head, rerr := io.ReadAll(io.LimitReader(headReader, vodHeadCacheSize))
+				read, rerr := io.ReadAll(io.LimitReader(headReader, vodHeadCacheSize))
 				headTook := time.Since(headFrom)
-				if rerr == nil && len(head) > 0 && hasTotal && total > 0 {
+				head := slices.Concat(kept.data, read)
+				if rerr == nil && len(read) > 0 && hasTotal && total > 0 {
 					if shouldNormalizeMP4MIME(source, ct, ext, head) {
 						ct = "video/mp4"
 						ext = ".mp4"
@@ -1956,24 +2013,31 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 					// A seek near a block's end waits for its prefix. If that alone can
 					// exhaust splitMute, keep audio and video on the same reader (#522).
 					block := min(int64(mp4SplitBlock), total-int64(len(head)))
-					route.slowMP4 = tryMP4Split && block > 0 && headTook*time.Duration(block) > splitMute*time.Duration(len(head))
+					route.slowMP4 = tryMP4Split && block > 0 && headTook*time.Duration(block) > splitMute*time.Duration(len(read))
 					if route.slowMP4 {
 						tryMP4Split = false
 					}
-					if tryMP4Split && !opts.preloadHead {
-						_, head = mp4ProgressiveMoov(head, uint64(total), headReader, preflightReach(probeCtx, len(head), headTook))
-					}
-					route.headData = head
 					route.headTotal = total
 					route.headType = ct
 					route.headETag = resp.Header.Get("ETag")
 					route.headMod = resp.Header.Get("Last-Modified")
 					route.headRanges = true
+					if tryMP4Split && opts.preloadHead {
+						// A long video's moov goes on past what a preload reads:
+						// read the rest now, where it comes in soon at the head's
+						// speed, not as the video opens (#1201).
+						tail := &mp4IndexTail{ctx: probeCtx, route: route, from: int64(len(head))}
+						_, head = mp4ProgressiveMoov(head, uint64(total), tail, uint64(len(head))+rateReach(len(read), headTook, preloadMoovTime))
+						tail.close()
+					} else if tryMP4Split {
+						_, head = mp4ProgressiveMoov(head, uint64(total), headReader, preflightReach(probeCtx, from, len(read), headTook))
+					}
+					route.headData = head
 					// Follow any redirect target so subsequent tail reads hit the final CDN node directly.
 					if finalURL := resp.Request.URL.String(); finalURL != "" {
 						route.setSource(finalURL)
 					}
-					if !opts.preloadHead && int64(len(head)) < total && wholeResponse(resp) && detach() {
+					if !opts.preloadHead && int64(len(head)) < total && toEnd && detach() {
 						route.headRest, route.headRestAt = resp.Body, int64(len(head))
 					}
 				}
@@ -2104,6 +2168,7 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 			p.mu.Lock()
 			delete(p.routes, token)
 			p.mu.Unlock()
+			route.keepMP4Head(source)
 			route.vodCache.Close()
 			routeCancel()
 		})

@@ -396,7 +396,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                 stepsFrom = { at -> at.y >= stepBandPx },
                 slide = slide,
                 verticalPan = if (portrait || !phoneFullWindow) null else { at, stage ->
-                    stageMeterAt(at.x / stage.width.coerceAtLeast(1))?.let {
+                    feedMeterAt(at.x / stage.width.coerceAtLeast(1))?.let {
                         meters.begin(it, stage.height.toFloat())
                     }
                 },

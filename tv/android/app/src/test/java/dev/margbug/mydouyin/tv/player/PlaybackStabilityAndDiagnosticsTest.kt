@@ -252,6 +252,21 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertTrue(report.contains("codec_recovery ERROR_CODE_DECODING_FAILED @31234ms"))
     }
 
+    /** #1204: a player rebuilt under 铺满裁切 crops from its first frame instead of fitting until the stage recomposes. */
+    @Test fun aRebuiltPlayerStartsInTheStagesScaling() {
+        openVod()
+        val pb = vm.playback
+        val crop = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+        pb.videoScaling = crop
+        val original = checkNotNull(pb.player)
+        assertEquals(crop, original.videoScalingMode)
+        pb.handlePlayerError(PlaybackException("release timed out", null, PlaybackException.ERROR_CODE_TIMEOUT))
+        ShadowLooper.idleMainLooper()
+        val replacement = checkNotNull(pb.player)
+        assertNotSame(original, replacement)
+        assertEquals(crop, replacement.videoScalingMode)
+    }
+
     @Test fun tvboxExpiredStreamReparsesOnceAndKeepsPlaybackPosition() {
         val request = PlayRequest(Mode.TVBOX, "quark-video", routeId = "line-1", episodeIndex = 2, episodeId = "ep-2")
         vm.play(request, live = false)

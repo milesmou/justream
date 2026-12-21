@@ -223,8 +223,11 @@ type app struct {
 	toast          string    // a message to show once
 	indicator      indicator // the speed or volume a key set, in the stage's middle (#26)
 	// saveToasts are a download's progress and outcome, each changing the
-	// toast of its ID in place, for the view to add (#57).
+	// toast of its ID in place, for the view to flush (#57, #1246).
 	saveToasts []ui.Toast
+	// saveProgress holds active in-flight download progress pills (Timeout < 0)
+	// updated in place without restarting mygo's AddToast fade-in (#1246).
+	saveProgress []saveProgressToast
 
 	orbit       orbitState // 引力场 state (orbit.go)
 	winBg       string     // the window's background color, as last set (view)

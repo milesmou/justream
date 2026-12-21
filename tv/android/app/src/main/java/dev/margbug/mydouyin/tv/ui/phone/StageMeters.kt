@@ -46,6 +46,16 @@ internal fun stageMeterAt(xFraction: Float): MeterKind? = when {
 }
 
 /**
+ * In the landscape short feed, a vertical swipe in the middle half steps videos (as upright does),
+ * leaving the side quarters for brightness and volume (#1240).
+ */
+internal fun feedMeterAt(xFraction: Float): MeterKind? = when {
+    xFraction < 0.25f -> MeterKind.BRIGHTNESS
+    xFraction > 0.75f -> MeterKind.VOLUME
+    else -> null
+}
+
+/**
  * The brightness and volume a phone player's side pans set, and the level shown while moving. A pan
  * over 72% of the stage height (at least 160 dp) covers the whole range, up raising it.
  */

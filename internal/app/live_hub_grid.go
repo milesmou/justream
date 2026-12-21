@@ -1066,6 +1066,37 @@ func buildLiveStreamCandidates(plan livepkg.StreamPlan, minStage int, forceFlvFa
 	return out
 }
 
+// liveRefreshAddress resolves the room again, on plan's line and quality,
+// for a fresh address of cand's kind: a CDN may refuse a signed address it
+// served once, so that a stream opened again after a break needs a new one
+// (#1092).
+func liveRefreshAddress(svc liveService, req livepkg.StreamRequest, plan livepkg.StreamPlan, cand liveStreamCand, forceFallback bool) func(context.Context) (string, error) {
+	for _, ln := range plan.Lines {
+		if ln.Active {
+			req.LineID = ln.ID
+		}
+	}
+	for _, q := range plan.Qualities {
+		if q.Active {
+			req.QualityID = q.ID
+		}
+	}
+	return func(ctx context.Context) (string, error) {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		fresh, err := svc.ResolveStream(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		for _, c := range buildLiveStreamCandidates(fresh, cand.stage, forceFallback) {
+			if c.stage == cand.stage && c.proto == cand.proto {
+				return c.url, nil
+			}
+		}
+		return "", errors.New("mylive: the room has no fresh address")
+	}
+}
+
 func liveSupportsHEVC() bool {
 	return runtime.GOOS != "windows" && media.SupportsHEVCHardware()
 }
@@ -1208,7 +1239,9 @@ func (a *app) liveStartStream(cell *liveCell, cands []liveStreamCand) {
 				if i < len(cands)-1 {
 					attemptCtx, attemptCancel = context.WithTimeout(ctx, 10*time.Second)
 				}
-				p, perr := openFn(attemptCtx, cand.url, opts, native)
+				candidateOpts := opts
+				candidateOpts.RefreshLive = liveRefreshAddress(svc, req, plan, cand, forceFallback)
+				p, perr := openFn(attemptCtx, cand.url, candidateOpts, native)
 				if attemptCancel != nil {
 					attemptCancel()
 				}
