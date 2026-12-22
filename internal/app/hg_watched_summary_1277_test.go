@@ -76,9 +76,9 @@ func TestHGRecentMultiSeasonAlbumParity1277(t *testing.T) {
 	a.hgSelectRoot(hgRootTrack)
 	tt.Frame()
 
-	hgShows(t, tt, []string{"已看完 (0)"}, nil)
+	hgShows(t, tt, []string{"已看完 (1)"}, nil)
 	hgClick(t, tt, "最近观看 (2)")
-	hgShows(t, tt, []string{"已看完 (0)"}, nil)
+	hgShows(t, tt, []string{"已看完 (1)"}, nil)
 
 	h.auth.setCloudHistory([]hg.CloudProgress{
 		{Series: hg.Series{ID: s1.ID, Title: s1.Title}, EpisodeID: "s1-30", EpisodeIndex: 30, EpisodeCount: 0, UpdatedAt: now.Add(-2 * time.Hour)},

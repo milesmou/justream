@@ -566,7 +566,7 @@ func (a *app) rrBannerStrip(c *ui.Context, r *rrApp, feedKey string, banners []r
 			card.Children(func() {
 				if r.img != nil && bn.CoverURL != "" {
 					if bmp := r.img.getSized(bn.CoverURL, coverEdge); bmp != nil {
-						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(r.img.coverFadeFor(bmp))
 					}
 				}
 				if hovered {
@@ -818,7 +818,7 @@ func (a *app) rrRankCard(c *ui.Context, r *rrApp, idx int, d rr.Drama) {
 		ui.Box(c).Size(84, 126).Shrink(0).Radius(8).Clip().Background(pal.well).Children(func() {
 			if r.img != nil && d.CoverURL != "" {
 				if bmp := r.img.getSized(d.CoverURL, thumbEdge); bmp != nil {
-					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(r.img.coverFadeFor(bmp))
 				}
 			}
 			ui.Row(c).Absolute().Top(0).Left(0).MinWidth(26).Height(24).PaddingX(7).Radius(8, 0, 8, 0).Center().
@@ -1055,7 +1055,7 @@ func (a *app) rrHistoryCard(c *ui.Context, r *rrApp, idx int, it rr.HistoryItem)
 		ui.Box(c).Size(66, 98).Shrink(0).Radius(8).Clip().Background(pal.well).Children(func() {
 			if r.img != nil && it.CoverURL != "" {
 				if bmp := r.img.getSized(it.CoverURL, thumbEdge); bmp != nil {
-					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(r.img.coverFadeFor(bmp))
 				}
 			}
 			if pct > 0 {
@@ -1213,7 +1213,7 @@ func (a *app) rrDramaCard(c *ui.Context, r *rrApp, d rr.Drama, onRemove func(rr.
 			cover.Children(func() {
 				if r.img != nil && d.CoverURL != "" {
 					if bmp := r.img.getSized(d.CoverURL, coverEdge); bmp != nil {
-						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(r.img.coverFadeFor(bmp))
 					}
 				}
 				if hovered {

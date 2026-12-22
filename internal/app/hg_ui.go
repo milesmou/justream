@@ -596,7 +596,7 @@ func (a *app) hgRankRow(c *ui.Context, h *hgApp, idx int, it hg.RankItem) {
 			} else {
 				ui.Box(c).Size(54, 72).Radius(8).Clip().Background(pal.well).Children(func() {
 					if bmp := h.img.getSized(it.CoverURL, thumbEdge); bmp != nil {
-						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(h.img.coverFadeFor(bmp))
 					}
 				})
 			}
@@ -803,18 +803,15 @@ func hgEnrichRecentEntries(seen, allFavs []hgTrackEntry, updates map[string]hgTr
 		e := &seen[i]
 		if fav, ok := favByID[e.SeriesID]; ok {
 			e.fill(fav.series())
+			e.EpisodeCount = max(e.EpisodeCount, fav.EpisodeCount)
 		}
 		if s, ok := updates[e.SeriesID]; ok {
 			e.drama = s.Drama
-			if e.EpisodeCount == 0 && s.LatestEpisodes > 0 {
-				e.EpisodeCount = s.LatestEpisodes
-			}
+			e.EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
 		}
 		if d := details[e.SeriesID]; d != nil {
 			e.fill(d.series)
-			if e.EpisodeCount == 0 && len(d.episodes) > 0 {
-				e.EpisodeCount = len(d.episodes)
-			}
+			e.EpisodeCount = max(e.EpisodeCount, d.series.EpisodeCount, len(d.episodes))
 		}
 	}
 }
@@ -834,6 +831,10 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			allFavs[i].EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
 			allFavs[i].update = s.badge()
 			allFavs[i].drama = s.Drama
+			if d := h.detailCache[e.SeriesID]; d != nil {
+				allFavs[i].fill(d.series)
+				allFavs[i].EpisodeCount = max(allFavs[i].EpisodeCount, d.series.EpisodeCount, len(d.episodes))
+			}
 		}
 		cache.favTotal = len(allFavs)
 		cache.favs, cache.favGroups = hgSplitTrack(allFavs)
@@ -1050,7 +1051,7 @@ func (a *app) hgListCard(c *ui.Context, h *hgApp, key string, s hg.Series, title
 			openBtn.Children(func() {
 				ui.Box(c).Size(56, 76).Radius(8).Clip().Background(pal.well).Children(func() {
 					if bmp := h.img.getSized(s.CoverURL, thumbEdge); bmp != nil {
-						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+						ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(h.img.coverFadeFor(bmp))
 					}
 				})
 				ui.Column(c).Gap(6).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -1199,7 +1200,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 			Background(pal.raised).Border(1, pal.cardBorder).Children(func() {
 			ui.Box(c).Size(172, 230).Radius(12).Clip().Background(pal.well).Children(func() {
 				if bmp := h.img.getSized(s.CoverURL, coverEdge); bmp != nil {
-					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(h.img.coverFadeFor(bmp))
 				}
 			})
 
@@ -1581,7 +1582,7 @@ func (a *app) hgSeriesCard(c *ui.Context, h *hgApp, s hg.Series) ui.Element {
 			Border(1, onOff(b.Hovered(), pal.cardHoverBd, pal.cardBorder))
 		cover.Children(func() {
 			if bmp := h.img.getSized(s.CoverURL, coverEdge); bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(h.img.coverFadeFor(bmp))
 			}
 			if b.Hovered() {
 				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(255, 255, 255, 0.06))

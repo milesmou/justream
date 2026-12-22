@@ -278,15 +278,19 @@ type biliPlayer struct {
 	epGridInit bool
 
 	// Segmented protobuf danmaku state
-	danmaku    []bili.Danmaku
-	dm         dmField
-	dmLoaded   bool
-	dmLoading  bool
-	dmGen      int
-	dmList     ui.ListState
-	dmDraft    string
-	dmInputBox ui.Handle
-	dmSending  bool
+	danmaku      []bili.Danmaku
+	dm           dmField
+	dmLoaded     bool
+	dmLoading    bool
+	dmLoadedCID  int64
+	dmLoadedSegs int
+	dmWantSegs   int
+	dmErr        string
+	dmGen        int
+	dmList       ui.ListState
+	dmDraft      string
+	dmInputBox   ui.Handle
+	dmSending    bool
 
 	// AI/CC Subtitles & video chapters (/x/player/wbi/v2)
 	infoLoaded        bool
@@ -913,8 +917,8 @@ func (a *app) biliLoadDetail(bp *biliPlayer) {
 			if cid > 0 && bp.pl.vp == nil && !bp.loading && bp.errMsg == "" {
 				a.biliLoadStream(bp, cid, bp.resume)
 			}
-			if cid > 0 && !bp.dmLoaded && !bp.dmLoading {
-				a.biliLoadDanmaku(bp, cid, bp.duration())
+			if cid > 0 {
+				a.biliEnsureDanmakuSegments(bp, cid, bp.duration())
 			}
 			if cid > 0 && !bp.infoLoaded && !bp.infoLoading {
 				a.biliLoadPlayerInfo(bp, cid)
@@ -964,6 +968,10 @@ func (a *app) biliPlayPartFor(bp *biliPlayer, idx int) {
 	bp.dm = dmField{}
 	bp.dmLoaded = false
 	bp.dmLoading = false
+	bp.dmLoadedCID = 0
+	bp.dmLoadedSegs = 0
+	bp.dmWantSegs = 0
+	bp.dmErr = ""
 	bp.dmGen++
 	bp.dmList = ui.ListState{}
 	bp.infoLoaded = false
@@ -1358,6 +1366,9 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 			if pb.DASH != nil {
 				a.biliCDN.remember(pb.DASH.Video.URLs)
 			}
+			if curCID := bp.currentCID(); curCID > 0 && !a.dmHidden(modeBili) {
+				a.biliEnsureDanmakuSegments(bp, curCID, bp.duration())
+			}
 			bp.pl = pl
 			bp.errMsg = ""
 			bp.finished = false
@@ -1526,6 +1537,14 @@ func (a *app) biliSeek(bp *biliPlayer, target time.Duration) {
 	bp.jump(target)
 	bp.dm.seek(target)
 	bp.sponsor.seekedTo(target)
+	if !a.dmHidden(modeBili) {
+		if cid := bp.currentCID(); cid > 0 {
+			needDur := max(bp.duration(), target+time.Second)
+			if bp.dmLoadedCID != cid || biliDanmakuSegCount(needDur) > bp.dmLoadedSegs {
+				a.biliEnsureDanmakuSegments(bp, cid, needDur)
+			}
+		}
+	}
 }
 
 func (a *app) biliSeekRelative(delta time.Duration) {
@@ -1562,16 +1581,64 @@ func (a *app) biliSetQualityFor(bp *biliPlayer, qn int, label string) {
 	a.biliLoadStream(bp, bp.currentCID(), pos)
 }
 
+func biliDanmakuSegCount(dur time.Duration) int {
+	if dur <= 0 {
+		return 1
+	}
+	secs := int((dur + time.Second - 1) / time.Second)
+	segs := (secs + 360 - 1) / 360
+	if segs < 1 {
+		return 1
+	}
+	if segs > 60 {
+		return 60
+	}
+	return segs
+}
+
+// biliEnsureDanmakuSegments loads danmaku for cid when it has not been loaded
+// yet or when newly discovered video duration / seek targets extend beyond the
+// 6-minute segments already loaded (#1194).
+func (a *app) biliEnsureDanmakuSegments(bp *biliPlayer, cid int64, dur time.Duration) {
+	if bp == nil || cid <= 0 {
+		return
+	}
+	wantSegs := biliDanmakuSegCount(dur)
+	if bp.dmLoading {
+		if bp.dmLoadedCID == cid && bp.dmWantSegs >= wantSegs {
+			return
+		}
+		// Allow superseding an in-flight shorter fetch (e.g. initial dur=0 -> 1 seg)
+		// once VideoDetail or PlayURL reveals the real multi-segment duration.
+		bp.dmLoading = false
+	} else if bp.dmLoaded && bp.dmLoadedCID == cid && bp.dmLoadedSegs >= wantSegs {
+		return
+	} else if bp.dmErr != "" && bp.dmLoadedCID == cid && bp.dmWantSegs >= wantSegs {
+		// Avoid auto-retrying the same failed segment count from detail/stream
+		// callbacks; explicit Retry or growing duration/CID still reloads.
+		return
+	}
+	a.biliLoadDanmaku(bp, cid, dur)
+}
+
 func (a *app) biliLoadDanmaku(bp *biliPlayer, cid int64, dur time.Duration) {
 	b := a.bili
-	if b == nil || b.svc == nil || bp == nil || cid <= 0 || bp.dmLoading {
+	if b == nil || b.svc == nil || bp == nil || cid <= 0 {
+		return
+	}
+	wantSegs := biliDanmakuSegCount(dur)
+	if bp.dmLoading && bp.dmLoadedCID == cid && bp.dmWantSegs >= wantSegs {
 		return
 	}
 	bp.dmLoading = true
+	bp.dmLoadedCID = cid
+	bp.dmWantSegs = wantSegs
+	bp.dmErr = ""
 	bp.dmGen++
 	gen, svc := bp.dmGen, b.svc
+	timeout := min(60*time.Second, max(biliRequestTimeout, time.Duration(wantSegs)*4*time.Second))
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		items, err := svc.Danmaku(ctx, cid, dur)
 		cancel()
 		a.post(func() {
@@ -1579,9 +1646,18 @@ func (a *app) biliLoadDanmaku(bp *biliPlayer, cid int64, dur time.Duration) {
 				return
 			}
 			bp.dmLoading = false
+			if err != nil {
+				bp.dmErr = err.Error()
+				return
+			}
+			wasEmpty := len(bp.danmaku) == 0
+			bp.dmErr = ""
 			bp.dmLoaded = true
-			if err == nil {
-				bp.danmaku = items
+			bp.dmLoadedCID = cid
+			bp.dmLoadedSegs = wantSegs
+			bp.danmaku = items
+			if wasEmpty && len(items) > 0 {
+				bp.dm = dmField{}
 			}
 		})
 	}()
@@ -2957,6 +3033,27 @@ func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration)
 	}
 }
 
+func biliDanmakuToBullet(d bili.Danmaku) dmBullet {
+	mode := dmModeScroll
+	switch d.Mode {
+	case 4:
+		mode = dmModeBottom
+	case 5:
+		mode = dmModeTop
+	}
+	var seq uint64
+	if d.ID > 0 {
+		seq = uint64(d.ID)
+	}
+	return dmBullet{
+		At:    d.At,
+		Text:  d.Text,
+		Color: d.Color,
+		Mode:  mode,
+		Seq:   seq,
+	}
+}
+
 // biliFly is the bullet comments flying over bp's picture, w×h, for a
 // frame late as danmakuLayer gives it.
 func (a *app) biliFly(bp *biliPlayer, w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
@@ -2964,16 +3061,13 @@ func (a *app) biliFly(bp *biliPlayer, w, h float32, late time.Duration, pt dmPoi
 	if rate <= 0 {
 		rate = 1
 	}
+	flightDur := a.dmVideoFlightFor(rate)
 	if bp.seeking && bp.isSeeking() {
-		flying, _ := flyDanmakuAreaForRate(a, &bp.dm, bp.danmaku, func(d bili.Danmaku) playbackDanmaku {
-			return playbackDanmaku{At: d.At, Text: d.Text}
-		}, bp.seekTo, w, h, rate, dmPointer{})
+		flying, _ := flyDanmakuBulletsByRate(a, &bp.dm, bp.danmaku, biliDanmakuToBullet, bp.seekTo, w, h, flightDur, rate, dmPointer{})
 		return flying, seekPollEvery
 	}
 	t := bp.at() - time.Duration(float64(late)*rate)
-	flying, next := flyDanmakuAreaForRate(a, &bp.dm, bp.danmaku, func(d bili.Danmaku) playbackDanmaku {
-		return playbackDanmaku{At: d.At, Text: d.Text}
-	}, t, w, h, rate, pt)
+	flying, next := flyDanmakuBulletsByRate(a, &bp.dm, bp.danmaku, biliDanmakuToBullet, t, w, h, flightDur, rate, pt)
 	if next > 0 {
 		next = time.Duration(float64(next) / rate)
 	}
@@ -2981,10 +3075,10 @@ func (a *app) biliFly(bp *biliPlayer, w, h float32, late time.Duration, pt dmPoi
 }
 
 // biliEnsureDanmaku loads bp's bullet comments once they are on and not
-// loaded yet.
+// loaded yet (or when duration exceeds loaded segments).
 func (a *app) biliEnsureDanmaku(bp *biliPlayer) {
-	if !a.dmHidden(modeBili) && !bp.dmLoaded && !bp.dmLoading {
-		a.biliLoadDanmaku(bp, bp.currentCID(), bp.duration())
+	if !a.dmHidden(modeBili) {
+		a.biliEnsureDanmakuSegments(bp, bp.currentCID(), bp.duration())
 	}
 }
 
@@ -3770,6 +3864,14 @@ func (a *app) biliCommentsDrawerBody(c *ui.Context, b *biliApp, bp biliCommentPa
 func (a *app) biliDanmakuDrawerBody(c *ui.Context, bp *biliPlayer) {
 	at := bp.currentPos()
 	if len(bp.danmaku) == 0 {
+		if bp.dmErr != "" && !bp.dmLoading {
+			ui.Column(c.Key("bili-dm-err")).Grow(1).Padding(12, 14).Children(func() {
+				a.biliErrorBanner(c, "danmaku", bp.dmErr, func() {
+					a.biliLoadDanmaku(bp, bp.currentCID(), bp.duration())
+				})
+			})
+			return
+		}
 		ui.Column(c.Key("bili-dm-empty")).Grow(1).Center().Padding(20).Children(func() {
 			msg := "本视频暂无弹幕"
 			if bp.dmLoading {

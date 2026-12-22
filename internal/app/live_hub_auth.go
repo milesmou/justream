@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,7 +26,7 @@ import (
 )
 
 const (
-	huyaLoginURL  = "https://i.huya.com/"
+	huyaLoginURL  = "https://www.huya.com/"
 	douyuLoginURL = "https://passport.douyu.com/index/login?passport_reg_callback=PASSPORT_REG_SUCCESS_CALLBACK&passport_login_callback=PASSPORT_LOGIN_SUCCESS_CALLBACK&passport_close_callback=PASSPORT_CLOSE_CALLBACK&passport_dp_callback=PASSPORT_DP_CALLBACK&type=login&client_id=1&state=https%3A%2F%2Fwww.douyu.com%2F"
 )
 
@@ -55,15 +57,42 @@ const liveAuthQRPreloadJS = `(function() {
     return r.width >= 80 && r.height >= 80;
   }
 
+  // The home page always carries a hidden 0x0 udblgn.huya.com helper iframe, so
+  // only a visible one is the login box.
+  function huyaLoginShown() {
+    var els = document.querySelectorAll("iframe[src*='udb'], .udb-login, #UDBSdkLgn, #UDBSdkLgn_iframe");
+    for (var i = 0; i < els.length; i++) if (isVis(els[i])) return true;
+    return false;
+  }
+
   var clickedTab = false;
   function scanOnce() {
     try {
-      if (window === window.top && window.login && typeof window.login.login === "function" && !window.__myliveOpenedHuya) {
-        if (!document.querySelector("iframe[src*='udb'], .udb-login, #UDBSdkLgn")) {
+      if (window === window.top && !huyaLoginShown()) {
+        window.__myliveHuyaClicks = window.__myliveHuyaClicks || 0;
+        if (window.login && typeof window.login.login === "function" && !window.__myliveOpenedHuya) {
           window.__myliveOpenedHuya = true;
           try { window.login.login(); } catch (_) {}
+        } else if (location.hostname === "www.huya.com" && window.__myliveHuyaClicks < 5) {
+          var loginBtn = document.querySelector("a[class*='LoginHd'], #nav-login");
+          if (!loginBtn) {
+            var els = document.querySelectorAll("a, button, span");
+            for (var b = 0; b < els.length; b++) {
+              if (els[b].childElementCount < 2 && (els[b].innerText || "").trim() === "登录") {
+                loginBtn = els[b];
+                break;
+              }
+            }
+          }
+          if (loginBtn) {
+            window.__myliveHuyaClicks++;
+            try { loginBtn.click(); } catch (_) {}
+          }
         }
       }
+      // The login code is in the aq.huya.com iframe; the home page's own square
+      // code downloads the app, and posting it would overwrite the iframe's state.
+      if (window === window.top && location.hostname === "www.huya.com") return;
       if (!clickedTab) {
         var qrTab = document.querySelector(".scanTab, .js-qrcode-switch, [data-type='scan']");
         if (qrTab && isVis(qrTab)) {
@@ -119,7 +148,15 @@ const liveAuthQRPreloadJS = `(function() {
                 anchor = im;
                 break;
               }
-            } catch (_) {}
+            } catch (_) {
+              // Cross-origin QR image (e.g. udblgn.huya.com inside aq.huya.com)
+              // taints the canvas; send the HTTPS URL for the host to fetch.
+              if (im.src.indexOf("https://") === 0) {
+                src = im.src;
+                anchor = im;
+                break;
+              }
+            }
           }
         }
       }
@@ -332,7 +369,13 @@ func (a *app) liveSelectAuthPlatform(p livepkg.Platform) {
 	}
 	switch p {
 	case livepkg.PlatformHuya:
-		if q := l.auth.huya; !q.loading && (q.bmp == nil || q.expired) {
+		// Desktop Huya QR uses the WebView login so UDB/browser risk cookies
+		// (udb_passdata, udb_deviceid, guid, etc.) are issued with the session.
+		if a.win != nil {
+			if l.auth.wv == nil || l.auth.wvPlatform != p {
+				a.liveStartWebLogin(p)
+			}
+		} else if q := l.auth.huya; !q.loading && (q.bmp == nil || q.expired) {
 			a.liveStartHuyaQR()
 		}
 	case livepkg.PlatformDouyu:
@@ -431,6 +474,83 @@ func hasLiveAuthCookies(p livepkg.Platform, cs []livepkg.Cookie) bool {
 	return false
 }
 
+// huyaAuthCookieWait bounds how long the WebView login waits after auth cookies
+// appear for Huya's UDB/page scripts to finish writing companion risk cookies.
+const huyaAuthCookieWait = 3 * time.Second
+
+func liveAuthCookiesReady(p livepkg.Platform, cs []livepkg.Cookie) bool {
+	if !hasLiveAuthCookies(p, cs) {
+		return false
+	}
+	if p != livepkg.PlatformHuya {
+		return true
+	}
+	var hasPassdata, hasDevice, hasQimei bool
+	for _, ck := range cs {
+		if strings.TrimSpace(ck.Value) == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(ck.Name)) {
+		case "udb_passdata":
+			hasPassdata = true
+		case "guid", "udb_deviceid", "udb_guiddata":
+			hasDevice = true
+		case "_qimei_uuid42":
+			hasQimei = true
+		}
+	}
+	return hasPassdata && hasDevice && hasQimei
+}
+
+func allowedLiveQRURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "huya.com" || strings.HasSuffix(host, ".huya.com") ||
+		host == "douyu.com" || strings.HasSuffix(host, ".douyu.com")
+}
+
+func fetchLiveQRBytes(ctx context.Context, raw string) ([]byte, error) {
+	if comma := strings.IndexByte(raw, ','); strings.HasPrefix(raw, "data:image/") && comma > 0 {
+		return base64.StdEncoding.DecodeString(raw[comma+1:])
+	}
+	if !allowedLiveQRURL(raw) {
+		return nil, errors.New("unsupported QR image URL")
+	}
+	rctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, err
+	}
+	if u, err := url.Parse(raw); err == nil {
+		host := strings.ToLower(u.Hostname())
+		if host == "huya.com" || strings.HasSuffix(host, ".huya.com") {
+			req.Header.Set("Referer", "https://aq.huya.com/")
+		}
+	}
+	cli := &http.Client{
+		Timeout: 4 * time.Second,
+		CheckRedirect: func(next *http.Request, _ []*http.Request) error {
+			if !allowedLiveQRURL(next.URL.String()) {
+				return errors.New("redirect to unsupported QR host")
+			}
+			return nil
+		},
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("QR image HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+}
+
 func (a *app) liveStartWebLogin(p livepkg.Platform) {
 	l := a.ensureLive()
 	loginURL, domain := liveAuthURLAndSite(p)
@@ -476,6 +596,7 @@ func (a *app) liveStartWebLogin(p livepkg.Platform) {
 	l.auth.pollGen++
 	gen := l.auth.pollGen
 	startedAt := time.Now()
+	var authSeenAt time.Time
 
 	go func() {
 		ticker := time.NewTicker(650 * time.Millisecond)
@@ -500,18 +621,25 @@ func (a *app) liveStartWebLogin(p livepkg.Platform) {
 			}
 			parsed := liveCookies(list)
 			if hasLiveAuthCookies(p, parsed) {
-				a.post(func() {
-					if a.ml != l || l.auth.pollGen != gen {
-						return
-					}
-					if err := a.liveSaveCookies(p, parsed); err == nil {
-						a.liveDestroyAuthWebView()
-						a.toast = livePlatformLabel(p) + " 登录成功，已解锁高码率原画"
-						a.liveReloadPlatformCells(p)
-						a.liveSignedIn(p)
-					}
-				})
-				return
+				if authSeenAt.IsZero() {
+					authSeenAt = time.Now()
+				}
+				if liveAuthCookiesReady(p, parsed) || time.Since(authSeenAt) >= huyaAuthCookieWait {
+					a.post(func() {
+						if a.ml != l || l.auth.pollGen != gen {
+							return
+						}
+						if err := a.liveSaveCookies(p, parsed); err == nil {
+							a.liveDestroyAuthWebView()
+							a.toast = livePlatformLabel(p) + " 登录成功，已解锁高码率原画"
+							a.liveReloadPlatformCells(p)
+							a.liveSignedIn(p)
+						}
+					})
+					return
+				}
+			} else {
+				authSeenAt = time.Time{}
 			}
 
 			// Extract QR bitmap from background WebView state.
@@ -527,20 +655,30 @@ func (a *app) liveStartWebLogin(p livepkg.Platform) {
 				_ = json.Unmarshal([]byte(rawStr), &st)
 			}
 			slow := time.Since(startedAt) > 8*time.Second
+			var fetchedBmp *ui.Bitmap
+			if st.Src != "" {
+				var prevSrc string
+				a.call(func() {
+					if a.ml == l && l.auth.pollGen == gen {
+						prevSrc = l.auth.qrSrc
+					}
+				})
+				if st.Src != prevSrc {
+					if imgData, derr := fetchLiveQRBytes(context.Background(), st.Src); derr == nil {
+						if bmp, berr := ui.DecodeBitmap(imgData); berr == nil {
+							fetchedBmp = bmp
+						}
+					}
+				}
+			}
 			a.post(func() {
 				if a.ml != l || l.auth.pollGen != gen {
 					return
 				}
-				if st.Src != "" && st.Src != l.auth.qrSrc {
-					if comma := strings.IndexByte(st.Src, ','); comma > 0 {
-						if pngData, derr := base64.StdEncoding.DecodeString(st.Src[comma+1:]); derr == nil {
-							if bmp, berr := ui.DecodeBitmap(pngData); berr == nil {
-								l.auth.qrSrc = st.Src
-								l.auth.qrBmp = bmp
-								l.auth.qrSlow = false
-							}
-						}
-					}
+				if fetchedBmp != nil {
+					l.auth.qrSrc = st.Src
+					l.auth.qrBmp = fetchedBmp
+					l.auth.qrSlow = false
 				}
 				l.auth.qrScanned = st.Scanned
 				l.auth.qrExpired = st.Expired
@@ -1018,21 +1156,43 @@ func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform
 		onRefresh = func() { a.biliStartQR() }
 
 	case livepkg.PlatformHuya:
-		q := l.auth.huya
-		qrBmp, loading, expired, scanned = q.bmp, q.loading, q.expired, q.scanned
-		switch {
-		case q.err != "":
-			statusTxt = q.err
-		case scanned:
-			statusTxt = "已扫码，请在虎牙 App 上确认登录"
-		case expired:
-			statusTxt = "二维码已过期，请点击刷新"
-		case qrBmp != nil:
-			statusTxt = "打开 虎牙直播 App 扫码登录"
-		default:
-			statusTxt = "正在获取虎牙登录二维码…"
+		if l.auth.wvPlatform == livepkg.PlatformHuya || a.win != nil {
+			qrBmp = l.auth.qrBmp
+			loading = qrBmp == nil && !l.auth.qrSlow && l.auth.errMsg == ""
+			expired = l.auth.qrExpired
+			scanned = l.auth.qrScanned
+			switch {
+			case l.auth.errMsg != "":
+				statusTxt = l.auth.errMsg
+			case scanned:
+				statusTxt = "已扫码，请在虎牙 App 上确认登录"
+			case expired:
+				statusTxt = "二维码已过期，请点击刷新"
+			case qrBmp != nil:
+				statusTxt = "打开 虎牙直播 App 扫码登录"
+			case l.auth.qrSlow:
+				statusTxt = "二维码加载较慢，可刷新或切换网页登录"
+			default:
+				statusTxt = "正在获取虎牙登录二维码…"
+			}
+			onRefresh = func() { a.liveStartWebLogin(livepkg.PlatformHuya) }
+		} else {
+			q := l.auth.huya
+			qrBmp, loading, expired, scanned = q.bmp, q.loading, q.expired, q.scanned
+			switch {
+			case q.err != "":
+				statusTxt = q.err
+			case scanned:
+				statusTxt = "已扫码，请在虎牙 App 上确认登录"
+			case expired:
+				statusTxt = "二维码已过期，请点击刷新"
+			case qrBmp != nil:
+				statusTxt = "打开 虎牙直播 App 扫码登录"
+			default:
+				statusTxt = "正在获取虎牙登录二维码…"
+			}
+			onRefresh = a.liveStartHuyaQR
 		}
-		onRefresh = a.liveStartHuyaQR
 
 	case livepkg.PlatformDouyu:
 		qrBmp = l.auth.qrBmp

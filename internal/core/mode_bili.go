@@ -599,9 +599,17 @@ func (b *biliMode) dynamicPostCard(v bili.Video) (MediaCard, bool) {
 		subParts = append(subParts, shortTime)
 	}
 
+	coverRaw := strings.TrimSpace(v.Cover)
+	if coverRaw == "" && post != nil {
+		if len(post.Pictures) > 0 {
+			coverRaw = post.Pictures[0]
+		} else if len(post.OrigPictures) > 0 {
+			coverRaw = post.OrigPictures[0]
+		}
+	}
 	cover := ""
-	if v.Cover != "" {
-		cover = b.e.ImageURL(ModeBili, bili.ResizeImageURL(bili.NormalizeImageURL(v.Cover), 640, 360))
+	if coverRaw != "" {
+		cover = b.e.ImageURL(ModeBili, bili.ResizeImageURL(bili.NormalizeImageURL(coverRaw), 640, 360))
 	}
 
 	text := strings.TrimSpace(v.Desc)

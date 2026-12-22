@@ -28,6 +28,7 @@ type images struct {
 	decoding      chan struct{} // full-size source images being decoded at once
 	cacheDir      string        // optional bounded disk cache of scaled cover bytes
 	frame         int
+	arrivals      map[*ui.Bitmap]int
 	bytes         int
 	releasePixels bool        // true on GPU windows: drop CPU pixels after GPU upload
 	failed        func(error) // on the main thread, when a picture fails to load
@@ -177,6 +178,10 @@ func (im *images) picture(key, url string, maxEdge int, motion, across bool, lan
 	}
 	if p.bmp != nil && p.drawn == 0 {
 		p.drawn = im.frame + 1
+		if im.arrivals == nil {
+			im.arrivals = make(map[*ui.Bitmap]int)
+		}
+		im.arrivals[p.bmp] = im.frame
 	}
 	return p
 }
@@ -275,6 +280,7 @@ func (im *images) clear() {
 		p.drop()
 	}
 	clear(im.m)
+	clear(im.arrivals)
 	im.bytes = 0
 }
 
@@ -315,6 +321,11 @@ func (im *images) sweep() {
 		}
 	}
 	im.frame++
+	for bmp, frame := range im.arrivals {
+		if im.frame-frame > 1 {
+			delete(im.arrivals, bmp)
+		}
+	}
 }
 
 func decodePicture(data []byte) (*ui.Bitmap, error) {
@@ -444,4 +455,12 @@ func isOpaqueRGBA(img *image.RGBA) bool {
 		}
 	}
 	return true
+}
+
+// Only newly displayed covers fade in. Rebuilding a cached list shows them immediately.
+func (im *images) coverFadeFor(bmp *ui.Bitmap) ui.ElementTransition {
+	if _, ok := im.arrivals[bmp]; ok {
+		return coverFade
+	}
+	return ui.ElementTransition{Duration: -1}
 }

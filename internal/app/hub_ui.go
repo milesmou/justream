@@ -1206,9 +1206,9 @@ func (a *app) hubThumb(c *ui.Context, it hub.Item) {
 		if bmp := a.hubCover(it.Source, it.Cover, coverEdge); bmp != nil {
 			if a.hubPortrait(it.Source) {
 				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Blur(12).Opacity(0.6)
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain).Transition(a.hubImages(it.Source).coverFadeFor(bmp))
 			} else {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(coverFade)
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Transition(a.hubImages(it.Source).coverFadeFor(bmp))
 			}
 		}
 		{

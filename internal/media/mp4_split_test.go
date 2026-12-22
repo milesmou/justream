@@ -634,6 +634,15 @@ func (w sentCounter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+func TestRateReachWithinClockTick(t *testing.T) {
+	if got := rateReach(256<<10, 0, preloadMoovTime); got < 3<<20 || got > 1<<40 {
+		t.Fatalf("unexpected reach for a sub-tick read: %d", got)
+	}
+	if rateReach(0, 0, preloadMoovTime) != 0 || rateReach(256<<10, 0, 0) != 0 {
+		t.Fatal("empty reads and expired deadlines must not extend preflight")
+	}
+}
+
 // Regression for #1201: a long video's moov, past the 256 KiB a preload
 // reads, is read with the preload, so the video opens on its index.
 func TestMP4PreloadReadsLongMoov(t *testing.T) {

@@ -373,9 +373,11 @@ const preloadMoovTime = 2 * time.Second
 
 // rateReach is how many bytes come in within d at read bytes in took.
 func rateReach(read int, took, d time.Duration) uint64 {
-	if d <= 0 || took <= 0 {
+	if read <= 0 || d <= 0 || took < 0 {
 		return 0
 	}
+	// A fast read can complete within one Windows clock tick.
+	took = max(took, time.Nanosecond)
 	return uint64(min(float64(read)*d.Seconds()/took.Seconds(), 1<<40))
 }
 

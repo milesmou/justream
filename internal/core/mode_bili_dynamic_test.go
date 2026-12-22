@@ -101,7 +101,6 @@ func (f *fakeBiliDynamic) DynamicVideos(_ context.Context, q bili.DynamicQuery) 
 
 	draw := bili.Video{
 		Title:   "开箱报告",
-		Cover:   "https://i0.hdslb.com/p1.jpg",
 		Desc:    "第一行\n第二行",
 		PubText: "2小时前",
 		TName:   "图文",
@@ -135,7 +134,6 @@ func (f *fakeBiliDynamic) DynamicVideos(_ context.Context, q bili.DynamicQuery) 
 	}
 	fwdDraw := bili.Video{
 		Title:   "推荐大家看看",
-		Cover:   "https://i0.hdslb.com/orig1.jpg",
 		Desc:    "推荐大家看看",
 		PubText: "10分钟前",
 		TName:   "转发",
@@ -191,7 +189,7 @@ func TestBiliDynamicFilterAndRichCardMapping(t *testing.T) {
 	}
 
 	// Picture post card carries full text, all proxied HD image URLs, avatar, and multi-image badge.
-	if drawCard.ID != "dyn:200" || drawCard.Badge != "图文 · 2图" || drawCard.Subtitle != "影视飓风 · 2小时前" || drawCard.Cover == "" {
+	if drawCard.ID != "dyn:200" || drawCard.Badge != "图文 · 2图" || drawCard.Subtitle != "影视飓风 · 2小时前" || !strings.Contains(drawCard.Cover, "p1.jpg") {
 		t.Fatalf("drawCard = %+v", drawCard)
 	}
 	if drawCard.Extra["kind"] != "dynamic" || drawCard.Extra["dynamicType"] != "draw" || drawCard.Extra["text"] != "第一行\n第二行" || drawCard.Extra["topic"] != "摄影" || drawCard.Extra["commentTarget"] != "comment:11:998877665544332211" {
@@ -214,7 +212,7 @@ func TestBiliDynamicFilterAndRichCardMapping(t *testing.T) {
 	}
 
 	// Forwarded picture post carries forwarder comment and original author/text/images.
-	if fwdDrawCard.ID != "dyn:202" || fwdDrawCard.Badge != "转发图文" || fwdDrawCard.Title != "推荐大家看看" {
+	if !strings.Contains(fwdDrawCard.Cover, "orig1.jpg") || fwdDrawCard.ID != "dyn:202" || fwdDrawCard.Badge != "转发图文" || fwdDrawCard.Title != "推荐大家看看" {
 		t.Fatalf("fwdDrawCard = %+v", fwdDrawCard)
 	}
 	if fwdDrawCard.Extra["dynamicType"] != "forward" || fwdDrawCard.Extra["forwardText"] != "推荐大家看看" || fwdDrawCard.Extra["origAuthor"] != "原作者" || fwdDrawCard.Extra["origText"] != "原动态完整正文" {
