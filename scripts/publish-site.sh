@@ -21,12 +21,17 @@ command -v wrangler >/dev/null 2>&1 || die "wrangler not found (install via brew
 stage=$(mktemp -d "${TMPDIR:-/tmp}/mydouyin-site.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 cp -R "$repo/docs/." "$stage/"
+find "$stage" -type f -name '*.md' -delete
 
 # The version docs/index.html was last written for, as its softwareVersion says.
 old=$(sed -n 's/.*"softwareVersion": "\([0-9.]*\)".*/\1/p' "$stage/index.html" | head -n 1)
 [[ -n $old ]] || die "softwareVersion not found in docs/index.html"
 if [[ $old != "$version" ]]; then
-  sed -i '' "s/${old//./\\.}/${version}/g" "$stage/index.html"
+  python3 -c '
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_text(p.read_text(encoding="utf-8").replace(sys.argv[2], sys.argv[3]), encoding="utf-8")
+' "$stage/index.html" "$old" "$version"
 fi
 grep -q "\"softwareVersion\": \"$version\"" "$stage/index.html" || die "stamping $version failed"
 

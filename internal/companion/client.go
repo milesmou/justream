@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 
 	"douyin/internal/hub"
+	"douyin/internal/netproxy"
 )
 
 // Pairing is what the TV keeps of a pairing.
@@ -74,7 +75,7 @@ const (
 func NewClient(path, deviceID, deviceName string) *Client {
 	c := &Client{
 		path: path, deviceID: deviceID, deviceName: deviceName,
-		http:    &http.Client{Timeout: 30 * time.Second},
+		http:    netproxy.SharedClient(30 * time.Second),
 		streams: make(map[context.Context]context.CancelFunc),
 		wake:    make(chan struct{}, 1),
 	}

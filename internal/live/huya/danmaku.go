@@ -143,9 +143,11 @@ func (p *Provider) runSingleDanmakuSession(
 	var boardMu sync.Mutex
 	var lastBoardFetch time.Time
 	var pendingTimer *time.Timer
+	var closing bool
 	defer func() {
 		sessCancel()
 		boardMu.Lock()
+		closing = true
 		if pendingTimer != nil {
 			pendingTimer.Stop()
 			pendingTimer = nil
@@ -171,6 +173,10 @@ func (p *Provider) runSingleDanmakuSession(
 		}
 		now := p.now()
 		boardMu.Lock()
+		if closing || sessCtx.Err() != nil {
+			boardMu.Unlock()
+			return
+		}
 		if !backfill && !lastBoardFetch.IsZero() {
 			elapsed := now.Sub(lastBoardFetch)
 			if elapsed < huyaBoardRefreshMinGap {
@@ -179,8 +185,11 @@ func (p *Provider) runSingleDanmakuSession(
 					pendingTimer = time.AfterFunc(wait, func() {
 						boardMu.Lock()
 						pendingTimer = nil
+						stopped := closing
 						boardMu.Unlock()
-						startBoardFetch(false)
+						if !stopped {
+							startBoardFetch(false)
+						}
 					})
 				}
 				boardMu.Unlock()
@@ -188,9 +197,9 @@ func (p *Provider) runSingleDanmakuSession(
 			}
 		}
 		lastBoardFetch = now
+		wg.Add(1)
 		boardMu.Unlock()
 
-		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			items, ferr := p.FetchMessageBoard(sessCtx, presenter)
@@ -212,7 +221,9 @@ func (p *Provider) runSingleDanmakuSession(
 	if hbInterval <= 0 {
 		hbInterval = 55 * time.Second
 	}
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		tk := time.NewTicker(hbInterval)
 		defer tk.Stop()
 		for {

@@ -223,31 +223,60 @@ fun DanmakuLayer(
     var now by remember { mutableLongStateOf(0L) }
     val measurer = rememberTextMeasurer(cacheSize = 256)
     val held by rememberUpdatedState(paused && !live)
+    val playing by rememberUpdatedState(pb.isPlaying)
     LaunchedEffect(session.sessionId, live) {
         // Every display frame (120 Hz where the screen runs it) on a smoothed clock, as iOS's engine.
         val smoother = DanmakuClockSmoother()
         while (true) {
+            if (held) {
+                smoother.reset()
+                val next = pb.danmaku.tick(pb.positionMs(), true)
+                if (next != bullets) bullets = next
+                delay(120)
+                continue
+            }
+            if (!live && !playing && !pb.danmaku.hasActiveOrPending) {
+                smoother.reset()
+                if (bullets.isNotEmpty()) bullets = emptyList()
+                delay(120)
+                continue
+            }
             val frameNanos = withFrameNanos { it }
             val pos = when {
                 live -> SystemClock.uptimeMillis()
-                held -> pb.positionMs().also { smoother.reset() }
                 else -> {
-                    val rate = if (pb.isPlaying) pb.player?.playbackParameters?.speed ?: 1f else 0f
+                    val rate = if (playing) pb.player?.playbackParameters?.speed ?: 1f else 0f
                     smoother.sample(pb.positionMs(), rate, frameNanos)
                 }
             }
-            if (!held) now = pos
-            bullets = pb.danmaku.tick(pos, held)
+            val next = pb.danmaku.tick(pos, false)
+            if (next.isNotEmpty()) {
+                now = pos
+                bullets = next
+            } else if (bullets.isNotEmpty()) {
+                bullets = emptyList()
+            } else {
+                // Nothing on screen yet; avoid driving 60-120fps Canvas redraws while idle.
+                delay(80)
+            }
         }
     }
     val baseSp = baseSp * settings.danmakuFontScale
     val opacity = settings.danmakuOpacity
+    val shadow = remember { Shadow(Color.Black.copy(alpha = 0.85f), Offset(1.5f, 1.5f), 3f) }
     // Each bullet is laid out once while it is on screen; frames only move it.
     val layouts = remember(baseSp, opacity, LocalDensity.current) { HashMap<Bullet, TextLayoutResult>() }
     Canvas(modifier.fillMaxWidth().fillMaxHeight(settings.danmakuArea).clipToBounds().testTag(DANMAKU_LAYER_TAG)) {
         val lineH = baseSp.sp.toPx() * 1.45f
         pb.danmaku.laneCount = danmakuLanes(size.height, lineH, settings.danmakuLines)
-        if (layouts.size > bullets.size) layouts.keys.retainAll(bullets.toHashSet())
+        if (bullets.isEmpty()) {
+            if (layouts.isNotEmpty()) layouts.clear()
+            return@Canvas
+        }
+        if (layouts.size > bullets.size + 16) {
+            val activeSet = HashSet<Bullet>(bullets.size * 2).apply { addAll(bullets) }
+            layouts.keys.retainAll(activeSet)
+        }
         bullets.forEach { b ->
             val layout: TextLayoutResult = layouts.getOrPut(b) {
                 measurer.measure(
@@ -256,7 +285,7 @@ fun DanmakuLayer(
                         color = Color(b.color).copy(alpha = opacity),
                         fontSize = (baseSp * (b.size / 25f).coerceIn(0.7f, 1.6f)).sp,
                         fontWeight = FontWeight.Medium,
-                        shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(1.5f, 1.5f), 3f),
+                        shadow = shadow,
                     ),
                 )
             }
@@ -286,9 +315,11 @@ fun SubtitleLayer(
     val cues = pb.cues ?: return
     if (!settings.subtitlesEnabled) return
     var cue by remember { mutableStateOf<SubtitleDisplayCue?>(null) }
-    LaunchedEffect(cues, settings.subtitlesBilingual) {
+    val playing = pb.isPlaying
+    LaunchedEffect(cues, settings.subtitlesBilingual, playing, pb.progressRevision) {
         while (true) {
             cue = cues.displayAt(pb.positionMs(), settings.subtitlesBilingual)
+            if (!playing) break
             delay(100)
         }
     }
@@ -435,7 +466,7 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     val session = pb.session
     val root = remember { FocusRequester() }
     val phase = state.phase
-    val overlayBlocking = vm.remote is RemoteState.Modal || vm.sleepTimer.state.isExpired
+    val overlayBlocking = vm.remote is RemoteState.Modal || vm.sleepTimer.isExpired
     // Where a pointer holds the seek bar, which keeps the chrome up until it lets go (#365).
     var pointerSeekMs by remember { mutableStateOf<Long?>(null) }
     BoxWithConstraints(
@@ -877,30 +908,14 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                 }
             }
         } else if (activeTab == DrawerTab.CHAPTERS) {
-            val active = s.chapters.activeChapterIndex(rememberPlaybackPosition(pb, s.sessionId))
-            val target = active.coerceAtLeast(0)
-            val list = rememberLazyListState(initialFirstVisibleItemIndex = target)
-            val focus = remember { FocusRequester() }
-            if (focusChapter) LaunchedEffect(target) {
-                list.scrollToItem(target)
-                withFrameNanos { }
-                focus.requestFocus()
-                focusChapter = false
-            }
-            LazyColumn(
-                state = list, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.42f),
-                verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp),
-            ) {
-                itemsIndexed(s.chapters) { i, chapter ->
-                    val focusTarget = if (isTv && i == target) Modifier.focusRequester(focus) else Modifier
-                    PillButton(
-                        "${formatTime(chapter.startSec.toLong())}  ${chapter.title}",
-                        { pb.seekTo(chapter.startSec * 1000L); picked() },
-                        modifier = focusTarget.fillMaxWidth().semantics { selected = i == active },
-                        selected = i == active,
-                    )
-                }
-            }
+            ChaptersDrawerList(
+                pb = pb,
+                s = s,
+                isTv = isTv,
+                focusChapter = focusChapter,
+                onFocused = { focusChapter = false },
+                onPicked = ::picked,
+            )
         } else if (activeTab == DrawerTab.COMMENTS) {
             val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
             CommentsListContent(
@@ -1016,6 +1031,41 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
 }
 
 @Composable
+private fun ChaptersDrawerList(
+    pb: PlaybackController,
+    s: PlaySession,
+    isTv: Boolean,
+    focusChapter: Boolean,
+    onFocused: () -> Unit,
+    onPicked: () -> Unit,
+) {
+    val active = s.chapters.activeChapterIndex(rememberPlaybackPosition(pb, s.sessionId))
+    val target = active.coerceAtLeast(0)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = target)
+    val focus = remember { FocusRequester() }
+    if (focusChapter) LaunchedEffect(target) {
+        list.scrollToItem(target)
+        withFrameNanos { }
+        focus.requestFocus()
+        onFocused()
+    }
+    LazyColumn(
+        state = list, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.42f),
+        verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp),
+    ) {
+        itemsIndexed(s.chapters, key = { i, ch -> "${ch.startSec}:$i" }) { i, chapter ->
+            val focusTarget = if (isTv && i == target) Modifier.focusRequester(focus) else Modifier
+            PillButton(
+                "${formatTime(chapter.startSec.toLong())}  ${chapter.title}",
+                { pb.seekTo(chapter.startSec * 1000L); onPicked() },
+                modifier = focusTarget.fillMaxWidth().semantics { selected = i == active },
+                selected = i == active,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChannelList(vm: AppViewModel, modifier: Modifier) {
     val live = vm.liveList ?: return
     val isTv = LocalIsTv.current
@@ -1032,17 +1082,19 @@ private fun ChannelList(vm: AppViewModel, modifier: Modifier) {
     ) {
         if (live.groups.size > 1) {
             LazyColumn(Modifier.width(if (isTv) 140.dp else 108.dp).then(if (isTv) Modifier.focusRestorer() else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                itemsIndexed(live.groups) { i, g ->
+                itemsIndexed(live.groups, key = { i, g -> "${g.first}:$i" }) { i, g ->
                     PillButton(g.first.ifEmpty { "全部" }, { group = i }, Modifier.fillMaxWidth(), selected = i == group, onFocus = { if (it) group = i })
                 }
             }
         }
-        val offset = live.groups.take(group).sumOf { it.second.size }
+        val offset = remember(live.groups, group) { live.groups.take(group).sumOf { it.second.size } }
         val channels = live.groups.getOrNull(group)?.second.orEmpty()
+        val initialIdx = (live.index - offset).coerceIn(0, (channels.size - 1).coerceAtLeast(0))
         // Opens at the channel playing, which takes focus: one scrolled out of view could not (#222).
-        val list = rememberLazyListState(initialFirstVisibleItemIndex = (live.index - offset).coerceIn(0, (channels.size - 1).coerceAtLeast(0)))
+        val list = rememberLazyListState(initialFirstVisibleItemIndex = initialIdx)
+        LaunchedEffect(group) { list.scrollToItem(initialIdx) }
         LazyColumn(Modifier.width(240.dp).then(if (isTv) Modifier.focusRestorer() else Modifier), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(channels) { i, ch ->
+            itemsIndexed(channels, key = { i, ch -> "${ch.source.id}:${ch.id}:${offset + i}" }) { i, ch ->
                 val flat = offset + i
                 val label = if (ch.source == Mode.LIVE && ch.author.isNotEmpty() && ch.author != ch.title) "${ch.author} · ${ch.title}" else ch.title
                 PillButton(
@@ -1110,7 +1162,7 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
     val docked = state.phase == ShortPhase.ACTION_DOCK
     val drawer = state.phase == ShortPhase.SIDE_DRAWER && session != null
     val options = state.phase == ShortPhase.OPTIONS && session != null
-    val overlayBlocking = vm.remote is RemoteState.Modal || vm.sleepTimer.state.isExpired
+    val overlayBlocking = vm.remote is RemoteState.Modal || vm.sleepTimer.isExpired
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(root)

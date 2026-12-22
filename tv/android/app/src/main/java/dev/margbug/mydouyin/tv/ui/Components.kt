@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -275,35 +276,44 @@ internal fun jpegFallbackCoverUrl(url: String): String? {
     return base + "&format=jpeg" + url.substring(base.length)
 }
 
+@Volatile
+private var cachedLowRamDevice: Boolean? = null
+
+private fun isLowRamDeviceCached(context: Context): Boolean {
+    cachedLowRamDevice?.let { return it }
+    val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+    return (am?.isLowRamDevice == true).also { cachedLowRamDevice = it }
+}
+
 @Composable
 fun Cover(url: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, alpha: Float = 1f) {
     val loader = LocalImageLoader.current
+    val placeholderColor = TvColors.surfaceHigh
     if (url.isBlank() || loader == null) {
-        Box(modifier.background(TvColors.surfaceHigh))
+        Box(modifier.background(placeholderColor))
         return
     }
     var activeUrl by remember(url) { mutableStateOf(url) }
-    var loaded by remember(url) { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val placeholder = remember(placeholderColor) { ColorPainter(placeholderColor) }
     val model = remember(context, activeUrl) {
-        val manager = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-        if (manager?.isLowRamDevice == true) {
+        if (isLowRamDeviceCached(context)) {
             coil3.request.ImageRequest.Builder(context).data(activeUrl).size(480, 480).build()
         } else activeUrl
     }
     AsyncImage(
         model = model,
         imageLoader = loader,
-        onSuccess = { loaded = true },
+        placeholder = placeholder,
+        error = placeholder,
         onError = {
-            loaded = false
             jpegFallbackCoverUrl(activeUrl)?.let { activeUrl = it }
         },
         contentDescription = null,
         contentScale = contentScale,
         alpha = alpha,
         filterQuality = FilterQuality.Low,
-        modifier = if (loaded) modifier else modifier.background(TvColors.surfaceHigh),
+        modifier = modifier,
     )
 }
 
@@ -462,8 +472,10 @@ fun MediaCardView(
         val titleStyle = MaterialTheme.typography.titleSmall.let { if (focused) it.copy(fontWeight = FontWeight.Bold) else it }
         val marquee = isTv && focused
         val titleLines = if (isTv) 1 else 2
-        val measurer = rememberTextMeasurer()
-        val title = if (marquee) remember(card.title, titleStyle, measurer) { marqueeText(card.title, titleStyle, measurer) } else card.title
+        val title = if (marquee) {
+            val measurer = rememberTextMeasurer()
+            remember(card.title, titleStyle, measurer) { marqueeText(card.title, titleStyle, measurer) }
+        } else card.title
         Text(
             title,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp)
@@ -654,7 +666,8 @@ private fun KeyHintLabel(keys: String, label: String, glyph: Glyph? = null) {
 @Composable
 fun QrCode(content: String, size: Dp, modifier: Modifier = Modifier) {
     val bitmap = remember(content) {
-        if (content.startsWith("data:image/")) dataImage(content) else qrBitmap(content, 480)
+        // Rendered with FilterQuality.None, so 128px keeps crisp module edges at ~14x less memory/CPU than 480px.
+        if (content.startsWith("data:image/")) dataImage(content) else qrBitmap(content, 128)
     }
     Box(modifier.size(size).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp)) {
         if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.None)

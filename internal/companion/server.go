@@ -29,6 +29,7 @@ import (
 
 	"douyin/internal/hub"
 	"douyin/internal/listener"
+	"douyin/internal/netproxy"
 )
 
 // Handlers is the desktop's side of the work a TV asks for. A nil func
@@ -245,6 +246,7 @@ func (s *Server) Forget(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.state.Devices, id)
+	delete(s.grants, id)
 	s.closeStreamsLocked(id)
 	return s.saveLocked()
 }
@@ -405,6 +407,7 @@ func (s *Server) verify(r *http.Request) (Device, []byte, error) {
 	if !hmac.Equal([]byte(want), []byte(a.mac)) {
 		return Device{}, nil, errUnpaired
 	}
+	const maxNonces = 4096
 	now := time.Now()
 	for n, at := range s.nonces {
 		if now.Sub(at) > 2*signSkew {
@@ -413,6 +416,19 @@ func (s *Server) verify(r *http.Request) (Device, []byte, error) {
 	}
 	if _, seen := s.nonces[a.nonce]; seen {
 		return Device{}, nil, errors.New("重复的请求")
+	}
+	if len(s.nonces) >= maxNonces {
+		// Evict oldest entry to keep replay cache bounded under bursts.
+		var oldestKey string
+		var oldestAt time.Time
+		for n, at := range s.nonces {
+			if oldestKey == "" || at.Before(oldestAt) {
+				oldestKey, oldestAt = n, at
+			}
+		}
+		if oldestKey != "" {
+			delete(s.nonces, oldestKey)
+		}
 	}
 	s.nonces[a.nonce] = now
 	return d, body, nil
@@ -534,7 +550,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		case ev := <-ch:
 			b, err := seal(key, dirResponse, ev)
 			if err == nil {
-				err = conn.Write(ctx, websocket.MessageText, b)
+				wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				err = conn.Write(wctx, websocket.MessageText, b)
+				cancel()
 			}
 			if err != nil {
 				return
@@ -592,6 +610,7 @@ func (s *Server) engine(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := "/" + r.PathValue("rest")
 	rp := &httputil.ReverseProxy{
+		Transport: netproxy.SharedTransport(),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.URL.Path = strings.TrimRight(target.Path, "/") + rest

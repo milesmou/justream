@@ -8,18 +8,20 @@ val go = providers.environmentVariable("GO").getOrElse("go")
 val windows = System.getProperty("os.name").startsWith("Windows")
 val sdk = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-}.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
-val ndk = System.getenv("ANDROID_NDK_HOME")?.takeIf { it.isNotBlank() }?.let { File(it) }
+}.getProperty("sdk.dir")
+    ?: providers.environmentVariable("ANDROID_HOME").orNull
+    ?: providers.environmentVariable("ANDROID_SDK_ROOT").orNull
+val ndk: File? = providers.environmentVariable("ANDROID_NDK_HOME").orNull
+    ?.takeIf { it.isNotBlank() }?.let { File(it) }
     ?: sdk?.let { File(it, "ndk").listFiles() }?.filter { it.resolve("source.properties").isFile }
         ?.maxByOrNull { it.name.split('.').joinToString(".") { v -> v.padStart(10, '0') } }
-    ?: error("Android NDK missing. Install the side-by-side NDK or set ANDROID_NDK_HOME.")
 val host = when {
     windows -> "windows-x86_64"
     System.getProperty("os.name").startsWith("Mac") -> "darwin-x86_64"
     else -> "linux-x86_64"
 }
-val bin = ndk.resolve("toolchains/llvm/prebuilt/$host/bin")
-val readelf = bin.resolve(if (windows) "llvm-readelf.exe" else "llvm-readelf")
+val bin = ndk?.resolve("toolchains/llvm/prebuilt/$host/bin")
+val readelf = bin?.resolve(if (windows) "llvm-readelf.exe" else "llvm-readelf")
 val goEnv = providers.exec {
     workingDir(repo)
     commandLine(go, "env", "GOVERSION", "GOFLAGS", "GOEXPERIMENT")
@@ -35,14 +37,17 @@ fun registerTvCoreTask(
     group = "build"
     description = "Build and validate the $abi Go core"
     workingDir(repo)
-    val cc = bin.resolve("$clangPrefix-linux-android$api-clang" + if (windows) ".cmd" else "")
+    val cc = bin?.resolve("$clangPrefix-linux-android$api-clang" + if (windows) ".cmd" else "")
     val library = output.get().file("$abi/libmydouyin_core.so").asFile
 
     inputs.files(fileTree(repo) {
         include("go.mod", "go.sum", "cmd/tvcore/**", "internal/**")
         exclude("**/*_test.go", "**/testdata/**", "internal/app/**")
     })
-    inputs.files(cc, readelf, ndk.resolve("source.properties"), file("go-core.gradle.kts"))
+    inputs.files(file("go-core.gradle.kts"))
+    if (cc != null && readelf != null && ndk != null) {
+        inputs.files(cc, readelf, ndk.resolve("source.properties"))
+    }
     inputs.property("api", api)
     inputs.property("toolchain", goEnv)
     outputs.file(library)
@@ -51,13 +56,21 @@ fun registerTvCoreTask(
     environment("GOOS", "android")
     environment("GOARCH", goarch)
     environment("CGO_ENABLED", "1")
-    environment("CC", if (' ' in cc.path) "\"${cc.path}\"" else cc.path)
+    if (cc != null) {
+        environment("CC", if (' ' in cc.path) "\"${cc.path}\"" else cc.path)
+    }
     commandLine(go, "build", "-trimpath", "-buildmode=c-shared",
         "-ldflags", "-s -w -extldflags=$flags", "-o", library, "./cmd/tvcore")
-    doFirst { library.parentFile.mkdirs() }
+    doFirst {
+        check(ndk != null && cc != null && readelf != null) {
+            "Android NDK missing. Install the side-by-side NDK or set ANDROID_NDK_HOME."
+        }
+        library.parentFile.mkdirs()
+    }
     doLast {
+        val readelfExe = checkNotNull(readelf)
         library.resolveSibling("libmydouyin_core.h").delete()
-        val proc = ProcessBuilder(readelf.path, "-h", "-lW", "--dyn-syms", library.path)
+        val proc = ProcessBuilder(readelfExe.path, "-h", "-lW", "--dyn-syms", library.path)
             .redirectErrorStream(true)
             .start()
         val elf = proc.inputStream.bufferedReader().use { it.readText() }
@@ -96,7 +109,19 @@ val buildTvCore = tasks.register("buildTvCore") {
     dependsOn(buildTvCoreArm64, buildTvCoreX86_64)
 }
 
+val requestedDebugAbi = providers.gradleProperty("devAbi").orNull
+    ?.takeIf { it.isNotBlank() }
+    ?: providers.gradleProperty("android.injected.build.abi").orNull
+        ?.split(',')?.map { it.trim() }?.firstOrNull { it == "arm64-v8a" || it == "x86_64" }
+
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
-    if (name.contains("Debug", ignoreCase = true)) dependsOn(buildTvCore)
-    else dependsOn(buildTvCoreArm64)
+    if (name.contains("Debug", ignoreCase = true)) {
+        when (requestedDebugAbi) {
+            "arm64-v8a" -> dependsOn(buildTvCoreArm64)
+            "x86_64" -> dependsOn(buildTvCoreX86_64)
+            else -> dependsOn(buildTvCore)
+        }
+    } else {
+        dependsOn(buildTvCoreArm64)
+    }
 }

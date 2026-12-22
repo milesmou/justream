@@ -162,6 +162,18 @@ func (c *Client) saveDevice(b3, b4 string) {
 
 // ensureBuvid fetches buvid3/buvid4 from /x/frontend/finger/spi at most once
 // concurrently (serialized by buvidMu) and persists them to disk.
+type buvidFlight struct {
+	done chan struct{}
+	b3   string
+	b4   string
+}
+
+type wbiFlight struct {
+	done chan struct{}
+	key  string
+	err  error
+}
+
 func (c *Client) ensureBuvid(ctx context.Context) (string, string) {
 	c.mu.RLock()
 	b3, b4 := c.buvid3, c.buvid4
@@ -171,14 +183,25 @@ func (c *Client) ensureBuvid(ctx context.Context) (string, string) {
 	}
 
 	c.buvidMu.Lock()
-	defer c.buvidMu.Unlock()
-
 	c.mu.RLock()
 	b3, b4 = c.buvid3, c.buvid4
 	c.mu.RUnlock()
 	if b3 != "" {
+		c.buvidMu.Unlock()
 		return b3, b4
 	}
+	if call := c.buvidCall; call != nil {
+		c.buvidMu.Unlock()
+		select {
+		case <-call.done:
+			return call.b3, call.b4
+		case <-ctx.Done():
+			return "", ""
+		}
+	}
+	call := &buvidFlight{done: make(chan struct{})}
+	c.buvidCall = call
+	c.buvidMu.Unlock()
 
 	var resp struct {
 		Code int `json:"code"`
@@ -193,9 +216,13 @@ func (c *Client) ensureBuvid(ctx context.Context) (string, string) {
 		c.buvid4 = resp.Data.B4
 		c.mu.Unlock()
 		c.saveDevice(resp.Data.B3, resp.Data.B4)
-		return resp.Data.B3, resp.Data.B4
+		call.b3, call.b4 = resp.Data.B3, resp.Data.B4
 	}
-	return "", ""
+	c.buvidMu.Lock()
+	c.buvidCall = nil
+	close(call.done)
+	c.buvidMu.Unlock()
+	return call.b3, call.b4
 }
 
 // ensureWBI returns the cached 32-char WBI mixin key, refreshing from
@@ -212,16 +239,27 @@ func (c *Client) ensureWBI(ctx context.Context, force bool) (string, error) {
 	}
 
 	c.wbiMu.Lock()
-	defer c.wbiMu.Unlock()
-
 	if !force {
 		c.mu.RLock()
 		key, at := c.wbiKey, c.wbiAt
 		c.mu.RUnlock()
 		if key != "" && c.now().Sub(at) < wbiTTL {
+			c.wbiMu.Unlock()
 			return key, nil
 		}
 	}
+	if call := c.wbiCall; call != nil {
+		c.wbiMu.Unlock()
+		select {
+		case <-call.done:
+			return call.key, call.err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	call := &wbiFlight{done: make(chan struct{})}
+	c.wbiCall = call
+	c.wbiMu.Unlock()
 
 	cookie := c.cookieHeader(ctx)
 	// Note: /x/web-interface/nav returns code=-101 when logged out, yet still
@@ -236,17 +274,24 @@ func (c *Client) ensureWBI(ctx context.Context, force bool) (string, error) {
 		} `json:"data"`
 	}
 	if err := c.doRawJSON(ctx, c.baseURL+"/x/web-interface/nav", nil, defaultReferer, cookie, &resp); err != nil {
-		return "", err
+		call.err = err
+	} else {
+		imgKey := extractWBIKey(resp.Data.WbiImg.ImgURL)
+		subKey := extractWBIKey(resp.Data.WbiImg.SubURL)
+		mixin := wbiMixinKey(imgKey, subKey)
+		if len(mixin) < 32 {
+			call.err = errors.New("bili: failed to obtain WBI keys from nav")
+		} else {
+			c.mu.Lock()
+			c.wbiKey = mixin
+			c.wbiAt = c.now()
+			c.mu.Unlock()
+			call.key = mixin
+		}
 	}
-	imgKey := extractWBIKey(resp.Data.WbiImg.ImgURL)
-	subKey := extractWBIKey(resp.Data.WbiImg.SubURL)
-	mixin := wbiMixinKey(imgKey, subKey)
-	if len(mixin) < 32 {
-		return "", errors.New("bili: failed to obtain WBI keys from nav")
-	}
-	c.mu.Lock()
-	c.wbiKey = mixin
-	c.wbiAt = c.now()
-	c.mu.Unlock()
-	return mixin, nil
+	c.wbiMu.Lock()
+	c.wbiCall = nil
+	close(call.done)
+	c.wbiMu.Unlock()
+	return call.key, call.err
 }

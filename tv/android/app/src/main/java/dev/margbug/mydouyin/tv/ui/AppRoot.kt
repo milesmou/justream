@@ -138,16 +138,31 @@ fun AppRoot(vm: AppViewModel, onExit: () -> Unit = vm::exitForSleep) {
                     Modifier.align(Alignment.BottomCenter).then(if (isTv) Modifier else Modifier.safeDrawingPadding()),
                     bottomExtra = if (overDock) PhoneDockBottomClearance - 16.dp else 0.dp,
                 )
-                val sleep = vm.sleepTimer.state
-                if (sleep.isExpired) {
-                    SleepExpiredOverlay(
-                        seconds = (sleep as? SleepTimerState.Exiting)?.seconds,
+                if (vm.sleepTimer.isExpired) {
+                    SleepExpiredOverlayHost(
+                        sleepTimer = vm.sleepTimer,
                         onContinue = vm::dismissSleepExpired,
                         onExit = onExit,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SleepExpiredOverlayHost(
+    sleepTimer: SleepTimerController,
+    onContinue: () -> Unit,
+    onExit: () -> Unit,
+) {
+    val sleep = sleepTimer.state
+    if (sleep.isExpired) {
+        SleepExpiredOverlay(
+            seconds = (sleep as? SleepTimerState.Exiting)?.seconds,
+            onContinue = onContinue,
+            onExit = onExit,
+        )
     }
 }
 
@@ -187,7 +202,7 @@ private fun ReadyRoot(vm: AppViewModel) {
     val isTv = LocalIsTv.current
     val remote = vm.remote
     val base = baseOf(remote)
-    val sleepExpired = vm.sleepTimer.state.isExpired
+    val sleepExpired = vm.sleepTimer.isExpired
     val holder = rememberSaveableStateHolder()
     val railFocus = remember { FocusRequester() }
     val contentFocus = remember { FocusRequester() }

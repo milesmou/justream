@@ -13,6 +13,7 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -41,6 +42,7 @@ class LiveTile internal constructor(val card: MediaCard) {
     var error: String? by mutableStateOf(null)
         internal set
     internal var job: Job? = null
+    internal var listener: Player.Listener? = null
     internal var retries = 0
 }
 
@@ -143,11 +145,13 @@ class MultiLivePlayerPool(
             releasePlayer(tile)
             tile.session = session
             tile.player = playerFor(c, session).also { p ->
-                p.addListener(object : Player.Listener {
+                val l = object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         if (tile.player === p) onTileError(tile)
                     }
-                })
+                }
+                tile.listener = l
+                p.addListener(l)
             }
             applyVolumes()
         }
@@ -178,6 +182,9 @@ class MultiLivePlayerPool(
     private fun releasePlayer(tile: LiveTile) {
         val p = tile.player ?: return
         tile.player = null
+        tile.listener?.let(p::removeListener)
+        tile.listener = null
+        p.clearVideoSurface()
         p.release()
     }
 
@@ -199,7 +206,13 @@ class MultiLivePlayerPool(
         /** A muted live player that never takes audio focus from the main room. */
         @OptIn(UnstableApi::class)
         fun exoPlayerFor(context: Context): (CoreClient, PlaySession) -> Player = { core, session ->
+            val load = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(2_000, 6_000, 500, 1_000)
+                .setTargetBufferBytes(8 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build()
             ExoPlayer.Builder(context)
+                .setLoadControl(load)
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
                 .waitForSlowCodecRelease(context)
                 .build()

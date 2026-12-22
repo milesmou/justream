@@ -306,8 +306,15 @@ func (a *app) companionClientHistoryChanged() {
 	if a.comp.cli.histTimer != nil {
 		a.comp.cli.histTimer.Stop()
 	}
+	baseCtx := a.comp.cli.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
 	a.comp.cli.histTimer = time.AfterFunc(companionClientHistoryDelay, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), companionClientHistTimeout)
+		if baseCtx.Err() != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(baseCtx, companionClientHistTimeout)
 		defer cancel()
 		merged, err := client.SyncHistory(ctx, a.hub.Recent(0))
 		if err != nil {

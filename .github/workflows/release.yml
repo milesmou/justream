@@ -309,13 +309,14 @@ jobs:
           fi
           if [[ -n "$SDKMANAGER" && -x "$SDKMANAGER" ]]; then
             yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-            if [[ ! -d "$SDK_ROOT/ndk" ]] || [[ -z "$(ls -A "$SDK_ROOT/ndk" 2>/dev/null || true)" ]]; then
-              "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
-            fi
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.2" "build-tools;36.0.0" "ndk;27.2.12479018"
           fi
 
-          NDK_DIR="$(ls -d "$SDK_ROOT"/ndk/*/ 2>/dev/null | sort -V | tail -1 || true)"
-          NDK_DIR="${NDK_DIR%/}"
+          NDK_DIR="$SDK_ROOT/ndk/27.2.12479018"
+          if [[ ! -d "$NDK_DIR" ]]; then
+            NDK_DIR="$(ls -d "$SDK_ROOT"/ndk/*/ 2>/dev/null | sort -V | tail -1 || true)"
+            NDK_DIR="${NDK_DIR%/}"
+          fi
           [[ -d "$NDK_DIR" ]] || { echo "::error::Android NDK not found under $SDK_ROOT/ndk"; exit 1; }
           echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
           echo "Using ANDROID_HOME=$SDK_ROOT, ANDROID_NDK_HOME=$NDK_DIR"
@@ -466,7 +467,7 @@ jobs:
               text=True,
           )
           pages = json.loads(raw)
-          releases = [r for page in pages for r in page if not r.get("draft")]
+          releases = [r for page in pages for r in page if not r.get("draft") and not r.get("prerelease")]
           releases.sort(key=lambda r: (r.get("published_at") or r.get("created_at") or ""), reverse=True)
 
           kept = []

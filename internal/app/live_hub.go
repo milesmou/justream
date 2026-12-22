@@ -562,7 +562,7 @@ func (l *liveApp) initImages(a *app) {
 			host := strings.ToLower(u.Hostname())
 			switch {
 			case strings.Contains(host, "hdslb.com") || strings.Contains(host, "bilibili.com"):
-				req.Header.Set("Referer", "https://livepkg.bilibili.com/")
+				req.Header.Set("Referer", "https://live.bilibili.com/")
 			case strings.Contains(host, "huya.com") || strings.Contains(host, "msstatic.com"):
 				req.Header.Set("Referer", "https://www.huya.com/")
 			case strings.Contains(host, "douyu"):

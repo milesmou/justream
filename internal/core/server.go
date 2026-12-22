@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -786,13 +787,20 @@ func (c *Core) liveDanmaku(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	ctx := conn.CloseRead(r.Context())
-	err = a.LiveDanmaku(ctx, q.Get("roomId"), connected, func(it DanmakuItem) {
-		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_ = wsjson.Write(wctx, conn, it)
+	wsCtx, wsCancel := context.WithCancel(conn.CloseRead(r.Context()))
+	defer wsCancel()
+	err = a.LiveDanmaku(wsCtx, q.Get("roomId"), connected, func(it DanmakuItem) {
+		if wsCtx.Err() != nil {
+			return
+		}
+		wctx, cancel := context.WithTimeout(wsCtx, 5*time.Second)
+		werr := wsjson.Write(wctx, conn, it)
 		cancel()
+		if werr != nil {
+			wsCancel()
+		}
 	})
-	if err != nil && ctx.Err() == nil {
+	if err != nil && wsCtx.Err() == nil {
 		conn.Close(websocket.StatusInternalError, truncate(err.Error(), 120))
 		return
 	}
@@ -800,10 +808,17 @@ func (c *Core) liveDanmaku(w http.ResponseWriter, r *http.Request) {
 }
 
 func truncate(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
 	if len(s) <= n {
 		return s
 	}
-	return s[:n]
+	end := n
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
 }
 
 func (c *Core) history(r *http.Request) (any, error) {

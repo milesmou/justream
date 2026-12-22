@@ -78,14 +78,18 @@ func IsAccountPath(rel string) bool {
 		return false
 	}
 	switch rel {
-	case "Douyin/cookies.json", "Douyin/douyin-accounts-cookies.json", "Douyin/ximalaya-session.json", "Douyin/fanqie-session.json":
-		return false
-	case "Douyin/bilibili-device.json", "Douyin/hongguo-device.json":
+	case "Douyin/bilibili-session.json",
+		"Douyin/bilibili-device.json",
+		"Douyin/hongguo-session.json",
+		"Douyin/hongguo-device.json",
+		"Douyin/renren-session.json",
+		"Douyin/huya-cookies.json",
+		"Douyin/douyu-cookies.json",
+		"Douyin/dongpian-session.json":
 		return true
+	default:
+		return false
 	}
-	name, ok := strings.CutPrefix(rel, "Douyin/")
-	return ok && !strings.Contains(name, "/") && name != "-session.json" && name != "-cookies.json" &&
-		(strings.HasSuffix(name, "-session.json") || strings.HasSuffix(name, "-cookies.json"))
 }
 
 func accountFiles(files []File) []File {
@@ -139,7 +143,7 @@ func Open(b []byte, passphrase string) (Accounts, error) {
 		return Accounts{}, errors.New("云端的账号备份读不出来，文件可能损坏了")
 	}
 	if s.Version > accountsVersion || s.KDF != accountsKDF {
-		return Accounts{}, errors.New("账号备份来自更新版本的 MyDouyin，请先更新再恢复")
+		return Accounts{}, errors.New("账号备份来自更新版本的聚合视频，请先更新再恢复")
 	}
 	if s.Iterations < 1 || s.Iterations > accountsMaxIter || len(s.Salt) == 0 {
 		return Accounts{}, errors.New("云端的账号备份读不出来，文件可能损坏了")

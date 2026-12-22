@@ -11,7 +11,9 @@ try {
     go test -short -count=1 -run '^(TestUnitTestsNeverOpenWildcardNetworkListeners|TestLoopbackPolicy|TestJuStreamPolicy|TestReleaseConfigInvariants)$' . ./internal/listener
     if ($LASTEXITCODE) { throw 'Preflight failed. No further tests were started.' }
     if (!$CheckOnly) {
-        go test -short -parallel 4 -count=1 . ./internal/...
+        go vet ./...
+        if ($LASTEXITCODE) { throw 'go vet failed.' }
+        go test -short -parallel 4 -count=1 . ./deploy/... ./cmd/hevcdiag ./cmd/hgdiag ./cmd/linesearch ./cmd/sourceaudit ./internal/...
         if ($LASTEXITCODE) { throw 'Go unit tests failed.' }
         if ($Android) { & (Join-Path $PSScriptRoot 'build-tv-debug.ps1') -Offline -Test }
     }

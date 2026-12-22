@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"douyin/internal/atomicfile"
 )
 
 type storedSession struct {
@@ -66,10 +68,7 @@ func (c *Client) saveSessionLocked() {
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = atomicfile.Write(path, raw, 0o600)
 }
 
 func (c *Client) clearAuth() {

@@ -283,6 +283,9 @@ object ApkInstall {
             return ApkInstallResult.Failed(archiveErr)
         }
         return try {
+            // Pre-stage on the caller's IO thread so main-thread ACTION_VIEW fallback
+            // (timeout watchdog or unprompted session rejection) hits the staged copy without blocking UI.
+            stageForExternalInstaller(context, apk)
             val sessionId = installViaSession(context, apk)
             main.postDelayed({ fallBackIfUnanswered(context, sessionId, apk) }, COMMIT_ANSWER_TIMEOUT_MS)
             ApkInstallResult.SessionCommitted

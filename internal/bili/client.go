@@ -77,7 +77,9 @@ type Client struct {
 	wbiKey    string
 	wbiAt     time.Time
 	buvidMu   sync.Mutex
+	buvidCall *buvidFlight
 	wbiMu     sync.Mutex
+	wbiCall   *wbiFlight
 
 	appAuthMu  sync.Mutex // one Web-to-App token exchange at a time
 	appAuthMID string     // account of the last exchange attempt

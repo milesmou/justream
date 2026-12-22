@@ -23,6 +23,7 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/live"
 	"douyin/internal/live/livehub"
+	"douyin/internal/netproxy"
 )
 
 var roomPattern = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
@@ -38,6 +39,13 @@ type iptv struct {
 	mu             sync.Mutex
 	expires        time.Time
 	rooms          []live.Channel
+
+	hubMu          sync.Mutex
+	biliClient     *bili.Client
+	hub            *livehub.Hub
+	biliSessMod    time.Time
+	biliSessSize   int64
+	biliSessExists bool
 }
 
 func newIPTV(dir string) (*iptv, error) {
@@ -346,8 +354,52 @@ func (v *iptv) cookies(platform string) func() string {
 	}
 }
 
+func (v *iptv) sharedClients() (*bili.Client, *livehub.Hub, error) {
+	sessPath := filepath.Join(v.dir, "bilibili-session.json")
+	st, statErr := os.Stat(sessPath)
+	exists := statErr == nil
+	var mod time.Time
+	var size int64
+	if exists {
+		mod = st.ModTime()
+		size = st.Size()
+	}
+
+	v.hubMu.Lock()
+	defer v.hubMu.Unlock()
+	if v.biliClient != nil && v.hub != nil &&
+		v.biliSessExists == exists &&
+		(!exists || (v.biliSessMod.Equal(mod) && v.biliSessSize == size)) {
+		return v.biliClient, v.hub, nil
+	}
+
+	bc := bili.New(bili.Config{
+		ProfileDir: v.dir,
+		Direct:     true,
+		HTTPClient: netproxy.SharedClient(20 * time.Second),
+	})
+	lh, err := livehub.New(livehub.Config{
+		HTTPClient:   netproxy.SharedClient(15 * time.Second),
+		HuyaCookies:  v.cookies("huya"),
+		DouyuCookies: v.cookies("douyu"),
+		Bili:         bc,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	v.biliClient = bc
+	v.hub = lh
+	v.biliSessExists = exists
+	v.biliSessMod = mod
+	v.biliSessSize = size
+	return bc, lh, nil
+}
+
 func (v *iptv) biliRooms(ctx context.Context) []live.Channel {
-	client := bili.New(bili.Config{ProfileDir: v.dir, Direct: true})
+	client, _, err := v.sharedClients()
+	if err != nil || client == nil {
+		return nil
+	}
 	var rooms []live.Channel
 	add := func(rows []bili.LiveRoom, group string) {
 		for _, r := range rows {
@@ -379,7 +431,7 @@ func directory(ctx context.Context, p live.Platform, endpoint string) []live.Cha
 		return nil
 	}
 	req.Header.Set("User-Agent", live.DesktopUA)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netproxy.SharedClient(15 * time.Second).Do(req)
 	if err != nil {
 		return nil
 	}
@@ -440,7 +492,7 @@ func allowMedia(p live.Platform, u *url.URL) bool {
 }
 
 var mediaTransport = func() *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := netproxy.NewTransport()
 	t.ResponseHeaderTimeout = 12 * time.Second
 	return t
 }()
@@ -479,7 +531,7 @@ func relayFLV(w http.ResponseWriter, r *http.Request, p live.Platform, raw, refe
 }
 
 func (v *iptv) resolve(ctx context.Context, request live.StreamRequest) (live.StreamPlan, error) {
-	hub, err := livehub.New(livehub.Config{HuyaCookies: v.cookies("huya"), DouyuCookies: v.cookies("douyu"), Bili: bili.New(bili.Config{ProfileDir: v.dir, Direct: true})})
+	_, hub, err := v.sharedClients()
 	if err != nil {
 		return live.StreamPlan{}, err
 	}

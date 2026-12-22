@@ -26,12 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -90,22 +92,21 @@ fun MediaArtworkView(
     val loader = LocalImageLoader.current
     var activeUrl by remember(url) { mutableStateOf(url) }
     var loaded by remember(url) { mutableStateOf(false) }
-    val imageAlpha by animateFloatAsState(if (loaded) 1f else 0f, tween(280), label = "artworkFade")
+    val imageAlpha = animateFloatAsState(if (loaded) 1f else 0f, tween(280), label = "artworkFade")
     Box(
         modifier
             .clip(shape)
             .background(Brush.linearGradient(listOf(mood.start, mood.middle, mood.end)))
-            .drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(mood.sheen.copy(alpha = 0.42f), Color.Transparent),
-                        center = Offset(size.width * 0.82f, size.height * 0.12f),
-                        radius = size.maxDimension * 0.7f,
-                    ),
+            .drawWithCache {
+                val radial = Brush.radialGradient(
+                    colors = listOf(mood.sheen.copy(alpha = 0.42f), Color.Transparent),
+                    center = Offset(size.width * 0.82f, size.height * 0.12f),
+                    radius = size.maxDimension * 0.7f,
                 )
+                onDrawBehind { drawRect(radial) }
             },
     ) {
-        if (imageAlpha < 1f) {
+        if (!loaded) {
             PhoneText(
                 text = monogramOf(title),
                 modifier = Modifier.align(Alignment.Center),
@@ -126,7 +127,7 @@ fun MediaArtworkView(
                     loaded = false
                     jpegFallbackCoverUrl(activeUrl)?.let { activeUrl = it }
                 },
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha.value },
             )
         }
         if (progress != null || bottomEnd != null) {
@@ -185,21 +186,35 @@ fun AvatarBadgeView(
     val mood = remember(name) { ArtworkMood.of(name) }
     val loader = LocalImageLoader.current
     var loaded by remember(url) { mutableStateOf(false) }
-    val imageAlpha by animateFloatAsState(if (loaded) 1f else 0f, tween(240), label = "avatarFade")
-    val pulse = if (live) {
+    val imageAlpha = animateFloatAsState(if (loaded) 1f else 0f, tween(240), label = "avatarFade")
+    val pulseState = if (live) {
         val transition = rememberInfiniteTransition(label = "liveRing")
-        transition.animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "liveRingAlpha").value
-    } else 0f
+        transition.animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "liveRingAlpha")
+    } else null
     Box(
         modifier
             .width(size)
             .height(size)
-            .then(if (live) Modifier.border(2.dp, ringColor.copy(alpha = pulse), CircleShape).padding(3.dp) else Modifier)
+            .then(
+                if (pulseState != null) {
+                    Modifier
+                        .drawWithContent {
+                            drawContent()
+                            val strokePx = 2.dp.toPx()
+                            drawCircle(
+                                color = ringColor.copy(alpha = pulseState.value),
+                                radius = (this.size.minDimension - strokePx) / 2f,
+                                style = Stroke(width = strokePx),
+                            )
+                        }
+                        .padding(3.dp)
+                } else Modifier,
+            )
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(mood.middle, mood.sheen))),
         contentAlignment = Alignment.Center,
     ) {
-        if (imageAlpha < 1f) {
+        if (!loaded) {
             PhoneText(
                 text = monogramOf(name),
                 style = PhoneTypography.label.copy(fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold),
@@ -215,7 +230,7 @@ fun AvatarBadgeView(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onSuccess = { loaded = true },
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha.value },
             )
         }
     }

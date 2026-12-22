@@ -318,18 +318,33 @@ func TestDockerComposeAndGuideInvariants(t *testing.T) {
 }
 
 func TestDocsDirectoryHasNoMarkdownAdditions(t *testing.T) {
+	allowed := map[string]bool{
+		"local-changes.md": true,
+	}
 	docsDir := filepath.Join("..", "docs")
 	err := filepath.WalkDir(docsDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if !d.IsDir() && strings.EqualFold(filepath.Ext(d.Name()), ".md") {
-			t.Errorf("docs/ is deployed directly to Cloudflare Pages and must not contain markdown files: %s", path)
+			rel, relErr := filepath.Rel(docsDir, path)
+			if relErr == nil && allowed[filepath.ToSlash(rel)] {
+				return nil
+			}
+			t.Errorf("docs/ is deployed to Cloudflare Pages and must not contain extra markdown files: %s", path)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("walk ../docs: %v", err)
+	}
+
+	pubScript, err := os.ReadFile(filepath.Join("..", "scripts", "publish-site.sh"))
+	if err != nil {
+		t.Fatalf("read publish-site.sh: %v", err)
+	}
+	if !strings.Contains(string(pubScript), "*.md") {
+		t.Errorf("scripts/publish-site.sh must exclude *.md files from the staged Cloudflare Pages directory")
 	}
 
 	if _, err := exec.LookPath("git"); err == nil {
@@ -341,6 +356,9 @@ func TestDocsDirectoryHasNoMarkdownAdditions(t *testing.T) {
 			for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 				line = strings.TrimSpace(line)
 				if line == "" {
+					continue
+				}
+				if strings.HasSuffix(strings.ToLower(line), "docs/local-changes.md") {
 					continue
 				}
 				if strings.HasSuffix(strings.ToLower(line), ".md") {

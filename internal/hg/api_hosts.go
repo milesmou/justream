@@ -110,6 +110,22 @@ func (p *apiHostPool) recordFailure(host string, now time.Time) {
 	p.mu.Unlock()
 }
 
+// provenLatency reports host's EWMA latency when host has previously succeeded
+// and is not currently in failure cooldown.
+func (p *apiHostPool) provenLatency(host string, now time.Time) (time.Duration, bool) {
+	if p == nil || !p.contains(host) {
+		return 0, false
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	p.mu.Lock()
+	st := p.states[host]
+	p.mu.Unlock()
+	if st.lastSuccess.IsZero() || st.cooldownUntil.After(now) {
+		return 0, false
+	}
+	return st.ewmaLatency, true
+}
+
 // ordered returns candidate hosts ranked by health and latency:
 // 1. Healthy hosts that have succeeded before, fastest EWMA latency first.
 // 2. Untested healthy hosts in default order.

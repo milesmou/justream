@@ -129,7 +129,9 @@ cleanup() {
 trap cleanup EXIT
 
 git -C "$repo" archive "$commit" | tar -xf - -C "$snapshot"
-version=$(plutil -extract version raw -o - "$snapshot/mygo.json" 2>/dev/null || echo "dev")
+version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$snapshot/mygo.json" 2>/dev/null \
+  || plutil -extract version raw -o - "$snapshot/mygo.json" 2>/dev/null \
+  || echo "dev")
 output=$(mktemp -d "$build_root/release-${version}-${short_commit}.XXXXXX")
 
 if [[ $with_installer -eq 0 ]]; then

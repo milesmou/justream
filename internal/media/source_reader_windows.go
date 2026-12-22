@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"douyin/internal/netproxy"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -185,7 +186,7 @@ func copySourceReaderMP4(ctx context.Context, dst io.Writer, proxyURL string) er
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netproxy.SharedClient(0).Do(req)
 	if err != nil {
 		return err
 	}

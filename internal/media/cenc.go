@@ -135,6 +135,7 @@ type cencPlan struct {
 	tracks     map[uint32]*trackMeta
 
 	fragStart   uint64
+	scanMu      sync.Mutex // serializes fragment scanning/HTTP fetches without blocking fragMu readers
 	fragMu      sync.RWMutex
 	fragScanPos uint64
 	parsedMoofs map[uint64]bool
@@ -1427,7 +1428,7 @@ func (p *cencPlan) readAuxSencEntries(
 	return entries, nil
 }
 
-func (p *cencPlan) appendSampleSpans(tm *trackMeta, samples []sampleLoc, entries []sencEntry) {
+func appendSampleSpansTo(tm *trackMeta, samples []sampleLoc, entries []sencEntry, hevcDst *[]hevcSample, spanDst *[]cencSpan) {
 	for i, s := range samples {
 		if s.size == 0 {
 			continue
@@ -1437,7 +1438,7 @@ func (p *cencPlan) appendSampleSpans(tm *trackMeta, samples []sampleLoc, entries
 			continue
 		}
 		if enc.hevcLengthBytes != 0 {
-			p.hevcSamples = append(p.hevcSamples, hevcSample{s.offset, s.offset + s.size, enc.hevcLengthBytes})
+			*hevcDst = append(*hevcDst, hevcSample{s.offset, s.offset + s.size, enc.hevcLengthBytes})
 		}
 		var entry sencEntry
 		if i < len(entries) {
@@ -1449,7 +1450,7 @@ func (p *cencPlan) appendSampleSpans(tm *trackMeta, samples []sampleLoc, entries
 		}
 
 		if len(entry.subsamples) == 0 {
-			p.spans = append(p.spans, cencSpan{
+			*spanDst = append(*spanDst, cencSpan{
 				fileStart:         s.offset,
 				fileEnd:           s.offset + s.size,
 				iv:                entry.iv,
@@ -1469,7 +1470,7 @@ func (p *cencPlan) appendSampleSpans(tm *trackMeta, samples []sampleLoc, entries
 			prot := uint64(sub.protectedBytes)
 			if prot > 0 {
 				end := min(pos+prot, sampleEnd)
-				p.spans = append(p.spans, cencSpan{
+				*spanDst = append(*spanDst, cencSpan{
 					fileStart:         pos,
 					fileEnd:           end,
 					iv:                entry.iv,
@@ -1480,6 +1481,10 @@ func (p *cencPlan) appendSampleSpans(tm *trackMeta, samples []sampleLoc, entries
 			}
 		}
 	}
+}
+
+func (p *cencPlan) appendSampleSpans(tm *trackMeta, samples []sampleLoc, entries []sencEntry) {
+	appendSampleSpansTo(tm, samples, entries, &p.hevcSamples, &p.spans)
 }
 
 func (p *cencPlan) parseSIDX(buf []byte, box mp4Box) {
@@ -1536,25 +1541,15 @@ func (p *cencPlan) parseSIDX(buf []byte, box mp4Box) {
 }
 
 func (p *cencPlan) sortIndexLocked() {
-	slices.SortFunc(p.hevcSamples, func(a, b hevcSample) int { return cmp.Compare(a.start, b.start) })
-	slices.SortFunc(p.spans, func(a, b cencSpan) int {
-		if a.fileStart < b.fileStart {
-			return -1
-		}
-		if a.fileStart > b.fileStart {
-			return 1
-		}
-		return 0
-	})
-	slices.SortFunc(p.patches, func(a, b bytePatch) int {
-		if a.offset < b.offset {
-			return -1
-		}
-		if a.offset > b.offset {
-			return 1
-		}
-		return 0
-	})
+	if !slices.IsSortedFunc(p.hevcSamples, func(a, b hevcSample) int { return cmp.Compare(a.start, b.start) }) {
+		slices.SortFunc(p.hevcSamples, func(a, b hevcSample) int { return cmp.Compare(a.start, b.start) })
+	}
+	if !slices.IsSortedFunc(p.spans, func(a, b cencSpan) int { return cmp.Compare(a.fileStart, b.fileStart) }) {
+		slices.SortFunc(p.spans, func(a, b cencSpan) int { return cmp.Compare(a.fileStart, b.fileStart) })
+	}
+	if !slices.IsSortedFunc(p.patches, func(a, b bytePatch) int { return cmp.Compare(a.offset, b.offset) }) {
+		slices.SortFunc(p.patches, func(a, b bytePatch) int { return cmp.Compare(a.offset, b.offset) })
+	}
 }
 
 // cencScanWindowBytes is the read-ahead window used when scanning uncached
@@ -1634,19 +1629,36 @@ func (p *cencPlan) ensureRange(ctx context.Context, start, end uint64, chunk []b
 	}
 	p.fragMu.RUnlock()
 
-	p.fragMu.Lock()
-	defer p.fragMu.Unlock()
+	p.scanMu.Lock()
+	defer p.scanMu.Unlock()
 
-	changed := false
-	defer func() {
-		if changed {
+	type parsedMoofBatch struct {
+		moofOffset uint64
+		spans      []cencSpan
+		patches    []bytePatch
+		hevc       []hevcSample
+	}
+	commitMoof := func(batch parsedMoofBatch, newScanPos uint64, advanceScan bool) {
+		p.fragMu.Lock()
+		if batch.moofOffset != 0 && !p.parsedMoofs[batch.moofOffset] {
+			p.spans = append(p.spans, batch.spans...)
+			p.patches = append(p.patches, batch.patches...)
+			p.hevcSamples = append(p.hevcSamples, batch.hevc...)
+			p.parsedMoofs[batch.moofOffset] = true
 			p.sortIndexLocked()
 		}
-	}()
+		if advanceScan && newScanPos > p.fragScanPos {
+			p.fragScanPos = newScanPos
+		}
+		p.fragMu.Unlock()
+	}
 
 	if len(p.sidx) > 0 {
 		for _, se := range entries {
-			if p.parsedMoofs[se.offset] {
+			p.fragMu.RLock()
+			done := p.parsedMoofs[se.offset]
+			p.fragMu.RUnlock()
+			if done {
 				continue
 			}
 			box, err := header(se.offset)
@@ -1661,23 +1673,35 @@ func (p *cencPlan) ensureRange(ctx context.Context, start, end uint64, chunk []b
 				if err != nil {
 					return err
 				}
-				if err := p.loadAndParseMoofLocked(ctx, box, moofBuf); err != nil {
+				spans, patches, hevc, err := p.loadAndParseMoofData(ctx, box, moofBuf)
+				if err != nil {
 					return err
 				}
-				p.parsedMoofs[se.offset] = true
-				changed = true
+				commitMoof(parsedMoofBatch{
+					moofOffset: se.offset,
+					spans:      spans,
+					patches:    patches,
+					hevc:       hevc,
+				}, 0, false)
 			}
 		}
 	} else {
-		for p.fragScanPos < end && p.fragScanPos < total {
-			box, err := header(p.fragScanPos)
+		p.fragMu.RLock()
+		scanPos := p.fragScanPos
+		p.fragMu.RUnlock()
+		for scanPos < end && scanPos < total {
+			box, err := header(scanPos)
 			if err != nil {
 				return err
 			}
 			if box.size == 0 || box.end() > total {
-				return fmt.Errorf("media: invalid fragment box %q at %d", string(box.typ[:]), p.fragScanPos)
+				return fmt.Errorf("media: invalid fragment box %q at %d", string(box.typ[:]), scanPos)
 			}
-			if box.typ == fourCC("moof") && !p.parsedMoofs[box.offset] {
+			p.fragMu.RLock()
+			alreadyParsed := p.parsedMoofs[box.offset]
+			p.fragMu.RUnlock()
+			var batch parsedMoofBatch
+			if box.typ == fourCC("moof") && !alreadyParsed {
 				if box.size > cencMaxMoofBytes {
 					return fmt.Errorf("media: moof too large (%d bytes)", box.size)
 				}
@@ -1685,60 +1709,81 @@ func (p *cencPlan) ensureRange(ctx context.Context, start, end uint64, chunk []b
 				if err != nil {
 					return err
 				}
-				if err := p.loadAndParseMoofLocked(ctx, box, moofBuf); err != nil {
+				spans, patches, hevc, err := p.loadAndParseMoofData(ctx, box, moofBuf)
+				if err != nil {
 					return err
 				}
-				p.parsedMoofs[box.offset] = true
-				changed = true
+				batch = parsedMoofBatch{
+					moofOffset: box.offset,
+					spans:      spans,
+					patches:    patches,
+					hevc:       hevc,
+				}
 			}
-			p.fragScanPos = box.end()
+			scanPos = box.end()
+			commitMoof(batch, scanPos, true)
 		}
 	}
 
 	return nil
 }
 
-func (p *cencPlan) loadAndParseMoofLocked(ctx context.Context, moof mp4Box, buf []byte) error {
+func (p *cencPlan) loadAndParseMoofData(ctx context.Context, moof mp4Box, buf []byte) ([]cencSpan, []bytePatch, []hevcSample, error) {
 	if moof.size > cencMaxMoofBytes {
-		return fmt.Errorf("media: moof too large (%d bytes)", moof.size)
+		return nil, nil, nil, fmt.Errorf("media: moof too large (%d bytes)", moof.size)
 	}
 	if buf == nil {
 		var err error
 		buf, err = p.readBytes(ctx, moof.offset, moof.size)
 		if err != nil {
-			return err
+			return nil, nil, nil, err
 		}
 	}
-	return p.parseMoofLocked(ctx, buf, moof)
+	return p.parseMoofData(ctx, buf, moof)
 }
 
 // parseMoofLocked records the samples of one moof box whose bytes are buf.
 func (p *cencPlan) parseMoofLocked(ctx context.Context, buf []byte, moof mp4Box) error {
-	children, err := parseBoxes(buf[moof.headerSize:], moof.payloadOffset())
+	spans, patches, hevc, err := p.parseMoofData(ctx, buf, moof)
 	if err != nil {
 		return err
 	}
+	p.spans = append(p.spans, spans...)
+	p.patches = append(p.patches, patches...)
+	p.hevcSamples = append(p.hevcSamples, hevc...)
+	return nil
+}
 
-	spanLen, patchLen := len(p.spans), len(p.patches)
+// parseMoofData parses one moof box into standalone slice buffers without
+// mutating p.spans, p.patches, or p.hevcSamples, so callers can parse outside
+// fragMu.Lock().
+func (p *cencPlan) parseMoofData(ctx context.Context, buf []byte, moof mp4Box) ([]cencSpan, []bytePatch, []hevcSample, error) {
+	children, err := parseBoxes(buf[moof.headerSize:], moof.payloadOffset())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	var spans []cencSpan
+	var patches []bytePatch
+	var hevc []hevcSample
 	prevTrafEnd := moof.offset
 	for i := range children {
 		b := children[i]
 		switch b.typ {
 		case fourCC("pssh"):
-			p.patches = append(p.patches, makeFreePatches(b)...)
+			patches = append(patches, makeFreePatches(b)...)
 		case fourCC("traf"):
-			nextEnd, err := p.parseTrafLocked(ctx, buf, moof.offset, b, prevTrafEnd)
+			nextEnd, err := p.parseTrafData(ctx, buf, moof.offset, b, prevTrafEnd, &spans, &patches, &hevc)
 			if err != nil {
-				p.spans, p.patches = p.spans[:spanLen], p.patches[:patchLen]
-				return err
+				return nil, nil, nil, err
 			}
 			prevTrafEnd = nextEnd
 		}
 	}
-	return nil
+	return spans, patches, hevc, nil
 }
 
-func (p *cencPlan) parseTrafLocked(ctx context.Context, moofBuf []byte, moofOffset uint64, traf mp4Box, prevTrafEnd uint64) (uint64, error) {
+func (p *cencPlan) parseTrafData(ctx context.Context, moofBuf []byte, moofOffset uint64, traf mp4Box, prevTrafEnd uint64, spans *[]cencSpan, patches *[]bytePatch, hevc *[]hevcSample) (uint64, error) {
 	children, err := parseBoxes(traf.payload(moofBuf, moofOffset), traf.payloadOffset())
 	if err != nil {
 		return prevTrafEnd, err
@@ -1762,24 +1807,24 @@ func (p *cencPlan) parseTrafLocked(ctx context.Context, moofBuf []byte, moofOffs
 		case fourCC("senc"):
 			cp := b
 			sencBox = &cp
-			p.patches = append(p.patches, makeFreePatches(b)...)
+			*patches = append(*patches, makeFreePatches(b)...)
 		case fourCC("uuid"):
 			if b.uuid == piffSencUUID {
 				cp := b
 				sencBox = &cp
-				p.patches = append(p.patches, makeFreePatches(b)...)
+				*patches = append(*patches, makeFreePatches(b)...)
 			}
 		case fourCC("saio"):
 			if isCENCAuxBox(b.payload(moofBuf, moofOffset)) {
 				cp := b
 				saioBox = &cp
-				p.patches = append(p.patches, makeFreePatches(b)...)
+				*patches = append(*patches, makeFreePatches(b)...)
 			}
 		case fourCC("saiz"):
 			if isCENCAuxBox(b.payload(moofBuf, moofOffset)) {
 				cp := b
 				saizBox = &cp
-				p.patches = append(p.patches, makeFreePatches(b)...)
+				*patches = append(*patches, makeFreePatches(b)...)
 			}
 		}
 	}
@@ -1911,7 +1956,7 @@ func (p *cencPlan) parseTrafLocked(ctx context.Context, moofBuf []byte, moofOffs
 			return cursor, fmt.Errorf("media: read fragment saio/saiz: %w", err)
 		}
 	}
-	p.appendSampleSpans(tm, samples, entries)
+	appendSampleSpansTo(tm, samples, entries, hevc, spans)
 	return cursor, nil
 }
 

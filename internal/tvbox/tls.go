@@ -18,12 +18,20 @@ import (
 // be right, so a forged certificate fails. roots nil means the system's.
 func tolerantDialTLS(roots *x509.CertPool) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	return tolerantDialTLSWith(dialer.DialContext, roots)
+}
+
+func tolerantDialTLSWith(baseDial func(ctx context.Context, network, addr string) (net.Conn, error), roots *x509.CertPool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if baseDial == nil {
+		dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+		baseDial = dialer.DialContext
+	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := dialer.DialContext(ctx, network, addr)
+		raw, err := baseDial(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}

@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -209,15 +210,20 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage, state: Fe
     val isTv = LocalIsTv.current
     val discover = key == vm.feedKey(Mode.TVBOX, "discover")
     val horizontal = !vm.modeInfo().isVertical
-    val continueRow = vm.history.valueOrNull?.filter { it.source == vm.mode && it.progressSec > 0 }.orEmpty()
-    val shelves = buildList {
-        if (horizontal && continueRow.isNotEmpty()) add(Shelf("continue", "继续观看", Aspect.LANDSCAPE, continueRow.take(20)))
-        addAll(page.shelves.filter { it.items.isNotEmpty() || (discover && it.hasMore) })
-        if (page.items.isNotEmpty()) add(Shelf("all", "全部", page.items.first().aspect, page.items))
+    val shelves = remember(page, vm.history, vm.mode, discover, horizontal) {
+        val continueRow = vm.history.valueOrNull?.filter { it.source == vm.mode && it.progressSec > 0 }.orEmpty()
+        buildList {
+            if (horizontal && continueRow.isNotEmpty()) add(Shelf("continue", "继续观看", Aspect.LANDSCAPE, continueRow.take(20)))
+            addAll(page.shelves.filter { it.items.isNotEmpty() || (discover && it.hasMore) })
+            if (page.items.isNotEmpty()) add(Shelf("all", "全部", page.items.first().aspect, page.items))
+        }
     }
     if (shelves.isEmpty()) {
         StatusMessage("这里还没有内容")
         return
+    }
+    val fallbackHero = remember(page.hero, shelves) {
+        page.hero ?: shelves.firstNotNullOfOrNull { it.items.firstOrNull() }
     }
     val compact = LocalCompactTouch.current && !LocalTouchRail.current
     Column(Modifier.fillMaxSize()) {
@@ -225,10 +231,7 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage, state: Fe
             PhoneContinueResumeStrip(vm, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
         if (isTv && horizontal) {
-            HeroHeader(
-                card = vm.hero ?: page.hero ?: shelves.firstNotNullOfOrNull { it.items.firstOrNull() },
-                compact = modeSupportsSearch(vm.mode),
-            )
+            ShelvesHeroHeader(vm = vm, fallback = fallbackHero)
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides ColumnPivot) {
             LazyColumn(
@@ -256,6 +259,14 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage, state: Fe
             }
         }
     }
+}
+
+@Composable
+private fun ShelvesHeroHeader(vm: AppViewModel, fallback: MediaCard?) {
+    HeroHeader(
+        card = vm.hero ?: fallback,
+        compact = modeSupportsSearch(vm.mode),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -508,7 +519,7 @@ private fun GridFeed(
                     snapshotFlow {
                         val layout = grid.layoutInfo
                         layout.totalItemsCount == items.size && nearGridEnd(layout.visibleItemsInfo.lastOrNull()?.index, items.size, columns)
-                    }.collect { nearEnd ->
+                    }.distinctUntilChanged().collect { nearEnd ->
                         if (nearEnd) vm.loadMore(mode, tab.id)
                     }
                 }

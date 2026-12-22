@@ -38,8 +38,11 @@ jobs:
         shell: pwsh
         run: ./scripts/test-safe.ps1 -CheckOnly
 
+      - name: Run go vet
+        run: go vet ./...
+
       - name: Run short Go tests
-        run: go test -short -parallel 4 -count=1 . ./cmd/hevcdiag ./cmd/hgdiag ./cmd/linesearch ./cmd/sourceaudit ./internal/...
+        run: go test -short -parallel 4 -count=1 . ./deploy/... ./cmd/hevcdiag ./cmd/hgdiag ./cmd/linesearch ./cmd/sourceaudit ./internal/...
 
       - name: Cross-compile macOS arm64
         env:

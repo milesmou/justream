@@ -660,13 +660,56 @@ func mediaCipherSuites() []uint16 {
 	return out
 }
 
+var envProxyCache struct {
+	mu                       sync.RWMutex
+	httpProxy, httpsProxy    string
+	noProxy, cgi             string
+	lowerHTTP, lowerHTTPS    string
+	lowerNoProxy             string
+	fn                       func(*url.URL) (*url.URL, error)
+}
+
+func cachedEnvProxy(r *http.Request) (*url.URL, error) {
+	hp := os.Getenv("HTTP_PROXY")
+	hsp := os.Getenv("HTTPS_PROXY")
+	np := os.Getenv("NO_PROXY")
+	lhp := os.Getenv("http_proxy")
+	lhsp := os.Getenv("https_proxy")
+	lnp := os.Getenv("no_proxy")
+	cgi := os.Getenv("REQUEST_METHOD")
+
+	envProxyCache.mu.RLock()
+	fn := envProxyCache.fn
+	same := fn != nil &&
+		envProxyCache.httpProxy == hp &&
+		envProxyCache.httpsProxy == hsp &&
+		envProxyCache.noProxy == np &&
+		envProxyCache.lowerHTTP == lhp &&
+		envProxyCache.lowerHTTPS == lhsp &&
+		envProxyCache.lowerNoProxy == lnp &&
+		envProxyCache.cgi == cgi
+	envProxyCache.mu.RUnlock()
+	if !same {
+		fn = httpproxy.FromEnvironment().ProxyFunc()
+		envProxyCache.mu.Lock()
+		envProxyCache.httpProxy = hp
+		envProxyCache.httpsProxy = hsp
+		envProxyCache.noProxy = np
+		envProxyCache.lowerHTTP = lhp
+		envProxyCache.lowerHTTPS = lhsp
+		envProxyCache.lowerNoProxy = lnp
+		envProxyCache.cgi = cgi
+		envProxyCache.fn = fn
+		envProxyCache.mu.Unlock()
+	}
+	return fn(r.URL)
+}
+
 var localProxy = &streamProxy{
 	routes: make(map[string]*proxyRoute),
 	client: &http.Client{
 		Transport: &http.Transport{
-			Proxy: func(r *http.Request) (*url.URL, error) {
-				return httpproxy.FromEnvironment().ProxyFunc()(r.URL)
-			},
+			Proxy: cachedEnvProxy,
 			DialContext: (&net.Dialer{
 				Timeout:   15 * time.Second,
 				KeepAlive: 30 * time.Second,

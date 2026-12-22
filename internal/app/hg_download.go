@@ -17,6 +17,7 @@ import (
 
 	"douyin/internal/hg"
 	"douyin/internal/media"
+	"douyin/internal/netproxy"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -895,7 +896,7 @@ func saveStream(ctx context.Context, u, dst string, progress func(done, total in
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netproxy.SharedClient(0).Do(req)
 	if err != nil {
 		return err
 	}

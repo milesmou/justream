@@ -796,6 +796,17 @@ func (t *tvboxMode) discoverItems(ctx context.Context, catID string, page int) (
 		return nil, false, err
 	}
 	t.mu.Lock()
+	if len(t.disc) >= 128 {
+		now := time.Now()
+		for k, v := range t.disc {
+			if now.Sub(v.at) >= tvboxCacheTTL {
+				delete(t.disc, k)
+			}
+		}
+		if len(t.disc) >= 128 {
+			clear(t.disc)
+		}
+	}
 	t.disc[key] = tvboxDisc{items: items, more: more, at: time.Now()}
 	t.mu.Unlock()
 	return items, more, nil

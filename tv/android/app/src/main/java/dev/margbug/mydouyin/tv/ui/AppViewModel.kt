@@ -380,7 +380,7 @@ internal fun loopsOnPhone(session: PlaySession): Boolean =
 
 /** Live channels the player can step through with ↑↓, CH± or the channel list. */
 data class LiveList(val groups: List<Pair<String, List<MediaCard>>>, val index: Int) {
-    val flat: List<MediaCard> get() = groups.flatMap { it.second }
+    val flat: List<MediaCard> = groups.flatMap { it.second }
 
     /** The channel [delta] away, round past either end as a TV's channels go; null with no other channel. */
     fun step(delta: Int): Int? {
@@ -572,6 +572,7 @@ class AppViewModel internal constructor(
     var remoteWebUrl by mutableStateOf("")
         private set
     private var bridge: NativeReverseBridge? = null
+    private var eventsJob: Job? = null
 
     // --- remote control ---
     var remote by mutableStateOf<RemoteState>(RemoteState.BrowseRail)
@@ -910,6 +911,11 @@ class AppViewModel internal constructor(
                 is CoreStart.Ready -> {
                     val c = CoreClient(r.endpoint)
                     c.playMaxHeight = { mobileDataCap(mobileDataMaxHeight, onMobileData(app)) }
+                    eventsJob?.cancel()
+                    eventsJob = null
+                    bridge?.stop()
+                    bridge = null
+                    imageLoader?.shutdown()
                     client = c
                     imageLoader = CoverImages.loader(app, c)
                     remoteWebUrl = r.endpoint.remoteWebUrl
@@ -920,7 +926,7 @@ class AppViewModel internal constructor(
                     modesJob.join()
                     selectMode(startupMode(settings.defaultMode, modes, hiddenModes))
                     core = CoreUi.Ready
-                    launch { c.events(onConnected = { viewModelScope.launch { refreshCompanion() } }).collect(::onEvent) }
+                    eventsJob = launch { c.events(onConnected = { viewModelScope.launch { refreshCompanion() } }).collect(::onEvent) }
                     refreshHistory()
                     syncHongguoCloud(force = true)
                     launch { refreshCompanion() }
@@ -2754,7 +2760,7 @@ class AppViewModel internal constructor(
         preloadJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (req.source == Mode.HONGGUO) playback.lastReport?.join()
-                // A skipped prefetch still owns the session until its ID can be released.
+                // A skipped prefetch still owns the core session until its ID returns so it can be closed.
                 val result = runCatching { withContext(NonCancellable) { c.play(req, active) } }
                 if (!isActive || preloadJob !== coroutineContext[Job] || preloadKey != key || active != playback.session?.sessionId) {
                     result.getOrNull()?.let { closeCorePlayAsync(it.sessionId) }
@@ -4234,11 +4240,14 @@ class AppViewModel internal constructor(
     override fun onCleared() {
         hongguoCloudSyncJob?.cancel()
         dailyJob?.cancel()
+        eventsJob?.cancel()
         sleepTimer.clear()
         audio.stop()
         if (AudioPlaybackService.sessionPlayer === mediaSessionPlayer) AudioPlaybackService.sessionPlayer = null
         playback.close()
         bridge?.stop()
+        imageLoader?.shutdown()
+        imageLoader = null
         CoreRuntime.stop()
     }
 

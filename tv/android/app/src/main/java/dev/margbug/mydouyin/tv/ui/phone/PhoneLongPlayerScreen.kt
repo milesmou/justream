@@ -59,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -542,13 +543,19 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 }
             }
         }
+        val latestStageContent by rememberUpdatedState(stageContent)
+        val movableStage = remember {
+            movableContentOf<BoxScope> { scope ->
+                with(scope) { latestStageContent() }
+            }
+        }
         if (sidePanel) {
             Row(Modifier.fillMaxSize()) {
                 Box(
                     Modifier.weight(1f).fillMaxHeight().background(Color.Black),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.aspectRatio(stageAspect).then(stageInteraction)) { stageContent() }
+                    Box(Modifier.aspectRatio(stageAspect).then(stageInteraction)) { movableStage(this) }
                 }
                 MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
                     LowerPanel(
@@ -568,7 +575,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                         .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
                         .height(stageHeight)
                 }
-                Box(stageMod.then(stageInteraction)) { stageContent() }
+                Box(stageMod.then(stageInteraction)) { movableStage(this) }
                 if (!fullscreen) {
                     MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
                         LowerPanel(
@@ -603,10 +610,13 @@ private fun HudFade(visible: Boolean, content: @Composable () -> Unit) {
 
 @Composable
 private fun rememberPositionState(pb: PlaybackController, sessionId: String?): State<Long> {
-    val pos = remember { mutableLongStateOf(pb.positionMs()) }
-    LaunchedEffect(sessionId) {
+    val pos = remember(sessionId) { mutableLongStateOf(pb.positionMs()) }
+    val playing = pb.isPlaying
+    val isLive = pb.session?.isLive == true
+    LaunchedEffect(sessionId, playing, isLive, pb.progressRevision) {
         while (true) {
             pos.longValue = pb.positionMs()
+            if (!playing || isLive) break
             delay(250)
         }
     }
@@ -1268,8 +1278,9 @@ private fun LiveChat(vm: AppViewModel) {
         }
         return
     }
+    val chatOffset = vm.playback.liveChatOffset
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        itemsIndexed(items) { _, item ->
+        itemsIndexed(items, key = { idx, _ -> chatOffset + idx }) { _, item ->
             Row(
                 Modifier.clip(RoundedCornerShape(MyDouyinRadius.control)).background(tokens.surfaceElevated).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

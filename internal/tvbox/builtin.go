@@ -11,9 +11,9 @@ const (
 )
 
 type builtinSiteSpec struct {
-	key  string `json:"key"`
-	name string `json:"name"`
-	api  string `json:"api"`
+	key  string
+	name string
+	api  string
 }
 
 // cineFlowSpecs keeps working CineFlow MacCMS JSON sources whose intro/main frames

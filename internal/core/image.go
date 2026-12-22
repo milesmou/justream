@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"image"
 	"image/jpeg"
@@ -12,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"douyin/internal/netproxy"
@@ -215,11 +217,80 @@ func acceptsHEIF(r *http.Request) bool {
 
 // maxCoverPixels bounds the picture heicToJPEG decodes, 64 MB as RGBA, as
 // decodeNativeImage bounds the desktop's: the core runs on the TV.
-const maxCoverPixels = 16 << 20
+const (
+	maxCoverPixels      = 16 << 20
+	heicMaxConcurrent   = 2
+	heicCacheMaxBytes   = 16 << 20
+	heicCacheMaxEntries = 64
+)
+
+var heicTranscodeSem = make(chan struct{}, heicMaxConcurrent)
+
+type heicFlightCall struct {
+	done chan struct{}
+	jpg  []byte
+}
+
+var heicTranscodeCache = struct {
+	mu       sync.Mutex
+	used     int
+	order    [][32]byte
+	entries  map[[32]byte][]byte
+	inFlight map[[32]byte]*heicFlightCall
+}{
+	entries:  make(map[[32]byte][]byte),
+	inFlight: make(map[[32]byte]*heicFlightCall),
+}
 
 // heicToJPEG re-encodes a HEIC cover as JPEG, or returns nil when it does not
-// decode, and the route serves the original bytes as before.
+// decode, and the route serves the original bytes as before. Concurrent decodes
+// are bounded to avoid memory spikes on low-RAM Android TV devices, and
+// identical covers share one transcode via singleflight + a bounded JPEG cache.
 func heicToJPEG(data []byte) []byte {
+	key := sha256.Sum256(data)
+
+	heicTranscodeCache.mu.Lock()
+	if jpg, ok := heicTranscodeCache.entries[key]; ok {
+		heicTranscodeCache.mu.Unlock()
+		return jpg
+	}
+	if call, ok := heicTranscodeCache.inFlight[key]; ok {
+		heicTranscodeCache.mu.Unlock()
+		<-call.done
+		return call.jpg
+	}
+	call := &heicFlightCall{done: make(chan struct{})}
+	heicTranscodeCache.inFlight[key] = call
+	heicTranscodeCache.mu.Unlock()
+
+	heicTranscodeSem <- struct{}{}
+	jpg := decodeHEICToJPEG(data)
+	<-heicTranscodeSem
+
+	call.jpg = jpg
+	heicTranscodeCache.mu.Lock()
+	delete(heicTranscodeCache.inFlight, key)
+	if len(jpg) > 0 && len(jpg) <= heicCacheMaxBytes/2 {
+		if _, exists := heicTranscodeCache.entries[key]; !exists {
+			for (len(heicTranscodeCache.order) >= heicCacheMaxEntries || heicTranscodeCache.used+len(jpg) > heicCacheMaxBytes) && len(heicTranscodeCache.order) > 0 {
+				oldest := heicTranscodeCache.order[0]
+				heicTranscodeCache.order = heicTranscodeCache.order[1:]
+				if old, ok := heicTranscodeCache.entries[oldest]; ok {
+					heicTranscodeCache.used -= len(old)
+					delete(heicTranscodeCache.entries, oldest)
+				}
+			}
+			heicTranscodeCache.order = append(heicTranscodeCache.order, key)
+			heicTranscodeCache.entries[key] = jpg
+			heicTranscodeCache.used += len(jpg)
+		}
+	}
+	close(call.done)
+	heicTranscodeCache.mu.Unlock()
+	return jpg
+}
+
+func decodeHEICToJPEG(data []byte) []byte {
 	cfg, err := heic.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxCoverPixels {
 		return nil

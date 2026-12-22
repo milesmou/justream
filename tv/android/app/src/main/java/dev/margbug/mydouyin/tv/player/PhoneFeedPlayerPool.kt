@@ -198,6 +198,7 @@ internal class PhoneFeedPlayerPool(
         slot.job = null
         slot.player?.let {
             it.removeListener(slot.listener)
+            it.clearVideoSurface()
             it.release()
         }
         slot.player = null
@@ -207,13 +208,15 @@ internal class PhoneFeedPlayerPool(
     }
 
     private fun prefetchArtwork(index: Int, pages: List<FeedPoolEntry>) {
-        val urls = (index + 1..index + 3).mapNotNull { pages.getOrNull(it) }
-            .flatMap { listOf(it.coverUrl, it.avatarUrl) }
-            .filter { it.isNotBlank() }
-            .toSet()
-        val fresh = urls - prefetched
-        prefetched = urls
-        if (fresh.isNotEmpty()) CoverImages.prefetch(context, fresh.toList())
+        val entries = (index + 1..index + 3).mapNotNull { pages.getOrNull(it) }
+        val covers = entries.map { it.coverUrl }.filter { it.isNotBlank() }.toSet()
+        val avatars = entries.map { it.avatarUrl }.filter { it.isNotBlank() }.toSet()
+        val all = covers + avatars
+        val freshCovers = covers - prefetched
+        val freshAvatars = avatars - prefetched
+        prefetched = all
+        if (freshCovers.isNotEmpty()) CoverImages.prefetch(context, freshCovers.toList())
+        if (freshAvatars.isNotEmpty()) CoverImages.prefetchAvatars(context, freshAvatars.toList())
     }
 
     /** Releases every player; the pool is done. */
@@ -279,8 +282,18 @@ internal fun WarmSlotFrame(slot: PhoneFeedPlayerPool.Slot, scale: VideoScaleMode
             AndroidView(
                 factory = { TextureView(it) },
                 modifier = Modifier.requiredSize(size),
-                update = { view -> player.setVideoTextureView(view) },
-                onRelease = { view -> player.clearVideoTextureView(view) },
+                update = { view ->
+                    if (view.tag !== player) {
+                        player.setVideoTextureView(view)
+                        view.tag = player
+                    }
+                },
+                onRelease = { view ->
+                    if (view.tag === player) {
+                        player.clearVideoTextureView(view)
+                        view.tag = null
+                    }
+                },
             )
         }
     }

@@ -159,6 +159,14 @@ object CoverImages {
         }
     }
 
+    /** Warms small avatar thumbnails at badge resolution rather than full display resolution. */
+    fun prefetchAvatars(context: Context, urls: List<String>) {
+        val loader = current ?: return
+        urls.asSequence().filter { it.isNotBlank() }.distinct().forEach { url ->
+            loader.enqueue(ImageRequest.Builder(context).data(url).size(128, 128).build())
+        }
+    }
+
     /**
      * Bounds Coil's bitmap cache against the standard per-app `memoryClass` instead of
      * `largeMemoryClass`: `android:largeHeap="true"` keeps headroom for 4K manifests without

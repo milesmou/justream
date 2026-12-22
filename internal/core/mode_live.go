@@ -1246,18 +1246,65 @@ func hasLiveCookieFiles(profileDir string) bool {
 		readLiveCookieHeader(filepath.Join(profileDir, "douyu-cookies.json")) != ""
 }
 
+type cachedLiveCookie struct {
+	modTime time.Time
+	size    int64
+	header  string
+}
+
+var liveCookieHeaderCache = struct {
+	mu      sync.Mutex
+	entries map[string]cachedLiveCookie
+}{
+	entries: make(map[string]cachedLiveCookie),
+}
+
+func invalidateLiveCookieCache(path string) {
+	if path == "" {
+		return
+	}
+	liveCookieHeaderCache.mu.Lock()
+	delete(liveCookieHeaderCache.entries, path)
+	liveCookieHeaderCache.mu.Unlock()
+}
+
 func readLiveCookieHeader(path string) string {
 	if path == "" {
 		return ""
 	}
+	st, err := os.Stat(path)
+	if err != nil {
+		invalidateLiveCookieCache(path)
+		return ""
+	}
+	modTime := st.ModTime()
+	size := st.Size()
+
+	liveCookieHeaderCache.mu.Lock()
+	if cached, ok := liveCookieHeaderCache.entries[path]; ok && cached.size == size && cached.modTime.Equal(modTime) {
+		liveCookieHeaderCache.mu.Unlock()
+		return cached.header
+	}
+	liveCookieHeaderCache.mu.Unlock()
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
 	_, hdr, _, err := parseLiveCookiePayload(data)
 	if err != nil {
-		return ""
+		hdr = ""
 	}
+	liveCookieHeaderCache.mu.Lock()
+	if len(liveCookieHeaderCache.entries) >= 32 {
+		clear(liveCookieHeaderCache.entries)
+	}
+	liveCookieHeaderCache.entries[path] = cachedLiveCookie{
+		modTime: modTime,
+		size:    size,
+		header:  hdr,
+	}
+	liveCookieHeaderCache.mu.Unlock()
 	return hdr
 }
 

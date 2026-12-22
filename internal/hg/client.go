@@ -78,6 +78,7 @@ type clientRuntime struct {
 	profiles       sdk.ProfileStore
 	sdk            *sdk.Client
 	remoteSDK      *sdk.Client
+	sdkTransport   *rawHTTPTransport
 	imgClient      *http.Client
 	commentClient  *http.Client
 	mediaClient    *http.Client
@@ -117,12 +118,16 @@ func (c *Client) Reconfigure(cfg Config) error {
 		return err
 	}
 	c.mu.Lock()
+	oldTransport := c.sdkTransport
 	c.cfg = cfg
 	c.clientRuntime = rt
 	if c.commentOrigin == "" {
 		c.commentOrigin = defaultCommentOrigin
 	}
 	c.mu.Unlock()
+	if oldTransport != nil && oldTransport.client != nil {
+		oldTransport.client.CloseIdleConnections()
+	}
 	c.routeHealth.reset()
 	return nil
 }
@@ -224,6 +229,7 @@ func buildRuntime(cfg Config) (clientRuntime, error) {
 		profiles:          localStore,
 		sdk:               localSC,
 		remoteSDK:         remoteSC,
+		sdkTransport:      transport,
 		imgClient:         newImageHTTPClient(cfg.Direct),
 		commentClient:     newCommentHTTPClient(cfg.Direct),
 		mediaClient:       newMediaHTTPClient(cfg.Direct),
@@ -348,19 +354,16 @@ func newSDKTransport(direct bool) *rawHTTPTransport {
 	}
 }
 
-func newImageHTTPClient(direct bool) *http.Client {
-	return &http.Client{Timeout: 15 * time.Second, Transport: newHTTPTransport(direct)}
+func newImageHTTPClient(_ bool) *http.Client {
+	return netproxy.SharedClient(15 * time.Second)
 }
 
-func newFallbackHTTPClient(direct bool) *http.Client {
-	return &http.Client{Timeout: 20 * time.Second, Transport: newHTTPTransport(direct)}
+func newFallbackHTTPClient(_ bool) *http.Client {
+	return netproxy.SharedClient(20 * time.Second)
 }
 
 func newPlaybackConfigHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout:   playbackConfigFetchTimeout,
-		Transport: cloneDefaultHTTPTransport(),
-	}
+	return netproxy.SharedClient(playbackConfigFetchTimeout)
 }
 
 func newMediaHTTPClient(_ bool) *http.Client {
@@ -451,6 +454,28 @@ func (t *rawHTTPTransport) currentTime() time.Time {
 	return time.Now()
 }
 
+func needsBodyCapture(ctx context.Context) bool {
+	return ctx.Value(rawCaptureKey{}) != nil || ctx.Value(newReleaseCTKey{}) != nil
+}
+
+func captureResponseBody(ctx context.Context, reqURL, enc string, body []byte) {
+	if !needsBodyCapture(ctx) {
+		return
+	}
+	decoded := maybeGunzip(enc, body)
+	captureNewReleaseContentTypes(ctx, reqURL, decoded)
+	captureRaw(ctx, reqURL, decoded)
+}
+
+func (t *rawHTTPTransport) hedgeDelay(ewma time.Duration) time.Duration {
+	delay := max(ewma*2, 350*time.Millisecond)
+	capDelay := 1200 * time.Millisecond
+	if t.attemptTimeout > 0 {
+		capDelay = min(capDelay, max(t.attemptTimeout/2, 50*time.Millisecond))
+	}
+	return min(delay, capDelay)
+}
+
 func (t *rawHTTPTransport) Do(ctx context.Context, req *sdk.Request) (*sdk.Response, error) {
 	if req == nil {
 		return nil, errors.New("hg: nil request")
@@ -473,9 +498,7 @@ func (t *rawHTTPTransport) Do(ctx context.Context, req *sdk.Request) (*sdk.Respo
 	if pool == nil {
 		resp, enc, derr := t.doOnce(ctx, method, req.URL, req.Headers, req.Body)
 		if derr == nil && resp != nil {
-			decoded := maybeGunzip(enc, resp.Body)
-			captureNewReleaseContentTypes(ctx, req.URL, decoded)
-			captureRaw(ctx, req.URL, decoded)
+			captureResponseBody(ctx, req.URL, enc, resp.Body)
 		}
 		return resp, derr
 	}
@@ -523,8 +546,7 @@ func (t *rawHTTPTransport) doParallelGET(ctx context.Context, req *sdk.Request, 
 		}
 
 		ch := make(chan raceResult, len(wave))
-		for _, host := range wave {
-			host := host
+		launch := func(host string) {
 			go func() {
 				targetURL, rerr := rewriteRequestHost(req.URL, host)
 				if rerr != nil {
@@ -545,17 +567,69 @@ func (t *rawHTTPTransport) doParallelGET(ctx context.Context, req *sdk.Request, 
 			}()
 		}
 
-		for range len(wave) {
-			res := <-ch
+		// Cold pool: race all hosts in the wave immediately to discover the
+		// fastest healthy edge. Warm pool (proven #1 host): send to #1 first
+		// and launch backups only on early failure or after a hedge delay.
+		ewma, proven := pool.provenLatency(wave[0], t.currentTime())
+		staggered := start == 0 && len(wave) > 1 && proven
+		launched := 0
+		if staggered {
+			launch(wave[0])
+			launched = 1
+		} else {
+			for _, host := range wave {
+				launch(host)
+			}
+			launched = len(wave)
+		}
+
+		var hedgeTimer *time.Timer
+		var hedgeCh <-chan time.Time
+		if staggered {
+			hedgeTimer = time.NewTimer(t.hedgeDelay(ewma))
+			hedgeCh = hedgeTimer.C
+		}
+		stopHedge := func() {
+			if hedgeTimer != nil {
+				hedgeTimer.Stop()
+				hedgeTimer = nil
+				hedgeCh = nil
+			}
+		}
+		launchBackups := func() {
+			stopHedge()
+			if launched < len(wave) {
+				for _, host := range wave[launched:] {
+					launch(host)
+				}
+				launched = len(wave)
+			}
+		}
+
+		completed := 0
+		for completed < launched {
+			var res raceResult
+			if hedgeCh != nil {
+				select {
+				case res = <-ch:
+					completed++
+				case <-hedgeCh:
+					launchBackups()
+					continue
+				}
+			} else {
+				res = <-ch
+				completed++
+			}
 			if res.err == nil && !shouldFailoverStatus(res.resp.StatusCode) {
+				stopHedge()
 				waveCancel()
 				pool.recordSuccess(res.host, res.elapsed, t.currentTime())
-				decoded := maybeGunzip(res.contentEncoding, res.resp.Body)
-				captureNewReleaseContentTypes(ctx, res.rawURL, decoded)
-				captureRaw(ctx, res.rawURL, decoded)
+				captureResponseBody(ctx, res.rawURL, res.contentEncoding, res.resp.Body)
 				return res.resp, nil
 			}
 			if ctx.Err() != nil {
+				stopHedge()
 				waveCancel()
 				return nil, ctx.Err()
 			}
@@ -570,7 +644,11 @@ func (t *rawHTTPTransport) doParallelGET(ctx context.Context, req *sdk.Request, 
 				lastResp = res.resp
 				lastErr = nil
 			}
+			if launched < len(wave) {
+				launchBackups()
+			}
 		}
+		stopHedge()
 		waveCancel()
 	}
 	if lastResp != nil {
@@ -613,9 +691,7 @@ func (t *rawHTTPTransport) doSequential(ctx context.Context, method string, req 
 		if derr == nil {
 			if !shouldFailoverStatus(resp.StatusCode) {
 				pool.recordSuccess(host, elapsed, t.currentTime())
-				decoded := maybeGunzip(enc, resp.Body)
-				captureNewReleaseContentTypes(ctx, targetURL, decoded)
-				captureRaw(ctx, targetURL, decoded)
+				captureResponseBody(ctx, targetURL, enc, resp.Body)
 				return resp, nil
 			}
 			pool.recordFailure(host, t.currentTime())

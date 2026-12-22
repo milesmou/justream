@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -271,8 +272,6 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
     val live = session?.isLive == true
     val canShowProgress = session != null && !live
     var seekRevision by remember(session?.sessionId) { mutableIntStateOf(0) }
-    val (positionMs, durationMs) = rememberShortProgress(pb, session?.sessionId, seekRevision)
-    val hasProgress = canShowProgress && durationMs > 0L
     var scrubMs by remember(session?.sessionId) { mutableStateOf<Long?>(null) }
     var scrubStartMs by remember(session?.sessionId) { mutableLongStateOf(0L) }
     fun seekTo(targetMs: Long) {
@@ -408,16 +407,23 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
         if (userPaused) {
             PhoneIcon(PhoneIcons.Play, "已暂停", Modifier.align(Alignment.Center).size(64.dp), tint = Color(0xCCFFFFFF))
         }
-        scrubMs?.let { target ->
-            ScrubClockPill(scrubClockText(target, durationMs, scrubStartMs), Modifier.align(Alignment.Center))
-        }
-        meters.shown?.let { (kind, value) -> MeterPill(kind, value, Modifier.align(Alignment.Center)) }
-
         val controls = rememberChromeVisible(
             vm, pinned = userPaused || drawer || options || scrubMs != null || pb.error != null,
             continuousFeed = true,
         )
         val chrome = !clean && !hidden && !drawer && !options && (host.embedded || controls)
+        val progressState = rememberShortProgress(
+            pb = pb,
+            sessionId = session?.sessionId,
+            revision = seekRevision,
+            active = canShowProgress && (chrome || scrubMs != null),
+        )
+        scrubMs?.let { target ->
+            val (_, durationMs) = progressState.value
+            ScrubClockPill(scrubClockText(target, durationMs, scrubStartMs), Modifier.align(Alignment.Center))
+        }
+        meters.shown?.let { (kind, value) -> MeterPill(kind, value, Modifier.align(Alignment.Center)) }
+
         if (clean) {
             // Landscape keeps the whole picture: the controls' tap or a pinch leaves clean screen (#882).
             if (portrait) {
@@ -441,13 +447,17 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = topChrome),
                 )
             }
-            ShortBottomChrome(
-                vm, session, card, mode, host,
-                positionMs = positionMs,
-                durationMs = if (hasProgress) durationMs else 0L,
+            ShortBottomChromeHost(
+                vm = vm,
+                session = session,
+                card = card,
+                mode = mode,
+                host = host,
+                canShowProgress = canShowProgress,
+                progressState = progressState,
                 scrubMs = scrubMs,
                 onScrub = { target ->
-                    if (target != null && scrubMs == null) scrubStartMs = positionMs
+                    if (target != null && scrubMs == null) scrubStartMs = progressState.value.first
                     scrubMs = target
                 },
                 onSeek = ::seekTo,
@@ -556,11 +566,45 @@ private const val CLEAN_ENTER_ZOOM = 1.15f
 private const val CLEAN_EXIT_ZOOM = 0.88f
 
 @Composable
-private fun rememberShortProgress(pb: PlaybackController, sessionId: String?, revision: Int): Pair<Long, Long> {
-    var progress by remember(sessionId) { mutableStateOf(pb.positionMs() to pb.durationMs()) }
-    LaunchedEffect(sessionId, revision) {
+private fun ShortBottomChromeHost(
+    vm: AppViewModel,
+    session: PlaySession,
+    card: MediaCard?,
+    mode: ShortCellMode,
+    host: ShortFeedHost,
+    canShowProgress: Boolean,
+    progressState: State<Pair<Long, Long>>,
+    scrubMs: Long?,
+    onScrub: (Long?) -> Unit,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val (positionMs, durationMs) = progressState.value
+    val hasProgress = canShowProgress && durationMs > 0L
+    ShortBottomChrome(
+        vm, session, card, mode, host,
+        positionMs = positionMs,
+        durationMs = if (hasProgress) durationMs else 0L,
+        scrubMs = scrubMs,
+        onScrub = onScrub,
+        onSeek = onSeek,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun rememberShortProgress(
+    pb: PlaybackController,
+    sessionId: String?,
+    revision: Int,
+    active: Boolean,
+): State<Pair<Long, Long>> {
+    val progress = remember(sessionId) { mutableStateOf(pb.positionMs() to pb.durationMs()) }
+    val playing = pb.isPlaying
+    LaunchedEffect(sessionId, revision, playing, pb.progressRevision, active) {
         while (true) {
-            progress = pb.positionMs() to pb.durationMs()
+            progress.value = pb.positionMs() to pb.durationMs()
+            if (!playing || !active) break
             delay(250)
         }
     }

@@ -15,19 +15,15 @@ if ($managedOut) { $OutDir = Join-Path $repo "build.noindex/release-$($revision.
 $OutDir = [IO.Path]::GetFullPath($OutDir)
 $outExisted = Test-Path $OutDir
 $succeeded = $false
-$tempRoot = Join-Path $env:LOCALAPPDATA "Alma Go/temp/$(Get-Date -Format yyyy-MM-dd)"
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) "justream-build/$(Get-Date -Format yyyy-MM-dd)"
 $work = Join-Path $tempRoot "mydouyin-build-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $work -Force | Out-Null
-$oldProxy = @($env:HTTP_PROXY, $env:HTTPS_PROXY, $env:ALL_PROXY)
 $previousSigningKey = $env:MYGO_UPDATER_PRIVATE_KEY
 try {
     git -C $repo archive --format=zip -o (Join-Path $work 'source.zip') $revision
     if ($LASTEXITCODE -ne 0) { throw 'Cannot archive the source commit.' }
     $source = Join-Path $work 'source'
     Expand-Archive (Join-Path $work 'source.zip') $source
-    $env:HTTP_PROXY = 'http://127.0.0.1:10808'
-    $env:HTTPS_PROXY = $env:HTTP_PROXY
-    $env:ALL_PROXY = 'socks5://127.0.0.1:10808'
     if (-not $previousSigningKey) {
         $keyPath = Join-Path $env:APPDATA 'mygo/update-keys/JuStream/mygo-update.key'
         if (Test-Path -LiteralPath $keyPath -PathType Leaf) {
@@ -56,7 +52,6 @@ try {
     Write-Host "Artifacts: $OutDir/windows-amd64"
 } finally {
     $env:MYGO_UPDATER_PRIVATE_KEY = $previousSigningKey
-    $env:HTTP_PROXY, $env:HTTPS_PROXY, $env:ALL_PROXY = $oldProxy
     Remove-Item $work -Recurse -Force
     if (-not $succeeded -and $managedOut -and -not $outExisted -and (Test-Path $OutDir)) {
         Remove-Item $OutDir -Recurse -Force

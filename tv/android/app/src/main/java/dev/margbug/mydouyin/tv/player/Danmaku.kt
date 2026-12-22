@@ -176,8 +176,11 @@ class DanmakuScheduler(
      * more than [CATCH_UP_MS] old, so a seek never floods the screen. A paused player repeats its
      * position, which leaves every bullet where it is.
      */
+    internal val hasActiveOrPending: Boolean
+        get() = active.isNotEmpty() || cursor < entries.size
+
     fun tick(posMs: Long, paused: Boolean = false): List<Bullet> {
-        if (paused) return active.toList()
+        if (paused) return if (active.isEmpty()) emptyList() else active.toList()
         if (lastPosMs == Long.MIN_VALUE || posMs + BACKWARD_JITTER_MS < lastPosMs) reset(posMs)
         while (cursor < entries.size && entries[cursor].timeMs <= posMs) {
             val e = entries[cursor++]
@@ -186,7 +189,7 @@ class DanmakuScheduler(
         }
         active.removeAll { posMs - it.startMs > if (it.kind == BulletKind.SCROLL) scrollMs else fixedMs }
         lastPosMs = maxOf(posMs, lastPosMs)
-        return active.toList()
+        return if (active.isEmpty()) emptyList() else active.toList()
     }
 
     private fun place(e: Entry) {

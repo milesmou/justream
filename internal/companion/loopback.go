@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"douyin/internal/netproxy"
 )
 
 // LoopbackSegment is the path segment under a device's engine route that
@@ -163,6 +165,7 @@ func (s *Server) loopback(w http.ResponseWriter, r *http.Request, device string)
 	}
 	host := net.JoinHostPort("127.0.0.1", portStr)
 	rp := &httputil.ReverseProxy{
+		Transport: netproxy.SharedTransport(),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", host
 			pr.Out.URL.Path, pr.Out.URL.RawPath = path, rawPath

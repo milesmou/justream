@@ -63,7 +63,7 @@ JuStream 固定保留 5 个频道：红果、B 站、人人、MyTV/TVBox 与聚�
 Windows、Android 手机、平板与 TV 固定保留上述 5 个频道；懂片帝不再作为独立频道，改为 MyTV 原生 Go 内置站点。默认打开首个频道（红果），Android 冷启动使用已配置的默认频道，已下线或未注册的频道回退至首个可见频道。用 `StartupModeTest` 和 `PlaybackNavigationTest` 核对。桌面、Android TV、手机端设置（`ui/Panes.kt`）、扫码助手、伴侣服务端及底层网络层移除通用代理配置、系统代理读取和代理回退，网络请求直连。TV 与手机端均不接入 `proxyUrl`、`tvboxUseProxy`、`saveProxyUrl`、`ModeInfo.needsProxy` 和 `NativeReverseBridge.kt` 的代理转发，也不展示已退役平台的画质或布局设置。保留 GitHub Releases 更新镜像与本地媒体流转发。
 
 - 频道入口见 `internal/app/mode.go`、`internal/core/mode.go`、`ui/AppRoot.kt` 和 `core/Models.kt`。
-- 直连设置与连接池见 `internal/netproxy/proxy.go`（`SharedTransport` / `SharedClient` 供 WebDAV、空降助手、伴侣与媒体短请求复用连接池，核对 `internal/netproxy/proxy_test.go`）、`internal/davsync/config.go`（桌面与核心共用 `webdav.json` 读写，核对 `internal/davsync/config_test.go`）、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`。`internal/live/types.go` 与 `internal/live/input.go` 已移除已退役的 Twitch 平台识别与命令解析。
+- 直连设置与连接池见 `internal/netproxy/proxy.go`（`SharedTransport` / `SharedClient` 供 WebDAV、空降助手、伴侣服务端/客户端环回反代、红果下载与 Windows Source Reader 回退及媒体短请求复用连接池，核对 `internal/netproxy/proxy_test.go`）、`internal/netproxy/direct.go`（支持非可重放请求体直连尝试、30 秒 fake-IP 探测缓存与有界 DoH 缓存，并允许 `internal/tvbox/client.go` 为 fake-IP 旁路同步挂载 `tolerantDialTLSWith`）、`internal/davsync/config.go`（桌面与核心共用 `webdav.json` 原子写入，核对 `internal/davsync/config_test.go`；`internal/davsync/accounts.go` 按现存 5 平台白名单校验账号文件）、`internal/app/settings.go`、`internal/core/settings.go`、`internal/core/remote.go` 和 `internal/companiond/settings.go`（`internal/companiond/webdav.go` 保存配置时保留共享 `Passphrase`，`internal/companiond/iptv.go` 复用长生命周期 `bili.Client` 与 `livehub.Hub` 避免每次换台泄漏连接池）。`internal/live/types.go` 与 `internal/live/input.go` 已移除已退役的 Twitch 平台识别与命令解析。
 
 海外网页代理随平台一起跳过。2026-12-17 已彻底移除 YouTube、TikTok 与 SABR 链路：`internal/yt`、`internal/tiktok`、`internal/media/sabr*.go` 及 Android 对应页面、图标均已删除；历史配置键（如 `tiktokRegion`）只在保存时清理，旧链接在打开时直接拒绝，YouTube/TikTok 仅作为退役来源出现在兼容校验中。搜索、快捷键、配置备份和伴侣管理页都不再提供这些入口。
 
@@ -189,7 +189,7 @@ TV 端在 `internal/core/mode_tvbox.go` 启动时通过 `internal/tvbox/store.go
 
 ### 红果节点竞速与选择
 
-`internal/hg` 传输层对栏目列表、筛选、搜索、详情等只读 GET 请求每轮最多并行竞速 3 个节点。首个健康响应返回后取消其他在途请求。结合失败后 90 秒冷却和 EWMA 耗时记忆动态优选节点。POST 注册请求仍按顺序故障切换。桌面与 Android TV 共用此传输层。
+`internal/hg` 传输层对栏目列表、筛选、搜索、详情等只读 GET 请求在冷启动无历史健康节点时每轮最多并行竞速 3 个节点，首个健康响应返回后取消其他在途请求；在已测出健康快速主节点后改为阶梯对冲（先发主节点，仅当失败或超出动态对冲延迟后并发备选节点），并仅在上下文存在原始体捕获需求时解压响应体；结合失败后 90 秒冷却和 EWMA 耗时记忆动态优选节点，重配置时关闭旧 SDK 传输层的空闲连接。POST 注册请求仍按顺序故障切换。桌面与 Android TV 共用此传输层。
 
 主要文件有 `internal/hg/api_hosts.go`、`internal/hg/client.go`、`internal/hg/api_hosts_test.go`、`internal/hg/hg_test.go`。
 
@@ -317,7 +317,7 @@ TVBox 可一键添加内置 CineFlow 源。
 
 搜索和文本字段调用系统文本键盘；TV 搜索框按确认键唤起电视系统输入法、语音输入或外接蓝牙键盘输入中文，聚焦输入框时可打印按键直达输入框而非被快捷键截获（`MainActivity.kt`、`ui/Panes.kt`）。订阅与电脑地址使用 URI 键盘，配对码使用数字键盘，保留手机扫码输入。原 T9 输入面板移除，`ui/SearchInitials.kt` 保留首字母检索。TV 界面所有按钮与状态图标统一由 `ui/theme/Glyph.kt` 矢量绘制或纯文本表达，避免老旧 Android TV 字体缺字方框，由 `OldTvGlyphsTest` 静态校验。TV 片库切换分类时保留筛选行和当前焦点，展开筛选后遥控器上下键按筛选行步进（`ui/BrowsePanes.kt`、`ui/AppViewModel.kt`）。WebDAV 云同步在桌面与 Android 核心共用 `internal/tvbox/backup.go` 同步影视订阅源并脱敏本机路径与凭据（`internal/core/webdav_test.go`、`ui/WebDavSync.kt`）；Android 离线下载将已完成多集短剧按剧归组并支持一键删除整部剧（`ui/phone/DownloadsStore.kt`、`PhoneDownloadsTab.kt`、`DownloadsDramaDelete1145Test`）。
 
-Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID_NDK_HOME` 指定。调试包同时生成 `arm64-v8a` 与 `x86_64` 内核，发布包只保留 `arm64-v8a`。单独运行 `:app:testDebugUnitTest` 不需编译原生库。Android 单元测试启用并发分叉（`maxParallelForks` 2–4、`forkEvery = 30`、`maxHeapSize = "1536m"`），并引入 `ui/ComposeTestFast.kt`（`runMain`/`idleMain`/`awaitMain`）、无副作用 `startRuntime` 与非 SDK 敏感测试单 SDK 统一，避免 Robolectric 空根 2 秒等待与多 SDK 沙箱 OOM。Bash 打包和发布工作流仍使用各自预编译核心。
+Gradle 按需编译 Go 核心，NDK 路径经 Gradle Provider 延迟解析并在实际执行 `buildTvCore*` 时校验，使纯 JVM 单测不依赖 NDK；调试包默认生成 `arm64-v8a` 与 `x86_64` 内核，本地开发可传 `-PdevAbi=arm64-v8a`（或 `android.injected.build.abi`）单编目标架构，发布包只保留 `arm64-v8a`。`tv/android/app/compose-stability.conf` 声明核心不可变数据模型与 `JsonObject` 的 Compose 稳定性；睡眠定时器（`SleepTimer.kt`）、进度轮询、弹幕层（`PlayerScreens.kt`、`Danmaku.kt`）与卡片/列表（`BrowsePanes.kt`、`Components.kt`、`PhoneArtwork.kt`、`PhoneBrowseScreen.kt`、`PhoneLongPlayerScreen.kt`、`PhoneShortFeedScreen.kt`）均收敛了高频重组、空转帧循环和重复解析，低内存设备 ExoPlayer 严格执行 16 MiB 缓冲上限且多画面/预热池释放前显式解绑 Surface，`ApkInstall.start` 在 IO 线程预先暂存外置安装副本。Android 单元测试启用并发分叉（`maxParallelForks` 2–4、`forkEvery = 30`、`maxHeapSize = "1536m"`），并引入 `ui/ComposeTestFast.kt`（`runMain`/`idleMain`/`awaitMain`）、无副作用 `startRuntime` 与非 SDK 敏感测试单 SDK 统一，避免 Robolectric 空根 2 秒等待与多 SDK 沙箱 OOM。Bash 打包和发布工作流仍使用各自预编译核心。
 
 主要文件有 `ui/SystemInputField.kt`、`ui/CompanionManual.kt`、`tv/android/app/src/main/AndroidManifest.xml`、`tv/android/app/build.gradle.kts`、`tv/android/app/go-core.gradle.kts`、`scripts/build-tv-debug.ps1`、`scripts/build-android-tv.sh`。
 
@@ -329,7 +329,7 @@ Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID
 - 伴侣服务的 `docker-compose.yml` 从本地源码构建镜像，配套维护 `deploy/README.md` 和部署测试；R2、Pages 与 TVBox 引擎发布脚本只在显式配置目标后运行。
 - `cmd/drama-preview/main.go` 明确嵌入 `clips/1.mp4` 和 `clips/2.mp4`，根目录 `.gitignore` 对这两个样片放行。
 - README 和 `AGENTS.md` 维护当前构建、行为与验证约定；`docs/index.html`、`ROADMAP.md` 和 `PROGRESS.md` 均以 JuStream 当前状态为准。
-- `.github/workflows/pr-check.yml` 只执行产品验证：监听与品牌约定、Go 短测试（含 `./cmd/linesearch`）、发布脚本检查、Windows 测试、Android 单元/界面测试和调试包双 ABI（`arm64-v8a` + `x86_64`）校验。旧仓库的 PR 模板配额、议题分类和贡献者规则已删除。
+- `.github/workflows/pr-check.yml` 只执行产品验证：监听与品牌约定、`go vet ./...`、Go 短测试（含 `./deploy/...` 与 `./cmd/linesearch`）、发布脚本检查、Windows 测试、Android 单元/界面测试和调试包双 ABI（`arm64-v8a` + `x86_64`）校验；`scripts/publish-site.sh` 暂存站点时自动剔除 `*.md`；`.github/workflows/release.yml` 锁定与 `pr-check.yml` 一致的 Android SDK/NDK 版本并在保留最新 5 个正式版本时排除预发布标签。旧仓库的 PR 模板配额、议题分类和贡献者规则已删除。
 - 桌面端、伴侣诊断页与 Android 的反馈按钮不再依赖已删除的议题模板，统一通过 GitHub `title` / `body` 参数预填问题描述、运行环境和经过长度限制的诊断信息。
 - `.github/workflows/source-audit.yml` 每周及手动触发内置源与懂片帝线路体检，报告作为 Actions artifact 保存，不向公共站点发布。
 
@@ -337,7 +337,7 @@ Gradle 按需编译 Go 核心，默认选择 SDK 最新 NDK，也可用 `ANDROID
 
 ### 封面请求与直播延迟
 
-`internal/core/image.go` 使用地址校验、重定向检查和直连地址绑定，不包含海外代理分流。用 `go test -short ./internal/core -run "Image|Cover"` 核对本地地址限制和 TVBox 局域网封面。直播延迟的 `Live.DelayBuffering` 单独放在 `internal/media/live_delay_desktop.go`，避免 Android 核心引用桌面播放器。用 `go test -short ./internal/media` 和 Android 调试包构建核对。
+`internal/core/image.go` 使用地址校验、重定向检查和直连地址绑定，不包含海外代理分流，并对 HEIC→JPEG 软解施加并发上限（2 路）、同图 singleflight 合并与有界内存缓存（16 MiB / 64 张）。`internal/media/proxy_cache.go` 使用 `sync.Pool` 复用固定 256 KiB 分块缓冲实现原地合并，`internal/media/cenc.go` 拆分 `scanMu` 避免网络 Range 拉取阻塞解密读锁，`internal/media/dash.go` 对音频子分片拉取做 singleflight 去重，`internal/bili/wbi.go` 对 `ensureBuvid`/`ensureWBI` 采用可响应 `ctx.Done()` 的单飞刷新。用 `go test -short ./internal/core -run "Image|Cover"`、`go test -short ./internal/media ./internal/bili` 和 Android 调试包构建核对。直播延迟的 `Live.DelayBuffering` 单独放在 `internal/media/live_delay_desktop.go`，避免 Android 核心引用桌面播放器。
 
 ### 动态监听限制
 

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"douyin/internal/netproxy"
 	"github.com/beilunyang/openhongguo/sdk"
 )
 
@@ -56,10 +57,10 @@ func mustDecodeHex(s string) []byte {
 	return b
 }
 
-func newCommentHTTPClient(direct bool) *http.Client {
+func newCommentHTTPClient(_ bool) *http.Client {
 	return &http.Client{
 		Timeout:   20 * time.Second,
-		Transport: newHTTPTransport(direct),
+		Transport: netproxy.SharedTransport(),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -72,7 +73,12 @@ func (c *Client) commentHTTP() (*http.Client, string) {
 	origin := c.commentOrigin
 	c.mu.RUnlock()
 	if hc == nil {
-		hc = newCommentHTTPClient(true)
+		c.mu.Lock()
+		if c.commentClient == nil {
+			c.commentClient = newCommentHTTPClient(true)
+		}
+		hc = c.commentClient
+		c.mu.Unlock()
 	}
 	if origin == "" {
 		origin = defaultCommentOrigin

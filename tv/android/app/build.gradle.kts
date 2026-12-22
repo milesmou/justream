@@ -112,6 +112,10 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
 // Robolectric's Compose/QR tests exhaust Gradle's 512 MiB default worker heap on Windows
 // after the full suite has accumulated sandboxes; parallel forks with periodic recycling keep
 // multi-SDK sandboxes from piling up in a single heap.

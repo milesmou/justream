@@ -267,7 +267,8 @@ func (c *Client) signedRequest(ctx context.Context, method, pathAndQuery string,
 	if status == http.StatusUnauthorized && isInvalidSignature(status, raw) {
 		rotated, refreshErr := c.refreshSecret(ctx, secret)
 		if refreshErr == nil && rotated != "" {
-			status, raw, err = c.sendSigned(ctx, method, pathAndQuery, body, rotated, withSession)
+			secret = rotated
+			status, raw, err = c.sendSigned(ctx, method, pathAndQuery, body, secret, withSession)
 		}
 	}
 	if err == nil && (status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout) {

@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val tvUi = vm.deviceUiMode.isTv(isTv)
-            val keepScreenOn = shouldKeepScreenOn(vm.sleepTimer.state)
+            val keepScreenOn = vm.sleepTimer.keepScreenOn
             LaunchedEffect(keepScreenOn) {
                 if (keepScreenOn) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

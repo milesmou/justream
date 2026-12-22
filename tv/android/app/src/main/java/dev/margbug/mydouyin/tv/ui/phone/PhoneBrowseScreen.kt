@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -350,7 +351,7 @@ private fun EditorialFeed(vm: AppViewModel, tab: ChannelTab) {
             contentPadding = PaddingValues(top = if (sections.firstOrNull() is PhoneBrowseSection.Hero) 0.dp else 10.dp, bottom = phoneListBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (mode == Mode.BILI && tab.id == "mine") item(key = "bili-mine-tabs") {
+            if (mode == Mode.BILI && tab.id == "mine") item(key = "bili-mine-tabs", contentType = "bili-mine-tabs") {
                 val collections = vm.feeds[key]?.filter?.get("tab") == "collections"
                 PhoneSegmentedControl(
                     items = listOf(false, true),
@@ -363,30 +364,30 @@ private fun EditorialFeed(vm: AppViewModel, tab: ChannelTab) {
             // Filters sit under the banner, or on top when the channel has none.
             val heroFirst = sections.firstOrNull() is PhoneBrowseSection.Hero
             val filters: () -> Unit = {
-                if (page.filters.isNotEmpty()) item(key = "filters") {
+                if (page.filters.isNotEmpty()) item(key = "filters", contentType = "filters") {
                     FilterChipBar(page.filters, state.filter, filtersExpanded, { filtersExpanded = !filtersExpanded }, vm::setFilter)
                 }
             }
             if (!heroFirst) filters()
             sections.forEachIndexed { index, section ->
                 when (section) {
-                    is PhoneBrowseSection.Hero -> item(key = "hero") {
+                    is PhoneBrowseSection.Hero -> item(key = "hero", contentType = "hero") {
                         CinematicHeroCarousel(vm, section.items, onPlay = open, onLongClick = longPress)
                     }
-                    PhoneBrowseSection.Resume -> item(key = "resume") {
+                    PhoneBrowseSection.Resume -> item(key = "resume", contentType = "resume") {
                         PhoneContinueResumeStrip(vm, Modifier.padding(horizontal = 16.dp))
                     }
-                    is PhoneBrowseSection.Top10 -> item(key = "top10") {
+                    is PhoneBrowseSection.Top10 -> item(key = "top10", contentType = "top10") {
                         RankedPosterRail(vm, section.title, section.items, onClick = open, onLongClick = longPress)
                     }
-                    is PhoneBrowseSection.Rail -> item(key = "rail:${section.shelf.id}:$index") {
+                    is PhoneBrowseSection.Rail -> item(key = "rail:${section.shelf.id}:$index", contentType = "rail") {
                         ShelfRail(vm, section.shelf, open, longPress)
                     }
-                    is PhoneBrowseSection.MultiLive -> item(key = "multilive") {
+                    is PhoneBrowseSection.MultiLive -> item(key = "multilive", contentType = "multilive") {
                         MultiLiveCallout(section.rooms, onOpen = { open(section.rooms.first()) })
                     }
                     is PhoneBrowseSection.Grid -> {
-                        item(key = "grid-head:$index") { GridHeader(vm, section) }
+                        item(key = "grid-head:$index", contentType = "grid-head") { GridHeader(vm, section) }
                         val columns = when {
                             section.style == PhoneCardStyle.SHORT_VIDEO && contentWidth < CompactTouchWidth -> 3
                             else -> phoneGridColumns(section.style, contentWidth)
@@ -397,14 +398,14 @@ private fun EditorialFeed(vm: AppViewModel, tab: ChannelTab) {
                 if (index == 0 && heroFirst) filters()
             }
             if (mode == Mode.HONGGUO && tab.id == "track" && state.filter["track"] == "reservations" && gridItems.isNotEmpty()) {
-                item(key = "reservation-hint") {
+                item(key = "reservation-hint", contentType = "hint") {
                     PhoneText("长按卡片可移除「已上线」或取消预约", Modifier.padding(horizontal = 16.dp), style = PhoneTypography.meta, color = MyDouyinColors.current.textTertiary)
                 }
             }
             if (sections.none { it is PhoneBrowseSection.Grid || it is PhoneBrowseSection.Rail || it is PhoneBrowseSection.Hero }) {
-                item(key = "empty") { EmptyFeed(vm, tab, state.filter) }
+                item(key = "empty", contentType = "empty") { EmptyFeed(vm, tab, state.filter) }
             } else if (page.hasMore || state.loadingMore) {
-                item(key = "more") {
+                item(key = "more", contentType = "more") {
                     PhoneText("正在加载更多…", Modifier.fillMaxWidth().padding(8.dp), style = PhoneTypography.meta, color = MyDouyinColors.current.textTertiary)
                 }
             }
@@ -421,7 +422,7 @@ private fun LoadMoreNearEnd(listState: LazyListState, key: String, cursor: Strin
             val layout = listState.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
             layout.totalItemsCount > 0 && last >= layout.totalItemsCount - 4
-        }.collect { if (it) current() }
+        }.distinctUntilChanged().collect { if (it) current() }
     }
 }
 

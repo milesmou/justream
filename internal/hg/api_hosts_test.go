@@ -237,3 +237,37 @@ func TestRawHTTPTransportDoesNotRewriteNonPoolHostsOrRetryCanceledContext(t *tes
 		t.Fatalf("canceled ctx still made %d requests: %v", len(hits), hits)
 	}
 }
+
+func TestRawHTTPTransportWarmPoolStaggeredHedgingAvoidsAmplification(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	pool := newAPIHostPool(defaultHGAPIHosts)
+	// Warm the pool so host 0 is proven healthy and fast.
+	pool.recordSuccess(defaultHGAPIHosts[0], 40*time.Millisecond, time.Now())
+
+	tr := &rawHTTPTransport{
+		client: &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				hits.Add(1)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+				}, nil
+			}),
+		},
+		apiPool:        pool,
+		attemptTimeout: 5 * time.Second,
+	}
+
+	resp, err := tr.Do(t.Context(), &sdk.Request{
+		Method: http.MethodGet,
+		URL:    "https://" + defaultHGAPIHosts[0] + "/reading/bookapi/bookmall/tab/v?a=1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("warm GET failed: resp=%+v err=%v", resp, err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("warm GET issued %d requests, want 1", got)
+	}
+}

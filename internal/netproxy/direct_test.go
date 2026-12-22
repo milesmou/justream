@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func okResponse(r *http.Request, body string) *http.Response {
@@ -123,5 +124,63 @@ func TestDirectTransportAddressSelection(t *testing.T) {
 		if isVirtualInterfaceName(name) {
 			t.Fatalf("%q should be treated as physical", name)
 		}
+	}
+}
+
+func TestDirectTransportAllowsNonReplayableBodyOnNormal(t *testing.T) {
+	var gotBody string
+	bypassCalled := false
+	tr := &directTransport{
+		normal: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			b, _ := io.ReadAll(r.Body)
+			gotBody = string(b)
+			return okResponse(r, "streamed"), nil
+		}),
+		bypass: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			bypassCalled = true
+			return nil, errors.New("unexpected bypass")
+		}),
+		fakeIP: func(context.Context, string) bool { return true },
+	}
+	req, err := http.NewRequest(http.MethodPost, "https://www.dongpian.ai/upload", io.NopCloser(strings.NewReader("streaming")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.GetBody = nil
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("non-replayable POST failed: %v", err)
+	}
+	resp.Body.Close()
+	if gotBody != "streaming" || bypassCalled {
+		t.Fatalf("gotBody=%q bypassCalled=%v", gotBody, bypassCalled)
+	}
+}
+
+func TestFakeIPCacheCachesAndInvalidates(t *testing.T) {
+	probes := 0
+	cache := &fakeIPCache{
+		entries: map[string]fakeIPCacheEntry{},
+		probe: func(context.Context, string) bool {
+			probes++
+			return probes > 1
+		},
+		now: func() time.Time { return time.Unix(1000, 0) },
+	}
+	if cache.lookup(t.Context(), "cdn.example.com") {
+		t.Fatal("first lookup should be false")
+	}
+	if cache.lookup(t.Context(), "cdn.example.com") {
+		t.Fatal("cached lookup should remain false")
+	}
+	if probes != 1 {
+		t.Fatalf("probes = %d, want 1", probes)
+	}
+	cache.invalidate("cdn.example.com")
+	if !cache.lookup(t.Context(), "cdn.example.com") {
+		t.Fatal("post-invalidate lookup should re-probe and return true")
+	}
+	if probes != 2 {
+		t.Fatalf("probes = %d, want 2", probes)
 	}
 }

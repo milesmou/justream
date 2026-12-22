@@ -85,7 +85,10 @@ func New(cfg Config) *Client {
 	c.directTr = netproxy.NewTransport()
 	c.directTr.DialTLSContext = tolerantDialTLS(nil)
 	c.directTr.ForceAttemptHTTP2 = true // a custom TLS dial turns HTTP/2 off otherwise
-	c.mediaRT = netproxy.NewDirectTransport(c.directTr)
+	c.mediaRT = netproxy.NewDirectTransportWithBypassConfig(c.directTr, func(bypass *http.Transport) {
+		bypass.DialTLSContext = tolerantDialTLSWith(bypass.DialContext, nil)
+		bypass.ForceAttemptHTTP2 = true
+	})
 	c.api = &http.Client{Transport: relayTransport{c, netproxy.WithReleaseMirror(c.tr)}, Timeout: apiTimeout}
 	c.media = &http.Client{Transport: relayTransport{c, &mediaRoundTripper{c: c}}}
 	c.liveMedia = c.media

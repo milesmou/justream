@@ -161,6 +161,9 @@ func (p *Provider) ResolveNumericRID(ctx context.Context, roomID string) (string
 	)
 	if rid != "" {
 		p.ridMu.Lock()
+		if len(p.ridCache) >= 256 {
+			clear(p.ridCache)
+		}
 		p.ridCache[clean] = rid
 		p.ridMu.Unlock()
 		return rid, nil

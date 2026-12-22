@@ -10,10 +10,11 @@ data class SubtitleDisplayCue(val primary: String, val secondary: String?)
 object SubtitleParser {
     private val TIMING = Regex("""((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})""")
     private val TAG = Regex("""<[^>]+>|\{\\[^}]*\}""")
+    private val BLANK_LINE = Regex("\n\\s*\n")
 
     fun parse(text: String): List<Cue> {
         val cues = ArrayList<Cue>()
-        val blocks = text.replace("\r\n", "\n").replace('\r', '\n').trimStart('\uFEFF').split(Regex("\n\\s*\n"))
+        val blocks = text.replace("\r\n", "\n").replace('\r', '\n').trimStart('\uFEFF').split(BLANK_LINE)
         for (block in blocks) {
             val lines = block.lines()
             val timingAt = lines.indexOfFirst { TIMING.containsMatchIn(it) }

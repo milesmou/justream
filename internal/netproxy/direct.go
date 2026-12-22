@@ -19,6 +19,13 @@ import (
 // host resolves only to 198.18.0.0/15 fake IPs, or that request fails, the
 // fallback resolves the host over DoH and dials through a physical interface.
 func NewDirectTransport(normal http.RoundTripper) http.RoundTripper {
+	return NewDirectTransportWithBypassConfig(normal, nil)
+}
+
+// NewDirectTransportWithBypassConfig is like NewDirectTransport and lets callers
+// customize the bypass *http.Transport (for example, attaching a custom TLS
+// dialer that wraps bypass.DialContext) before requests are sent through it.
+func NewDirectTransportWithBypassConfig(normal http.RoundTripper, configureBypass func(*http.Transport)) http.RoundTripper {
 	if normal == nil {
 		normal = SharedTransport()
 	}
@@ -28,10 +35,13 @@ func NewDirectTransport(normal http.RoundTripper) http.RoundTripper {
 	}
 	bypass := NewTransport()
 	bypass.DialContext = (&physicalDialer{resolve: doh.lookup, localIPs: physicalIPv4s}).DialContext
+	if configureBypass != nil {
+		configureBypass(bypass)
+	}
 	return &directTransport{
 		normal: normal,
 		bypass: bypass,
-		fakeIP: hostUsesFakeIP,
+		fakeIP: defaultFakeIPCache.lookup,
 	}
 }
 
@@ -45,6 +55,11 @@ func (t *directTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
 		defer req.Body.Close()
 	}
+	// Non-replayable streaming bodies cannot be cloned across normal/bypass
+	// attempts; send them directly on the normal transport once.
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		return t.normal.RoundTrip(req)
+	}
 	host := req.URL.Hostname()
 	if t.fakeIP != nil && t.fakeIP(req.Context(), host) {
 		if resp, err := roundTripWithFreshBody(t.bypass, req); err == nil {
@@ -57,6 +72,7 @@ func (t *directTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err == nil || req.Context().Err() != nil {
 		return resp, err
 	}
+	defaultFakeIPCache.invalidate(host)
 	if bypassResp, bypassErr := roundTripWithFreshBody(t.bypass, req); bypassErr == nil {
 		return bypassResp, nil
 	}
@@ -65,7 +81,7 @@ func (t *directTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func roundTripWithFreshBody(rt http.RoundTripper, req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
-	if req.Body != nil {
+	if req.Body != nil && req.Body != http.NoBody {
 		if req.GetBody == nil {
 			return nil, errors.New("netproxy: request body cannot be replayed")
 		}
@@ -114,6 +130,76 @@ func (d *physicalDialer) DialContext(ctx context.Context, network, addr string) 
 		lastErr = errors.New("netproxy: direct connection failed")
 	}
 	return nil, lastErr
+}
+
+const (
+	fakeIPCacheTTL        = 30 * time.Second
+	fakeIPCacheMaxEntries = 256
+	dohCacheMaxEntries    = 256
+)
+
+type fakeIPCacheEntry struct {
+	fake  bool
+	until time.Time
+}
+
+type fakeIPCache struct {
+	mu      sync.Mutex
+	entries map[string]fakeIPCacheEntry
+	probe   func(context.Context, string) bool
+	now     func() time.Time
+}
+
+var defaultFakeIPCache = &fakeIPCache{
+	entries: map[string]fakeIPCacheEntry{},
+	probe:   hostUsesFakeIP,
+	now:     time.Now,
+}
+
+func (c *fakeIPCache) lookup(ctx context.Context, host string) bool {
+	if ip := net.ParseIP(host); ip != nil {
+		return isFakeIP4(ip.To4())
+	}
+	key := strings.ToLower(strings.TrimSpace(host))
+	if key == "" {
+		return false
+	}
+	now := c.now()
+	c.mu.Lock()
+	if e, ok := c.entries[key]; ok && now.Before(e.until) {
+		c.mu.Unlock()
+		return e.fake
+	}
+	c.mu.Unlock()
+
+	fake := c.probe(ctx, key)
+	if ctx.Err() != nil {
+		return fake
+	}
+	c.mu.Lock()
+	if len(c.entries) >= fakeIPCacheMaxEntries {
+		for k, e := range c.entries {
+			if !now.Before(e.until) {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= fakeIPCacheMaxEntries {
+			clear(c.entries)
+		}
+	}
+	c.entries[key] = fakeIPCacheEntry{fake: fake, until: now.Add(fakeIPCacheTTL)}
+	c.mu.Unlock()
+	return fake
+}
+
+func (c *fakeIPCache) invalidate(host string) {
+	key := strings.ToLower(strings.TrimSpace(host))
+	if key == "" {
+		return
+	}
+	c.mu.Lock()
+	delete(c.entries, key)
+	c.mu.Unlock()
 }
 
 func hostUsesFakeIP(ctx context.Context, host string) bool {
@@ -178,6 +264,16 @@ func (r *dohResolver) lookup(ctx context.Context, host string) ([]net.IP, error)
 		return nil, err
 	}
 	r.mu.Lock()
+	if len(r.cache) >= dohCacheMaxEntries {
+		for k, e := range r.cache {
+			if !now.Before(e.until) {
+				delete(r.cache, k)
+			}
+		}
+		if len(r.cache) >= dohCacheMaxEntries {
+			clear(r.cache)
+		}
+	}
 	r.cache[host] = dohCacheEntry{ips: append([]net.IP(nil), ips...), until: now.Add(5 * time.Minute)}
 	r.mu.Unlock()
 	return ips, nil

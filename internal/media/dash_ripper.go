@@ -528,9 +528,14 @@ type nodeTable struct {
 
 var accelNodes = nodeTable{m: map[string]*accelNode{}}
 
+const maxAccelNodes = 256
+
 func (t *nodeTable) node(host string) *accelNode {
 	n := t.m[host]
 	if n == nil {
+		if len(t.m) >= maxAccelNodes {
+			clear(t.m)
+		}
 		n = &accelNode{}
 		t.m[host] = n
 	}

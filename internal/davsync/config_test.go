@@ -34,3 +34,38 @@ func TestStoredConfigRoundTripAndCorruptFallback(t *testing.T) {
 		t.Fatalf("corrupt file returned %+v, want zero", got)
 	}
 }
+
+func TestIsAccountPathAllowlist(t *testing.T) {
+	allowed := []string{
+		"Douyin/bilibili-session.json",
+		"Douyin/bilibili-device.json",
+		"Douyin/hongguo-session.json",
+		"Douyin/hongguo-device.json",
+		"Douyin/renren-session.json",
+		"Douyin/huya-cookies.json",
+		"Douyin/douyu-cookies.json",
+		"Douyin/dongpian-session.json",
+	}
+	for _, p := range allowed {
+		if !IsAccountPath(p) {
+			t.Errorf("IsAccountPath(%q) = false, want true", p)
+		}
+	}
+	rejected := []string{
+		"Douyin/cookies.json",
+		"Douyin/douyin-session.json",
+		"Douyin/douyin-accounts-cookies.json",
+		"Douyin/youtube-cookies.json",
+		"Douyin/tiktok-cookies.json",
+		"Douyin/twitch-cookies.json",
+		"Douyin/ximalaya-session.json",
+		"Douyin/fanqie-session.json",
+		"Douyin/../settings.json",
+		"settings.json",
+	}
+	for _, p := range rejected {
+		if IsAccountPath(p) {
+			t.Errorf("IsAccountPath(%q) = true, want false", p)
+		}
+	}
+}

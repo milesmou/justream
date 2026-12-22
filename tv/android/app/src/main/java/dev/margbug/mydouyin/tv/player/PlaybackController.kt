@@ -57,6 +57,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
@@ -191,6 +192,8 @@ class PlaybackController(
     val danmaku = DanmakuScheduler()
     /** The live room's newest chat lines (at most [MAX_LIVE_CHAT]) for the phone player's 弹幕 tab. */
     var liveChatItems by mutableStateOf<List<DanmakuItem>>(emptyList())
+        private set
+    internal var liveChatOffset by mutableStateOf(0L)
         private set
     /**
      * 后台听视频: the phone player keeps a video's sound playing after the app leaves the screen.
@@ -1287,7 +1290,8 @@ class PlaybackController(
         if (track == null) return
         scope.launch {
             val text = runCatching { client()?.subtitleText(track.url) }.getOrNull() ?: return@launch
-            if (subtitleId == track.id) cues = CueTrack(SubtitleParser.parse(text), track.bilingual)
+            val parsed = withContext(Dispatchers.Default) { SubtitleParser.parse(text) }
+            if (subtitleId == track.id) cues = CueTrack(parsed, track.bilingual)
         }
     }
 
@@ -1322,11 +1326,13 @@ class PlaybackController(
         softwareLag.reset()
         if (builtSoftwareVideo) selector = softwareFirstVideoCodecSelector(selector)
         if (selector !== MediaCodecSelector.DEFAULT) renderers.setMediaCodecSelector(selector)
+        val lowRam = context.isLowRamDevice()
         val load = DefaultLoadControl.Builder()
-            // Interleaved audio can fill the byte target before the video track can resume.
-            .setBufferDurationsMs(15_000, 30_000, 1_000, 2_000)
-            .setTargetBufferBytes(targetBufferBytes(context.isLowRamDevice()))
-            .setPrioritizeTimeOverSizeThresholds(true)
+            // On normal devices prioritize time so interleaved audio never starves video;
+            // on low-RAM TV boxes enforce the 16 MiB cap so 4K streams cannot OOM.
+            .setBufferDurationsMs(if (lowRam) 6_000 else 15_000, if (lowRam) 15_000 else 30_000, 1_000, 2_000)
+            .setTargetBufferBytes(targetBufferBytes(lowRam))
+            .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
         return ExoPlayer.Builder(context, renderers)
             .setLoadControl(load)
@@ -1380,6 +1386,7 @@ class PlaybackController(
 
     /** VOD danmaku come in 6-minute segments (`seg` = position / 360 s). */
     private fun loadSegmentFor(positionMs: Long) {
+        if (!settings().danmakuEnabled) return
         val s = session ?: return
         val seg = (positionMs / SEGMENT_MS).toInt()
         val window = (seg - 1).coerceAtLeast(0)..seg + 1
@@ -1419,7 +1426,12 @@ class PlaybackController(
         if (session?.sessionId != sessionId) return
         items.forEach { danmaku.pushLive(it, nowMs) }
         val chat = items.filterNot { danmaku.isBlocked(it.text) }
-        if (chat.isNotEmpty()) liveChatItems = (liveChatItems + chat).takeLast(MAX_LIVE_CHAT)
+        if (chat.isNotEmpty()) {
+            val combined = liveChatItems + chat
+            val dropped = (combined.size - MAX_LIVE_CHAT).coerceAtLeast(0)
+            liveChatOffset += dropped
+            liveChatItems = if (dropped > 0) combined.subList(dropped, combined.size) else combined
+        }
     }
 
     private fun closeLive() {
@@ -1474,10 +1486,22 @@ class PlaybackController(
                     val s = session ?: return@collect
                     syncAudioGain(s, prefs)
                     applyDanmakuPrefs(prefs)
-                    // Turning danmaku on mid-stream joins the live room; off leaves it.
-                    if (s.danmaku.mode == DanmakuMode.LIVE && s.danmaku.supported && !switching) {
-                        if (prefs.danmakuEnabled && liveSocket == null && player != null) openLiveDanmaku(s)
-                        else if (!prefs.danmakuEnabled) closeLive()
+                    // Turning danmaku on mid-stream joins the live room or loads VOD segments; off releases them.
+                    if (s.danmaku.supported && !switching) {
+                        when (s.danmaku.mode) {
+                            DanmakuMode.LIVE -> {
+                                if (prefs.danmakuEnabled && liveSocket == null && player != null) openLiveDanmaku(s)
+                                else if (!prefs.danmakuEnabled) closeLive()
+                            }
+                            DanmakuMode.VOD -> {
+                                if (prefs.danmakuEnabled) loadSegmentFor(positionMs())
+                                else if (loadedSegments.isNotEmpty()) {
+                                    loadedSegments.clear()
+                                    danmaku.clear()
+                                }
+                            }
+                            DanmakuMode.NONE -> Unit
+                        }
                     }
                     val p = player ?: return@collect
                     if (p.playbackParameters.speed != rate) p.setPlaybackSpeed(rate)
@@ -1490,7 +1514,7 @@ class PlaybackController(
                 delay(1_000)
                 val p = player ?: continue
                 val s = session ?: continue
-                if (s.danmaku.mode == DanmakuMode.VOD && s.danmaku.supported) loadSegmentFor(p.currentPosition)
+                if (s.danmaku.mode == DanmakuMode.VOD && s.danmaku.supported && settings().danmakuEnabled) loadSegmentFor(p.currentPosition)
                 diagnostics.sample(p)
                 if (s.isLive) {
                     if (checkLiveStall(p.playbackState, p.playWhenReady)) diagnostics.record("live_stall_recovery")
@@ -1651,9 +1675,17 @@ class PlaybackController(
             if (card.isVertical && card.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL.ratio else card.aspect.ratio
 
         /** A live frame is one danmaku object or a `{items:[...]}` batch. */
-        fun parseLiveFrame(text: String): List<DanmakuItem> =
-            runCatching { listOf(CoreJson.decodeFromString(DanmakuItem.serializer(), text)) }.getOrNull()
-                ?: runCatching { CoreJson.decodeFromString(DanmakuPage.serializer(), text).items }.getOrDefault(emptyList())
+        fun parseLiveFrame(text: String): List<DanmakuItem> {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            return if (trimmed.contains("\"items\"")) {
+                runCatching { CoreJson.decodeFromString(DanmakuPage.serializer(), trimmed).items }.getOrNull()
+                    ?: runCatching { listOf(CoreJson.decodeFromString(DanmakuItem.serializer(), trimmed)) }.getOrDefault(emptyList())
+            } else {
+                runCatching { listOf(CoreJson.decodeFromString(DanmakuItem.serializer(), trimmed)) }.getOrNull()
+                    ?: runCatching { CoreJson.decodeFromString(DanmakuPage.serializer(), trimmed).items }.getOrDefault(emptyList())
+            }
+        }
     }
 }
 

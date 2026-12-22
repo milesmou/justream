@@ -33,10 +33,11 @@ var errWebDAVNoBackup = errors.New("云端还没有备份，请先在一台设�
 // WebDAVConfig is persisted in <dataDir>/Douyin/webdav.json using the same
 // schema as the desktop client.
 type WebDAVConfig struct {
-	URL      string `json:"url"`
-	Dir      string `json:"dir,omitempty"`
-	User     string `json:"user"`
-	Password string `json:"password"`
+	URL        string `json:"url"`
+	Dir        string `json:"dir,omitempty"`
+	User       string `json:"user"`
+	Password   string `json:"password"`
+	Passphrase string `json:"passphrase,omitempty"`
 }
 
 // WebDAVConfigView is the public JSON view returned by GET/PUT /admin/api/webdav.

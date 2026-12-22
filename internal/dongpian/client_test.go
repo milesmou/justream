@@ -249,6 +249,55 @@ func TestTVBoxBackendRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSignedRequestKeepsRotatedSecretAcross502Retry(t *testing.T) {
+	const rotatedSecret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/feed/home":
+			n := attempts.Add(1)
+			switch n {
+			case 1:
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"code":"invalid_request_signature"}`)
+			case 2:
+				if err := verifySignedRequest(r, rotatedSecret); err != nil {
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = io.WriteString(w, `{"code":"invalid_request_signature"}`)
+					return
+				}
+				w.WriteHeader(http.StatusBadGateway)
+			default:
+				if err := verifySignedRequest(r, rotatedSecret); err != nil {
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = io.WriteString(w, `{"code":"invalid_request_signature"}`)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"sections":[{"cards":[{"id":"av_1","title":"影片"}]}]}`)
+			}
+		case "/":
+			_, _ = io.WriteString(w, `<script src="/assets/movie-card-runtime-test.js"></script>`)
+		case "/assets/movie-card-runtime-test.js":
+			_, _ = io.WriteString(w, `const h="x-ai-movie-signature",s="`+rotatedSecret+`";`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := New(Config{BaseURL: server.URL, HTTPClient: server.Client()})
+	client.mu.Lock()
+	client.secret = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+	client.mu.Unlock()
+	if _, err := client.HomeFeed(context.Background(), ""); err != nil {
+		t.Fatalf("HomeFeed after 401 rotation + 502 retry failed: %v", err)
+	}
+	if attempts.Load() != 3 {
+		t.Fatalf("attempts = %d, want 3", attempts.Load())
+	}
+}
+
 func jsonEncode(w http.ResponseWriter, value any) (int, error) {
 	return 0, json.NewEncoder(w).Encode(value)
 }

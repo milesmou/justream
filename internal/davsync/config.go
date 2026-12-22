@@ -3,7 +3,8 @@ package davsync
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
+
+	"douyin/internal/atomicfile"
 )
 
 // StoredConfig is the persisted WebDAV folder and account settings shared
@@ -41,15 +42,5 @@ func SaveStoredConfig(path string, cfg StoredConfig) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil { // WriteFile keeps a leftover tmp's mode
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, b, 0o600)
 }

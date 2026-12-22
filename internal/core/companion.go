@@ -153,8 +153,15 @@ func (s *companionState) historyChanged() {
 	if s.syncTime != nil {
 		s.syncTime.Stop()
 	}
+	baseCtx := s.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
 	s.syncTime = time.AfterFunc(10*time.Second, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		if baseCtx.Err() != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(baseCtx, 20*time.Second)
 		defer cancel()
 		_, _ = s.syncHistory(ctx)
 	})

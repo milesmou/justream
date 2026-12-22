@@ -98,9 +98,10 @@ type dashTrackState struct {
 	cumDur []uint64       // length = len(sidx.Refs)+1, cumulative ticks in sidx.Timescale
 
 	// Small bounded cache of recently fetched audio subsegments for muxing.
-	segMu    sync.Mutex
-	segOrder []int
-	segCache map[int][]fMP4Sample
+	segMu       sync.Mutex
+	segOrder    []int
+	segCache    map[int][]fMP4Sample
+	segInFlight map[int]*dashAudioSegJob
 
 	// ahead holds video subsegments fetched ahead of the player; nil without
 	// DASHSource.Accel and for audio.
@@ -1023,6 +1024,12 @@ func (p *dashPlan) loadAudioSamplesForWindow(ctx context.Context, winStart, winE
 	return filtered, nil
 }
 
+type dashAudioSegJob struct {
+	done    chan struct{}
+	samples []fMP4Sample
+	err     error
+}
+
 func (p *dashPlan) getAudioSubsegment(ctx context.Context, refIdx int) ([]fMP4Sample, error) {
 	a := p.audio
 	a.segMu.Lock()
@@ -1030,29 +1037,49 @@ func (p *dashPlan) getAudioSubsegment(ctx context.Context, refIdx int) ([]fMP4Sa
 		a.segMu.Unlock()
 		return cached, nil
 	}
+	if a.segInFlight != nil {
+		if job, ok := a.segInFlight[refIdx]; ok {
+			a.segMu.Unlock()
+			select {
+			case <-job.done:
+				return job.samples, job.err
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+	} else {
+		a.segInFlight = make(map[int]*dashAudioSegJob)
+	}
+	job := &dashAudioSegJob{done: make(chan struct{})}
+	a.segInFlight[refIdx] = job
 	a.segMu.Unlock()
 
 	ref := a.sidx.Refs[refIdx]
 	raw, err := p.fetchSubsegment(ctx, a, int64(ref.Offset), int64(ref.Offset+ref.Size-1))
-	if err != nil {
-		return nil, err
-	}
-	samples, err := ParseMoofSegment(raw, a.meta)
-	if err != nil {
-		return nil, err
+	var samples []fMP4Sample
+	if err == nil {
+		samples, err = ParseMoofSegment(raw, a.meta)
 	}
 
+	job.samples, job.err = samples, err
 	a.segMu.Lock()
-	if _, exists := a.segCache[refIdx]; !exists {
-		if len(a.segOrder) >= dashAudioCacheLimit {
-			evict := a.segOrder[0]
-			a.segOrder = a.segOrder[1:]
-			delete(a.segCache, evict)
+	delete(a.segInFlight, refIdx)
+	if err == nil {
+		if _, exists := a.segCache[refIdx]; !exists {
+			if len(a.segOrder) >= dashAudioCacheLimit {
+				evict := a.segOrder[0]
+				a.segOrder = a.segOrder[1:]
+				delete(a.segCache, evict)
+			}
+			a.segOrder = append(a.segOrder, refIdx)
+			a.segCache[refIdx] = samples
 		}
-		a.segOrder = append(a.segOrder, refIdx)
-		a.segCache[refIdx] = samples
 	}
+	close(job.done)
 	a.segMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	return samples, nil
 }
 

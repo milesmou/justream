@@ -380,33 +380,35 @@ func (c *Client) LiveConnect(ctx context.Context, roomID int64, onEvent func(Liv
 	}
 
 	serveConn := func(active *websocket.Conn) (authed bool) {
+		connCtx, connCancel := context.WithCancel(wsCtx)
 		defer func() {
+			connCancel()
 			_ = active.Close(websocket.StatusNormalClosure, "")
 		}()
-		hbDone := make(chan struct{})
-		defer close(hbDone)
 		go func() {
 			tk := time.NewTicker(liveHeartbeatInterval)
 			defer tk.Stop()
 			for {
 				select {
-				case <-wsCtx.Done():
-					return
-				case <-hbDone:
+				case <-connCtx.Done():
 					return
 				case <-tk.C:
-					wctx, wcancel := context.WithTimeout(wsCtx, 8*time.Second)
+					wctx, wcancel := context.WithTimeout(connCtx, 8*time.Second)
 					werr := active.Write(wctx, websocket.MessageBinary, encodeLivePacket(liveProtoInt, liveOpHeartbeat, []byte("[object Object]")))
 					wcancel()
 					if werr != nil {
+						connCancel()
 						return
 					}
 				}
 			}
 		}()
 
+		readTimeout := max(liveHeartbeatInterval*3, 15*time.Second)
 		for {
-			_, data, rerr := active.Read(wsCtx)
+			rctx, rcancel := context.WithTimeout(connCtx, readTimeout)
+			_, data, rerr := active.Read(rctx)
+			rcancel()
 			if rerr != nil {
 				return authed
 			}
