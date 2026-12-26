@@ -90,13 +90,18 @@ func catalogCardFromWire(raw map[string]any) CatalogCard {
 }
 
 func (c *Client) HomeFeed(ctx context.Context, cursor string) (HomeFeed, error) {
+	cursor = strings.TrimSpace(cursor)
+	mode := "preview"
+	if cursor != "" {
+		mode = "page"
+	}
 	params := url.Values{
 		"scope":    {"public"},
-		"mode":     {"preview"},
+		"mode":     {mode},
 		"sections": {"6"},
 		"cards":    {"12"},
 	}
-	if cursor = strings.TrimSpace(cursor); cursor != "" {
+	if cursor != "" {
 		params.Set("cursor", cursor)
 	}
 	raw, err := c.getObject(ctx, http.MethodGet, "/v1/feed/home?"+params.Encode(), nil)

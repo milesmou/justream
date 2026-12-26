@@ -37,6 +37,8 @@ fun registerTvCoreTask(
     group = "build"
     description = "Build and validate the $abi Go core"
     workingDir(repo)
+    val ndkDir = ndk
+    val readelfFile = readelf
     val cc = bin?.resolve("$clangPrefix-linux-android$api-clang" + if (windows) ".cmd" else "")
     val library = output.get().file("$abi/libmydouyin_core.so").asFile
 
@@ -45,8 +47,8 @@ fun registerTvCoreTask(
         exclude("**/*_test.go", "**/testdata/**", "internal/app/**")
     })
     inputs.files(file("go-core.gradle.kts"))
-    if (cc != null && readelf != null && ndk != null) {
-        inputs.files(cc, readelf, ndk.resolve("source.properties"))
+    if (cc != null && readelfFile != null && ndkDir != null) {
+        inputs.files(cc, readelfFile, ndkDir.resolve("source.properties"))
     }
     inputs.property("api", api)
     inputs.property("toolchain", goEnv)
@@ -62,13 +64,13 @@ fun registerTvCoreTask(
     commandLine(go, "build", "-trimpath", "-buildmode=c-shared",
         "-ldflags", "-s -w -extldflags=$flags", "-o", library, "./cmd/tvcore")
     doFirst {
-        check(ndk != null && cc != null && readelf != null) {
+        check(ndkDir != null && cc != null && readelfFile != null) {
             "Android NDK missing. Install the side-by-side NDK or set ANDROID_NDK_HOME."
         }
         library.parentFile.mkdirs()
     }
     doLast {
-        val readelfExe = checkNotNull(readelf)
+        val readelfExe = checkNotNull(readelfFile)
         library.resolveSibling("libmydouyin_core.h").delete()
         val proc = ProcessBuilder(readelfExe.path, "-h", "-lW", "--dyn-syms", library.path)
             .redirectErrorStream(true)

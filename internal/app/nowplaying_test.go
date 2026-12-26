@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 
@@ -117,5 +119,37 @@ func TestNowPlayingHongguoEpisodes(t *testing.T) {
 	host.press(t, mygo.MediaNext, 0) // no episode after the last
 	if hp.epIdx != 1 {
 		t.Fatalf("next at the last episode moved to %d", hp.epIdx)
+	}
+}
+
+func TestNowPlayingText(t *testing.T) {
+	t.Parallel()
+	if got := nowPlayingText(" 一\x00二\r\n三\u0085四\xff 😀 ", 240); got != "一 二 三 四 😀" {
+		t.Errorf("control characters: %q", got)
+	}
+	for _, s := range []string{strings.Repeat("长", 3000), strings.Repeat("a😀", 500), strings.Repeat("👨‍👩‍👧", 100)} {
+		got := nowPlayingText(s, nowPlayingTitleMax)
+		if len(got) > nowPlayingTitleMax || len(got) < nowPlayingTitleMax-30 || !utf8.ValidString(got) || !strings.HasSuffix(got, "…") {
+			t.Errorf("cut to %d bytes: %q", len(got), got)
+		}
+	}
+}
+
+func TestNowPlayingJumped(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	n := nowPlayingShown{meta: nowPlayingMeta{dur: 10 * time.Second, rate: 1}, state: mygo.PlaybackPlaying, since: start}
+	at := start.Add(23 * time.Second) // twice round, and 3 s in
+	for _, tc := range []struct {
+		pos         time.Duration
+		loops, want bool
+	}{
+		{3 * time.Second, true, false},
+		{3 * time.Second, false, true},
+		{8 * time.Second, true, true}, // sought
+	} {
+		if got := n.jumped(tc.pos, at, tc.loops); got != tc.want {
+			t.Errorf("at %v, loops %v: jumped = %v", tc.pos, tc.loops, got)
+		}
 	}
 }

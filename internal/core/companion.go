@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"douyin/internal/companion"
+	"douyin/internal/davsync"
 	"douyin/internal/hub"
 	"douyin/internal/live"
 	"douyin/internal/tvbox"
@@ -36,6 +37,8 @@ type companionState struct {
 	mu       sync.Mutex
 	caps     []string
 	syncTime *time.Timer // a pending history sync
+	closed   bool
+	bg       sync.WaitGroup
 
 	// syncMu runs one desktop sync or snapshot switch at a time, export through
 	// import, so an older snapshot cannot land after a newer one.
@@ -67,17 +70,34 @@ func newCompanionState(c *Core) *companionState {
 	c.env.setOffload(offloadClient{s.client})
 	c.env.built = s.built
 	c.env.paired = func() bool { _, ok := s.client.Paired(); return ok }
-	go s.client.Run(ctx, s.onEvent, s.onStatus)
+	s.goBG(func() { s.client.Run(ctx, s.onEvent, s.onStatus) })
 	return s
 }
 
-func (s *companionState) close() {
-	s.cancel()
+func (s *companionState) goBG(fn func()) {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.bg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.bg.Done()
+		fn()
+	}()
+}
+
+func (s *companionState) close() {
+	s.mu.Lock()
+	s.closed = true
 	if s.syncTime != nil {
 		s.syncTime.Stop()
+		s.syncTime = nil
 	}
 	s.mu.Unlock()
+	s.cancel()
+	s.bg.Wait()
 }
 
 // built points MyTV at the desktop's engine as it is built.
@@ -107,10 +127,13 @@ func (s *companionState) onStatus(online bool) {
 		return
 	}
 	targetID := peer.ID
-	go func() {
+	s.goBG(func() {
 		ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 		defer cancel()
 		if p, err := s.client.Ping(ctx); err == nil {
+			if ctx.Err() != nil {
+				return
+			}
 			if cur, ok := s.client.Paired(); ok && cur.ID == targetID {
 				s.mu.Lock()
 				s.caps = append([]string(nil), p.Capabilities...)
@@ -119,7 +142,7 @@ func (s *companionState) onStatus(online bool) {
 			}
 		}
 		_, _ = s.syncHistory(ctx)
-	}()
+	})
 }
 
 func (s *companionState) onEvent(ev companion.Event) {
@@ -150,6 +173,9 @@ func (s *companionState) historyChanged() {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
 	if s.syncTime != nil {
 		s.syncTime.Stop()
 	}
@@ -158,12 +184,14 @@ func (s *companionState) historyChanged() {
 		baseCtx = context.Background()
 	}
 	s.syncTime = time.AfterFunc(10*time.Second, func() {
-		if baseCtx.Err() != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(baseCtx, 20*time.Second)
-		defer cancel()
-		_, _ = s.syncHistory(ctx)
+		s.goBG(func() {
+			if baseCtx.Err() != nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(baseCtx, 20*time.Second)
+			defer cancel()
+			_, _ = s.syncHistory(ctx)
+		})
 	})
 }
 
@@ -268,7 +296,7 @@ func (c *Core) compPair(r *http.Request) (any, error) {
 	c.comp.caps = nil
 	c.comp.mu.Unlock()
 	c.comp.updateEngine()
-	go func() { // bring the desktop's setup over at once
+	c.comp.goBG(func() { // bring the desktop's setup over at once
 		ctx, cancel := context.WithTimeout(c.comp.ctx, time.Minute)
 		defer cancel()
 		if res, err := c.syncCompanion(ctx); err != nil {
@@ -276,7 +304,7 @@ func (c *Core) compPair(r *http.Request) (any, error) {
 		} else {
 			c.env.events.Emit(EvToast, map[string]string{"message": res.summary(), "level": "info"})
 		}
-	}()
+	})
 	return map[string]any{"paired": true, "peerId": peer.ID, "peerName": peer.Name}, nil
 }
 
@@ -462,7 +490,7 @@ func (c *Core) compActivate(r *http.Request) (any, error) {
 	c.comp.updateEngine()
 
 	targetID := peer.ID
-	go func() {
+	c.comp.goBG(func() {
 		ctx, cancel := context.WithTimeout(c.comp.ctx, 15*time.Second)
 		defer cancel()
 		p, err := c.comp.client.Ping(ctx)
@@ -476,7 +504,7 @@ func (c *Core) compActivate(r *http.Request) (any, error) {
 		c.comp.caps = append([]string(nil), p.Capabilities...)
 		c.comp.mu.Unlock()
 		_, _ = c.syncCompanion(ctx)
-	}()
+	})
 
 	return activateCompanionResult{
 		OK:              true,
@@ -697,7 +725,7 @@ func (c *Core) updateCompanionSnapshotCaps(peerID string, caps []string) {
 
 func isAdditiveOrSettingsPath(rel string) bool {
 	return rel == "Douyin/settings.json" || rel == "Douyin/live-follows.json" ||
-		rel == tvboxStatePath
+		davsync.IsAccountList(rel) || rel == tvboxStatePath
 }
 
 // tvboxStatePath holds the TVBox sources and the network-drive libraries a
@@ -737,6 +765,9 @@ func (c *Core) syncCompanion(ctx context.Context) (syncResult, error) {
 	}
 	exp, err := c.comp.client.Export(ctx, companion.PartConfig, companion.PartSessions)
 	if err != nil {
+		return syncResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return syncResult{}, err
 	}
 	if cur, ok := c.comp.client.Paired(); !ok || cur.ID != peer.ID {
@@ -827,6 +858,10 @@ func (c *Core) importFilesWithCleanup(files []companion.File, ds companionDeskto
 		c.profileMu.Unlock()
 	}()
 	c.resetModes()
+	valid = davsync.MergeAccountLists(valid, func(rel string) []byte {
+		b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		return b
+	})
 
 	for _, rel := range staleManaged {
 		clean, ok := importPath(rel)

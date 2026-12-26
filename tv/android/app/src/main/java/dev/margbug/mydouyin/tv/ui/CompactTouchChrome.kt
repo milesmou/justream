@@ -1,7 +1,10 @@
 package dev.margbug.mydouyin.tv.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
@@ -37,6 +40,26 @@ internal val LocalCompactTouch = staticCompositionLocalOf { false }
  * without rotating (portrait full-screen vertical video). [dev.margbug.mydouyin.tv.MainActivity] owns it.
  */
 val LocalFillsScreen = staticCompositionLocalOf<MutableState<Boolean>> { mutableStateOf(false) }
+
+/** What a layer draws behind the status bar when that does not follow the theme. */
+class StatusBarBacking(val dark: Boolean)
+
+/**
+ * The layers with a [StatusBarBacking], the top one last: the status bar icons contrast with it, and with the
+ * theme while there is none (#1607). [dev.margbug.mydouyin.tv.MainActivity] owns it.
+ */
+val LocalStatusBarBackings = staticCompositionLocalOf<MutableList<StatusBarBacking>> { mutableStateListOf() }
+
+/** Declares that the calling layer draws [dark] (or light) behind the status bar whatever the theme. */
+@Composable
+internal fun StatusBarBackingEffect(dark: Boolean) {
+    val backings = LocalStatusBarBackings.current
+    DisposableEffect(backings, dark) {
+        val backing = StatusBarBacking(dark)
+        backings += backing
+        onDispose { backings -= backing }
+    }
+}
 
 /**
  * True while the window shares the screen: split screen or a floating 小窗. Its shape is then the system's and

@@ -379,6 +379,7 @@ func contractFixtures() map[string]any {
 			"engineUrl":     "http://192.168.1.10:43221",
 			"filterAds":     true,
 		},
+		"tvSkipRule":       TVSkipRule{ID: "site::42", IntroSec: 90, OutroSec: 60},
 		"addSourceRequest": TVSourceInput{Kind: "disk", Name: "家里 NAS", URL: "http://192.168.1.20:5005", Type: "webdav", Username: "admin", Password: "secret", Token: ""},
 		"downloadRequest": DownloadRequest{
 			Source: ModeBili, ID: "BV1xx411c7mD", Title: "标题", Subtitle: "第1集", Author: "UP主",
@@ -390,8 +391,9 @@ func contractFixtures() map[string]any {
 			Cover: "https://example.com/cover.jpg", Aspect: "16:9", EpisodeIndex: 0, EpisodeID: "ep1", Quality: "80",
 			MediaType: "video", StreamType: "progressive", Status: DownloadCompleted, Progress: 1,
 			BytesDone: 52428800, BytesTotal: 52428800,
-			FilePath:  "/data/user/0/dev.margbug.mydouyin.tv/files/core/downloads/dl-1.mp4",
-			FileURL:   "http://127.0.0.1:43210/api/v1/downloads/dl-1/file?token=abc",
+			FilePath:      "/data/user/0/dev.margbug.mydouyin.tv/files/core/downloads/dl-1.mp4",
+			FileURL:       "http://127.0.0.1:43210/api/v1/downloads/dl-1/file?token=abc",
+			TotalEpisodes: 12, PositionSec: 145, DurationSec: 620, Watched: true, SkipIntroSec: 90, SkipOutroSec: 60,
 			CreatedAt: "2026-12-03T18:00:00Z", UpdatedAt: "2026-12-03T18:05:00Z",
 		}}},
 		"eventDownloadUpdated": Event{

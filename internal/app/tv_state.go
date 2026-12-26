@@ -39,6 +39,7 @@ const (
 	tvSearchMaxSites       = 24
 	tvHubSearchSites       = 8
 	tvProbeTimeout         = 12 * time.Second
+	tvSpiderProbeTimeout   = 3 * time.Minute // T3: a cold JAR, then 100 sites at up to 5 s, 6 at a time
 	tvProbeAutoInterval    = 6 * time.Hour
 	tvRemotePrefix         = "remote:" // SiteKey of a search hit or history entry from a RemoteLibrary
 )
@@ -619,7 +620,7 @@ func (a *app) tvEscape() {
 		t.subDialogOpen = false
 	case t.siteMenuOpen:
 		t.siteMenuOpen = false
-	case a.theater || a.fullScreen():
+	case a.enlarged():
 		a.setFullScreen(false)
 	case a.tvPlayerEscape():
 	default:
@@ -1941,8 +1942,12 @@ func (a *app) tvProbeSites() {
 	t.probeGen++
 	gen := t.probeGen
 	t.probes, t.probing = map[string]tvbox.SiteProbe{}, true
+	timeout := tvProbeTimeout
+	if slices.ContainsFunc(sites, func(s tvbox.Site) bool { return s.Type == tvbox.SiteSpider }) {
+		timeout = tvSpiderProbeTimeout
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tvProbeTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		results := cine.ProbeSites(ctx, sites, func(p tvbox.SiteProbe) {
 			a.post(func() {
 				if a.tv == t && t.probeGen == gen {
@@ -1985,7 +1990,7 @@ func (a *app) tvFinishProbe(t *tvApp, gen int, sites []tvbox.Site, results []tvb
 		current[s.Key] = true
 		p, found := probes[s.Key]
 		if !found {
-			p = tvbox.SiteProbe{SiteKey: s.Key, Err: "timeout"}
+			p = tvbox.SiteProbe{SiteKey: s.Key, Failure: tvbox.ProbeNotRun}
 		}
 		p.SiteName = s.Name
 		probes[s.Key] = p
@@ -2151,6 +2156,24 @@ func (a *app) tvRestoreHiddenSites() {
 	}
 	t.probeSwitchPending = false
 	a.toast = "已恢复全部隐藏片源"
+}
+
+// probeVerdict is the one reason more than half of the sites failed for in a
+// finished 一键测速, and how many did; 0 without one.
+func (t *tvApp) probeVerdict() (n int, why string) {
+	if t.probing {
+		return 0, ""
+	}
+	sites := t.sites()
+	count := map[string]int{}
+	for _, s := range sites {
+		if p := t.probes[s.Key]; !p.OK && p.Failure == tvbox.ProbeError && p.Err != "" {
+			if count[p.Err]++; count[p.Err] > len(sites)/2 {
+				why = p.Err
+			}
+		}
+	}
+	return count[why], why
 }
 
 // fastestProbe is the index among hits of the fastest reachable probed site,
@@ -3532,7 +3555,7 @@ func (p tvHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 	if len(sites) > 0 && p.svc != nil {
 		for _, h := range p.svc.SearchSites(ctx, sites, q, nil) {
 			for _, v := range h.Items {
-				if v.ID == "" {
+				if v.SearchOnly() {
 					continue
 				}
 				out = append(out, hub.Item{

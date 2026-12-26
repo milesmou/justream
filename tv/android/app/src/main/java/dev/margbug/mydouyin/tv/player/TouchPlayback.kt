@@ -117,6 +117,10 @@ internal fun VideoScaleMode.videoScalingMode(): Int = when (this) {
     else -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
 }
 
+/** How a touch feed shows a video under this setting: 铺满裁剪 is for portrait ones, and cuts most of a landscape one away (#1461). */
+internal fun VideoScaleMode.forVideo(landscape: Boolean): VideoScaleMode =
+    if (this == VideoScaleMode.CROP_ZOOM && landscape) VideoScaleMode.FIT_CENTER else this
+
 internal fun VideoScaleMode.coverContentScale(): ContentScale = when (this) {
     VideoScaleMode.FIT_CENTER, VideoScaleMode.FIT_TOP -> ContentScale.Fit
     VideoScaleMode.CROP_ZOOM -> ContentScale.Crop
@@ -209,6 +213,25 @@ internal fun TouchPlayerSurface(
             pb.videoScaling = targetScaling
         },
     )
+}
+
+/** What the landscape feed's 竖屏 pill and progress line take at the bottom. */
+private val LANDSCAPE_CONTROLS_HEIGHT = 56.dp
+
+/** Two caption lines, the second a translation. */
+private val CAPTION_HEIGHT = 64.dp
+
+/**
+ * The part of a touch feed's full-screen stage danmaku may fly in, which 显示区域 then takes its share of.
+ * Upright that is all below [header]. In landscape it ends above the controls, or above the captions
+ * [captionInset] from the bottom, so 全屏 fills the height without covering either (#1458).
+ */
+@Composable
+internal fun Modifier.touchDanmakuArea(header: Dp = 0.dp, captionInset: Dp? = null): Modifier {
+    val top = windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(top = header)
+    if (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE) return top
+    return top.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        .padding(bottom = captionInset?.plus(CAPTION_HEIGHT) ?: LANDSCAPE_CONTROLS_HEIGHT)
 }
 
 internal const val TOUCH_STATUS_BAR_SCRIM_TAG = "touch_status_bar_scrim"
@@ -663,9 +686,10 @@ internal interface VerticalPan {
  * The long player: a double tap on a side of a seekable video seeks ([seekDelta] from `doubleTapSeekDelta`, 0 in
  * the middle and on live). Elsewhere the [TapToPause] tap plays or pauses; under double-tap pause the single tap
  * shows or hides the controls, and under single-tap pause the middle's double tap is no gesture, so a tap there
- * pauses at once.
+ * pauses at once. [live] taps as double-tap pause whichever is set: its options are behind the single tap (#1489).
  */
-internal fun longStageTap(double: Boolean, mode: TapToPause, seekDelta: Int): StageTap = when {
+internal fun longStageTap(double: Boolean, mode: TapToPause, seekDelta: Int, live: Boolean = false): StageTap = when {
+    live -> if (double) StageTap.PLAY_PAUSE else StageTap.TOGGLE_CONTROLS
     double && seekDelta != 0 -> StageTap.SEEK
     (mode == TapToPause.SINGLE) != double -> StageTap.PLAY_PAUSE
     double -> StageTap.NONE

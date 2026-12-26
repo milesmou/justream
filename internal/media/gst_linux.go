@@ -502,7 +502,7 @@ func (l *Live) Sync() {
 	}
 	if !l.readySynced && l.vp.Ready() {
 		l.readySynced = true
-		l.vp.SetMuted(l.muted)
+		l.vp.SetMuted(false)
 		l.applyVolumeLocked()
 	}
 	if l.hasPending && (l.vp.Ready() || l.vp.Duration() > 0) {
@@ -553,7 +553,7 @@ func (l *Live) Play() {
 		return
 	}
 	l.paused = false
-	l.vp.SetMuted(l.muted)
+	l.vp.SetMuted(false)
 	l.applyVolumeLocked()
 	l.vp.SetRate(l.speed)
 	l.vp.Play()
@@ -593,7 +593,7 @@ func (l *Live) SetMuted(muted bool) {
 		return
 	}
 	l.muted = muted
-	l.vp.SetMuted(muted)
+	l.vp.SetMuted(false)
 	l.applyVolumeLocked()
 }
 

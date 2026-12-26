@@ -253,6 +253,43 @@ func TestStreamWatchFailsAStillVideoWithSoundThatReportsNoBuffering(t *testing.T
 	}
 }
 
+// #1617: while no window draws a video, a stream that stops sending fails, for
+// the mode to open it again; one that moves, if only now and then, and one the
+// computer slept through do not.
+func TestStreamFailsStandingStillUnseen(t *testing.T) {
+	t.Parallel()
+	vp, err := ui.NewVideoPlayer(&streamFrames{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vp.Close()
+	p := &streamPlayer{engine: vp}
+	now, pos := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC), time.Duration(0)
+	for i := range 90 { // a video without sound, woken every 15 s
+		now = now.Add(time.Second)
+		if i%15 < 2 {
+			pos += time.Second
+		}
+		p.watchUnseen(now, pos, false)
+	}
+	now = now.Add(8 * time.Hour)
+	p.watchUnseen(now, pos, false)
+	if p.Err() != nil {
+		t.Fatalf("failed as it played: %v", p.Err())
+	}
+	for range 31 {
+		now = now.Add(time.Second)
+		p.watchUnseen(now, pos, false)
+	}
+	if !errors.Is(p.Err(), errNoPicture) {
+		t.Fatalf("still for 31 s gave %v", p.Err())
+	}
+	p.watchUnseen(now.Add(time.Second), pos+time.Second, false)
+	if p.Err() != nil {
+		t.Fatalf("playing on, it keeps %v", p.Err())
+	}
+}
+
 // #310: a seek Media Foundation never confirms holds the position at its
 // target while the video plays on. New pictures keep it playing: it must
 // not fail as showing no picture and reopen from the start every 20 s.

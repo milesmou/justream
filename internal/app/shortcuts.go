@@ -611,7 +611,7 @@ func (a *app) focusSearch(c *ui.Context, mode appMode) {
 		a.ml.sidebarCollapsed = false
 		box = &a.ml.inputBox
 	}
-	if a.theater || a.fullScreen() {
+	if a.enlarged() {
 		if mode == modeLive {
 			a.liveExitFullScreen()
 		} else {
@@ -1123,7 +1123,7 @@ func (a *app) stageIndicator(c *ui.Context) {
 				return
 			}
 			ui.Text(c, tl(in.label)).FontSize(12).TextColor(white.Alpha(0.75))
-			ui.Text(c, tl(in.value)).FontSize(16).FontWeight(600).FontFeatures("tnum").TextColor(white)
+			ui.Text(c, tl(in.value)).FontSize(16).FontWeight(600).FontFeatures(digitFeatures(c)).TextColor(white)
 		})
 	})
 }
@@ -1142,8 +1142,7 @@ func (a *app) indicatorElsewhere(c *ui.Context) {
 // toggleTheater fills the window with the video (网页全屏), or not; out of
 // full screen either way; Escape only leaves it.
 func (a *app) toggleTheater() {
-	if a.fullScreen() {
-		a.win.SetFullScreen(false)
-	}
-	a.theater = !a.theater || a.fullScreen()
+	took := a.tookScreen
+	a.takeScreen(false)
+	a.theater = !a.theater || took && a.fullScreen()
 }

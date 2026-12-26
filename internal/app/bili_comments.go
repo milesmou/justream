@@ -365,7 +365,7 @@ func (a *app) biliCommentMeta(c *ui.Context, bp biliCommentPanel, cm bili.Commen
 			}
 		})
 		if lb.Clicked() {
-			a.biliToggleCommentLike(bp.comments, cm.RPID)
+			a.biliToggleCommentLike(bp, cm.RPID)
 		}
 	})
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import dev.margbug.mydouyin.tv.BuildConfig
+import dev.margbug.mydouyin.tv.player.hevcDecoders
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,7 @@ object CoreRuntime {
                 deviceId = deviceId(context),
                 deviceName = deviceName(context),
                 appVersion = BuildConfig.VERSION_NAME,
+                noHevc = hevcDecoders()?.isEmpty() == true,
             )
             val raw = runCatching {
                 CoreBridge.startCore(
@@ -90,8 +92,7 @@ object CoreRuntime {
 
     /** The device line of [previousCrash]: what an issue about a crash on start needs to name. */
     fun deviceLine(context: Context): String {
-        val abi = context.applicationInfo.nativeLibraryDir?.let(::File)?.name.orEmpty()
-            .ifEmpty { Build.SUPPORTED_ABIS.firstOrNull().orEmpty() }
+        val abi = runningAbi(context).orEmpty()
         return "Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）· $abi" +
             " · ${Build.MANUFACTURER} ${Build.MODEL} · ${BuildConfig.VERSION_NAME}"
     }

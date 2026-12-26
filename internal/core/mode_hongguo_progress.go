@@ -159,7 +159,7 @@ func (h *hongguoMode) report(ctx context.Context, r ProgressReport, queued bool)
 	if s.CoverURL == "" {
 		s.CoverURL = rawCover(r.Card.Cover)
 	}
-	if s.EpisodeCount <= 0 {
+	if s.EpisodeCount <= 0 || len(eps) > 0 {
 		s.EpisodeCount = count
 	}
 	if ep.Index <= 0 {
@@ -184,6 +184,7 @@ func (h *hongguoMode) report(ctx context.Context, r ProgressReport, queued bool)
 	if err != nil {
 		return err
 	}
+	h.hist.SetListedEpisodes(s.ID, hg.EpisodeTotal(eps))
 	if !h.signedIn() || (uploadPos <= 0 && !r.Finished) {
 		return nil
 	}

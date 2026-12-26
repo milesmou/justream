@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -46,6 +47,8 @@ import dev.margbug.mydouyin.tv.ui.AppRoot
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.DeviceUiMode
 import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
+import dev.margbug.mydouyin.tv.ui.LocalStatusBarBackings
+import dev.margbug.mydouyin.tv.ui.StatusBarBacking
 import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.Page
@@ -57,13 +60,13 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
     private val touchscreen by lazy { hasTouchscreen() }
-    /** Automatic TV result. An explicit UI mode overrides it without discarding this state. */
-    private var isTv by mutableStateOf(false)
+    private val isTv: Boolean get() = vm.showsTv
     private var orientation by mutableIntStateOf(Configuration.ORIENTATION_UNDEFINED)
     private var inMultiWindow by mutableStateOf(false)
 
     /** A layer asked to hide the system bars without rotating (portrait full-screen vertical video). */
     private val fillsScreen = mutableStateOf(false)
+    private val statusBarBackings = mutableStateListOf<StatusBarBacking>()
 
     /** Whether leaving the app (home, recents) floats the phone long player into a PiP window. */
     private var pipEligible = false
@@ -86,7 +89,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        isTv = detectIsTvDevice(this)
+        vm.detectedTv = detectIsTvDevice(this)
         orientation = resources.configuration.orientation
         syncMultiWindow()
         if (savedInstanceState == null) openDeepLink(intent)
@@ -122,8 +125,9 @@ class MainActivity : ComponentActivity() {
                 if (requestedOrientation != target) requestedOrientation = target
             }
             val hideSystemBars = shouldHideTouchSystemBars(tvUi, orientation, vm.remote, fillsScreen.value)
-            LaunchedEffect(tvUi, hideSystemBars) {
-                applyWindowAppearance(hideSystemBars)
+            val statusBarDark = statusBarBackings.lastOrNull()?.dark ?: true
+            LaunchedEffect(tvUi, statusBarDark, hideSystemBars) {
+                applyWindowAppearance(statusBarDark, hideSystemBars)
             }
             val session = vm.playback.session
             val eligible = pip.supported && isPipEligibleLongPlayer(tvUi, vm.remote, session?.source, vm.playback.isPlaying, pip.blocked)
@@ -136,6 +140,7 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(
                 LocalIsTv provides tvUi, LocalFillsScreen provides fillsScreen, LocalPipController provides pip,
+                LocalStatusBarBackings provides statusBarBackings,
                 LocalInMultiWindow provides inMultiWindow,
             ) {
                 BackHandler {
@@ -194,13 +199,14 @@ class MainActivity : ComponentActivity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
-    private fun applyWindowAppearance(hideSystemBars: Boolean) {
+    private fun applyWindowAppearance(statusBarDark: Boolean, hideSystemBars: Boolean) {
         window.decorView.setBackgroundColor(Color.BLACK)
         if (!effectiveIsTv()) {
             applyTouchSystemBars(
                 controller = WindowCompat.getInsetsController(window, window.decorView),
                 hideSystemBars = hideSystemBars,
                 systemBarsDark = true,
+                statusBarDark = statusBarDark,
             )
         }
     }
@@ -208,7 +214,8 @@ class MainActivity : ComponentActivity() {
     private fun syncTouchSystemBars(config: Configuration = resources.configuration) {
         if (orientation != config.orientation) orientation = config.orientation
         val hideSystemBars = shouldHideTouchSystemBars(effectiveIsTv(), config.orientation, vm.remote, fillsScreen.value)
-        applyWindowAppearance(hideSystemBars)
+        val statusBarDark = statusBarBackings.lastOrNull()?.dark ?: true
+        applyWindowAppearance(statusBarDark, hideSystemBars)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -248,7 +255,7 @@ class MainActivity : ComponentActivity() {
             (isTv || dockOpen) &&
             shouldRestoreTouchMode(touchscreen, ev.actionMasked, ev.source, ev.getToolType(0))
         ) {
-            isTv = false
+            vm.detectedTv = false
             // The remote action dock pins the short feed and intercepts vertical steps.
             if (dockOpen) {
                 vm.intent(UiIntent.PickedFromList)
@@ -267,7 +274,7 @@ class MainActivity : ComponentActivity() {
         if (!tvUi && vm.deviceUiMode == DeviceUiMode.AUTO &&
             event.action == KeyEvent.ACTION_DOWN && isTvPromotionKey(code, touchscreen)
         ) {
-            isTv = true
+            vm.detectedTv = true
             tvUi = true
         }
         // Let Compose handle field editing, focus traversal and activation on touch devices.
@@ -471,8 +478,9 @@ internal fun applyTouchSystemBars(
     controller: WindowInsetsControllerCompat,
     hideSystemBars: Boolean,
     systemBarsDark: Boolean,
+    statusBarDark: Boolean = systemBarsDark,
 ) {
-    controller.isAppearanceLightStatusBars = !systemBarsDark
+    controller.isAppearanceLightStatusBars = !statusBarDark
     controller.isAppearanceLightNavigationBars = !systemBarsDark
     if (hideSystemBars) {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

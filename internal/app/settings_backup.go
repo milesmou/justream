@@ -53,6 +53,7 @@ func (s *settings) keepLocal(from settings) {
 	s.Mode = from.Mode
 	s.HGSignerToken = from.HGSignerToken
 	s.HGSourceReader = from.HGSourceReader
+	s.HGOneEngine = from.HGOneEngine
 	s.DownloadDir = from.DownloadDir
 	s.Companion = from.Companion
 	s.CompanionMode = from.CompanionMode

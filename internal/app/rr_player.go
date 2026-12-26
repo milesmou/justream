@@ -460,7 +460,7 @@ func (a *app) rrStopPlayer() {
 	}
 	a.clearDanmakuCanvases()
 	a.dropPicture(modeRenren)
-	if a.theater || a.fullScreen() {
+	if a.enlarged() {
 		a.setFullScreen(false)
 	}
 }
@@ -578,8 +578,11 @@ func (a *app) rrCheckpoint(force bool) {
 	svc := r.svc
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = svc.SaveHistory(ctx, item)
+		err := svc.SaveHistory(ctx, item)
 		cancel()
+		if err == nil {
+			a.post(func() { a.rrSaves++ })
+		}
 	}()
 }
 
@@ -1231,7 +1234,7 @@ func (a *app) rrFinishStreamLoad(
 		rp.skippedAd = true
 	}
 	startPos = a.dramaStart(&rp.skip, fresh, startPos, dur)
-	speed := a.speedOf(modeRenren)
+	speed := a.rateOf(modeRenren)
 	rp.applySpeed(speed)
 	if startPos > 0 {
 		rp.seekMedia(startPos)
@@ -1886,7 +1889,7 @@ func (a *app) rrStage(c *ui.Context, r *rrApp, rp *rrPlayer, attachFooter bool) 
 		dur := rp.duration()
 		a.rrTick(rp, at, dur)
 
-		if !a.clear && !rp.playingTrailer && !a.dmHidden(modeRenren) {
+		if !rp.playingTrailer && !a.dmHidden(modeRenren) { // 清屏 leaves danmaku to 弹 (#1437)
 			top, height := a.danmakuBand(rp.pl.vp, bounds)
 			ui.Box(c.Key("rr-danmaku-band")).Absolute().Top(top).Left(0).Right(0).Height(height).PassThrough().Children(func() {
 				a.danmakuLayer(c, "rr-danmaku-layer", !rp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
@@ -1908,7 +1911,7 @@ func (a *app) rrStage(c *ui.Context, r *rrApp, rp *rrPlayer, attachFooter bool) 
 			ui.Box(c.Key("rr-theater-drag")).Absolute().Top(0).Left(0).Right(0).Height(theaterDragH).DragWindow()
 		}
 		overlayHovered := false
-		if !a.clear && (a.theater || a.fullScreen()) {
+		if !a.clear && a.enlarged() {
 			overlayHovered = a.rrStageTopOverlay(c, r, rp, alpha, wantControls)
 		}
 		rp.hud.overlayHovered = overlayHovered
@@ -2114,7 +2117,7 @@ func (a *app) rrControls(c *ui.Context, r *rrApp, rp *rrPlayer, at, dur time.Dur
 			if iconButton(c.Key("rr-theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
 				a.toggleTheater()
 			}
-			full := a.fullScreen()
+			full := a.videoFull()
 			if show[rrPlayerBarRotate] {
 				a.rotateVideoButton(c)
 			}

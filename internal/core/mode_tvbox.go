@@ -316,10 +316,17 @@ func (t *tvboxMode) androidSite(s tvbox.Site) (works, skipped bool) {
 // engine that a local DEX engine could run.
 func (t *tvboxMode) engineError(sites []tvbox.Site, skippedDex int, search bool) *Error {
 	if t.localOnly() {
+		candidate := false
 		for _, s := range sites {
 			if s.Type == tvbox.SiteSpider && (!search || s.CanSearch()) && dexCandidate(s) {
-				return ErrUpstream(errors.New("本机解析 T3 失败，请稍后重试或更换兼容的 DEX 片源"))
+				candidate = true
+				if why := t.svc.AndroidFailure(s); why != nil {
+					return localT3Err(why)
+				}
 			}
+		}
+		if candidate {
+			return localT3Err(nil)
 		}
 		return ErrUnsupported("本机 T3 只支持含 classes.dex 的 JAR，不能运行 Python（.py）或 JS 脚本。请换用 DEX、CMS 或 T4 片源")
 	}
@@ -337,6 +344,34 @@ func (t *tvboxMode) engineError(sites []tvbox.Site, skippedDex int, search bool)
 		e.Code = codeNeedLocalT3
 	}
 	return e
+}
+
+// localT3Err says why this device's own engine did not run a site, keeping
+// the engine's stage and exception for the user's report (#1542).
+func localT3Err(why *tvbox.AndroidSpiderError) *Error {
+	msg := "本机解析 T3 失败，请稍后重试或更换兼容的 DEX 片源"
+	if why == nil {
+		return ErrUpstream(errors.New("本机解析 T3 没有得到结果，请稍后重试。需要弹窗或扫码登录的片源不能在本机解析，可改用桌面客厅伴侣或切换其他源"))
+	}
+	switch why.Stage {
+	case "ui":
+		msg = "这个片源需要弹窗或扫码登录，不能在本机静默解析。请改用桌面客厅伴侣，或切换其他源"
+	case "loading":
+		return ErrUpstream(errors.New("本机还在下载或加载这个片源的 JAR，请稍等片刻再重试"))
+	case "busy":
+		return ErrUpstream(errors.New("本机 T3 引擎正忙，请稍后重试"))
+	case "timeout":
+		msg = "本机解析 T3 超时，请稍后重试或更换片源"
+	case "quarantine":
+		msg = "这个片源连续让本机 T3 引擎崩溃，已暂停运行 1 小时，请更换片源"
+	case "process":
+		msg = "这个片源的原生代码让本机 T3 引擎崩溃了，请重试或更换片源"
+	}
+	detail := why.Stage
+	if why.Reason != "" && why.Reason != why.Stage {
+		detail += "：" + why.Reason
+	}
+	return ErrUpstream(errors.New(msg + "（" + detail + "）"))
 }
 
 func (t *tvboxMode) availableSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
@@ -485,6 +520,10 @@ func siteTimeout(site tvbox.Site) time.Duration {
 
 // --- errors ---
 
+func unscanned(err error) bool {
+	return errors.Is(err, tvbox.ErrNeedInteraction) || errors.Is(err, tvbox.ErrNoPlayableURL) && strings.Contains(err.Error(), "扫码")
+}
+
 func (t *tvboxMode) siteErr(site tvbox.Site, err error) error {
 	var e *Error
 	if errors.As(err, &e) {
@@ -494,6 +533,9 @@ func (t *tvboxMode) siteErr(site tvbox.Site, err error) error {
 	// is on: the code lets the app offer it in one press (#1058).
 	if errors.Is(err, tvbox.ErrNeedsAndroidDexLoader) && t.isPaired() && !t.e.settings.Get().TVBoxLocalT3 {
 		return &Error{Status: http.StatusBadGateway, Code: codeNeedLocalT3, Message: err.Error(), Action: ActionCompanion}
+	}
+	if site.Type == tvbox.SiteSpider && unscanned(err) && t.localOnly() {
+		return localT3Err(&tvbox.AndroidSpiderError{Stage: "ui"})
 	}
 	if site.Type == tvbox.SiteSpider && (errors.Is(err, tvbox.ErrUnsupportedType3) || !t.svc.CompanionStatus().Running) {
 		return t.engineError([]tvbox.Site{site}, 0, false)
@@ -562,7 +604,7 @@ func tvJoin(vals ...string) string {
 // recommendation wall's) opens by searching its title.
 func (t *tvboxMode) vodCard(v tvbox.Vod) MediaCard {
 	id := tvboxID(v.SiteKey, v.ID)
-	if v.ID == "" || v.ID == "msearchdetail" || v.ID == "no_data" {
+	if v.SearchOnly() {
 		id = tvboxID(tvboxSearchPrefix+"site", v.Title)
 	}
 	c := MediaCard{
@@ -1063,7 +1105,7 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 		}
 		kept := make([]tvbox.Vod, 0, len(h.Items))
 		for _, v := range h.Items {
-			if v.Folder || v.Action != "" {
+			if v.Folder || v.Action != "" || v.SearchOnly() {
 				continue
 			}
 			kept = append(kept, v)
@@ -1114,6 +1156,7 @@ func (t *tvboxMode) Search(ctx context.Context, q, cursor string) (SearchSection
 				t.mu.Unlock()
 			}
 		}
+		card.Subtitle = tvJoin(card.Author, card.Subtitle)
 		out.Items = append(out.Items, card)
 	}
 	out.LocalType3, out.SkippedType3 = t.searchDiagnostics(cfg)

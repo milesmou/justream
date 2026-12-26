@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.StatusBarBackingEffect
 import dev.margbug.mydouyin.tv.ui.designsystem.MediaArtworkView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
@@ -54,6 +55,7 @@ import dev.margbug.mydouyin.tv.ui.designsystem.rememberPhoneHaptics
 @Composable
 internal fun TabletSidebarShell(vm: AppViewModel, rail: @Composable () -> Unit, content: @Composable () -> Unit) {
     val tokens = MyDouyinColors.current
+    StatusBarBackingEffect(dark = true)
     Box(Modifier.fillMaxSize().background(tokens.canvas)) {
         Row(Modifier.fillMaxSize().safeDrawingPadding()) {
             rail()

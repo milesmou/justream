@@ -272,8 +272,15 @@ class CoreClient(
 
     // --- hub history ---
 
-    suspend fun history(limit: Int = 60): List<MediaCard> =
-        get<HistoryResponse>(v1("hub", "history").addQueryParameter("limit", limit.toString())).items
+    /** The newest [limit] records, or a device-only snapshot when [remote] is false. */
+    suspend fun history(limit: Int = 500, mode: Mode? = null, remote: Boolean = true): HistoryResponse =
+        get<HistoryResponse>(
+            v1("hub", "history").addQueryParameter("limit", limit.toString())
+                .apply {
+                    if (mode != null) addQueryParameter("mode", mode.id)
+                    if (!remote) addQueryParameter("remote", "false")
+                },
+        )
 
     suspend fun deleteHistory(source: Mode, id: String) {
         send<Unit>("DELETE", v1("hub", "history").addQueryParameter("source", source.id).addQueryParameter("id", id))
@@ -289,6 +296,7 @@ class CoreClient(
     suspend fun activateSource(id: String) { post<Map<String, String>, Unit>(v1("tvbox", "sources", id, "activate"), emptyMap()) }
     suspend fun diskList(sourceId: String, path: String): List<DiskEntry> =
         get<DiskListing>(v1("tvbox", "disk", "list").addQueryParameter("sourceId", sourceId).addQueryParameter("path", path)).entries
+    suspend fun setTvboxSkip(rule: TvSkipRule): TvSkipRule = post(v1("tvbox", "skip"), rule)
     suspend fun liveGroups(): List<LiveGroup> = get<LiveGroups>(v1("tvbox", "live", "groups")).groups
 
 

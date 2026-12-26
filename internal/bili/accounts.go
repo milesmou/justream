@@ -1,15 +1,20 @@
 package bili
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// AccountsFile keeps every login beside bilibili-session.json, the one in use.
+const AccountsFile = "bilibili-accounts.json"
 
 // SavedAccount represents one persisted Bilibili login in bilibili-accounts.json.
 // Each entry carries its own independent Session cookies and VIP metadata so
@@ -71,7 +76,7 @@ func (c *Client) accountsFile() string {
 	if strings.TrimSpace(c.cfg.ProfileDir) == "" {
 		return ""
 	}
-	return filepath.Join(c.cfg.ProfileDir, "bilibili-accounts.json")
+	return filepath.Join(c.cfg.ProfileDir, AccountsFile)
 }
 
 func sessionMID(s Session) string {
@@ -185,6 +190,50 @@ func normalizeSavedAccount(a SavedAccount) (SavedAccount, bool) {
 		a.Session.Account.VIPStatus = 0
 	}
 	return a, true
+}
+
+// MergeAccounts is one device's logins with another's over them, as an
+// AccountsFile. Each side is its AccountsFile and bilibili-session.json, nil
+// for one it lacks. An account on both sides keeps the login saved last, as
+// refreshing its cookies ends the older ones; one on a single side stays, and
+// in's session names the active one. It is nil when there is nothing the
+// session file alone does not say.
+func MergeAccounts(kept, keptSession, in, inSession []byte) []byte {
+	var out savedAccountsFile
+	add := func(a SavedAccount) {
+		a, ok := normalizeSavedAccount(a)
+		if !ok {
+			return
+		}
+		i := slices.IndexFunc(out.Accounts, func(o SavedAccount) bool { return o.MID == a.MID })
+		switch {
+		case i < 0:
+			out.Accounts = append(out.Accounts, a)
+		case !a.UpdatedAt.IsZero() && !a.UpdatedAt.Before(out.Accounts[i].UpdatedAt):
+			out.Accounts[i] = a
+		}
+	}
+	for _, side := range [][2][]byte{{kept, keptSession}, {in, inSession}} {
+		var f savedAccountsFile
+		_ = json.Unmarshal(side[0], &f)
+		for _, a := range f.Accounts {
+			add(a)
+		}
+		var s Session
+		if json.Unmarshal(side[1], &s) == nil && sessionValid(s) && sessionMID(s) != "" {
+			f.ActiveMID = sessionMID(s)
+			add(savedAccountFromSession(s, time.Time{})) // undated, so only for an account no list has
+		}
+		out.ActiveMID = cmp.Or(f.ActiveMID, out.ActiveMID)
+	}
+	if len(out.Accounts) == 0 || len(out.Accounts) == 1 && kept == nil && in == nil {
+		return nil
+	}
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 func (c *Client) loadSavedAccounts() {
@@ -387,10 +436,11 @@ func (c *Client) SwitchAccount(mid string) error {
 		return errors.New("bili: empty account mid")
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	found := false
 	for i := range c.accounts {
 		if c.accounts[i].MID == mid {
 			if !sessionValid(c.accounts[i].Session) {
+				c.mu.Unlock()
 				return fmt.Errorf("bili: account %s has no valid session", mid)
 			}
 			c.accounts[i].UpdatedAt = c.now()
@@ -400,10 +450,16 @@ func (c *Client) SwitchAccount(mid string) error {
 			c.wbiAt = time.Time{}
 			c.saveSessionLocked()
 			c.saveAccountsLocked()
-			return nil
+			found = true
+			break
 		}
 	}
-	return fmt.Errorf("bili: account %s not found", mid)
+	c.mu.Unlock()
+	if !found {
+		return fmt.Errorf("bili: account %s not found", mid)
+	}
+	c.resetAppFeedState()
+	return nil
 }
 
 // RemoveAccount removes the saved account mid. If mid is the currently active
@@ -415,9 +471,14 @@ func (c *Client) RemoveAccount(mid string) error {
 		return errors.New("bili: empty account mid")
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.removeAccountLocked(mid) {
+	wasActive := c.activeMID == mid
+	removed := c.removeAccountLocked(mid)
+	c.mu.Unlock()
+	if !removed {
 		return fmt.Errorf("bili: account %s not found", mid)
+	}
+	if wasActive {
+		c.resetAppFeedState()
 	}
 	return nil
 }

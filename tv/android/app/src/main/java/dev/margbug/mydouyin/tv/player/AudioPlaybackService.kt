@@ -18,7 +18,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaStyleNotificationHelper
 import dev.margbug.mydouyin.tv.MainActivity
-import dev.margbug.mydouyin.tv.R
 import java.lang.ref.WeakReference
 
 /**
@@ -147,17 +146,12 @@ class AudioPlaybackService : Service() {
         val togglePending = serviceAction(ACTION_TOGGLE_PLAY_PAUSE, REQ_TOGGLE)
         val stopPending = serviceAction(ACTION_STOP, REQ_STOP)
 
-        // API 22 SystemUI cannot reliably inflate vector drawables as status bar small icons.
-        val smallIcon = when {
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.N -> R.mipmap.ic_launcher
-            canSkip -> android.R.drawable.ic_media_play
-            else -> R.mipmap.ic_launcher
-        }
         val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         val playPauseLabel = if (isPlaying) "暂停" else "播放"
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(smallIcon)
+            // The status bar tints an icon by its alpha alone: a filled app or mode icon shows as a white block (#1607).
+            .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setContentIntent(contentIntent())

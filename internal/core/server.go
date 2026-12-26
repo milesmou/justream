@@ -88,6 +88,7 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/tvbox/sources", c.tvAddSource)
 	mode("DELETE /api/v1/tvbox/sources/{id}", c.tvRemoveSource)
 	mode("POST /api/v1/tvbox/sources/{id}/activate", c.tvActivate)
+	mode("POST /api/v1/tvbox/skip", c.tvSetSkip)
 	mode("GET /api/v1/tvbox/disk/list", c.tvDiskList)
 	mode("GET /api/v1/tvbox/live/groups", c.tvLiveGroups)
 	mode("DELETE /api/v1/hongguo/reservations", c.hgDeleteReservation)
@@ -630,6 +631,7 @@ func (c *Core) progress(r *http.Request) (any, error) {
 	if _, ok := c.parseMode(string(p.Source)); !ok || p.ID == "" {
 		return nil, errBadRequest("缺少 source 或 id")
 	}
+	c.downloads.watched(p)
 	it := hub.Item{
 		Source: hubSource(p.Source), ID: p.ID, Episode: p.EpisodeIndex + 1, Ref: p.Ref,
 		Title: p.Card.Title, Author: p.Card.Author, UID: p.Card.AuthorID, Cover: rawCover(p.Card.Cover),
@@ -821,12 +823,52 @@ func truncate(s string, n int) string {
 	return s[:end]
 }
 
+// historyLimit is how many records GET /hub/history returns without a limit,
+// as the phone's 观看记录 lists them (#1116).
+const historyLimit = 500
+var historyProviderTimeout = 5 * time.Second
+
+// historyResponse is GET /hub/history: the newest records, of ?mode= alone
+// when asked, and Modes, every platform that has a record, past the limit
+// too, for 观看记录's filter (#1117). Failed are the platforms whose own history
+// could not be read, which leaves only this device's records of them (#1515).
+type historyResponse struct {
+	Items  []MediaCard      `json:"items"`
+	Modes  []Mode           `json:"modes"`
+	Failed []historyFailure `json:"failed,omitempty"`
+}
+
+type historyFailure struct {
+	Mode    Mode   `json:"mode"`
+	Message string `json:"message"`
+}
+
 func (c *Core) history(r *http.Request) (any, error) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
-		limit = 60
+		limit = historyLimit
 	}
-	items := c.mergedHistory(r.Context())
+	remote := r.URL.Query().Get("remote") != "false"
+	var items []hub.Item
+	var failed []historyFailure
+	if remote {
+		items, failed = c.mergedHistory(r.Context())
+	} else {
+		items = c.localHistory()
+	}
+	modes := []Mode{}
+	for _, it := range items {
+		if m := Mode(it.Source); !slices.Contains(modes, m) {
+			modes = append(modes, m)
+		}
+	}
+	if src := r.URL.Query().Get("mode"); src != "" {
+		m, ok := c.parseMode(src)
+		if !ok {
+			return nil, errNotFound("未知模式：" + src)
+		}
+		items = slices.DeleteFunc(items, func(it hub.Item) bool { return it.Source != hubSource(m) })
+	}
 	if len(items) > limit {
 		items = items[:limit]
 	}
@@ -834,40 +876,79 @@ func (c *Core) history(r *http.Request) (any, error) {
 	for _, it := range items {
 		cards = append(cards, c.itemCard(it))
 	}
-	return map[string]any{"items": cards}, nil
+	return historyResponse{cards, modes, failed}, nil
 }
 
-// mergedHistory is the hub's log with the sites' histories of the modes
-// already built, as the desktop's hub page shows it, less what the TV
-// deleted and desktop-only sources outside the TV's Mode set.
-func (c *Core) mergedHistory(ctx context.Context) []hub.Item {
+// localHistory is the device's log without waiting for any site.
+func (c *Core) localHistory() []hub.Item {
 	all := c.allModes()
-	var ps []hub.Provider
-	for _, m := range all {
-		if l := c.lazyModeOf(m); l != nil {
-			if a := l.loaded(); a != nil {
-				ps = append(ps, recentProvider{m: m, a: a})
-			}
-		}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	server, _ := hub.RecentAll(ctx, ps)
-	items := c.hidden.filter(c.env.hub.Visible(hub.Merge(c.env.hub.Recent(0), server)))
+	return c.filterHistory(c.hidden.filter(c.env.hub.Visible(c.env.hub.Recent(0))), all)
+}
+
+// filterHistory keeps the hub records the TV can reopen.
+func (c *Core) filterHistory(items []hub.Item, all []Mode) []hub.Item {
 	return slices.DeleteFunc(items, func(it hub.Item) bool {
 		_, ok := parseModeIn(string(it.Source), all)
 		return !ok
 	})
 }
 
-type recentProvider struct {
-	m Mode
-	a adapter
+// mergedHistory is the hub's log with the sites' histories of the modes
+// built or signed in, as the desktop's hub page shows it, less what the TV
+// deleted and desktop-only sources outside the TV's Mode set.
+func (c *Core) mergedHistory(ctx context.Context) ([]hub.Item, []historyFailure) {
+	all := c.allModes()
+	var ps []hub.Provider
+	var asked []*recentProvider
+	for _, m := range all {
+		if a := c.signInMode(m); a != nil {
+			p := &recentProvider{m: m, a: a}
+			ps, asked = append(ps, p), append(asked, p)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	server, _ := hub.RecentAll(ctx, ps)
+	var failed []historyFailure
+	for _, p := range asked {
+		if p.err != nil {
+			log.Printf("core: %s's own history: %v", p.m, p.err)
+			failed = append(failed, historyFailure{p.m, asError(p.err).Message})
+		}
+	}
+	items := c.hidden.filter(c.env.hub.Visible(hub.Merge(c.env.hub.Recent(0), server)))
+	return c.filterHistory(items, all), failed
 }
 
-func (p recentProvider) Source() hub.Source                             { return hubSource(p.m) }
-func (p recentProvider) Recent(ctx context.Context) ([]hub.Item, error) { return p.a.Recent(ctx) }
-func (p recentProvider) Search(context.Context, string) ([]hub.Item, error) {
+type recentProvider struct {
+	m   Mode
+	a   adapter
+	err error // Recent's, read once hub.RecentAll is back
+}
+
+func (p *recentProvider) Source() hub.Source { return hubSource(p.m) }
+func (p *recentProvider) Recent(ctx context.Context) (items []hub.Item, err error) {
+	ctx, cancel := context.WithTimeout(ctx, historyProviderTimeout)
+	defer cancel()
+	type result struct {
+		items []hub.Item
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		items, err := p.a.Recent(ctx)
+		done <- result{items: items, err: err}
+	}()
+	select {
+	case got := <-done:
+		p.err = got.err
+		return got.items, p.err
+	case <-ctx.Done():
+		p.err = ctx.Err()
+		return nil, p.err
+	}
+}
+func (p *recentProvider) Search(context.Context, string) ([]hub.Item, error) {
 	return nil, nil
 }
 

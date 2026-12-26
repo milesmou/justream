@@ -59,6 +59,7 @@ import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.ModeIcon
 import dev.margbug.mydouyin.tv.ui.Page
+import dev.margbug.mydouyin.tv.ui.StatusBarBackingEffect
 import dev.margbug.mydouyin.tv.ui.designsystem.BlackHoleDarkTokens
 import dev.margbug.mydouyin.tv.ui.designsystem.LocalMyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
@@ -100,7 +101,7 @@ internal fun AppViewModel.selectShellTab(tab: ShellTab) = when (tab) {
 }
 
 /** True while the current channel's list is reloading, for the pull-to-refresh spinner. */
-private fun AppViewModel.browseListRefreshing(): Boolean =
+internal fun AppViewModel.browseListRefreshing(): Boolean =
     page == Page.FEED && (browseRefreshing || channelId?.let { feeds[feedKey(mode, it)]?.load is Load.Loading } == true)
 
 @Composable
@@ -110,6 +111,7 @@ internal fun PhoneShell(
 ) {
     val tokens = MyDouyinColors.current
     val immersive = vm.immersiveBrowseChrome && vm.page == Page.FEED
+    if (immersive) StatusBarBackingEffect(dark = true)
     Box(
         modifier = Modifier
             .fillMaxSize()

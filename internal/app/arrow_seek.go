@@ -86,7 +86,7 @@ func (h *arrowSeek) draw(c *ui.Context) {
 	ui.Box(c.Key("arrow-preview")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().PassThrough().ZIndex(50).Children(func() {
 		ui.Column(c).AlignItems(ui.Center).Padding(10, 16).Gap(8).Radius(10).Background(ui.RGBA(0, 0, 0, 0.76)).Children(func() {
 			text := fmt.Sprintf("%+ds → %s", h.offset/time.Second, biliClock(h.target))
-			ui.Text(c, rawStr(text)).FontSize(16).FontWeight(600).FontFeatures("tnum").TextColor(white).SingleLine()
+			ui.Text(c, rawStr(text)).FontSize(16).FontWeight(600).FontFeatures(digitFeatures(c)).TextColor(white).SingleLine()
 			if h.duration > 0 {
 				ui.Box(c).Width(168).Height(4).Radius(2).Background(white.Alpha(0.3)).Children(func() {
 					ui.Box(c).Height(4).WidthPercent(100 * float32(h.target) / float32(h.duration)).Radius(2).Background(pal.accent)

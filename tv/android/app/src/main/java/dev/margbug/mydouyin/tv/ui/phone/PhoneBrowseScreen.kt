@@ -254,7 +254,7 @@ internal fun PhoneBrowseScreen(
             // The phone shell already wraps 发现 in pull-to-refresh; the tablet sidebar shell does not.
             if (rail) {
                 PhonePullToRefreshBox(
-                    refreshing = tab != null && vm.feeds[vm.feedKey(vm.mode, tab.id)]?.load is Load.Loading,
+                    refreshing = vm.browseListRefreshing(),
                     onRefresh = vm::refreshCurrentBrowseList,
                     modifier = Modifier.fillMaxSize(),
                 ) { body() }

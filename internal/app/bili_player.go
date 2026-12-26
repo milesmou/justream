@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/url"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -176,28 +177,85 @@ func (f *biliCommentFeed) appendUnique(items []bili.Comment) {
 	}
 }
 
-// find is the comment or reply rpid wherever the feed shows it: a top-level
-// comment, a reply previewed under one, or a reply in an opened thread.
-func (f *biliCommentFeed) find(rpid int64) *bili.Comment {
-	for i := range f.items {
-		cm := &f.items[i]
-		if cm.RPID == rpid {
-			return cm
-		}
-		for j := range cm.PreviewReplies {
-			if cm.PreviewReplies[j].RPID == rpid {
-				return &cm.PreviewReplies[j]
+// copies are the comment or reply rpid wherever the feed shows it: a top-level
+// comment, a reply previewed under one, and a reply in an opened thread, which
+// may be both of the last two.
+func (f *biliCommentFeed) copies(rpid int64) []*bili.Comment {
+	var out []*bili.Comment
+	add := func(items []bili.Comment) {
+		for i := range items {
+			if items[i].RPID == rpid {
+				out = append(out, &items[i])
 			}
 		}
+	}
+	add(f.items)
+	for i := range f.items {
+		add(f.items[i].PreviewReplies)
 	}
 	for _, th := range f.threads {
-		for i := range th.items {
-			if th.items[i].RPID == rpid {
-				return &th.items[i]
-			}
-		}
+		add(th.items)
+	}
+	return out
+}
+
+func (f *biliCommentFeed) find(rpid int64) *bili.Comment {
+	if cms := f.copies(rpid); len(cms) > 0 {
+		return cms[0]
 	}
 	return nil
+}
+
+func (f *biliCommentFeed) setLiked(rpid int64, liked bool) {
+	for _, cm := range f.copies(rpid) {
+		biliSetLiked(cm, liked)
+	}
+}
+
+// addOwn puts the comment just posted first and scrolls to it: the list keeps
+// its offset as rows come, which left it out of sight above (#1527).
+func (f *biliCommentFeed) addOwn(cm bili.Comment) {
+	f.items = biliInsertOwn(f.items, f.seen, 0, cm)
+	f.list.ScrollTo(0, ui.Start)
+}
+
+// addReply opens root's thread with the reply just posted under parent, the
+// comment it answers. A thread not loaded yet starts from the replies
+// previewed, and the caller loads the rest.
+func (f *biliCommentFeed) addReply(root, parent int64, cm bili.Comment) *biliReplyThread {
+	th := f.threads[root]
+	if th == nil {
+		th = &biliReplyThread{seen: map[int64]bool{}, page: 1, hasMore: true}
+		f.threads[root] = th
+	}
+	th.open = true
+	if at := f.find(root); at != nil {
+		if !th.loaded && !th.loading {
+			th.appendUnique(at.PreviewReplies)
+			if int64(len(th.items)) >= at.ReplyCount {
+				th.loaded, th.hasMore = true, false
+			}
+		}
+		at.ReplyCount++
+	}
+	after := slices.IndexFunc(th.items, func(it bili.Comment) bool { return it.RPID == parent })
+	th.items = biliInsertOwn(th.items, th.seen, after+1, cm)
+	return th
+}
+
+// biliInsertOwn puts cm at i, unless a page loaded meanwhile brought it, and
+// marks it seen, so that one loaded later does not list it again.
+func biliInsertOwn(items []bili.Comment, seen map[int64]bool, i int, cm bili.Comment) []bili.Comment {
+	if cm.RPID > 0 {
+		if at := slices.IndexFunc(items, func(it bili.Comment) bool { return it.RPID == cm.RPID }); at >= 0 {
+			items = slices.Delete(items, at, at+1)
+			if at < i {
+				i--
+			}
+		}
+		seen[cm.RPID] = true
+	}
+	return slices.Insert(items, i, cm)
 }
 
 // biliPlayer manages active 16:9 video playback, multi-P / UGC season
@@ -235,6 +293,8 @@ type biliPlayer struct {
 	detailGen     int
 
 	pb          bili.Playback
+	playURL     biliPlayURL // asks for pb again
+	reload      midplayReload
 	wantQN      int // 0 = auto (highest available durl in Phase 1)
 	wantAudioQN int
 	audioOnly   bool
@@ -1125,29 +1185,31 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 		accelize = a.biliAccelStart(bp)
 	}
 
-	go func() {
-		fetchPlayURL := func(reqQN int) (bili.Playback, error) {
-			rctx, rcancel := context.WithTimeout(ctx, biliRequestTimeout)
-			defer rcancel()
-			var pb bili.Playback
-			var err error
-			if pgcEPID > 0 {
-				pb, err = svc.PGCPlayURL(rctx, pgcEPID, cid, reqQN)
-			} else {
-				pb, err = svc.PlayURL(rctx, bvid, cid, reqQN)
-			}
-			if runtime.GOOS == "windows" {
-				var playable []bili.QualityOption
-				for _, o := range pb.AcceptAudioQualities {
-					if o.QN != 30250 && o.QN != 30251 {
-						playable = append(playable, o)
-					}
-				}
-				pb.AcceptAudioQualities = playable
-			}
-			return pb.WithAudio(wantAudioQN, audioTier), err
+	fetchPlayURL := biliPlayURL(func(ctx context.Context, reqQN int) (bili.Playback, error) {
+		rctx, rcancel := context.WithTimeout(ctx, biliRequestTimeout)
+		defer rcancel()
+		var pb bili.Playback
+		var err error
+		if pgcEPID > 0 {
+			pb, err = svc.PGCPlayURL(rctx, pgcEPID, cid, reqQN)
+		} else {
+			pb, err = svc.PlayURL(rctx, bvid, cid, reqQN)
 		}
-		pb, err := fetchPlayURL(qn)
+		if runtime.GOOS == "windows" {
+			var playable []bili.QualityOption
+			for _, o := range pb.AcceptAudioQualities {
+				if o.QN != 30250 && o.QN != 30251 {
+					playable = append(playable, o)
+				}
+			}
+			pb.AcceptAudioQualities = playable
+		}
+		return pb.WithAudio(wantAudioQN, audioTier), err
+	})
+	bp.playURL = fetchPlayURL
+
+	go func() {
+		pb, err := fetchPlayURL(ctx, qn)
 
 		var pl players
 		if err == nil && audioOnly {
@@ -1197,6 +1259,7 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 							continue
 						}
 						accelize(dashSrc)
+						dashSrc.Refresh = fetchPlayURL.refresh(cand, accelize)
 						if minTriedQN == 0 || (cand.Video.ID > 0 && cand.Video.ID < minTriedQN) {
 							minTriedQN = cand.Video.ID
 						}
@@ -1252,7 +1315,7 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 				// re-request PlayURL at that lower quality once (#408).
 				if lastErr != nil && errors.Is(lastErr, context.DeadlineExceeded) && ctx.Err() == nil {
 					if lowerQN := biliNextLowerQN(pb.AcceptQualities, minTriedQN); lowerQN > 0 {
-						if pb2, err2 := fetchPlayURL(lowerQN); err2 == nil && pb2.DASH != nil && pb2.DASH.Video.ID < minTriedQN {
+						if pb2, err2 := fetchPlayURL(ctx, lowerQN); err2 == nil && pb2.DASH != nil && pb2.DASH.Video.ID < minTriedQN {
 							if len(pb2.AcceptQualities) == 0 {
 								pb2.AcceptQualities = pb.AcceptQualities
 							}
@@ -1646,6 +1709,8 @@ func (a *app) biliLoadDanmaku(bp *biliPlayer, cid int64, dur time.Duration) {
 				return
 			}
 			bp.dmLoading = false
+			log.Printf("bilibili: danmaku bvid=%s cid=%d segments=%d items=%d hidden=%t clear=%t blockedWords=%d error=%v",
+				bp.video.BVID, cid, wantSegs, len(items), a.dmHidden(modeBili), a.biliClear(bp.owner), len(a.dmBlock), err)
 			if err != nil {
 				bp.dmErr = err.Error()
 				return
@@ -1801,6 +1866,13 @@ func (a *app) biliTick(bp *biliPlayer, at, dur time.Duration) {
 		x.record(x.handle.Stats().Nodes)
 		x.nextRecord = time.Now().Add(time.Minute)
 	}
+	if !bp.loading && !bp.paused && !bp.finished && bp.currentCID() > 0 && bp.reload.take(bp.pl.vp) {
+		log.Printf("bilibili: reopen %s at %v: %s", bp.video.BVID, bp.resume.Round(time.Second), midplayCause(bp.pl.vp))
+		pos, audioOnly := bp.resume, bp.audioOnly
+		bp.releasePlayer()
+		a.biliLoadStreamMode(bp, bp.currentCID(), pos, audioOnly)
+		return
+	}
 	// Automatic mid-stream fallback if AVPlayer/Media Foundation rejects the
 	// active DASH track (e.g. CoreMedia -12927 after WaitReady) while a safer
 	// fallback track or durl remains available.
@@ -1828,6 +1900,7 @@ func (a *app) biliTick(bp *biliPlayer, at, dur time.Duration) {
 		a.biliFinish(bp, at, dur)
 		return
 	}
+	bp.reload.moved(at - bp.lastAt)
 	bp.lastAt = at
 	bp.resume = at
 	a.biliReportProgress(bp, at, false)
@@ -1927,6 +2000,7 @@ func (a *app) biliTryFallbackDASH(bp *biliPlayer) {
 	native := a.win != nil && media.NativeAvailable
 	openFn := a.biliStreamOpener(bp.video.BVID)
 	accelize := a.biliAccelStart(bp)
+	playURL := bp.playURL
 
 	fastRates := bp.fastRates
 	go func() {
@@ -1943,6 +2017,7 @@ func (a *app) biliTryFallbackDASH(bp *biliPlayer) {
 			if ds := toMediaDASH(cand); ds != nil {
 				ds.Duration = nextPB.Duration
 				accelize(ds)
+				ds.Refresh = playURL.refresh(cand, accelize)
 				opts.DASH = ds
 			}
 		}
@@ -2483,7 +2558,7 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 			ui.Box(c.Key("bili-theater-drag")).Absolute().Top(0).Left(0).Right(0).Height(theaterDragH).DragWindow()
 		}
 		overlayHovered := false
-		if !clear && (theater || full) {
+		if !clear && theater {
 			overlayHovered = a.biliStageTopOverlay(c, bp, alpha, wantControls)
 		}
 		bp.hud.overlayHovered = overlayHovered
@@ -2564,6 +2639,9 @@ func (a *app) biliStageTopOverlay(c *ui.Context, bp *biliPlayer, alpha float32, 
 	padL, padR := float32(16), float32(16)
 	if bw == nil {
 		padL, padR = a.windowButtonsInset(c, 16)
+	} else if theater { // else the window's own top row holds its buttons
+		bar := c.TitleBar()
+		padL, padR = padL+bar.Left, padR+bar.Right
 	}
 	padR = stageClock(c, padR, alpha)
 	row := ui.Row(c.Key("bili-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
@@ -2670,7 +2748,7 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 	}
 	bw := bp.owner
 	theater := a.biliTheater(bw)
-	full := a.biliFullScreen(bw)
+	full := theater && a.biliFullScreen(bw)
 	clear := a.biliClear(bw)
 	inMain := bw == nil
 
@@ -4041,7 +4119,7 @@ func (a *app) biliRightDo(bp *biliPlayer, act biliRightAction) {
 		case biliRightComments:
 			bp.toggleComments()
 		case biliRightBack, biliRightHome:
-			if bw.theater || bw.fullScreen() {
+			if bw.enlarged() {
 				bw.setFullScreen(false)
 				return
 			}
@@ -4056,7 +4134,7 @@ func (a *app) biliRightDo(bp *biliPlayer, act biliRightAction) {
 	case biliRightComments:
 		bp.toggleComments()
 	case biliRightBack, biliRightHome:
-		if a.theater || a.fullScreen() {
+		if a.enlarged() {
 			a.setFullScreen(false)
 		}
 		if act == biliRightBack {
@@ -4177,7 +4255,7 @@ func (a *app) biliNavigateBack() {
 	if a.mode != modeBili || a.bili == nil || a.bili.top() == nil {
 		return
 	}
-	if a.theater || a.fullScreen() {
+	if a.enlarged() {
 		a.setFullScreen(false)
 	}
 	a.biliPop()

@@ -482,7 +482,7 @@ func (a *app) tvStopPlayer() {
 		a.tv.player = nil
 	}
 	a.dropPicture(modeTVBox)
-	if a.theater || a.fullScreen() {
+	if a.enlarged() {
 		a.setFullScreen(false)
 	}
 }
@@ -673,7 +673,7 @@ func (a *app) tvOpenCollectionAt(siteKey string, v tvbox.Vod, epIdx int, route s
 		a.post(func() { a.tvOpenFolder(siteKey, v) })
 		return
 	}
-	if v.ID == "" || v.ID == "msearchdetail" || v.ID == "no_data" {
+	if v.SearchOnly() {
 		// Recommendation walls (e.g. 豆瓣 / 片单) emit items with empty vod_id;
 		// clicking them jumps to global search across playable sites.
 		if title := strings.TrimSpace(v.Title); title != "" {
@@ -1424,7 +1424,7 @@ func (a *app) tvFinishStream(tp *tvPlayer, gen int, ctx context.Context, cancel 
 	tp.pl = pl
 	tp.errMsg, tp.finished, tp.lineTries = "", false, 0
 	a.tvSyncMKVTracks(tp)
-	tp.applySpeed(a.speedOf(modeTVBox))
+	tp.applySpeed(a.rateOf(modeTVBox))
 	tp.lastAt, tp.resume = 0, 0
 	tp.startAt, tp.startPending = max(0, resume), !tp.live
 	if !a.tvApplyStart(tp, tp.duration()) && resume > 0 && !tp.live {
@@ -2112,7 +2112,7 @@ func (a *app) tvSubtitleOverlay(c *ui.Context, tp *tvPlayer, at time.Duration, b
 
 // tvStageTop is the stage's top strip: title in 网页全屏.
 func (a *app) tvStageTop(c *ui.Context, tp *tvPlayer, alpha float32, active bool) bool {
-	showTitle := !a.clear && (a.theater || a.fullScreen()) && (alpha > 0.01 || active)
+	showTitle := !a.clear && a.enlarged() && (alpha > 0.01 || active)
 	if !showTitle {
 		return false
 	}
@@ -2345,7 +2345,7 @@ func (a *app) tvControls(c *ui.Context, tp *tvPlayer, at, dur time.Duration, w, 
 			if iconButton(c.Key("tv-theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
 				a.toggleTheater()
 			}
-			full := a.fullScreen()
+			full := a.videoFull()
 			if show[tvBarRotate] {
 				a.rotateVideoButton(c)
 			}

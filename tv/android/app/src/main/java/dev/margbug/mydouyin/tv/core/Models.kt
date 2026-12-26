@@ -601,10 +601,22 @@ data class DownloadItem(
     val bytesTotal: Long = 0,
     val filePath: String = "",
     val fileUrl: String = "",
+    /** The title's episodes, downloaded or not; 0 when unknown. */
+    val totalEpisodes: Int = 0,
+    /** Where the episode was left; 0 at its start, or once [watched] through (#1542). */
+    val positionSec: Int = 0,
+    val durationSec: Int = 0,
+    val watched: Boolean = false,
+    val skipIntroSec: Int = 0,
+    val skipOutroSec: Int = 0,
     val error: String = "",
     val createdAt: String = "",
     val updatedAt: String = "",
 )
+
+/** The seconds left out at either end of each episode of the MyTV title [id] (#1542). */
+@Serializable
+data class TvSkipRule(val id: String, val introSec: Int = 0, val outroSec: Int = 0)
 
 @Serializable
 data class DownloadsResponse(val items: List<DownloadItem> = emptyList())
@@ -728,7 +740,16 @@ data class SeekPreview(
 data class SeekFrame(val url: String, val x: Int, val y: Int, val width: Int, val height: Int, val sheetWidth: Int)
 
 @Serializable
-data class HistoryResponse(val items: List<MediaCard> = emptyList())
+data class HistoryResponse(
+    val items: List<MediaCard> = emptyList(),
+    /** Every platform with a record, those past the limit included, for 观看记录's filter (#1117). */
+    val modes: List<Mode> = emptyList(),
+    /** The platforms whose own history could not be read: only this device's records of them are in [items] (#1515). */
+    val failed: List<HistoryFailure> = emptyList(),
+)
+
+@Serializable
+data class HistoryFailure(val mode: Mode, val message: String = "")
 
 @Serializable
 data class SourceEntry(
@@ -1075,6 +1096,8 @@ data class CoreStartConfig(
     val enableRemoteWeb: Boolean = true,
     val apiPort: Int = 0,
     val remotePort: Int = 0,
+    /** The device has no HEVC decoder, hardware or software (#1431): the core then picks H.264. */
+    val noHevc: Boolean = false,
 )
 
 /** `startCore` output (contract §3). */

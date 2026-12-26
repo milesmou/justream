@@ -491,8 +491,12 @@ var (
 // amber above, muted red when it did not answer.
 func tvLatencyLabel(p tvbox.SiteProbe) (string, ui.Color) {
 	switch {
-	case !p.OK:
+	case !p.OK && p.Failure == tvbox.ProbeNotRun:
+		return "未测", pal.muted
+	case !p.OK && p.Failure == tvbox.ProbeTimeout:
 		return "超时", tvRed.Alpha(0.8)
+	case !p.OK:
+		return "失败", tvRed.Alpha(0.8)
 	case p.LatencyMs < 200:
 		return fmt.Sprintf("%d ms", p.LatencyMs), tvGreen
 	}
@@ -509,7 +513,11 @@ func tvLatencyBadge(c *ui.Context, t *tvApp, siteKey string) {
 	}
 	label, col := tvLatencyLabel(p)
 	ui.Row(c).Height(16).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Row(c).Height(16).PaddingX(6).Radius(8).AlignItems(ui.Center).Background(col.Alpha(0.14)).Shrink(0).Children(func() {
+		badge := ui.Row(c).Height(16).PaddingX(6).Radius(8).AlignItems(ui.Center).Background(col.Alpha(0.14)).Shrink(0)
+		if !p.OK && p.Failure == tvbox.ProbeError && p.Err != "" {
+			badge.Tooltip(tl(strings.TrimPrefix(p.Err, "tvbox: ")))
+		}
+		badge.Children(func() {
 			ui.Text(c, tl(label)).FontSize(10).FontWeight(700).TextColor(col).SingleLine()
 		})
 		if p.AdSuspected {
@@ -579,6 +587,12 @@ func (a *app) tvSiteMenu(c *ui.Context) {
 			ui.Text(c, tl(fmt.Sprintf("站点 · %d", len(t.sites())))).FontSize(11.5).FontWeight(600).TextColor(pal.faint).Grow(1)
 			a.tvProbeButton(c, t, "tv-site-probe")
 		})
+		if n, why := t.probeVerdict(); n > 0 {
+			ui.Column(c.Key("tv-site-verdict")).Margin(0, 6, 4, 6).Padding(8, 10).Gap(3).Radius(9).Background(tvRed.Alpha(0.1)).Shrink(0).Children(func() {
+				ui.Text(c, tl(fmt.Sprintf("%d 个站点因为同一个原因打不开：", n))).FontSize(11.5).FontWeight(600).TextColor(pal.text)
+				ui.Text(c, tl(strings.TrimPrefix(why, "tvbox: "))).FontSize(11.5).TextColor(pal.muted).MaxLines(6)
+			})
+		}
 		ui.Scroll(c.Key("tv-site-scroll")).Shrink(1).MinHeight(0).TrackScroll(&t.siteScroll).Gap(2).Children(func() {
 			for _, s := range t.sites() {
 				active := s.Key == t.activeSiteKey

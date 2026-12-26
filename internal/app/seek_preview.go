@@ -69,7 +69,7 @@ func stageClock(c *ui.Context, right, alpha float32) float32 {
 	now := time.Now()
 	c.After(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
 	ui.Text(c.Key("stage-wall-clock"), rawStr(now.Format("15:04"))).Absolute().Top(12).Right(right).
-		FontSize(16).FontWeight(600).FontFeatures("tnum").TextColor(white).SingleLine().
+		FontSize(16).FontWeight(600).FontFeatures(digitFeatures(c)).TextColor(white).SingleLine().
 		Padding(4, 10).Radius(8).Background(ui.RGBA(0, 0, 0, 0.55)).Opacity(alpha).ZIndex(15).PassThrough().Label(tl("播放时钟"))
 	return right + 80
 }

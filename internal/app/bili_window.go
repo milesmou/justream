@@ -61,6 +61,7 @@ type biliWindow struct {
 
 	theater     bool
 	theaterPrev bool
+	tookScreen  bool // as app.tookScreen
 	winFS       bool
 	pinned      bool
 	clear       bool
@@ -353,7 +354,11 @@ func (a *app) biliTheaterSide(c *ui.Context, bw *biliWindow, key string, w float
 		return a.theaterSide(c, key, w, panel)
 	}
 	winW, _ := c.Size()
-	box := ui.Row(c.Key(key)).Padding(16).AlignItems(ui.Stretch)
+	top := float32(16)
+	if bar := c.TitleBar(); bar.Right > 0 || winW-16-w < bar.Left {
+		top = max(top, bar.Bottom+8)
+	}
+	box := ui.Row(c.Key(key)).Padding(top, 16, 16, 16).AlignItems(ui.Stretch)
 	if !panelBeside(winW, w) {
 		box.Absolute().Top(0).Right(0).Bottom(0).ZIndex(40)
 	}
@@ -651,39 +656,41 @@ func (bw *biliWindow) fullScreen() bool {
 	return bw.winFS
 }
 
-func (bw *biliWindow) setFullScreen(on bool) {
+// enlarged and takeScreen are app.enlarged and app.takeScreen for this window.
+func (bw *biliWindow) enlarged() bool { return bw.theater || bw.tookScreen && bw.fullScreen() }
+
+func (bw *biliWindow) takeScreen(on bool) {
+	if on == bw.fullScreen() || !on && !bw.tookScreen {
+		return
+	}
+	bw.tookScreen = on
 	if bw.win != nil {
 		bw.win.SetFullScreen(on)
 	} else {
 		bw.winFS = on
 	}
+}
+
+func (bw *biliWindow) setFullScreen(on bool) {
+	bw.takeScreen(on)
 	bw.theater = on
 	bw.invalidate()
 }
 
 func (bw *biliWindow) toggleFullScreen() {
-	on := !bw.fullScreen()
+	on, took := !(bw.theater && bw.fullScreen()), bw.tookScreen
 	if on {
 		bw.theaterPrev = bw.theater
 	}
-	if bw.win != nil {
-		bw.win.SetFullScreen(on)
-	} else {
-		bw.winFS = on
-	}
-	bw.theater = on || bw.theaterPrev
+	bw.takeScreen(on)
+	bw.theater = on || took && bw.theaterPrev
 	bw.invalidate()
 }
 
 func (bw *biliWindow) toggleTheater() {
-	if bw.fullScreen() {
-		if bw.win != nil {
-			bw.win.SetFullScreen(false)
-		} else {
-			bw.winFS = false
-		}
-	}
-	bw.theater = !bw.theater || bw.fullScreen()
+	took := bw.tookScreen
+	bw.takeScreen(false)
+	bw.theater = !bw.theater || took && bw.fullScreen()
 	bw.invalidate()
 }
 
@@ -885,7 +892,7 @@ func (bw *biliWindow) ensureOSWindow() {
 	p := a.paletteFor(a.orbitIsDark(), modeBili)
 	bw.winBg = p.bgHex
 	r := a.biliWindowBounds(mygo.Screen.DisplayMatching(a.win.Bounds()).WorkArea)
-	w := mygo.NewWindow(mygo.WindowOptions{
+	opts := mygo.WindowOptions{
 		Title:           tl(bw.title()),
 		Position:        &mygo.Point{X: r.X, Y: r.Y},
 		Width:           r.Width,
@@ -894,7 +901,9 @@ func (bw *biliWindow) ensureOSWindow() {
 		MinHeight:       biliMinHeight,
 		BackgroundColor: p.bgHex,
 		Content:         ui.View(bw.view),
-	})
+	}
+	hidePlayerTitleBar(&opts, biliWindowBarH)
+	w := mygo.NewWindow(opts)
 	bw.win = w
 	last := [2]int{r.Width, r.Height}
 	w.OnResize(func() {
@@ -925,7 +934,7 @@ func (bw *biliWindow) ensureOSWindow() {
 	})
 	w.OnLeaveFullScreen(func() {
 		if bw.win == w {
-			bw.theater = false
+			bw.theater, bw.tookScreen = false, false
 			w.SetAlwaysOnTop(bw.pinned)
 			bw.invalidate()
 		}
@@ -1039,7 +1048,7 @@ func (bw *biliWindow) escape() {
 			return
 		}
 	}
-	if bw.theater || bw.fullScreen() {
+	if bw.enlarged() {
 		bw.setFullScreen(false)
 	}
 }
@@ -1081,7 +1090,7 @@ func (bw *biliWindow) drawStageIndicator(c *ui.Context) {
 				return
 			}
 			ui.Text(c, tl(in.label)).FontSize(12).TextColor(white.Alpha(0.75))
-			ui.Text(c, tl(in.value)).FontSize(16).FontWeight(600).FontFeatures("tnum").TextColor(white)
+			ui.Text(c, tl(in.value)).FontSize(16).FontWeight(600).FontFeatures(digitFeatures(c)).TextColor(white)
 		})
 	})
 }
@@ -1255,9 +1264,12 @@ func (bw *biliWindow) registerShortcuts(c *ui.Context, root ui.Element, blocked 
 	}
 }
 
+const biliWindowBarH = 44
+
 func (bw *biliWindow) topBar(c *ui.Context) {
 	a := bw.app
-	ui.Row(c.Key("bili-win-topbar")).Height(44).Padding(0, 12, 0, 14).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
+	row := ui.Row(c.Key("bili-win-topbar")).Height(biliWindowBarH).Gap(8).AlignItems(ui.Center)
+	playerTitleRow(c, row, 12, 14).Children(func() {
 		if !a.commentsBelow {
 			a.biliWatchLayoutToggle(c)
 		}
@@ -1282,12 +1294,14 @@ func (bw *biliWindow) view(c *ui.Context) {
 	t.Accent, t.AccentText = pal.accent, white
 	t.Inverse, t.InverseText = onOff(pal.dark, white, ui.Hex("#11141e")), onOff(pal.dark, ui.Hex("#11141e"), white)
 	t.Selection = pal.accent.Alpha(0.35)
-	t.Font = a.effectiveUIFont()
+	t.Font = a.themeFont()
 	if bw.win != nil && bw.winBg != pal.bgHex {
 		bw.winBg = pal.bgHex
 		_ = bw.win.SetBackgroundColor(pal.bgHex)
 	}
-	c.SetZoom(a.fitZoom())
+	zoom := a.fitZoom()
+	c.SetZoom(zoom)
+	syncPlayerTitleBar(bw.win, biliWindowBarH, zoom, pal.dark || bw.theater) // 网页全屏 puts the picture under them
 	c.SetTheme(&t)
 
 	a.syncAwake()

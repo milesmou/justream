@@ -389,8 +389,18 @@ func (a *app) biliRefreshActiveAccountAsync(b *biliApp) {
 		defer cancel()
 		if refreshed, err := svc.CheckAndRefreshCookie(ctx); err != nil {
 			log.Printf("bili: cookie refresh failed (%s)", authFailure(err))
-		} else if refreshed {
-			verify()
+		} else if refreshed && verify() {
+			a.post(func() {
+				if a.bili != b || b.acctGen != gen || !b.signedIn {
+					return
+				}
+				if a.biliRecSource(b) != biliRecSourceApp || b.hasAppAuth() {
+					return
+				}
+				if l := b.homeLists[0]; l != nil && (l.loaded || l.loading || l.err != "") {
+					a.biliLoadHome(0, true)
+				}
+			})
 		}
 	}()
 }
@@ -749,7 +759,7 @@ func (a *app) biliOpenWebLogin() {
 
 	st.webStatus = "正在打开 B 站网页登录…"
 	webSess := mygo.NewEphemeralSession()
-	v, err := a.win.NewWebView(mygo.WebViewOptions{
+	v, err := newWebView(a.win, mygo.WebViewOptions{
 		URL: biliWebLoginURL,
 		Page: mygo.PageOptions{
 			Session:         webSess,

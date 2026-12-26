@@ -27,6 +27,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.Size
 import androidx.media3.exoplayer.ExoPlayer
@@ -91,6 +93,8 @@ import org.robolectric.shadows.ShadowToast
 class PlaybackStabilityAndDiagnosticsTest {
     @get:Rule val compose = createComposeRule()
     private val server = MockWebServer()
+    /** Taken once: MockWebServer.url inside dispatch deadlocks against shutdown. */
+    private lateinit var videoUrl: String
     private val plays = CopyOnWriteArrayList<String>()
     private val closed = CopyOnWriteArrayList<String>()
     private val requestedQualities = CopyOnWriteArrayList<String>()
@@ -122,19 +126,24 @@ class PlaybackStabilityAndDiagnosticsTest {
                 if (req.id == "B") releaseB.await(5, TimeUnit.SECONDS)
                 // Use an unnamed 智能 pick unless a definition is asked for.
                 val autoLadder = req.source == Mode.HONGGUO && req.id.startsWith("dy-")
-                val active = req.quality.ifEmpty { if (autoLadder) "智能" else "80" }
+                val only1080 = req.source == Mode.HONGGUO && req.id.startsWith("dy1080-")
+                val live = req.id.startsWith("live:")
+                val active = req.quality.ifEmpty { if (autoLadder || only1080) "智能" else if (live) "原画" else "80" }
                 val qualities = when {
                     req.source == Mode.BILI ->
                         listOf("80" to "高清 1080P", "64" to "高清 720P", "32" to "清晰 480P").map { (id, label) -> QualityOption(id, label, id == active) }
                     autoLadder -> listOf("智能", "1080P", "720P", "540P").map { QualityOption(it, it, it == active) }
+                    live -> listOf("原画", "高清", "标清").map { QualityOption(it, it, it == active) }
+                    only1080 -> listOf("智能", "1080P").map { QualityOption(it, it, it == active) }
                     else -> emptyList()
                 }
-                val sid = if (req.source == Mode.BILI || autoLadder) "sid-${req.id}-$active" else "sid-${req.id}"
-                val session = PlaySession(sid, req.source, req.id, streamUrl = server.url("/video").toString(), qualities = qualities)
+                val sid = if (req.source == Mode.BILI || autoLadder || only1080 || live) "sid-${req.id}-$active" else "sid-${req.id}"
+                val session = PlaySession(sid, req.source, req.id, streamUrl = videoUrl, qualities = qualities, isLive = live)
                 return MockResponse().addHeader("Connection", "close").setBody(CoreJson.encodeToString(session))
             }
         }
         server.start()
+        videoUrl = server.url("/video").toString()
         val http = CoreClient.defaultHttp().newBuilder().eventListener(object : EventListener() {
             override fun responseBodyEnd(call: Call, byteCount: Long) {
                 if (call.request().url.encodedPath == "/api/v1/play" && plays.last() == "B") receivedB.countDown()
@@ -243,9 +252,16 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertNotSame(original, replacement)
         assertEquals(31_234L, replacement.currentPosition)
         assertNull(pb.error)
+        // With no lower quality to go to, a software decoder is the last to try (#1451).
         pb.handlePlayerError(failure)
         ShadowLooper.idleMainLooper()
-        assertSame(replacement, pb.player)
+        val software = checkNotNull(pb.player)
+        assertNotSame(replacement, software)
+        assertTrue(with(pb) { pb.session.decodesInSoftware })
+        assertNull(pb.error)
+        pb.handlePlayerError(failure)
+        ShadowLooper.idleMainLooper()
+        assertSame(software, pb.player)
         assertTrue(pb.error.orEmpty().contains("ERROR_CODE_DECODING_FAILED"))
         val report = pb.diagnostics.report(RuntimeEnvironment.getApplication())
         assertEquals(1, report.lines().count { "codec_recovery" in it })
@@ -396,7 +412,7 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertEquals("isSizeSupported=false", unsupportedReason)
     }
 
-    @Test fun decoderFailureAfterRebuildStepsDownAndKeepsTheQualityForTheSource() {
+    @Test fun decoderFailureAfterRebuildStepsDownThatTitleAlone() {
         vm.play(PlayRequest(Mode.BILI, "BV1"), live = false)
         waitFor { vm.playback.session?.sessionId == "sid-BV1-80" }
         val pb = vm.playback
@@ -411,9 +427,18 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertTrue("quality_fallback ERROR_CODE_DECODER_INIT_FAILED" in report)
         vm.play(PlayRequest(Mode.BILI, "BV2"), live = false)
         waitFor { pb.session?.id == "BV2" }
-        vm.play(PlayRequest(Mode.HONGGUO, "dy"), live = false)
-        waitFor { pb.session?.id == "dy" }
-        assertEquals(listOf("", "64", "64", ""), requestedQualities.toList())
+        // The title that failed starts where it stepped down to, without failing again.
+        vm.play(PlayRequest(Mode.BILI, "BV1"), live = false)
+        waitFor { pb.session?.id == "BV1" }
+        assertEquals(listOf("", "64", "", "64"), requestedQualities.toList())
+        // Picked by hand, the failed quality is tried once more, and steps down again rather than looping.
+        vm.switchQuality("80")
+        waitFor { pb.session?.sessionId == "sid-BV1-80" }
+        pb.handlePlayerError(failure)
+        ShadowLooper.idleMainLooper()
+        pb.handlePlayerError(failure)
+        waitFor { pb.session?.sessionId == "sid-BV1-64" }
+        assertEquals(listOf("", "64", "", "64", "80", "64"), requestedQualities.toList())
     }
 
     @Test fun stepDownPicksTheFinestLowerResolutionInAnySourceOrder() {
@@ -429,9 +454,38 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertEquals("720P", lowerResolutionQuality(autoQuality, playingLines = 1080)?.id)
         assertEquals("540P", lowerResolutionQuality(autoQuality, playingLines = 720)?.id)
         assertEquals("720P", lowerResolutionQuality(q("智能", "1080P", "720P", active = "1080P"), playingLines = 2160)?.id)
+        // #1546: 2K names its lines too, so 4K goes to it before 1080P.
+        val uhd = arrayOf("智能", "8K", "4K", "2K", "1080P", "720P")
+        assertEquals("4K", lowerResolutionQuality(q(*uhd, active = "8K"))?.id)
+        assertEquals("2K", lowerResolutionQuality(q(*uhd, active = "4K"))?.id)
+        assertEquals("1080P", lowerResolutionQuality(q(*uhd, active = "2K"))?.id)
+        assertEquals("2K", lowerResolutionQuality(q(*uhd, active = "智能"), playingLines = 2160)?.id)
     }
 
-    @Test fun shortFeedBeyondEveryDecoderStepsDownAtOnceAndLaterCardsKeepTheQuality() {
+    /**
+     * #1546: a BRAVIA's MTK HEVC decoder breaks now and then on a stream past its declared level that it does
+     * play. It took the stream, so a fresh player tries the same quality first; only failing again steps down.
+     */
+    @Test fun aDecoderThatBrokePastItsDeclaredLevelGetsAnotherTryBeforeTheQualityGoes1546() {
+        vm.play(PlayRequest(Mode.HONGGUO, "dy-1", quality = "1080P"), live = false)
+        val pb = vm.playback
+        waitFor { pb.session?.sessionId == "sid-dy-1-1080P" }
+        val broken = pb.player
+        val hevc = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setWidth(1080).setHeight(1920).build()
+        val failure = ExoPlaybackException.createForRenderer(
+            IllegalStateException("Decoder failed: OMX.MTK.VIDEO.DECODER.HEVC"), "MediaCodecVideoRenderer", 0, hevc,
+            C.FORMAT_EXCEEDS_CAPABILITIES, false, PlaybackException.ERROR_CODE_DECODING_FAILED,
+        )
+        pb.handlePlayerError(failure)
+        waitFor { pb.player != null && pb.player !== broken }
+        assertEquals("sid-dy-1-1080P", pb.session?.sessionId)
+        assertNull("no 720P toast", vm.toast)
+        assertTrue("codec_recovery ERROR_CODE_DECODING_FAILED" in pb.diagnostics.report(RuntimeEnvironment.getApplication()))
+        pb.handlePlayerError(failure)
+        waitFor { pb.session?.sessionId == "sid-dy-1-720P" }
+    }
+
+    @Test fun shortFeedBeyondEveryDecoderStepsDownAtOnceAndLaterCardsStartAtThePreference() {
         val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.HONGGUO, it) }
         vm.openCard(cards.first(), cards)
         waitFor { vm.playback.session?.sessionId == "sid-dy-1-智能" }
@@ -452,9 +506,35 @@ class PlaybackStabilityAndDiagnosticsTest {
         val report = pb.diagnostics.report(RuntimeEnvironment.getApplication())
         assertTrue("quality_fallback ERROR_CODE_DECODER_INIT_FAILED" in report)
         assertFalse("codec_recovery" in report)
+        // #1546: the next video asks for the preferred quality again (none named: the core applies it).
         vm.onKey(KeyInput(RemoteKey.DOWN))
         waitFor { pb.session?.id == "dy-2" }
-        assertEquals("sid-dy-2-720P", pb.session?.sessionId)
+        assertEquals("sid-dy-2-智能", pb.session?.sessionId)
+        // Back on the one that failed, it starts at the quality that played.
+        vm.onKey(KeyInput(RemoteKey.UP))
+        waitFor { pb.session?.id == "dy-1" }
+        assertEquals("sid-dy-1-720P", pb.session?.sessionId)
+    }
+
+    /** #1546: a quality picked by hand goes on to the next video of the queue; the step down from it does not. */
+    @Test fun aPickedQualityCarriesPastAVideoThatSteppedDownFromIt() {
+        val cards = listOf("dy-1", "dy-2").map { MediaCard(Mode.HONGGUO, it) }
+        vm.openCard(cards.first(), cards)
+        waitFor { vm.playback.session?.sessionId == "sid-dy-1-智能" }
+        val pb = vm.playback
+        vm.switchQuality("1080P")
+        waitFor { pb.session?.sessionId == "sid-dy-1-1080P" }
+        val beyond = ExoPlaybackException.createForRenderer(
+            IllegalStateException(), "MediaCodecVideoRenderer", 0, avc(1922, 1080),
+            C.FORMAT_EXCEEDS_CAPABILITIES, false, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        )
+        pb.handlePlayerError(beyond)
+        waitFor { pb.session?.sessionId == "sid-dy-1-720P" }
+        pb.handlePlayerError(beyond)
+        waitFor { pb.session?.sessionId == "sid-dy-1-540P" }
+        vm.onKey(KeyInput(RemoteKey.DOWN))
+        waitFor { pb.session?.id == "dy-2" }
+        assertEquals("sid-dy-2-1080P", pb.session?.sessionId)
     }
 
     /**
@@ -522,7 +602,7 @@ class PlaybackStabilityAndDiagnosticsTest {
         pb.handlePlayerError(
             ExoPlaybackException.createForRenderer(
                 IllegalStateException(), "MediaCodecVideoRenderer", 0, hevc,
-                C.FORMAT_EXCEEDS_CAPABILITIES, false, PlaybackException.ERROR_CODE_DECODING_FAILED,
+                C.FORMAT_EXCEEDS_CAPABILITIES, false, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             ),
         )
         waitFor { pb.session?.sessionId == "sid-dy-1-1080P" }
@@ -545,10 +625,10 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertTrue(report, "decoder_size_unsupported OMX.MTK.VIDEO.DECODER.AVC 1080×1920" in report)
         assertTrue(report, "decoder_software_fallback OMX.MTK.VIDEO.DECODER.AVC 1080×1920" in report)
         assertTrue(report, "quality_fallback SOFTWARE_DECODER_UNAVAILABLE" in report)
-        // Later videos start at the quality the decoder takes.
+        // The next video is not held to it (#1546).
         vm.onKey(KeyInput(RemoteKey.DOWN))
         waitFor { pb.session?.id == "dy-2" }
-        assertEquals("sid-dy-2-720P", pb.session?.sessionId)
+        assertEquals("sid-dy-2-智能", pb.session?.sessionId)
     }
 
     @Test fun shortSmartPickBeyondTheDecodersHeightDecodesInSoftwareThenStepsDownTo720p() {
@@ -587,17 +667,160 @@ class PlaybackStabilityAndDiagnosticsTest {
         assertFalse("no rebuild on software first", "codec_recovery" in report)
     }
 
-    @Test fun softwareDecodeLagNeedsMostFramesDroppedOverAWindowAndSaysSoOnce() {
+    /** What ChromeOS's decoder reports as it breaks mid-stream (#1451). */
+    private fun v4l2Broke() = ExoPlaybackException.createForRenderer(
+        IllegalStateException("Decoder failed: c2.v4l2.avc.decoder"), "MediaCodecVideoRenderer", 0, avc(720, 1280),
+        C.FORMAT_HANDLED, false, PlaybackException.ERROR_CODE_DECODING_FAILED,
+    )
+
+    @Test fun aLiveRoomTheHardwareDecoderBreaksOnPlaysTheSameStreamInSoftware() {
+        vm.play(PlayRequest(Mode.LIVE, "live:1"), live = true)
+        val pb = vm.playback
+        waitFor { pb.session?.sessionId == "sid-live:1-原画" }
+        val hardware = pb.player
+        pb.handlePlayerError(v4l2Broke())
+        val software = awaitSoftwarePlayer(hardware)
+        assertNull(pb.error)
+        assertEquals("the stream is not asked for again, nor at a lower quality", listOf("live:1"), plays.toList())
+        val report = pb.diagnostics.report(RuntimeEnvironment.getApplication())
+        assertTrue(report, "[直播 live live:1]" in report)
+
+        // Software failing too leaves a lower quality, still in software.
+        pb.handlePlayerError(v4l2Broke())
+        waitFor { pb.session?.sessionId == "sid-live:1-高清" }
+        assertSame(software, pb.player)
+
+        // The next room gives the hardware another chance; a second broken one has every later room start in software.
+        vm.play(PlayRequest(Mode.LIVE, "live:2"), live = true)
+        waitFor { pb.session?.id == "live:2" }
+        assertFalse(with(pb) { pb.session.decodesInSoftware })
+        pb.handlePlayerError(v4l2Broke())
+        awaitSoftwarePlayer(pb.player)
+        vm.play(PlayRequest(Mode.LIVE, "live:3"), live = true)
+        waitFor { pb.session?.id == "live:3" }
+        assertTrue(with(pb) { pb.session.decodesInSoftware })
+        // Videos are not live rooms: they start on hardware as before.
+        vm.play(PlayRequest(Mode.HONGGUO, "hg-1"), live = false)
+        waitFor { pb.session?.id == "hg-1" }
+        assertFalse(with(pb) { pb.session.decodesInSoftware })
+    }
+
+    @Test fun aCutOffLiveStreamStillStepsDownOnHardware() {
+        vm.play(PlayRequest(Mode.LIVE, "live:1"), live = true)
+        val pb = vm.playback
+        waitFor { pb.session?.sessionId == "sid-live:1-原画" }
+        pb.handlePlayerError(PlaybackException("cut", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        waitFor { pb.session?.sessionId == "sid-live:1-高清" }
+        assertFalse(with(pb) { pb.session.decodesInSoftware })
+        assertFalse(pb.decoderBroke)
+    }
+
+    /** #1451: 自动连播 stopped for good on a card nothing decoded. */
+    @Test fun theFeedGoesOnPastACardNothingDecodesButNotForever() {
+        releaseB.countDown()
+        val cards = List(6) { MediaCard(Mode.HONGGUO, "item-$it") }
+        vm.openCard(cards.first(), cards)
+        val pb = vm.playback
+        fun failOutright(id: String) {
+            waitFor { !pb.switching && pb.session?.id == id }
+            repeat(3) {
+                pb.handlePlayerError(v4l2Broke())
+                ShadowLooper.idleMainLooper()
+            }
+        }
+        failOutright("item-0")
+        waitFor { pb.session?.id == "item-1" }
+        assertEquals("这条无法解码，已跳到下一条", vm.toast?.message)
+        assertTrue("the phone feed keeps no decoder warm after this", pb.decoderBroke)
+        failOutright("item-1")
+        failOutright("item-2")
+        failOutright("item-3")
+        ShadowLooper.idleMainLooper()
+        assertEquals("a fourth in a row stops with its error", "item-3", pb.session?.id)
+        assertTrue(pb.error.orEmpty().contains("ERROR_CODE_DECODING_FAILED"))
+        // A press of ↓ goes on and starts the count over.
+        vm.onKey(KeyInput(RemoteKey.DOWN))
+        failOutright("item-4")
+        waitFor { pb.session?.id == "item-5" }
+    }
+
+    private fun videoTrack(mime: String, support: Int) = Tracks(
+        listOf(
+            Tracks.Group(
+                TrackGroup(Format.Builder().setSampleMimeType(mime).setWidth(1080).setHeight(1920).build()),
+                false, intArrayOf(support), booleanArrayOf(false),
+            ),
+        ),
+    )
+
+    /** #1431, #1088: 红果's HEVC on a Chromebook without a decoder for it played its sound over black, with no error. */
+    @Test fun aPictureNoDecoderTakesStopsWithTheReasonInsteadOfSoundOverBlack() {
+        vm.playback.open(
+            PlaySession("hg", Mode.HONGGUO, "drama", streamUrl = server.url("/video").toString(), videoCodec = "bytevc1",
+                qualities = listOf("1080p", "720p").map { QualityOption(it, it, it == "1080p") }),
+            PlayRequest(Mode.HONGGUO, "drama"),
+        )
+        val pb = vm.playback
+        pb.checkVideoDecodable(videoTrack(MimeTypes.VIDEO_H265, C.FORMAT_EXCEEDS_CAPABILITIES))
+        assertNull("a decoder may still manage what it does not declare", pb.error)
+        pb.checkVideoDecodable(videoTrack(MimeTypes.VIDEO_H265, C.FORMAT_UNSUPPORTED_SUBTYPE))
+        assertEquals("这台设备没有 HEVC（H.265）解码器，放不出这个视频的画面", pb.error)
+        assertFalse(checkNotNull(pb.player).playWhenReady)
+        assertTrue("no lower 红果 quality is asked for", plays.isEmpty())
+        assertTrue("video_undecodable video/hevc 1080×1920" in pb.diagnostics.report(RuntimeEnvironment.getApplication()))
+    }
+
+    /** #1431: a room whose decoder took the stream and showed nothing kept its spinner for good. */
+    @Test fun aLiveRoomBufferedButNeverShownGoesToSoftware() {
+        vm.play(PlayRequest(Mode.LIVE, "live:1"), live = true)
+        val pb = vm.playback
+        waitFor { pb.session?.sessionId == "sid-live:1-原画" && pb.player != null }
+        var ahead = 1_000L
+        val stuck = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(ExoPlayer::class.java)) { self, m, args ->
+            when (m.name) {
+                "getPlaybackState" -> Player.STATE_BUFFERING
+                "getPlayWhenReady" -> true
+                "getBufferedPosition" -> ahead
+                "equals" -> self === args[0]
+                "hashCode" -> 1
+                else -> when (m.returnType) {
+                    java.lang.Long.TYPE -> 0L
+                    java.lang.Integer.TYPE -> 0
+                    java.lang.Boolean.TYPE -> false
+                    java.lang.Float.TYPE -> 1f
+                    else -> null
+                }
+            }
+        } as ExoPlayer
+        pb.player!!.release()
+        PlaybackController::class.java.getDeclaredMethod("setPlayer", ExoPlayer::class.java).apply { isAccessible = true }.invoke(pb, stuck)
+        ShadowLooper.idleMainLooper(20, TimeUnit.SECONDS)
+        assertSame("still loading: the network's to wait for", stuck, pb.player)
+        ahead = 9_000L
+        ShadowLooper.idleMainLooper(12, TimeUnit.SECONDS)
+        assertNotSame(stuck, pb.player)
+        assertTrue(with(pb) { pb.session.decodesInSoftware })
+        assertNull(pb.error)
+        assertEquals("the same stream", listOf("live:1"), plays.toList())
+    }
+    @Test fun softwareDecodeLagNeedsMostFramesDroppedTwoWindowsRunningAndSaysSoOnce() {
         val lag = SoftwareDecodeLag()
-        val window = SoftwareDecodeLag.WINDOW_MS
+        val w = SoftwareDecodeLag.WINDOW_MS
         assertNull(lag.observe(0, 0, 0))
-        assertNull(lag.observe(window, 140, 40))
-        assertNull("not before the window ends", lag.observe(window + 1_000, 160, 80))
-        assertEquals(100 to 40, lag.observe(2 * window, 180, 140))
-        assertNull("once", lag.observe(3 * window, 200, 300))
+        // A busy window: 40 dropped against 140 shown.
+        assertNull(lag.observe(w, 140, 40))
+        assertNull("not before the window ends", lag.observe(w + 1_000, 160, 80))
+        // One hiccup skipped to the next keyframe: 100 dropped against 40 shown, then it keeps up (#1546).
+        assertNull(lag.observe(2 * w, 180, 140))
+        assertNull(lag.observe(3 * w, 340, 145))
+        // A slide show goes on.
+        assertNull(lag.observe(4 * w, 380, 245))
+        assertEquals(90 to 50, lag.observe(5 * w, 430, 335))
+        assertNull("once", lag.observe(6 * w, 450, 500))
+        // A new player starts over.
         lag.reset()
         assertNull(lag.observe(0, 0, 0))
-        assertNull("too few to count", lag.observe(window, 5, 20))
+        assertNull("too few to count", lag.observe(w, 5, 20))
     }
 
     @Test fun rebuildTakesTheSurfaceOffTheOldPlayerBeforeReleasingIt() {
@@ -616,8 +839,10 @@ class PlaybackStabilityAndDiagnosticsTest {
         openVod()
         val pb = vm.playback
         val failure = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
-        pb.handlePlayerError(failure)
-        ShadowLooper.idleMainLooper()
+        repeat(2) { // a fresh decoder, then a software one (#1451)
+            pb.handlePlayerError(failure)
+            ShadowLooper.idleMainLooper()
+        }
         val failed = checkNotNull(pb.player)
         failed.seekTo(45_000L)
         failed.pause()

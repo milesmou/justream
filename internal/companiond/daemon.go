@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"douyin/internal/bili"
 	"douyin/internal/companion"
 	"douyin/internal/hub"
 	"douyin/internal/listener"
@@ -51,6 +52,7 @@ var exportFilesByPart = map[string][]string{
 	companion.PartSessions: {
 		"Douyin/bilibili-session.json",
 		"Douyin/bilibili-device.json",
+		"Douyin/" + bili.AccountsFile,
 		"Douyin/renren-session.json",
 		"Douyin/hongguo-session.json",
 		"Douyin/hongguo-device.json",

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -171,7 +172,7 @@ func (a *app) hgTopBar(c *ui.Context, h *hgApp) {
 		field.Children(func() {
 			in := ui.TextInputBase(c.Key("hg-search"), &a.query).Bind(&h.searchBox).Grow(1).
 				Placeholder(tl("搜索短剧、漫剧、演员…")).FontSize(13.5).Label(tl("搜索"))
-			if in.Submitted() {
+			if searchEntered(c, in, a.query) {
 				a.hgSearch(a.query)
 			} else if in.Changed() {
 				a.hgSuggest()
@@ -803,16 +804,38 @@ func hgEnrichRecentEntries(seen, allFavs []hgTrackEntry, updates map[string]hgTr
 		e := &seen[i]
 		if fav, ok := favByID[e.SeriesID]; ok {
 			e.fill(fav.series())
-			e.EpisodeCount = max(e.EpisodeCount, fav.EpisodeCount)
+			e.OfferEpisodeCount(fav.EpisodeCount)
 		}
 		if s, ok := updates[e.SeriesID]; ok {
 			e.drama = s.Drama
-			e.EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
+			e.countEpisodes(s, nil)
 		}
 		if d := details[e.SeriesID]; d != nil {
-			e.fill(d.series)
-			e.EpisodeCount = max(e.EpisodeCount, d.series.EpisodeCount, len(d.episodes))
+			e.countEpisodes(hgTrackSnapshot{}, d)
 		}
+	}
+	for i := range allFavs {
+		next := &allFavs[i].next
+		j := slices.IndexFunc(seen, func(e hgTrackEntry) bool { return next.SeriesID != "" && e.SeriesID == next.SeriesID })
+		if j >= 0 {
+			album := cmp.Or(seen[j].AlbumID, next.AlbumID)
+			*next = seen[j].WatchEntry
+			next.AlbumID = album
+		}
+	}
+}
+
+// countEpisodes takes the series' episodes from what the update check and its
+// detail page read, the series' own list over any other count (#1472).
+func (e *hgTrackEntry) countEpisodes(s hgTrackSnapshot, d *hgDetailCacheEntry) {
+	if s.ListedAt.IsZero() {
+		e.OfferEpisodeCount(s.LatestEpisodes)
+	} else {
+		e.SetListedEpisodes(s.LatestEpisodes, s.ListedAt)
+	}
+	if d != nil {
+		e.SetListedEpisodes(hg.EpisodeTotal(d.episodes), d.savedAt)
+		e.fill(d.series)
 	}
 }
 
@@ -828,18 +851,14 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 		allFavs := hgMergedFavorites(h)
 		for i, e := range allFavs {
 			s := h.updates.byID[e.SeriesID]
-			allFavs[i].EpisodeCount = max(e.EpisodeCount, s.LatestEpisodes)
 			allFavs[i].update = s.badge()
 			allFavs[i].drama = s.Drama
-			if d := h.detailCache[e.SeriesID]; d != nil {
-				allFavs[i].fill(d.series)
-				allFavs[i].EpisodeCount = max(allFavs[i].EpisodeCount, d.series.EpisodeCount, len(d.episodes))
-			}
+			allFavs[i].countEpisodes(s, h.detailCache[e.SeriesID])
 		}
-		cache.favTotal = len(allFavs)
-		cache.favs, cache.favGroups = hgSplitTrack(allFavs)
 		seen := hgMergedHistory(h)
 		hgEnrichRecentEntries(seen, allFavs, h.updates.byID, h.detailCache)
+		cache.favTotal = len(allFavs)
+		cache.favs, cache.favGroups = hgSplitTrack(allFavs)
 		recent, recentGroups := hgSplitTrack(seen)
 		copy(cache.recent[:], recent[:])
 		copy(cache.recentGroups[:], recentGroups[:])
@@ -999,21 +1018,28 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			if e.EpisodeCount > 0 {
 				ui.Text(c, tl(fmt.Sprintf("共%d集", e.EpisodeCount))).FontSize(12).TextColor(pal.muted).SingleLine()
 			}
+			h.trackNoteTag(c, g)
 			if onlyHere {
 				hgTag(c, "仅本机", pal.muted)
 			}
 		}
 		actions := func() {
-			if st := h.trackStatus(g); ui.Button(c.Key("track-watch:"+s.ID), tl(st.label())).Clicked() {
+			if st := hgTrackGroupStatus(g); ui.Button(c.Key("track-watch:"+s.ID), tl(st.label())).Clicked() {
 				a.hgTrackOpen(st, g)
 			}
 			switch {
 			case tab == 0:
-				if onlyHere && ui.Button(c.Key("track-sync:"+s.ID), tl("同步到账号")).Clicked() {
-					a.hgSyncFavorite(s, true)
-				}
-				if ui.Button(c.Key("track-unfav:"+s.ID), tl("取消追剧")).Clicked() {
-					a.hgSetFavorite(s, false)
+				if !e.followed() {
+					if ui.Button(c.Key("track-fav:"+s.ID), tl("追剧")).Clicked() {
+						a.hgSetFavorite(s, true)
+					}
+				} else {
+					if onlyHere && ui.Button(c.Key("track-sync:"+s.ID), tl("同步到账号")).Clicked() {
+						a.hgSyncFavorite(s, true)
+					}
+					if ui.Button(c.Key("track-unfav:"+s.ID), tl("取消追剧")).Clicked() {
+						a.hgSetFavorite(s, false)
+					}
 				}
 			default:
 				if onlyHere && e.EpisodeIndex > 0 && ui.Button(c.Key("track-sync-hist:"+s.ID), tl("同步到账号")).Disabled(au.histSyncBusy[s.ID]).Clicked() {

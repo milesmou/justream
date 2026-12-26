@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import dev.margbug.mydouyin.tv.core.DownloadItem
+import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.designsystem.MediaArtworkView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneHairlineDivider
@@ -38,6 +40,14 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
 import java.io.File
+
+/** How far a finished download was watched, or null when it was not. */
+internal val DownloadItem.watchLabel: String?
+    get() = when {
+        positionSec > 0 -> "看至 ${formatTime(positionSec.toLong())}"
+        watched -> "已看完"
+        else -> null
+    }
 
 /**
  * One heading of the downloads list: its phase (null for library search results) and the jobs under it.
@@ -67,7 +77,7 @@ internal fun downloadGroups(items: List<DownloadItem>): List<DownloadGroup> = Do
     buildList {
         if (singles.isNotEmpty()) add(DownloadGroup(phase.title, "${singles.size} 个 · 共 ${bytesOf(singles)}", phase, singles))
         dramas.forEach { episodes ->
-            val title = episodes.first().title.ifBlank { "短剧" }
+            val title = episodes.firstOrNull { it.title.isNotBlank() }?.title ?: if (episodes.first().source == Mode.HONGGUO) "短剧" else "未命名剧集"
             add(DownloadGroup(title, "已下载 ${episodes.size} 集 · 共 ${bytesOf(episodes)}", phase, episodes, drama = true))
         }
     }
@@ -130,7 +140,7 @@ internal fun LazyListScope.phoneDownloadItems(
                 },
             ) {
                 group.items.forEachIndexed { i, item ->
-                    DownloadRow(vm, item, onExport, onDelete)
+                    DownloadRow(vm, item, onExport, onDelete, episodeTitle = group.drama)
                     if (i < group.items.lastIndex) PhoneHairlineDivider(Modifier.padding(start = 122.dp))
                 }
             }
@@ -169,7 +179,7 @@ private fun DownloadRow(
             modifier = Modifier.size(width = 96.dp, height = 54.dp),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PhoneText(item.title, style = PhoneTypography.cardTitleCompact, maxLines = 2)
+            PhoneText(if (episodeTitle) "第 ${item.episodeIndex + 1} 集" else item.title.ifBlank { "未命名视频" }, style = PhoneTypography.cardTitleCompact, maxLines = 2)
             if (meta.isNotEmpty()) PhoneText(meta, style = PhoneTypography.meta, color = tokens.textTertiary, maxLines = 1)
             when (phase) {
                 DownloadPhase.ACTIVE -> {
@@ -188,7 +198,7 @@ private fun DownloadRow(
                     color = tokens.danger,
                     maxLines = 2,
                 )
-                DownloadPhase.COMPLETED -> Unit
+                DownloadPhase.COMPLETED -> item.watchLabel?.let { PhoneText(it, style = PhoneTypography.meta, color = accent) }
             }
         }
         when (phase) {

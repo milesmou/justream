@@ -186,7 +186,7 @@ func (a *app) hgFeedStep(delta int) {
 	h.feedNav = now
 	to := h.feed[next]
 	a.slides++
-	a.slide = &slide{n: a.slides, from: hp.coverOf(hp.epIdx), to: to.ID + ":0", dir: delta}
+	a.slide = &slide{n: a.slides, from: hp.stageCover(), to: to.ID + ":0", dir: delta}
 	h.feedIdx = next
 	a.hgFeedOpen(to)
 }

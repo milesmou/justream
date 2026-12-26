@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -101,6 +102,7 @@ internal class OverviewHost(
     val share: () -> Unit,
     val openPicker: (LongPickerTab) -> Unit,
     val openSubtitles: () -> Unit,
+    val openSkip: () -> Unit,
     val openChannels: (() -> Unit)?,
     val gridMode: LiveGridMode,
     /** Null where the live grid cannot run (TV, a low-RAM phone, not live). */
@@ -178,7 +180,7 @@ internal fun PhoneLongOverviewTab(
                     }
                 }
                 if (session.episodes.size > 1) item("episodes") { EpisodeStrip(vm, session, numbered = true) { host.openPicker(LongPickerTab.EPISODES) } }
-                if (session.skipIntroSec > 0 || session.skipOutroSec > 0) item("skip") { SkipRow(vm, session) }
+                if (session.hasSkip || session.setsSkip) item("skip") { SkipRow(vm, session, host.openSkip) }
             }
             else -> {
                 item("creator") { CreatorRow(vm, session, info) }
@@ -537,12 +539,23 @@ private fun TagChips(tags: List<String>) {
     }
 }
 
+internal val PlaySession.hasSkip: Boolean get() = skipIntroSec > 0 || skipOutroSec > 0
+
+/** MyTV's sites do not say where the intro and outro are: the user does, for each title. */
+internal val PlaySession.setsSkip: Boolean get() = source == Mode.TVBOX && !isLive
+
+internal fun skipSummary(introSec: Int, outroSec: Int): String =
+    listOfNotNull("片头 ${introSec}s".takeIf { introSec > 0 }, "片尾 ${outroSec}s".takeIf { outroSec > 0 }).joinToString(" · ").ifEmpty { "这部剧还没设置" }
+
 @Composable
-private fun SkipRow(vm: AppViewModel, s: PlaySession) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SkipRow(vm: AppViewModel, s: PlaySession, onSet: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().then(if (s.setsSkip) Modifier.clickable(role = Role.Button, onClick = onSet) else Modifier).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             PhoneText("跳过片头片尾", style = PhoneTypography.label)
-            PhoneText("片头 ${s.skipIntroSec}s · 片尾 ${s.skipOutroSec}s", style = PhoneTypography.meta, color = MyDouyinColors.current.textTertiary)
+            PhoneText(skipSummary(s.skipIntroSec, s.skipOutroSec), style = PhoneTypography.meta, color = MyDouyinColors.current.textTertiary)
         }
         PhoneSwitch(vm.settings.skipIntroOutro, { on -> vm.updateSettings { it.copy(skipIntroOutro = on) } })
     }

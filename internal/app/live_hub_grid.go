@@ -539,9 +539,18 @@ func (a *app) liveExitFullScreen() {
 	}
 }
 
+// liveToggleTheater is the cell bar's 网页全屏.
+func (a *app) liveToggleTheater() {
+	if a.tookScreen && a.win == nil {
+		a.takeScreen(false)
+		a.theater = true
+	} else {
+		a.toggleTheater()
+	}
+}
 func (a *app) liveToggleFullScreen(slotIdx int) {
 	l := a.ensureLive()
-	if a.fullScreen() {
+	if a.videoFull() {
 		a.liveExitFullScreen()
 		return
 	}
@@ -1801,7 +1810,7 @@ func (a *app) liveView(c *ui.Context) {
 		}
 	}
 
-	if l.fullscreenRestoresGrid && !a.fullScreen() {
+	if l.fullscreenRestoresGrid && !a.videoFull() {
 		l.maximizedSlot = -1
 		l.fullscreenRestoresGrid = false
 	}
@@ -1812,7 +1821,7 @@ func (a *app) liveView(c *ui.Context) {
 		root.Background(pal.bg)
 	}
 	root.Children(func() {
-		if (a.theater || a.fullScreen()) && a.livePlaying() {
+		if a.enlarged() && a.livePlaying() {
 			a.liveStageRow(c, l) // its cells' top bars move the window, as the top bar would
 			return
 		}
@@ -1960,7 +1969,7 @@ func (a *app) liveTopBar(c *ui.Context, l *liveApp) {
 }
 
 func (a *app) liveStageRow(c *ui.Context, l *liveApp) {
-	immersive := (a.theater || a.fullScreen()) && a.livePlaying()
+	immersive := a.enlarged() && a.livePlaying()
 	pad := onOff(immersive, float32(0), 6)
 	gap := onOff(immersive && !l.chatOpen, float32(0), 6)
 	ui.Row(c.Key("live-stage-row")).Grow(1).MinWidth(0).MinHeight(0).Padding(pad).Gap(gap).AlignItems(ui.Stretch).Children(func() {
@@ -2141,7 +2150,7 @@ func (a *app) liveCellPane(c *ui.Context, l *liveApp, slotIdx int) {
 	focused := l.focusedSlot == slotIdx
 	isMax := l.maximizedSlot == slotIdx
 	hasRoom := cell.hasRoom()
-	full := a.fullScreen()
+	full := a.videoFull()
 	inFullScreen := full && hasRoom
 	edgeToEdge := (full || a.theater) && (vis == 1 || isMax)
 
@@ -2201,7 +2210,7 @@ func (l *liveApp) upperRightCell(slotIdx int) bool {
 
 func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey string) {
 	slotIdx, hasRoom, lw := cell.idx, cell.hasRoom(), cell.owner
-	inFullScreen := lw == nil && a.fullScreen() && hasRoom
+	inFullScreen := lw == nil && a.videoFull() && hasRoom
 	stage := ui.Box(c.Key(paneKey + "-stage")).Grow(1).MinHeight(0).Clip()
 	bounds := stage.Bounds()
 	// A click focuses the cell, not pausing it; a double click toggles
@@ -2214,7 +2223,7 @@ func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey s
 			if ev.Clicks == 2 && hasRoom && ev.Y < bounds.H-liveCellBarHeight {
 				if lw != nil {
 					lw.toggleFullScreen()
-				} else if a.fullScreen() || l.layout.visibleCount() == 1 {
+				} else if a.videoFull() || l.layout.visibleCount() == 1 {
 					a.liveToggleFullScreen(slotIdx)
 				} else {
 					a.liveToggleMaximize(slotIdx)
@@ -2433,7 +2442,7 @@ func (a *app) liveCellHeaderContent(c *ui.Context, l *liveApp, slotIdx int, pane
 	isSolo := l.soloSlot == slotIdx
 	isMax := l.maximizedSlot == slotIdx
 	hasRoom := cell.hasRoom()
-	full := a.fullScreen()
+	full := a.videoFull()
 
 	titleCol := onOff(floating, white, pal.strong)
 	iconCol := onOff(floating, white, pal.muted)
@@ -2594,7 +2603,7 @@ func (a *app) liveCellBar(c *ui.Context, l *liveApp, cell *liveCell, paneKey str
 			if w >= 320 && iconButton(c.Key(paneKey+"-refresh"), iconRefresh, 15, white, "刷新画面").Tooltip(tl("重新连接直播流 (R)")).Clicked() {
 				a.liveReloadForCell(cell)
 			}
-		} else if live && !inPip && w >= 350 && len(cell.plan.Lines) > 1 && vis > 1 && !isMax && !a.fullScreen() {
+		} else if live && !inPip && w >= 350 && len(cell.plan.Lines) > 1 && vis > 1 && !isMax && !a.videoFull() {
 			a.liveCellLineMenu(c, l, cell, paneKey+"-hud")
 		}
 		if live {
@@ -2619,7 +2628,7 @@ func (a *app) liveCellBar(c *ui.Context, l *liveApp, cell *liveCell, paneKey str
 					a.toggleTheater()
 				}
 			}
-			full := a.fullScreen()
+			full := a.videoFull()
 			if lw != nil {
 				full = lw.fullScreen()
 			}
@@ -2706,7 +2715,7 @@ func (a *app) liveCellMenu(m *ui.Menu, slotIdx int) {
 	a.liveStreamMenu(m, cell)
 	a.liveDelaySubmenu(m, cell)
 	m.Separator()
-	full := a.fullScreen()
+	full := a.videoFull()
 	if m.Item(tl(onOff(full, "退出全屏", "全屏播放"))).Shortcut(0, ui.KeyF).Chosen() {
 		a.liveToggleFullScreen(slotIdx)
 	}
@@ -2783,11 +2792,11 @@ func (a *app) liveSlotEmptied(slotIdx int) {
 	if l.maximizedSlot == slotIdx {
 		l.maximizedSlot = -1
 		l.fullscreenRestoresGrid = false
-		if a.fullScreen() {
+		if a.videoFull() {
 			a.setFullScreen(false)
 		}
 	}
-	if a.mode == modeLive && !a.livePlaying() && (a.theater || a.fullScreen()) {
+	if a.mode == modeLive && !a.livePlaying() && a.enlarged() {
 		a.liveExitFullScreen()
 	}
 	if l.soloSlot == slotIdx {

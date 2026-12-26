@@ -349,6 +349,12 @@
         "bytesTotal": 52428800,
         "filePath": "/data/user/0/dev.margbug.mydouyin.tv/files/core/downloads/dl-1.mp4",
         "fileUrl": "http://127.0.0.1:43210/api/v1/downloads/dl-1/file?token=abc",
+        "totalEpisodes": 12,
+        "positionSec": 145,
+        "durationSec": 620,
+        "watched": true,
+        "skipIntroSec": 90,
+        "skipOutroSec": 60,
         "error": "",
         "createdAt": "2026-12-03T18:00:00Z",
         "updatedAt": "2026-12-03T18:05:00Z"
@@ -476,6 +482,12 @@
       "bytesTotal": 10000,
       "filePath": "",
       "fileUrl": "",
+      "totalEpisodes": 0,
+      "positionSec": 0,
+      "durationSec": 0,
+      "watched": false,
+      "skipIntroSec": 0,
+      "skipOutroSec": 0,
       "error": "",
       "createdAt": "2026-12-03T18:00:00Z",
       "updatedAt": "2026-12-03T18:01:00Z"
@@ -913,7 +925,8 @@
     "appVersion": "0.2.87-tv",
     "enableRemoteWeb": true,
     "apiPort": 0,
-    "remotePort": 0
+    "remotePort": 0,
+    "noHevc": false
   },
   "startCoreResult": {
     "apiBaseUrl": "http://127.0.0.1:43210",
@@ -940,6 +953,11 @@
     "total": 18145861,
     "path": "/data/user/0/com.tv.justream/cache/core/update/1/justream-tv-0.2.91-arm64-v8a.apk",
     "error": ""
+  },
+  "tvSkipRule": {
+    "id": "site::42",
+    "introSec": 90,
+    "outroSec": 60
   },
   "tvUpdate": {
     "current": "0.2.90",

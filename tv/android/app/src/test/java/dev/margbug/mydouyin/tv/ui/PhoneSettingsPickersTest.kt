@@ -165,6 +165,10 @@ class PhoneSettingsPickersTest {
         val hongguo = vm.settings.hongguoResolution
         tapRow("红果偏好分辨率")
         awaitCondition { vm.settings.hongguoResolution != hongguo }
+
+        assertFalse("off by default", vm.hongguoProgressHidden)
+        tapRow("红果隐藏进度条")
+        assertTrue(vm.hongguoProgressHidden)
     }
 
     @Test

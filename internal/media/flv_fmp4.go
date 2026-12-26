@@ -263,6 +263,9 @@ func (c *fragCutter) close(next int64) {
 	f := c.cur
 	c.cur = nil
 	c.seq++
+	if c.audio != nil && c.audio.Codec == "aac" {
+		dropAACReferenceLevel(f.a)
+	}
 	c.p.addFrag(flvSeg{seq: c.seq - 1, dur: next - f.start, disc: c.disc, key: f.key, init: c.init,
 		data: muxFMP4Fragment(uint32(c.seq), f.v, f.a)})
 	c.disc = false
@@ -452,6 +455,13 @@ func fragInitConfig(video, audio *InitTrackMeta) ([]byte, *fmp4AudioConfig, erro
 			idx, aot := audio.SampleRateIndex, audio.AudioObjectType
 			if int(idx) >= len(aacSampleRates) {
 				return nil, nil, errors.New("media: AAC sample rate index out of range")
+			}
+			if aot == 5 || aot == 29 {
+				// HE-AAC declared up front: its config goes on with the output's
+				// rate, which two bytes have no room for, and Media Foundation
+				// turns the stream down without it. As AAC-LC, players find the
+				// SBR and PS in the frames, as wrapAACWithADTS has them do.
+				aot = 2
 			}
 			audioCfg = &fmp4AudioConfig{
 				objectTypeIndication: 0x40,

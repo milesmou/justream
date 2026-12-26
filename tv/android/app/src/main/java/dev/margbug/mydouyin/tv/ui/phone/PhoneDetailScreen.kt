@@ -94,6 +94,7 @@ import dev.margbug.mydouyin.tv.ui.DetailUi
 import dev.margbug.mydouyin.tv.ui.ErrorPane
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
+import dev.margbug.mydouyin.tv.ui.StatusBarBackingEffect
 import dev.margbug.mydouyin.tv.ui.WATCHED_LABEL
 import dev.margbug.mydouyin.tv.ui.buildDetailEpisodeGroups
 import dev.margbug.mydouyin.tv.ui.formatCountCN
@@ -455,7 +456,7 @@ internal fun PhoneDetailScreen(
         val request = DownloadRequest(
             source = activeCard.source,
             id = activeCard.id,
-            title = activeCard.title,
+            title = activeCard.title.ifBlank { ui.card.title },
             subtitle = ep?.title.orEmpty(),
             author = activeCard.author,
             cover = activeCard.cover,
@@ -524,6 +525,7 @@ internal fun PhoneDetailScreen(
         }
     }
 
+    StatusBarBackingEffect(dark = true)
     MyDouyinTvTheme(accent = theme.action, onAccent = Color.White) {
         Box(
             modifier = Modifier

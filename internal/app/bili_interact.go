@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -44,6 +45,57 @@ func toMediaDASH(ds *bili.DASHStream) *media.DASHSource {
 		}
 	}
 	return src
+}
+
+// biliPlayURL asks B 站 for a video's streams at a quality.
+type biliPlayURL func(ctx context.Context, qn int) (bili.Playback, error)
+
+// refresh is media.DASHSource.Refresh for cand: B 站's addresses now for the
+// same files, ranked by accelize as the first ones were (#1427).
+func (f biliPlayURL) refresh(cand *bili.DASHStream, accelize func(*media.DASHSource)) func(context.Context) (media.DASHAddresses, error) {
+	if f == nil {
+		return nil
+	}
+	return func(ctx context.Context) (media.DASHAddresses, error) {
+		pb, err := f(ctx, cand.Video.ID)
+		if err != nil {
+			return media.DASHAddresses{}, err
+		}
+		for _, ds := range append([]*bili.DASHStream{pb.DASH}, pb.FallbackDASH...) {
+			if ds == nil || !biliSameFile(ds.Video, cand.Video) {
+				continue
+			}
+			same := &bili.DASHStream{Video: ds.Video}
+			if cand.Audio != nil {
+				tracks := pb.AudioTracks
+				if ds.Audio != nil {
+					tracks = append([]bili.DASHMedia{*ds.Audio}, tracks...)
+				}
+				i := slices.IndexFunc(tracks, func(t bili.DASHMedia) bool { return biliSameFile(t, *cand.Audio) })
+				if i < 0 {
+					break
+				}
+				same.Audio = &tracks[i]
+			}
+			src := toMediaDASH(same)
+			if src == nil {
+				break
+			}
+			accelize(src)
+			got := media.DASHAddresses{Video: src.Video.URLs}
+			if src.Audio != nil {
+				got.Audio = src.Audio.URLs
+			}
+			return got, nil
+		}
+		return media.DASHAddresses{}, errors.New("bilibili no longer lists the same file")
+	}
+}
+
+// biliSameFile reports whether a and b, at whatever addresses, are one file:
+// the ranges of its index tell one encode from another.
+func biliSameFile(a, b bili.DASHMedia) bool {
+	return a.ID == b.ID && a.Codecs == b.Codecs && a.InitRange == b.InitRange && a.IndexRange == b.IndexRange
 }
 
 // --- Subtitles & Chapters (/x/player/wbi/v2) ---
@@ -973,37 +1025,21 @@ func (a *app) biliPostComment(bp biliCommentPanel) {
 			bp.cmReplyRoot = 0
 			bp.cmReplyParent = 0
 			bp.cmReplyToName = ""
+			f.total++
 			if rootRPID > 0 {
-				th := f.threads[rootRPID]
-				if th == nil {
-					th = &biliReplyThread{seen: map[int64]bool{}, page: 1}
-					f.threads[rootRPID] = th
-				}
-				th.open = true
-				th.loaded = true
-				th.appendUnique([]bili.Comment{cm})
-				for i := range f.items {
-					if f.items[i].RPID == rootRPID {
-						f.items[i].ReplyCount++
-						break
-					}
+				if th := f.addReply(rootRPID, parentRPID, cm); !th.loaded {
+					a.biliLoadReplies(f, rootRPID, th)
 				}
 			} else {
-				if cm.RPID > 0 {
-					if f.seen == nil {
-						f.seen = map[int64]bool{}
-					}
-					f.seen[cm.RPID] = true
-				}
-				f.items = append([]bili.Comment{cm}, f.items...)
-				f.total++
+				f.addOwn(cm)
 			}
 			a.biliNotify(bp.player, "评论已发布")
 		})
 	}()
 }
 
-func (a *app) biliToggleCommentLike(f *biliCommentFeed, rpid int64) {
+func (a *app) biliToggleCommentLike(bp biliCommentPanel, rpid int64) {
+	f := bp.comments
 	if !a.biliRequireLogin("登录后可点赞评论") || f == nil || f.oid <= 0 || rpid <= 0 {
 		return
 	}
@@ -1019,7 +1055,7 @@ func (a *app) biliToggleCommentLike(f *biliCommentFeed, rpid int64) {
 		return
 	}
 	target := !cm.Liked
-	biliSetLiked(cm, target)
+	f.setLiked(rpid, target)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
@@ -1038,15 +1074,16 @@ func (a *app) biliToggleCommentLike(f *biliCommentFeed, rpid int64) {
 				return
 			}
 			// Roll back optimistic toggle on failure.
-			if cm := f.find(rpid); cm != nil && cm.Liked == target {
-				biliSetLiked(cm, !target)
-			}
-			a.toast = err.Error()
+			f.setLiked(rpid, !target)
+			a.biliNotify(bp.player, err.Error())
 		})
 	}()
 }
 
 func biliSetLiked(cm *bili.Comment, liked bool) {
+	if cm.Liked == liked {
+		return
+	}
 	cm.Liked = liked
 	if liked {
 		cm.Likes++

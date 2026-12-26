@@ -529,7 +529,7 @@ func (a *app) applyMode(next appMode) {
 		return
 	}
 	a.picViewer.open = false
-	if a.theater || a.fullScreen() {
+	if a.enlarged() {
 		a.setFullScreen(false)
 	}
 

@@ -3,6 +3,8 @@ package dev.margbug.mydouyin.tv.player
 import dev.margbug.mydouyin.tv.ui.awaitMain
 import dev.margbug.mydouyin.tv.ui.idleMain
 import dev.margbug.mydouyin.tv.ui.runMain
+import android.media.MediaCodecInfo.CodecCapabilities
+import android.media.MediaFormat
 import android.os.Build
 import android.view.SurfaceView
 import android.view.TextureView
@@ -70,13 +72,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.MediaCodecInfoBuilder
 import org.robolectric.shadows.ShadowBuild
+import org.robolectric.shadows.ShadowMediaCodecList
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSurfaceView
 
@@ -170,6 +175,31 @@ class TvVideoScaleAndApi23SurfaceTest {
             compose.activity.window.decorView.allViews.single { it is SurfaceView || it is TextureView }
         }
         assertEquals(Build.VERSION.SDK_INT <= 23, output is TextureView)
+    }
+
+    /**
+     * On a TextureView a Letv X3-55 (MStar, Android 5) drew 红果's HEVC as stripes (#1422), and a MiTV3 played
+     * every mode like a slide show (#1559).
+     */
+    @Test
+    @Config(sdk = [Config.OLDEST_SDK, 26])
+    fun mstarPutsEveryModeOnTheDirectSurfaceAndSaysSoInDiagnostics1559() {
+        val capabilities = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+            .setMediaFormat(MediaFormat.createVideoFormat(MimeTypes.VIDEO_H264, 1920, 1080))
+            .setColorFormats(intArrayOf(CodecCapabilities.COLOR_FormatYUV420Flexible)).build()
+        ShadowMediaCodecList.addCodec(MediaCodecInfoBuilder.newBuilder().setName("OMX.MS.AVC.Decoder").setCapabilities(capabilities).build())
+        val pb = controller()
+        val drama = PlaySession("ep1", Mode.HONGGUO, "series", streamUrl = "", videoCodec = "bytevc1", isVertical = true, aspectRatio = 9f / 16f)
+        compose.setContent { PlayerSurface(pb, Modifier.size(320.dp, 180.dp)) }
+        fun outputOf(s: PlaySession) = compose.runMain { pb.applyOpenedState(s, PlayRequest(s.source, s.id)) }.let {
+            compose.runMain { compose.activity.window.decorView.allViews.single { it is SurfaceView || it is TextureView } }
+        }
+        val live = PlaySession("live", Mode.BILI, "room", streamUrl = "", streamType = "hls", isLive = true)
+        val first = outputOf(live)
+        assertTrue(first is SurfaceView)
+        assertTrue("视频输出  SurfaceView" in pb.diagnostics.report(compose.activity))
+        // One view for all of them: going from mode to mode never swaps the decoder's output.
+        for (s in listOf(drama, drama.copy(videoCodec = "avc1"), portrait)) assertSame(first, outputOf(s))
     }
 
     @Test

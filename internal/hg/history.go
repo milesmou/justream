@@ -1,6 +1,7 @@
 package hg
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,10 +35,20 @@ func ShouldPreferCloudProgress(local WatchEntry, hasLocal bool, cloud CloudProgr
 	if !hasLocal || !hasWatchHistory(local) {
 		return true
 	}
-	if !Ahead(cloud.EpisodeIndex, cloud.Position, local.EpisodeIndex, local.Position) {
+	if !Ahead(cloud.EpisodeIndex, cloud.Position, local.EpisodeIndex, local.Position) ||
+		local.replays(cloud.EpisodeIndex, cloud.Position, cloud.Duration, cloud.UpdatedAt) {
 		return false
 	}
 	return local.RewoundAt.IsZero() || cloud.UpdatedAt.After(local.RewoundAt)
+}
+
+// replays reports whether e is part way through episode index again, which a
+// record has at its end, pos of dur, from before. That end is no further on:
+// taken for it, the episode would start over each time (#1473).
+func (e WatchEntry) replays(index int, pos, dur time.Duration, at time.Time) bool {
+	return index == e.EpisodeIndex && PlayedThrough(pos, dur) &&
+		e.Position > 0 && !PlayedThrough(e.Position, cmp.Or(e.Duration, dur)) &&
+		(e.Done[index] || e.UpdatedAt.After(at))
 }
 
 // MergeCloudHistory writes further-ahead cloud watch records into the
@@ -81,6 +92,7 @@ func (s *HistoryStore) MergeCloudHistory(items []CloudProgress) int {
 			} else if entry.UpdatedAt.IsZero() {
 				entry.UpdatedAt = s.now()
 			}
+			entry.OfferEpisodeCount(p.EpisodeCount)
 			delete(s.hidden, id)
 			s.entries[id] = entry
 			changed++
@@ -132,11 +144,15 @@ func (s *HistoryStore) MergeSynced(items []hub.Item) int {
 }
 
 type WatchEntry struct {
-	SeriesID     string        `json:"series_id"`
-	AlbumID      string        `json:"album_id,omitempty"`
-	Title        string        `json:"title"`
-	CoverURL     string        `json:"cover_url,omitempty"`
-	EpisodeCount int           `json:"episode_count,omitempty"`
+	SeriesID     string `json:"series_id"`
+	AlbumID      string `json:"album_id,omitempty"`
+	Title        string `json:"title"`
+	CoverURL     string `json:"cover_url,omitempty"`
+	EpisodeCount int    `json:"episode_count,omitempty"`
+	// ListedAt is when EpisodeCount was read from the series' own episode
+	// list or detail. Zero, it came from a season list or the account, which
+	// may count episodes Hongguo does not have (#1472).
+	ListedAt     time.Time     `json:"listed_at,omitzero"`
 	EpisodeID    string        `json:"episode_id,omitempty"`
 	EpisodeIndex int           `json:"episode_index,omitempty"`
 	Duration     time.Duration `json:"duration,omitempty"`
@@ -151,8 +167,12 @@ type WatchEntry struct {
 	FavoritedAt time.Time `json:"favorited_at,omitzero"`
 	// Finished is set when EpisodeID, the series' last episode, played to
 	// its end; recording another episode clears it.
-	Finished  bool                     `json:"finished,omitempty"`
-	Positions map[string]time.Duration `json:"positions,omitempty"`
+	Finished bool `json:"finished,omitempty"`
+	// FinishedEpisodes is how many episodes the series had when it was
+	// watched to its end (noteFinished). Watching it again keeps it; read it
+	// through SeriesDone, which new episodes undo.
+	FinishedEpisodes int                      `json:"finished_episodes,omitempty"`
+	Positions        map[string]time.Duration `json:"positions,omitempty"`
 	// Done is the episodes, by index, this device saw played through
 	// (PlayedThrough), nil while it has recorded none of its own (#745).
 	Done map[int]bool `json:"done"`
@@ -175,10 +195,93 @@ func PlayedThrough(pos, dur time.Duration) bool {
 	return dur > 0 && pos >= dur-EpisodeTail
 }
 
+// SeriesDone reports whether the whole series is watched (#343): its record
+// is at the last episode, however far into it (#346), or was watched to the
+// end before and has no episode since, whichever one plays again (#1518).
+// Nothing started and nothing with an unknown episode count is done.
+func (e WatchEntry) SeriesDone() bool {
+	return e.EpisodeCount > 0 && (e.EpisodeCount <= e.FinishedEpisodes || e.atLastEpisode())
+}
+
+// Rewatching reports whether a series done is being watched again: at an
+// earlier episode, or part way into the last one after it played through.
+func (e WatchEntry) Rewatching() bool {
+	if e.EpisodeIndex <= 0 || !e.SeriesDone() {
+		return false
+	}
+	return e.EpisodeIndex < e.EpisodeCount ||
+		e.Done[e.EpisodeIndex] && e.Position > 0 && e.Duration > 0 && !PlayedThrough(e.Position, e.Duration)
+}
+
+// atLastEpisode reports whether e's record is at the last episode. A single
+// episode counts only once it played to its end.
+func (e WatchEntry) atLastEpisode() bool {
+	if e.EpisodeCount <= 0 || e.EpisodeIndex < e.EpisodeCount {
+		return false
+	}
+	return e.EpisodeCount > 1 || e.Finished || PlayedThrough(e.Position, e.Duration)
+}
+
+// noteFinished keeps that the series was watched to its end: its last episode
+// played through, or was reached with half of the others watched. One opened
+// for a look at the ending leaves no such mark, so going back from it is
+// still 未看完 (#346).
+func (e *WatchEntry) noteFinished() {
+	n := e.EpisodeCount
+	if n <= e.FinishedEpisodes {
+		return
+	}
+	finished := e.Done[n] || n <= e.WatchedThrough
+	if !finished && e.atLastEpisode() {
+		seen := 0
+		for i := 1; i < n; i++ {
+			if e.Watched[i] || e.HasWatched("", i) {
+				seen++
+			}
+		}
+		finished = e.Finished || PlayedThrough(e.Position, e.Duration) || seen*2 >= n-1
+	}
+	if finished {
+		e.FinishedEpisodes = n
+	}
+}
+
+// SetListedEpisodes takes the series' episodes as its own list or detail
+// counted them at at. The newest count stands, a lower one too.
+func (e *WatchEntry) SetListedEpisodes(n int, at time.Time) {
+	if n > 0 && !at.Before(e.ListedAt) {
+		e.EpisodeCount, e.ListedAt = n, at
+		e.noteFinished()
+	}
+}
+
+// OfferEpisodeCount takes a count from elsewhere, the highest of those
+// offered. One the series listed stands until something watched since is past it.
+func (e *WatchEntry) OfferEpisodeCount(n int) {
+	if !e.ListedAt.IsZero() {
+		if e.EpisodeIndex <= e.EpisodeCount || !e.UpdatedAt.After(e.ListedAt) {
+			return
+		}
+		e.ListedAt = time.Time{}
+	}
+	e.EpisodeCount = max(e.EpisodeCount, n)
+	e.noteFinished()
+}
+
+// EpisodeTotal is the number of the last of eps, a series' whole list.
+func EpisodeTotal(eps []Episode) int {
+	n := len(eps)
+	for _, ep := range eps {
+		n = max(n, ep.Index)
+	}
+	return n
+}
+
 // SetEpisodeProgress keeps the actual position in the series summary, but
 // only unfinished playback needs a resume point after switching episodes.
 func (e *WatchEntry) SetEpisodeProgress(id string, index int, pos time.Duration) {
 	e.EpisodeID, e.EpisodeIndex, e.Position = id, index, pos
+	e.noteFinished()
 	if id == "" {
 		return
 	}
@@ -231,6 +334,7 @@ func (e *WatchEntry) MarkCloudProgress(index int, pos, dur time.Duration) {
 	if index <= 0 {
 		return
 	}
+	defer e.noteFinished()
 	done := PlayedThrough(pos, dur)
 	if e.Done == nil && e.Watched == nil {
 		through := index - 1
@@ -323,6 +427,7 @@ func NewHistoryStore(path string) (*HistoryStore, error) {
 		if e.Positions == nil && e.Position > 0 {
 			e.SetEpisodeProgress(e.EpisodeID, e.EpisodeIndex, e.Position)
 		}
+		e.noteFinished() // a file from before FinishedEpisodes
 		s.entries[e.SeriesID] = e
 	}
 	for id, at := range payload.Hidden {
@@ -345,6 +450,39 @@ func (s *HistoryStore) RecordProgress(series Series, ep Episode, pos time.Durati
 // the one way its progress goes back, which sync then keeps (#1026).
 func (s *HistoryStore) Rewind(series Series, ep Episode, pos time.Duration) error {
 	return s.recordProgressMemory(series, ep, pos, true, false, true)
+}
+
+// KeepFinished takes in that series was watched to its end at n episodes, as
+// the account's record tells before playing it again here replaces that one.
+func (s *HistoryStore) KeepFinished(series Series, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.entries[series.ID]
+	if series.ID == "" || n <= entry.FinishedEpisodes {
+		return
+	}
+	entry.SeriesID = series.ID
+	mergeSeriesMeta(&entry, series)
+	entry.FinishedEpisodes = n
+	s.entries[series.ID] = entry
+	s.scheduleSaveLocked()
+}
+
+// SetListedEpisodes is WatchEntry.SetListedEpisodes, now, on the record of
+// seriesID; a series with none has no count to keep.
+func (s *HistoryStore) SetListedEpisodes(seriesID string, n int) {
+	if s == nil || n <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[seriesID]
+	if !ok {
+		return
+	}
+	entry.SetListedEpisodes(n, s.now())
+	s.entries[seriesID] = entry
+	s.scheduleSaveLocked()
 }
 
 // RecordProgressAsync updates in-memory watch progress immediately and flushes
@@ -471,6 +609,7 @@ func (s *HistoryStore) finishEpisodeMemory(seriesID string, ep Episode, finish, 
 	if !changed {
 		return false
 	}
+	entry.noteFinished()
 	s.entries[seriesID] = entry
 	if async {
 		s.scheduleSaveLocked()
@@ -620,7 +759,7 @@ func (s *HistoryStore) RemoveHistory(seriesID string) error {
 		entry.EpisodeIndex = 0
 		entry.Duration = 0
 		entry.Position = 0
-		entry.Finished = false
+		entry.Finished, entry.FinishedEpisodes = false, 0
 		entry.Done, entry.Watched, entry.WatchedThrough = nil, nil, 0
 		entry.Positions = map[string]time.Duration{}
 		s.entries[seriesID] = entry
@@ -777,7 +916,7 @@ func mergeSeriesMeta(entry *WatchEntry, series Series) {
 	if series.CoverURL != "" {
 		entry.CoverURL = series.CoverURL
 	}
-	if series.EpisodeCount > 0 {
+	if series.EpisodeCount > 0 && entry.ListedAt.IsZero() {
 		entry.EpisodeCount = series.EpisodeCount
 	}
 }

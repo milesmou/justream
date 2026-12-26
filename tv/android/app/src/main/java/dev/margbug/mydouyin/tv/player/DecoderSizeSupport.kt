@@ -9,6 +9,10 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 
+/** Whether the device has a decoder whose name [matches]. */
+internal fun hasDecoder(matches: (String) -> Boolean): Boolean =
+    MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.any { !it.isEncoder && matches(it.name) }
+
 /**
  * Whether the device's [decoderName] decodes [mimeType] at [width]×[height] exactly as given, the
  * height being the height, or null when the platform does not say.
@@ -25,6 +29,16 @@ internal fun decoderTakesSize(decoderName: String, mimeType: String, width: Int,
     val video = runCatching { info.getCapabilitiesForType(mimeType) }.getOrNull()?.videoCapabilities ?: return null
     return video.isSizeSupported(width, height)
 }
+
+/**
+ * The HEVC decoders Media3 can use here, hardware or software; null when the platform cannot say. Some
+ * Chromebooks list none: Media3 then drops an HEVC title's picture without an error and plays its sound
+ * over black (#1431, #1088).
+ */
+@OptIn(UnstableApi::class)
+internal fun hevcDecoders(): List<String>? = runCatching {
+    MediaCodecSelector.DEFAULT.getDecoderInfos(MimeTypes.VIDEO_H265, false, false).map { it.name }
+}.getOrNull()
 
 /**
  * Whether [decoderName] is an old MediaTek TV OMX H.264 decoder on a portrait frame it lays out at the
@@ -87,23 +101,26 @@ internal fun softwareFirstVideoCodecSelector(delegate: MediaCodecSelector) = Med
 }
 
 /**
- * Whether a software video decoder keeps up (#1030): over each [WINDOW_MS] of playback, it falls behind
- * when it drops at least [MIN_DROPPED] frames and more than it shows. That is the frame rate of a slide
- * show, not of a busy second: then the title steps down to hardware at a lower quality instead. It says
- * so once per player.
+ * Whether a software video decoder keeps up (#1030): over a [WINDOW_MS] of playback, it falls behind
+ * when it drops at least [MIN_DROPPED] frames and more than it shows. Two such windows in a row are a slide
+ * show: then the title steps down to hardware at a lower quality instead. One alone may be a single hiccup,
+ * as Media3 catches up by skipping to the next keyframe and counts every frame on the way as dropped (#1546).
+ * It says so once per player.
  */
 internal class SoftwareDecodeLag {
     private var sinceMs = -1L
     private var rendered = 0
     private var dropped = 0
+    private var behind = false
     private var said = false
 
     fun reset() {
         sinceMs = -1L
+        behind = false
         said = false
     }
 
-    /** The frames dropped and shown in the window that fell behind, or null. */
+    /** The frames dropped and shown in the second window in a row that fell behind, or null. */
     fun observe(nowMs: Long, renderedCount: Int, droppedCount: Int): Pair<Int, Int>? {
         if (said) return null
         if (sinceMs < 0 || renderedCount < rendered || droppedCount < dropped) {
@@ -118,7 +135,9 @@ internal class SoftwareDecodeLag {
         sinceMs = nowMs
         rendered = renderedCount
         dropped = droppedCount
-        if (droppedNow < MIN_DROPPED || droppedNow <= renderedNow) return null
+        val wasBehind = behind
+        behind = droppedNow >= MIN_DROPPED && droppedNow > renderedNow
+        if (!behind || !wasBehind) return null
         said = true
         return droppedNow to renderedNow
     }

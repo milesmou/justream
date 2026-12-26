@@ -15,6 +15,7 @@ import dev.margbug.mydouyin.tv.BuildConfig
 import dev.margbug.mydouyin.tv.core.CoreRuntime
 import dev.margbug.mydouyin.tv.core.NativeCrash
 import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.core.runningAbi
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,9 +29,15 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
     private var summary = "暂无播放记录"
     private var videoDecoder = "—"
     private var audioDecoder = "—"
+    /** The view the video is drawn on: an old decoder can garble one and not the other (#734, #1422). */
+    var videoOutput = "—"
     private var resolution = "—"
     private var dropped = 0L
     private var buffer = "—"
+    /** Why a video stands still without an error (#1490): what was asked of the player, and what holds it back. */
+    private var playState = "—"
+    private var playReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+    private var audioFocus = "—"
     private val events = ArrayDeque<String>()
 
     override fun onMediaItemTransition(eventTime: AnalyticsListener.EventTime, mediaItem: MediaItem?, reason: Int) {
@@ -46,12 +53,43 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
         resolution = "—"
         dropped = 0L
         buffer = "—"
+        playState = "—"
     }
 
-    fun attach(player: ExoPlayer) {
+    /** [managesFocus]: whether [player] asks the system for audio focus. */
+    fun attach(player: ExoPlayer, managesFocus: Boolean) {
         videoDecoder = "—"
         audioDecoder = "—"
+        audioFocus = if (managesFocus) "—" else FOCUS_GIVEN_UP
         player.addAnalyticsListener(this)
+    }
+
+    override fun onPlayWhenReadyChanged(eventTime: AnalyticsListener.EventTime, playWhenReady: Boolean, reason: Int) {
+        playReason = reason
+        if (playWhenReady) return
+        when (reason) {
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> {
+                if (audioFocus != FOCUS_GIVEN_UP) audioFocus = "被拒绝或收走"
+                record("paused_by audio_focus_loss")
+            }
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> record("paused_by audio_becoming_noisy")
+        }
+    }
+
+    override fun onPlaybackSuppressionReasonChanged(eventTime: AnalyticsListener.EventTime, playbackSuppressionReason: Int) {
+        if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) return
+        if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) audioFocus = "被暂时收走"
+        record("held_by ${suppressionName(playbackSuppressionReason)}")
+    }
+
+    override fun onIsPlayingChanged(eventTime: AnalyticsListener.EventTime, isPlaying: Boolean) {
+        if (isPlaying && audioFocus != FOCUS_GIVEN_UP) audioFocus = "已取得"
+    }
+
+    /** This TV's system does not share audio focus: the player plays without it ([TvAudioFocus]). */
+    fun onFocusGivenUp() {
+        audioFocus = FOCUS_GIVEN_UP
+        record("audio_focus_given_up")
     }
 
     override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
@@ -80,9 +118,36 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
             else -> "空闲"
         }
         buffer = "$state  ${(player.bufferedPosition - player.currentPosition).coerceAtLeast(0)} ms"
+        playState = "playbackState=${stateName(player.playbackState)}  playWhenReady=${player.playWhenReady} (${reasonName(playReason)})  " +
+            "suppressionReason=${suppressionName(player.playbackSuppressionReason)}"
     }
 
-    fun record(error: PlaybackException) = record(formatPlaybackErrorRecord(error))
+    private fun stateName(state: Int): String = when (state) {
+        Player.STATE_IDLE -> "IDLE"
+        Player.STATE_BUFFERING -> "BUFFERING"
+        Player.STATE_READY -> "READY"
+        Player.STATE_ENDED -> "ENDED"
+        else -> state.toString()
+    }
+
+    private fun reasonName(reason: Int): String = when (reason) {
+        Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "USER_REQUEST"
+        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
+        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "AUDIO_BECOMING_NOISY"
+        Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "END_OF_MEDIA_ITEM"
+        else -> reason.toString()
+    }
+
+    private fun suppressionName(reason: Int): String = when (reason) {
+        Player.PLAYBACK_SUPPRESSION_REASON_NONE -> "NONE"
+        Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS -> "TRANSIENT_AUDIO_FOCUS_LOSS"
+        else -> reason.toString()
+    }
+
+    /** Live errors name their room: by the time of a report the last play is often another video (#1451). */
+    fun record(error: PlaybackException) = record(
+        formatPlaybackErrorRecord(error) + currentSession()?.takeIf { it.isLive }?.let { "  [直播 ${it.source.id} ${it.id}]" }.orEmpty(),
+    )
 
     private fun formatPlaybackErrorRecord(error: PlaybackException): String = buildString {
         append("${error.errorCodeName} (${error.errorCode})")
@@ -111,15 +176,19 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
         appendLine("JuStream ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("设备  ${Build.MANUFACTURER} ${Build.MODEL}")
         appendLine("BOARD=${Build.BOARD}  HARDWARE=${Build.HARDWARE}")
-        appendLine("ABI  ${Build.SUPPORTED_ABIS.joinToString()}")
+        appendLine("ABI  ${runningAbi(context).orEmpty()}")
         appendLine("Android ${Build.VERSION.RELEASE}  SDK=${Build.VERSION.SDK_INT}  lowRamDevice=${am?.isLowRamDevice}")
         appendLine("\n最近播放")
         appendLine(summary)
         appendLine("视频解码器  $videoDecoder")
+        appendLine("视频输出  $videoOutput")
         appendLine("音频解码器  $audioDecoder")
+        appendLine("本机 HEVC 解码器  ${hevcDecoders()?.joinToString()?.ifEmpty { "无" } ?: "未知"}")
         appendLine("分辨率  $resolution")
         appendLine("累计掉帧  $dropped")
         appendLine("缓冲  $buffer")
+        appendLine("播放状态  $playState")
+        appendLine("音频焦点  $audioFocus")
         appendLine("\n最近错误与恢复")
         append(events.joinToString("\n").ifEmpty { "暂无" })
     }
@@ -141,6 +210,9 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
 
     private companion object {
         const val STDERR_LINES = 40
+        const val LOCAL_MAX_EVENTS = 10
+        const val MAX_MERGED_EVENTS = 25
+        const val FOCUS_GIVEN_UP = "系统不给，已不再申请"
     }
 }
 

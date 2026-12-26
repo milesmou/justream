@@ -205,6 +205,13 @@ type Vod struct {
 	Folder   bool   // vod_tag "folder": a directory, listed by Category with ID as tid
 }
 
+// SearchOnly reports a recommendation wall's item: its title is to be searched
+// on the other sites, as its own has no detail for it. Walls leave the id
+// empty or write msearch:###title###cover (#1411).
+func (v Vod) SearchOnly() bool {
+	return v.ID == "" || v.ID == "msearchdetail" || v.ID == "no_data" || strings.HasPrefix(v.ID, "msearch:")
+}
+
 // HomeResult holds categories, filter definitions, and optional recommended items.
 type HomeResult struct {
 	Categories []Category
@@ -462,16 +469,26 @@ type MergedVod struct {
 	Hits     []Vod
 }
 
+// ProbeFailure is why a SiteProbe is not OK.
+type ProbeFailure uint8
+
+const (
+	ProbeError   ProbeFailure = iota // the site or its spider answered with SiteProbe.Err
+	ProbeTimeout                     // no answer in time
+	ProbeNotRun                      // the whole test ended before this site's turn
+)
+
 // SiteProbe records reachability and latency for one TVBox site.
 type SiteProbe struct {
-	SiteKey       string `json:"siteKey"`
-	SiteName      string `json:"siteName,omitempty"`
-	OK            bool   `json:"ok"`
-	LatencyMs     int    `json:"latencyMs,omitempty"`
-	CategoryCount int    `json:"categoryCount,omitempty"`
-	AdSuspected   bool   `json:"adSuspected,omitempty"`
-	AdHint        string `json:"adHint,omitempty"`
-	Err           string `json:"err,omitempty"`
+	SiteKey       string       `json:"siteKey"`
+	SiteName      string       `json:"siteName,omitempty"`
+	OK            bool         `json:"ok"`
+	LatencyMs     int          `json:"latencyMs,omitempty"`
+	CategoryCount int          `json:"categoryCount,omitempty"`
+	AdSuspected   bool         `json:"adSuspected,omitempty"`
+	AdHint        string       `json:"adHint,omitempty"`
+	Failure       ProbeFailure `json:"failure,omitempty"`
+	Err           string       `json:"err,omitempty"`
 }
 
 // HistoryEntry records local watch progress for one VOD item.

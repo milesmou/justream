@@ -718,7 +718,7 @@ func (a *app) liveEscape() {
 		l.leaveDiscover()
 		return
 	}
-	if a.theater || a.fullScreen() {
+	if a.enlarged() {
 		a.liveExitFullScreen()
 		return
 	}

@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -126,6 +127,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.Comment
@@ -203,9 +208,12 @@ internal fun danmakuLanes(heightPx: Float, lineHeightPx: Float, maxLines: Int): 
     return if (maxLines > 0) minOf(fit, maxLines) else fit
 }
 
+/** Danmaku text at 字号 100%: one size for every phone and tablet player, so 字号 means the same in each (#1500). */
+internal fun danmakuBaseSp(isTv: Boolean): Float = if (isTv) 22f else 14.5f
+
 /**
  * Canvas danmaku in the top [TvSettings.danmakuArea] of the video; only draw invalidates per frame.
- * [baseSp] is the TV's 22 sp unless a phone passes its compact size; [paused] holds the bullets still.
+ * [paused] holds the bullets still.
  */
 @Composable
 fun DanmakuLayer(
@@ -213,7 +221,6 @@ fun DanmakuLayer(
     settings: TvSettings,
     live: Boolean,
     modifier: Modifier = Modifier,
-    baseSp: Float = 22f,
     paused: Boolean = false,
 ) {
     if (!settings.danmakuEnabled) return
@@ -261,7 +268,7 @@ fun DanmakuLayer(
             }
         }
     }
-    val baseSp = baseSp * settings.danmakuFontScale
+    val baseSp = danmakuBaseSp(LocalIsTv.current) * settings.danmakuFontScale
     val opacity = settings.danmakuOpacity
     val shadow = remember { Shadow(Color.Black.copy(alpha = 0.85f), Offset(1.5f, 1.5f), 3f) }
     // Each bullet is laid out once while it is on screen; frames only move it.
@@ -342,6 +349,25 @@ fun SubtitleLayer(
             )
         }
     }
+}
+
+/** The subtitle inside the stream (#1610) as Media3 draws it, whether text or PGS's pictures. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun EmbeddedSubtitleLayer(pb: PlaybackController, settings: TvSettings, modifier: Modifier) {
+    val cues = pb.embeddedCues
+    AndroidView(
+        factory = { context ->
+            SubtitleView(context).apply {
+                setStyle(CaptionStyleCompat(android.graphics.Color.WHITE, 0, 0, CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null))
+            }
+        },
+        modifier = modifier,
+        update = {
+            it.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleFontScale)
+            it.setCues(cues)
+        },
+    )
 }
 
 internal fun shouldShowTvPlayerClock(
@@ -480,7 +506,9 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
             .playerPointerInput(vm)
             .playerWheel(vm) { pointerSeekMs != null },
     ) {
-            PlayerSurface(pb, Modifier.align(Alignment.Center).size(fittedVideoSize(maxWidth, maxHeight, pb.videoAspect)))
+        val videoSize = fittedVideoSize(maxWidth, maxHeight, pb.videoAspect)
+        PlayerSurface(pb, Modifier.align(Alignment.Center).size(videoSize))
+        if (vm.settings.subtitlesEnabled) EmbeddedSubtitleLayer(pb, vm.settings, Modifier.align(Alignment.Center).size(videoSize))
         DanmakuLayer(pb, vm.settings, state.live, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV))
         SubtitleLayer(pb, vm.settings, Modifier.align(Alignment.BottomCenter).padding(bottom = if (phase == LongPhase.BottomDrawer) 230.dp else 64.dp, start = 96.dp, end = 96.dp))
         if (session == null) {
@@ -719,7 +747,11 @@ internal fun drawerEpisodes(s: PlaySession, tab: DrawerTab): DrawerEpisodes {
 }
 
 /** [touch] adds the phone-only tabs: 简介 is read and copied by hand, not with a remote. */
-internal fun drawerTabs(s: PlaySession, touch: Boolean = false) = buildList {
+internal fun drawerTabs(
+    s: PlaySession,
+    touch: Boolean = false,
+    embeddedSubtitles: Boolean = false,
+) = buildList {
     if (hasBiliCollectionTab(s)) {
         if (drawerEpisodes(s, DrawerTab.EPISODES).episodes.size > 1) add(DrawerTab.EPISODES)
         add(DrawerTab.COLLECTION)
@@ -732,7 +764,7 @@ internal fun drawerTabs(s: PlaySession, touch: Boolean = false) = buildList {
     if (s.audioQualities.isNotEmpty()) add(DrawerTab.AUDIO_QUALITY)
     if (s.audioTracks.size > 1) add(DrawerTab.AUDIO_TRACK)
     if (!s.isLive) add(DrawerTab.SPEED)
-    if (s.subtitles.isNotEmpty()) add(DrawerTab.SUBTITLES)
+    if (s.subtitles.isNotEmpty() || embeddedSubtitles) add(DrawerTab.SUBTITLES)
     if (s.danmaku.supported) add(DrawerTab.DANMAKU)
     if (s.skipIntroSec > 0 || s.skipOutroSec > 0) add(DrawerTab.SKIP)
     if ((touch || s.isLive) && s.description.isNotBlank()) add(DrawerTab.INTRO)
@@ -809,7 +841,7 @@ internal fun currentEpisodeListIndex(episodes: List<Episode>, currentEpisodeInde
 private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, initialTab: DrawerTab? = null) {
     val isTv = LocalIsTv.current
     val pb = vm.playback
-    val tabs = drawerTabs(s, touch = !isTv)
+    val tabs = drawerTabs(s, touch = !isTv, embeddedSubtitles = pb.embeddedSubtitles.isNotEmpty())
     var tab by rememberSaveable { mutableStateOf(initialTab ?: tabs.firstOrNull() ?: DrawerTab.SPEED) }
     val activeTab = tab.takeIf { it in tabs } ?: tabs.firstOrNull() ?: DrawerTab.SPEED
     val first = remember { FocusRequester() }
@@ -952,11 +984,14 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                         PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, selected = pb.speed == sp)
                     }
                     DrawerTab.SUBTITLES -> {
-                        item { PillButton("关闭", { vm.updateSettings { it.copy(subtitlesEnabled = false) }; pb.selectSubtitle(null) }, selected = pb.subtitleId == null) }
+                        item { PillButton("关闭", { vm.chooseSubtitle(null) }, selected = pb.subtitleId == null) }
                         itemsIndexed(s.subtitles, key = { i, t -> "${t.id}:$i" }) { _, t ->
-                            PillButton(t.label, { vm.updateSettings { it.copy(subtitlesEnabled = true) }; pb.selectSubtitle(t) }, selected = pb.subtitleId == t.id)
+                            PillButton(t.label, { vm.chooseSubtitle(t) }, selected = pb.subtitleId == t.id)
                         }
-                        item { PillButton(if (vm.settings.subtitlesBilingual) "双语：开" else "双语：关", { vm.updateSettings { it.copy(subtitlesBilingual = !it.subtitlesBilingual) } }) }
+                        items(pb.embeddedSubtitles, key = { it.id }) { t ->
+                            PillButton(t.label, { vm.chooseSubtitle(t) }, selected = pb.subtitleId == t.id)
+                        }
+                        if (s.subtitles.isNotEmpty()) item { PillButton(if (vm.settings.subtitlesBilingual) "双语：开" else "双语：关", { vm.updateSettings { it.copy(subtitlesBilingual = !it.subtitlesBilingual) } }) }
                     }
                     DrawerTab.DANMAKU -> {
                         item { PillButton(if (vm.settings.danmakuEnabled) "弹幕：开" else "弹幕：关", { vm.updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) } }, selected = vm.settings.danmakuEnabled) }
@@ -1387,15 +1422,15 @@ private fun ShortVideoStage(
         } else {
             TouchPlayerSurface(pb, mediaModifier(layout), layout.mode, keepContentOnReset = true)
         }
+        val subtitleInset = if (isTv) 56.dp else if (raisedSubtitles) 172.dp else 24.dp
         // A TV's feed lays its danmaku over the whole screen instead.
         if (!isTv) {
+            val captions = pb.cues != null && vm.settings.subtitlesEnabled
             DanmakuLayer(
                 pb, vm.settings, session?.isLive == true,
-                Modifier.align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                Modifier.align(Alignment.TopCenter).touchDanmakuArea(captionInset = subtitleInset.takeIf { captions }),
             )
         }
-        val subtitleInset = if (isTv) 56.dp else if (raisedSubtitles) 172.dp else 24.dp
         SubtitleLayer(
             pb, vm.settings,
             Modifier.align(Alignment.BottomCenter)

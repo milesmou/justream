@@ -480,6 +480,9 @@ internal class ShortMoreActions(
     val onSpeed: (Float) -> Unit,
     val onScale: (VideoScaleMode) -> Unit,
     val onToggleClean: () -> Unit,
+    /** 隐藏进度条 (#1500), null where the setting does not apply. */
+    val progressHidden: Boolean? = null,
+    val onProgressHidden: (Boolean) -> Unit = {},
     val onDownload: (() -> Unit)?,
     val onDownloadCover: (() -> Unit)?,
     val onShare: () -> Unit,
@@ -538,6 +541,9 @@ internal fun PhoneShortMoreSheet(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlaybackController.SPEEDS.forEach { s -> PhoneChip("${s}×", s == speed, { sheet.dismiss { actions.onSpeed(s) } }) }
                 }
+            }
+            actions.progressHidden?.let { hidden ->
+                PhoneChip("隐藏进度条", hidden, { sheet.dismiss { actions.onProgressHidden(!hidden) } })
             }
             SheetSection("画面缩放")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

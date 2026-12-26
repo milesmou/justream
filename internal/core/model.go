@@ -553,9 +553,19 @@ type DownloadItem struct {
 	BytesTotal   int64   `json:"bytesTotal"`
 	FilePath     string  `json:"filePath"`
 	FileURL      string  `json:"fileUrl"`
-	Error        string  `json:"error"`
-	CreatedAt    string  `json:"createdAt"`
-	UpdatedAt    string  `json:"updatedAt"`
+	// TotalEpisodes counts the title's episodes, downloaded or not; 0 unknown.
+	TotalEpisodes int `json:"totalEpisodes"`
+	// PositionSec is where the episode was left, 0 at its start or once
+	// Watched, that is played through.
+	PositionSec int  `json:"positionSec"`
+	DurationSec int  `json:"durationSec"`
+	Watched     bool `json:"watched"`
+	// SkipIntroSec and SkipOutroSec are a PlaySession's.
+	SkipIntroSec int    `json:"skipIntroSec"`
+	SkipOutroSec int    `json:"skipOutroSec"`
+	Error        string `json:"error"`
+	CreatedAt    string `json:"createdAt"`
+	UpdatedAt    string `json:"updatedAt"`
 }
 
 type DownloadList struct {

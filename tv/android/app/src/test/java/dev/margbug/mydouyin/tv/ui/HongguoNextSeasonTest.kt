@@ -515,11 +515,13 @@ class HongguoNextSeasonTest {
             val before = vm.playback.player
             assertFalse(vm.autoLowerQuality)
             vm.playback.handlePlayerError(PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED))
+            waitUntil { vm.playback.player != null && vm.playback.player !== before }
+            assertEquals("high", vm.playback.request?.quality)
+            val error = PlaybackException("cdn", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+            vm.playback.handlePlayerError(error)
             waitUntil { vm.playback.session?.sessionId == "retry-1" }
-            assertTrue(vm.playback.player !== before)
             assertEquals("high", playRequests.first().quality)
             vm.toggleAutoLowerQuality()
-            val error = PlaybackException("cdn", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
             vm.playback.handlePlayerError(error)
             waitUntil { vm.playback.session?.sessionId == "retry-2" }
             assertEquals("low", playRequests.last().quality)

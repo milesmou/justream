@@ -166,7 +166,7 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
     val trimmed = query.trim()
 
     fun refresh(tab: PhoneLibraryTab) = when (tab) {
-        PhoneLibraryTab.HISTORY -> vm.refreshHistory()
+        PhoneLibraryTab.HISTORY -> vm.refreshHistory(pulled = true)
         PhoneLibraryTab.COLLECTIONS -> shelves.load(LibraryShelfGroup.COLLECTIONS)
         PhoneLibraryTab.SOURCES -> vm.refreshSources()
         PhoneLibraryTab.DOWNLOADS -> vm.downloads.refresh()
@@ -201,7 +201,7 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
 
         val refreshing = when {
             trimmed.isNotEmpty() -> shelves.loading.values.any { it }
-            selectedTab == PhoneLibraryTab.HISTORY -> vm.history is Load.Loading
+            selectedTab == PhoneLibraryTab.HISTORY -> vm.history is Load.Loading || vm.historyPulled
             selectedTab == PhoneLibraryTab.COLLECTIONS -> shelves.loading[LibraryShelfGroup.COLLECTIONS] == true
             selectedTab == PhoneLibraryTab.SOURCES -> vm.sources is Load.Loading
             else -> vm.downloads.loading
@@ -374,7 +374,7 @@ private fun LibrarySearchResults(
 private fun LazyListScope.historyRows(vm: AppViewModel, cards: List<MediaCard>, onLong: (MediaCard, List<MediaCard>) -> Unit) {
     itemsIndexed(cards, key = { i, c -> "h:${c.source.id}:${c.id}:$i" }) { _, card ->
         Box(Modifier.padding(horizontal = 16.dp)) {
-            LibraryHistoryRow(vm, card, onClick = { vm.openCard(card) }, onLongClick = { onLong(card, cards) })
+            LibraryHistoryRow(vm, card, onClick = { vm.openHistoryCard(card) }, onLongClick = { onLong(card, cards) })
         }
     }
 }

@@ -465,7 +465,7 @@ func BenchmarkMergedHistory(b *testing.B) {
 	ctx := context.Background()
 	b.ResetTimer()
 	for b.Loop() {
-		got := c.mergedHistory(ctx)
+		got, _ := c.mergedHistory(ctx)
 		if len(got) == 0 {
 			b.Fatal("empty mergedHistory")
 		}
@@ -571,8 +571,8 @@ func TestLivePlayKeepsAGridOnlyWithKeepLive(t *testing.T) {
 		released []string
 	}{
 		{"default", false, 3, []string{"room-1", "room-2"}},
-		{"keepLive grid of 4", true, 4, nil},
-		{"keepLive 5th", true, 5, []string{"room-1"}},
+		{"keepLive grid of 4 with one switching", true, 5, nil},
+		{"keepLive 6th", true, 6, []string{"room-1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := startCore(t, Config{})

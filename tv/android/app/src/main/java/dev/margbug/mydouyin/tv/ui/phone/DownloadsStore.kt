@@ -111,3 +111,9 @@ internal class DownloadsStore(
 
     private fun messageOf(e: Throwable): String = (e as? CoreException)?.detail?.message ?: e.message.orEmpty()
 }
+
+/** The finished downloads of [item]'s drama, one per episode in episode order, so offline play goes on to the next (#1068). */
+internal fun offlineEpisodes(items: List<DownloadItem>, item: DownloadItem): List<DownloadItem> =
+    items.filter { it.source == item.source && it.id == item.id && it.phase == DownloadPhase.COMPLETED }
+        .sortedBy { it.episodeIndex }
+        .distinctBy { it.episodeIndex }

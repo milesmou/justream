@@ -269,6 +269,7 @@ type app struct {
 	dmOff          bool               // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
 	dmOffBy        map[string]bool    // each mode's own 弹, by appMode.String (#771)
 	dmStyle        danmakuStyle       // bullet-comment speed, font size, stroke, opacity
+	dmFont         string             // the family bullet comments are shaped in: the interface's, as themeFont last gave it (#1480)
 	dmMergeOff     bool               // repeats each shown, rather than folded into one as 来了×12
 	dmMergeText    bool               // a folded one's count as 来了(12) in its own white, not a pill (#349)
 	dmOverBars     bool               // comments fly from the stage's top, over the black bar above a wide picture (#349)
@@ -294,6 +295,7 @@ type app struct {
 	dockLabels      bool    // 侧栏显示文字: the dock's names stay under its icons (#151)
 	theater         bool    // 网页全屏: the video fills the window, the dock and bars away
 	theaterPrev     bool    // theater as it was when full screen came on, which leaving it by toggle restores (#24)
+	tookScreen      bool    // the player made the window full screen, and takes it out again; false for one the user made so (#1544)
 	winFS           bool    // window full-screen state when win is nil (tests)
 	topLeftEnd      float32 // the top bar's left group's right edge, as laid out last (searchField)
 	topRightX       float32 // the top-right buttons' left edge, as laid out last
@@ -302,6 +304,7 @@ type app struct {
 	lastMinW        int     // last modeMinSize width seen by syncMinSize
 	regularSize     [2]int  // the window's size as the regular layout last had it
 	minSize         [2]int  // the least size last given the window
+	winFrame        [2]int  // what a normal window's frame adds to its content, as last seen (#1417)
 	barMoreOpen     bool    // the bar's menus
 	qualityOpen     bool
 	speedOpen       bool
@@ -441,6 +444,7 @@ type app struct {
 	pgcQuery         bili.PGCIndexQuery
 	pgcFilterOpen    bool
 	rr               *rrApp
+	rrSaves          int // watch progress 人人视频 has been given, by any tab (#1506)
 	tv               *tvApp
 	ml               *liveApp
 
@@ -454,6 +458,8 @@ type app struct {
 	hgWheelVolume        bool   // Alt reverses the picture's wheel action
 	hgNextSeasonOff      bool   // a season's last episode ends there, not on the next season's first (#189)
 	hgSourceReader       bool   // Media Engine here rejected 红果's HEVC: open episodes with Source Reader (#52)
+	hgOneEngine          bool   // the GPU's driver hangs with a second Media Engine open beside the one playing (#1442, #1561)
+	hgOneEngineSet       *bool  // 单解码引擎 as chosen in 设置, nil for as hgOneEngine (#1561)
 	hgDenseGrid          bool   // 红果's series grids show smaller cards, more to a screen (#199)
 	hgSignerURLBox       ui.Handle
 	hgSignerTokenBox     ui.Handle
@@ -917,7 +923,7 @@ func (a *app) escape() {
 		if a.hgCloseAuthDialogs() {
 			return
 		}
-		if a.theater || a.fullScreen() {
+		if a.enlarged() {
 			a.setFullScreen(false)
 			return
 		}
@@ -946,7 +952,7 @@ func (a *app) escape() {
 				return
 			}
 		}
-		if a.theater || a.fullScreen() {
+		if a.enlarged() {
 			a.setFullScreen(false)
 			return
 		}
@@ -982,7 +988,7 @@ func (a *app) escape() {
 				return
 			}
 		}
-		if a.theater || a.fullScreen() {
+		if a.enlarged() {
 			a.setFullScreen(false)
 			return
 		}
@@ -1025,6 +1031,18 @@ func (a *app) post(fn func()) {
 		a.biliInvalidateWindows()
 		a.liveInvalidateWindows()
 	})
+}
+
+// postQuiet runs fn on the main thread without invalidating any window, so
+// background polls whose state did not visibly change do not force a redraw.
+func (a *app) postQuiet(fn func()) {
+	if a.win == nil {
+		if a.posted != nil {
+			a.posted <- fn
+		}
+		return
+	}
+	mygo.RunOnMain(fn)
 }
 
 func (a *app) syncAwake() {
@@ -1228,7 +1246,7 @@ func (a *app) followVideo() {
 			follow(rp.pl.vp)
 			a.rrTick(rp, rp.at(), rp.duration())
 		}
-	case a.tvPlaying():
+	case a.tvPlaying() || a.tvLivePlaying():
 		if tp := a.tv.player; tp != nil && !tp.paused {
 			follow(tp.pl.vp)
 		}
@@ -1328,7 +1346,7 @@ func (a *app) shutdownBeforeDestroy() {
 // Leave fullscreen before the first frame, keeping normal bounds and maximize.
 func (a *app) restoreLaunchWindow(goos string) {
 	if goos == "windows" && a.fullScreen() {
-		a.setFullScreen(false)
+		a.setWindowFull(false)
 	}
 }
 
@@ -1347,7 +1365,11 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	a := &app{dir: filepath.Join(cache, "Douyin", "videos"), cacheDir: filepath.Join(cache, "Douyin")}
+	a := &app{
+		hgOneEngine: runtime.GOOS == "windows" && (hgOldIntelDriver(gpuNames()) || hgOldVega(gpuIDs())),
+		dir:         filepath.Join(cache, "Douyin", "videos"),
+		cacheDir:    filepath.Join(cache, "Douyin"),
+	}
 	a.loadSettings(settingsFile())
 	log.Printf("settings: mode=%s path=%s", runtimeProfileMode(), a.settingsFile)
 	if applySoftwareRenderEnv(runtime.GOOS, a.softwareRender) {
@@ -1441,6 +1463,7 @@ func Run() error {
 		})
 		a.win.OnClosed(a.shutdownBeforeDestroy)
 		a.win.OnLeaveFullScreen(func() {
+			a.tookScreen = false
 			a.syncAlwaysOnTop()
 			a.healWindowBoundsLater()
 		})

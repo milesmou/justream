@@ -352,6 +352,7 @@ type dmField struct {
 	hasOwnBullet  bool
 	flight        time.Duration // flight duration used when these lanes were computed
 	size          float32       // font size used when these lanes were computed
+	font          string        // font family used when these lanes were computed
 	lanes         int           // active lane count used when these lanes were computed
 	merge         bool          // repeats merging when these lanes were computed
 	mergeText     bool          // and their counts in 同色括号, which are not as wide as pills
@@ -646,7 +647,7 @@ func (a *app) danmakuBadge(n int) *dmBadge {
 	b.l = ui.ShapeRichText([]ui.Span{
 		{Text: "×", Size: size * 0.62, Weight: 800, Italic: true, Color: b.ink},
 		{Text: strconv.Itoa(n), Size: size * 0.84, Weight: 900, Italic: true, Color: b.ink},
-	}, ui.Font{Size: size * 0.84, Weight: 900}, 0)
+	}, ui.Font{Family: a.dmFont, Size: size * 0.84, Weight: 900}, 0)
 	b.lw, b.lh = b.l.Size()
 	b.h = size * 1.02
 	b.w = b.lw + b.h*0.62
@@ -1181,9 +1182,9 @@ func flyDanmakuBulletsByRate[D any](a *app, f *dmField, list []D, key func(D) dm
 	merge := !a.dmMergeOff
 	wallNow, wallMoving := a.dmSprites.layerNow, a.dmSprites.layerMoving
 	f.sizeLanes(lanes)
-	if f.flight == 0 || f.size != st.Size || f.lanes != lanes || f.merge != merge || f.mergeText != a.dmMergeText || !slices.Equal(f.block, a.dmBlock) {
+	if f.flight == 0 || f.size != st.Size || f.font != a.dmFont || f.lanes != lanes || f.merge != merge || f.mergeText != a.dmMergeText || !slices.Equal(f.block, a.dmBlock) {
 		f.resetLayout()
-		f.flight, f.size, f.lanes, f.merge, f.mergeText, f.block = flightDur, st.Size, lanes, merge, a.dmMergeText, a.dmBlock
+		f.flight, f.size, f.font, f.lanes, f.merge, f.mergeText, f.block = flightDur, st.Size, a.dmFont, lanes, merge, a.dmMergeText, a.dmBlock
 	} else {
 		if f.hasAt {
 			delta := at - f.lastAt
@@ -1574,6 +1575,7 @@ const (
 	dmSpritePad        = 6    // DIPs around text for outline, drop shadow, and glyph overhang
 	dmBadgePad         = 8    // DIPs around a count pill for its drop shadow
 	dmMaxSprites       = 256  // soft cap on retained bullet-comment GPU canvases
+	dmSpriteIdleFrames = 120  // frames a canvas may go undrawn: each holds about 270 KB on the GPU
 	dmMaxBadges        = 64   // upper bound on cached repeat-count badge canvases
 	dmShapeCacheCap    = 1024 // LRU capacity for shaped bullet layouts
 	dmPruneLaneLimit   = 512  // prune expired lane/group entries once map exceeds this size
@@ -1718,6 +1720,11 @@ func (a *app) beginDanmakuFrame(now time.Time, layer string) {
 			c.trim(dmMaxSprites, c.frame)
 		}
 		c.frame++
+		// Counted in frames, not time: a long pause draws none, and what it
+		// holds on screen is still there to fly on.
+		if c.frame > dmSpriteIdleFrames && c.frame%dmSpriteIdleFrames == 0 {
+			c.trim(0, c.frame-dmSpriteIdleFrames)
+		}
 		c.frameNow = now
 		c.framePass = 0
 		c.frameLayers = c.frameLayers[:0]
@@ -1943,7 +1950,7 @@ func (a *app) danmakuTextSized(text string, size float32) *dmShaped {
 		sp.Color, sp.Shadow = ui.Color{}, shadow
 		spans[i] = sp
 	}
-	font := ui.Font{Size: st.Size, Weight: st.Weight}
+	font := ui.Font{Family: a.dmFont, Size: st.Size, Weight: st.Weight}
 	l := ui.ShapeRichText(spans, font, 0)
 	var outline *ui.TextLayout
 	if len(offsets) > 0 {

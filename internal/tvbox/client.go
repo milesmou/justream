@@ -606,9 +606,9 @@ func (c *Client) Detail(ctx context.Context, site Site, vodID string) (*VodDetai
 		return nil, fmt.Errorf("tvbox: %s returned no detail for %s", site.Name, vodID)
 	}
 	d := &VodDetail{Vod: r.items[0], Routes: r.routes[0]}
-	if d.Vod.ID == "" {
-		d.Vod.ID = vodID
-	}
+	// A site may answer under another id that it does not accept back, such as
+	// the last segment of the share link asked for (#1411).
+	d.Vod.ID = vodID
 	return d, nil
 }
 
@@ -729,7 +729,7 @@ func (c *Client) SearchSites(ctx context.Context, sites []Site, keyword string, 
 			case sem <- struct{}{}:
 				timeout := defaultSiteTimeout
 				if s.Type == SiteSpider && android != nil && !android.online() {
-					timeout = androidCallLimit
+					timeout = androidSearchLimit
 				}
 				if s.Timeout > 0 {
 					timeout = time.Duration(s.Timeout) * time.Second

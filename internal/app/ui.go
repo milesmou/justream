@@ -333,6 +333,19 @@ func (a *app) effectiveUIFont() string {
 	return a.resolveCurrentUIFont().stack
 }
 
+// themeFont is the font a window's theme takes. Bullet comments are shaped
+// apart from the theme, so they take it up here, and those shaped in the font
+// before go: a pick in the settings changes it, and so does the list of
+// installed fonts once it has loaded (#1480).
+func (a *app) themeFont() string {
+	if font := a.effectiveUIFont(); font != a.dmFont {
+		a.dmFont = font
+		a.dmShapes = danmakuShapeCache{}
+		a.clearDanmakuCanvases()
+	}
+	return a.dmFont
+}
+
 func (a *app) setUIFont(raw string) {
 	v := strings.TrimSpace(raw)
 	for _, p := range uiFontPresets {
@@ -420,7 +433,7 @@ func (a *app) view(c *ui.Context) {
 	t.Accent, t.AccentText = pal.accent, white
 	t.Inverse, t.InverseText = onOff(pal.dark, white, ui.Hex("#11141e")), onOff(pal.dark, ui.Hex("#11141e"), white) // toasts': by default the text is the Background, clear here
 	t.Selection = pal.accent.Alpha(0.35)
-	t.Font = a.effectiveUIFont()
+	t.Font = a.themeFont()
 	c.SetTheme(&t)
 	defer a.sweepModeImages(a.hubUI.open)
 	defer a.saveSettings()
@@ -717,7 +730,7 @@ func (a *app) renderSaveProgressViewport(c *ui.Context) {
 				Background(fill).TextColor(text).
 				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.25)).
 				Children(func() {
-					rawText(c, sp.title).FontFeatures("tnum")
+					rawText(c, sp.title).FontFeatures(digitFeatures(c))
 				})
 		}
 	})
@@ -1113,7 +1126,7 @@ func (a *app) pipView(c *ui.Context) {
 	t := *ui.DarkTheme()
 	t.Inverse, t.InverseText = t.Text, t.Background // keep tooltip text opaque over the transparent video surface
 	t.Background = ui.Color{}
-	t.Font = a.effectiveUIFont()
+	t.Font = a.themeFont()
 	c.SetTheme(&t)
 	a.syncAwake() // paused here while the main window builds no frame
 	a.pipVideo.begin(a.pip)
@@ -1174,8 +1187,10 @@ func (a *app) pipView(c *ui.Context) {
 				a.pipVideo.video(c, vp, false, ui.Element{}, 0).Fill().Fit(ui.Contain)
 				a.fitPip(vp.Size())
 			}
-			if !videoPictureReady(vp) {
-				a.hgPlaybackCover(c, a.hg, hp.coverOf(hp.epIdx))
+			if videoPictureReady(hp.pl.vp) {
+				hp.poster = ""
+			} else if !videoPictureReady(vp) {
+				a.hgPlaybackCover(c, a.hg, hp.stageCover())
 				waiting = onOff(hp.errInfo.Message == "" && hp.listErr.Message == "", "正在加载…", "视频暂时无法播放")
 			}
 			paused, title = hp.paused, hp.series.Title
@@ -1607,9 +1622,16 @@ type sizedWindow interface {
 	IsMaximized() bool
 	IsFullScreen() bool
 	IsMinimized() bool
+	Bounds() mygo.Rectangle
+	ContentBounds() mygo.Rectangle
 	SetMinimumSize(width, height int)
-	SetSize(width, height int)
+	SetContentSize(width, height int)
 }
+
+// leastSizeSlack is how far under its least size, in the window's units, a
+// view may be at the window's own: the frame, the sizes and their pixels are
+// each rounded to whole ones.
+const leastSizeSlack = 2
 
 // syncWindowSize is syncMinSize for win, nil without a window, whose view
 // is w by h, zoomed by z. Only a normal window has a size of the layout's:
@@ -1617,7 +1639,11 @@ type sizedWindow interface {
 // neither kept as the regular size nor sized (#1007). Kept, a maximized
 // frame came back as the bounds of a normal window too small for the
 // layout, out of 网页全屏, its edges past the screen where no drag could
-// reach them; sized, a maximized window lost its maximized state.
+// reach them; sized, a maximized window lost its maximized state. The least
+// size counts the window's frame, which on Windows has invisible borders
+// that the view, w by h, does not: without them the view was too small at
+// the window's least size, and sized back every frame of a drag, so that
+// the window followed the pointer (#1417).
 func (a *app) syncWindowSize(win sizedWindow, w, h, z float32) {
 	player := a.showsPlayer()
 	minW, minH := a.modeMinSize()
@@ -1627,7 +1653,7 @@ func (a *app) syncWindowSize(win sizedWindow, w, h, z float32) {
 	if win != nil {
 		normal = !win.IsMaximized() && !win.IsFullScreen() && !win.IsMinimized()
 	}
-	small := w < float32(minW) || h < float32(minH)
+	small := w*z < float32(minW)*z-leastSizeSlack || h*z < float32(minH)*z-leastSizeSlack
 	switch {
 	case a.autoTheater && !a.theater: // left by hand
 		a.autoTheater = false
@@ -1652,13 +1678,18 @@ func (a *app) syncWindowSize(win sizedWindow, w, h, z float32) {
 	if player {
 		least = zoomed(theaterMinW, theaterMinH)
 	}
+	if normal {
+		b, cb := win.Bounds(), win.ContentBounds()
+		a.winFrame = [2]int{b.Width - cb.Width, b.Height - cb.Height}
+	}
+	least[0], least[1] = least[0]+a.winFrame[0], least[1]+a.winFrame[1]
 	if least != a.minSize {
 		a.minSize = least
 		win.SetMinimumSize(least[0], least[1])
 	}
 	if !videoOnly && small && normal {
 		size := zoomed(max(a.regularSize[0], minW), max(a.regularSize[1], minH))
-		win.SetSize(size[0], size[1])
+		win.SetContentSize(size[0], size[1])
 	}
 }
 
@@ -1921,18 +1952,46 @@ func (a *app) fullScreen() bool {
 // toggleFullScreen enters full screen, or leaves it for the layout it came
 // from: 网页全屏, its window fitted to the video, stays so (#24). Escape and
 // the back buttons leave both, through setFullScreen.
+//
+// Whether to enter is told by the video, not the window: a window the user
+// made full screen shows the page around it still (#1544). Left, such a
+// window has no 网页全屏 to go back to.
 func (a *app) toggleFullScreen() {
-	on := !a.fullScreen()
+	on, took := !a.videoFull(), a.tookScreen
 	if on {
 		a.theaterPrev = a.theater
 	}
+	a.takeScreen(on)
+	a.theater = on || took && a.theaterPrev
+}
+
+// videoFull tells whether the video fills the screen: 全屏.
+func (a *app) videoFull() bool { return a.theater && a.fullScreen() }
+
+// enlarged tells whether 网页全屏 or 全屏 is on, for Escape or closing the
+// player to leave. The user's own full-screen window is neither (#1544).
+func (a *app) enlarged() bool { return a.theater || a.tookScreen && a.fullScreen() }
+
+// takeScreen makes the window full screen for the player, or gives back
+// what that took: a window the user had full screen before stays so (#1544).
+func (a *app) takeScreen(on bool) {
+	if on == a.fullScreen() || !on && !a.tookScreen {
+		return
+	}
+	a.tookScreen = on
+	a.setWindowFull(on)
+}
+
+// setWindowFull makes the window full screen, or not, whoever had it so.
+func (a *app) setWindowFull(on bool) {
 	if a.win != nil {
 		if on && a.fullScreenMaximized && !a.win.IsMaximized() {
 			a.win.Maximize()
 		}
 		a.win.SetFullScreen(on)
+	} else {
+		a.winFS = on
 	}
-	a.theater = on || a.theaterPrev
 }
 
 func volumeWheel(nudge func(float64)) func(ui.InputEvent) bool {
@@ -1991,14 +2050,7 @@ func (a *app) videoInput(toggle func()) func(ui.InputEvent) bool {
 // setFullScreen has the video fill the screen, or not: the window full
 // screen, and the video filling it.
 func (a *app) setFullScreen(on bool) {
-	if a.win != nil {
-		if on && a.fullScreenMaximized && !a.win.IsMaximized() {
-			a.win.Maximize()
-		}
-		a.win.SetFullScreen(on)
-	} else {
-		a.winFS = on
-	}
+	a.takeScreen(on)
 	a.theater = on
 }
 
@@ -2301,10 +2353,34 @@ func playerTime(at, of string) string {
 	return at + " / " + of
 }
 
+// digitFeatures is "tnum", digits of one width, or "" in an interface font
+// whose tnum draws every digit as the box of a missing glyph, as some
+// converted fonts' does (#1547).
+func digitFeatures(c *ui.Context) string {
+	family := c.Theme().Font
+	if f, ok := digitFeaturesOf.Load(family); ok {
+		return f.(string)
+	}
+	width := func(text, features string) float32 {
+		w, _ := ui.ShapeText(text, ui.Font{Family: family, Size: 100, Features: features}, 0).Size()
+		return w
+	}
+	// No font has U+10FFFF: DirectWrite draws the family's own box for it.
+	// Core Text draws another font's, so this finds no such font on macOS.
+	f := "tnum"
+	if one := width("1", f); one != width("1", "") && one == width("\U0010FFFF", "") {
+		f = ""
+	}
+	digitFeaturesOf.Store(family, f)
+	return f
+}
+
+var digitFeaturesOf sync.Map // font family list -> digitFeatures
+
 // playerClock is a player bar's time in tabular digits: a ticking second
 // never resizes it and nudges the controls after it (#782).
 func playerClock(c *ui.Context, at, of string) ui.Element {
-	return ui.Text(c, tl(playerTime(at, of))).FontSize(12).FontWeight(500).FontFeatures("tnum").
+	return ui.Text(c, tl(playerTime(at, of))).FontSize(12).FontWeight(500).FontFeatures(digitFeatures(c)).
 		TextColor(ui.RGBA(255, 255, 255, 0.85)).SingleLine()
 }
 

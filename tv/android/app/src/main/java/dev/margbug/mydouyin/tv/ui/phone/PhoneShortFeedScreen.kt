@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -58,6 +60,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -78,20 +81,25 @@ import dev.margbug.mydouyin.tv.core.episodeIndex
 import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.image.downloadCover
+import dev.margbug.mydouyin.tv.player.DanmakuLayer
 import dev.margbug.mydouyin.tv.player.FeedPoolEntry
 import dev.margbug.mydouyin.tv.player.PhoneFeedPlayerPool
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.player.SHORT_SLIDE_NEIGHBOR_TAG
 import dev.margbug.mydouyin.tv.player.ShortSlide
+import dev.margbug.mydouyin.tv.player.SpeedBoostBadge
 import dev.margbug.mydouyin.tv.player.TouchPlayerHeader
 import dev.margbug.mydouyin.tv.player.TouchPlayerSurface
+import dev.margbug.mydouyin.tv.player.touchDanmakuArea
 import dev.margbug.mydouyin.tv.player.StageTap
 import dev.margbug.mydouyin.tv.player.TouchStageGestures
 import dev.margbug.mydouyin.tv.player.VerticalPan
 import dev.margbug.mydouyin.tv.player.shortFeedTap
 import dev.margbug.mydouyin.tv.player.TouchStageLayout
 import dev.margbug.mydouyin.tv.player.WarmSlotFrame
+import dev.margbug.mydouyin.tv.player.coverContentScale
 import dev.margbug.mydouyin.tv.player.feedPoolCapacity
+import dev.margbug.mydouyin.tv.player.forVideo
 import dev.margbug.mydouyin.tv.player.isLowRamDevice
 import dev.margbug.mydouyin.tv.player.resolveTouchStageLayout
 import dev.margbug.mydouyin.tv.remote.KeyInput
@@ -239,7 +247,13 @@ internal fun EmbeddedPhoneShortFeed(vm: AppViewModel, mode: Mode, cards: List<Me
     }
 }
 
-/** The embedded feed's stage: the cover until the first frame, then the shared player's surface. */
+/** The shell's floating header over the embedded feed, under the status bar. */
+private val EmbeddedHeaderHeight = 60.dp
+
+/**
+ * The embedded feed's stage: the cover until the first frame, then the shared player's surface, and
+ * the video's danmaku below the shell's header (#1008), or from the top in landscape without one (#1458).
+ */
 @Composable
 private fun embeddedStageSlots(vm: AppViewModel): ShortStageSlots = remember(vm) {
     ShortStageSlots(
@@ -249,6 +263,20 @@ private fun embeddedStageSlots(vm: AppViewModel): ShortStageSlots = remember(vm)
                 val sized = layout.stageSize?.let { Modifier.padding(top = layout.topPadding).size(it) } ?: Modifier.fillMaxSize()
                 TouchPlayerSurface(pb, sized, layout.mode)
                 if (!pb.renderedFirstFrame && coverUrl.isNotBlank()) Cover(coverUrl, sized, contentScale = layout.coverScale)
+                val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                DanmakuLayer(
+                    pb, vm.settings, pb.session?.isLive == true,
+                    Modifier.align(Alignment.TopCenter)
+                        .touchDanmakuArea(header = if (landscape && vm.cleanScreenChromeHidden) 0.dp else EmbeddedHeaderHeight),
+                )
+                // The hold for 2× shows its badge here too, under the shell's header (#1070).
+                if (pb.boosted) {
+                    SpeedBoostBadge(
+                        Modifier.align(Alignment.TopCenter)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(top = EmbeddedHeaderHeight + 12.dp),
+                    )
+                }
             }
         },
         wheel = { Modifier },
@@ -352,7 +380,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
         }
         // The embedded feed sits under the shell's floating header.
         val topChrome = topSafeInset + if (host.embedded) 60.dp else 52.dp
-        val layout = resolveTouchStageLayout(vm.settings.shortVideoScale, maxWidth, maxHeight, pb.videoAspect, topSafeInset)
+        val layout = resolveTouchStageLayout(vm.settings.shortVideoScale.forVideo(pb.isLandscapeVideo), maxWidth, maxHeight, pb.videoAspect, topSafeInset)
         if (!portrait && !layout.fillsParent && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
             Cover(coverUrl, Modifier.matchParentSize().blur(48.dp), alpha = 0.32f)
             Box(Modifier.matchParentSize().background(Color(0x66000000)))
@@ -367,7 +395,8 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                         .testTag(SHORT_SLIDE_NEIGHBOR_TAG)
                         .background(Color.Black),
                 ) {
-                    Cover(coverOf(neighbor), Modifier.fillMaxSize(), contentScale = layout.coverScale)
+                    val scale = vm.settings.shortVideoScale.forVideo(PlaybackController.expectedAspectFor(neighbor) > 1f)
+                    Cover(coverOf(neighbor), Modifier.fillMaxSize(), contentScale = scale.coverContentScale())
                 }
             }
         }
@@ -424,6 +453,9 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
         }
         meters.shown?.let { (kind, value) -> MeterPill(kind, value, Modifier.align(Alignment.Center)) }
 
+        val paused = userPaused || !pb.isPlaying && pb.player?.playWhenReady == false
+        // 红果隐藏进度条 (#1500): pausing brings the bar back to seek with, and it stays while a finger is on it.
+        val progressHidden = vm.hongguoProgressHidden && session?.source == Mode.HONGGUO && !paused && scrubMs == null
         if (clean) {
             // Landscape keeps the whole picture: the controls' tap or a pinch leaves clean screen (#882).
             if (portrait) {
@@ -455,6 +487,7 @@ private fun ShortFeedContent(vm: AppViewModel, host: ShortFeedHost, slots: Short
                 host = host,
                 canShowProgress = canShowProgress,
                 progressState = progressState,
+                progressHidden = progressHidden,
                 scrubMs = scrubMs,
                 onScrub = { target ->
                     if (target != null && scrubMs == null) scrubStartMs = progressState.value.first
@@ -574,6 +607,7 @@ private fun ShortBottomChromeHost(
     host: ShortFeedHost,
     canShowProgress: Boolean,
     progressState: State<Pair<Long, Long>>,
+    progressHidden: Boolean,
     scrubMs: Long?,
     onScrub: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
@@ -585,6 +619,7 @@ private fun ShortBottomChromeHost(
         vm, session, card, mode, host,
         positionMs = positionMs,
         durationMs = if (hasProgress) durationMs else 0L,
+        progressHidden = progressHidden,
         scrubMs = scrubMs,
         onScrub = onScrub,
         onSeek = onSeek,
@@ -691,6 +726,7 @@ private fun ShortBottomChrome(
     host: ShortFeedHost,
     positionMs: Long,
     durationMs: Long,
+    progressHidden: Boolean,
     scrubMs: Long?,
     onScrub: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
@@ -749,14 +785,18 @@ private fun ShortBottomChrome(
             )
         }
         if (durationMs > 0L) {
-            PhoneText(
-                "${formatTime((scrubMs ?: positionMs) / 1000)} / ${formatTime(durationMs / 1000)}",
-                Modifier.fillMaxWidth().padding(top = 4.dp, end = 4.dp),
-                style = onVideo(PhoneTypography.meta.copy(fontSize = 11.sp, fontFeatureSettings = "tnum")),
-                textAlign = TextAlign.End,
-                maxLines = 1,
-            )
-            HairlineScrubber(positionMs, durationMs, scrubMs, onScrub, onSeek)
+            if (progressHidden) {
+                Spacer(Modifier.fillMaxWidth().height(38.dp))
+            } else {
+                PhoneText(
+                    "${formatTime((scrubMs ?: positionMs) / 1000)} / ${formatTime(durationMs / 1000)}",
+                    Modifier.fillMaxWidth().padding(top = 4.dp, end = 4.dp),
+                    style = onVideo(PhoneTypography.meta.copy(fontSize = 11.sp, fontFeatureSettings = "tnum")),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
+                HairlineScrubber(positionMs, durationMs, scrubMs, onScrub, onSeek)
+            }
         }
     }
 }
@@ -857,8 +897,13 @@ private fun ShortDrawerSheet(vm: AppViewModel, session: PlaySession, host: Short
 private fun moreActions(vm: AppViewModel, session: PlaySession, card: MediaCard?, context: Context, toggleClean: () -> Unit) = ShortMoreActions(
     onQuality = { vm.switchQuality(it.id) },
     onSpeed = { vm.playback.setPlaybackSpeed(it) },
-    onScale = { mode -> vm.updateSettings { it.copy(shortVideoScale = mode) } },
+    onScale = { mode ->
+        vm.updateSettings { it.copy(shortVideoScale = mode) }
+        if (mode.forVideo(vm.playback.isLandscapeVideo) != mode) vm.showToast("铺满裁剪只用于竖屏视频，横屏视频仍完整显示")
+    },
     onToggleClean = toggleClean,
+    progressHidden = vm.hongguoProgressHidden.takeIf { session.source == Mode.HONGGUO },
+    onProgressHidden = vm::updateHongguoProgressHidden,
     onDownload = if (session.isLive) null else ({ enqueueDownload(vm, session, card) }),
     onDownloadCover = vm.sessionCoverUrl(session).takeIf { it.isNotBlank() }?.let { url -> { vm.downloadCover(url) } },
     onShare = { share(context, session, card) },
@@ -909,10 +954,11 @@ private fun rememberWarmPool(vm: AppViewModel, cards: List<MediaCard>?, index: I
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val coverOf = LocalCoverUrl.current
-    val pool = remember(vm) {
+    val decoderBroke = vm.playback.decoderBroke
+    val pool = remember(vm, decoderBroke) {
         PhoneFeedPlayerPool(
             context.applicationContext, scope, { vm.client },
-            feedPoolCapacity(false, context.isLowRamDevice()),
+            if (decoderBroke) 0 else feedPoolCapacity(false, context.isLowRamDevice()),
             sharedSession = vm::sharedPrefetch,
         )
     }
@@ -941,5 +987,5 @@ private fun WarmFrame(pool: PhoneFeedPlayerPool, vm: AppViewModel, modifier: Mod
     val index = vm.playbackQueue?.index ?: return
     val slot = pool.slotFor(index) ?: return
     if (pb.renderedFirstFrame || !slot.ready || pb.error != null) return
-    WarmSlotFrame(slot, vm.settings.shortVideoScale, modifier)
+    WarmSlotFrame(slot, vm.settings.shortVideoScale.forVideo(slot.aspect > 1f), modifier)
 }

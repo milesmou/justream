@@ -96,7 +96,7 @@ class HongguoCloudSyncTest {
                         jsonResponse(CoreJson.encodeToString(FeedPage(items = listOf(cloudCard))))
                     }
                     "/api/v1/hub/history" -> {
-                        historyCalls.incrementAndGet()
+                        if (url.queryParameter("remote") != "false") historyCalls.incrementAndGet()
                         jsonResponse(
                             buildJsonObject {
                                 put("items", CoreJson.parseToJsonElement(CoreJson.encodeToString(listOf(cloudCard))))

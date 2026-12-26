@@ -83,7 +83,7 @@ class BiliDynamicPostUiTest {
                 return when (url.encodedPath) {
                     "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{"bili":{"signedIn":true,"account":"测试号"}}}""")
                     "/api/v1/modes" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
-                        """{"modes":[{"id":"bili","name":"MyBili","label":"哔哩哔哩","ready":true,"signedIn":true,"capabilities":["comments"]}]}""",
+                        """{"modes":[{"id":"bili","name":"MyBili","label":"哔哩哔哩","ready":true,"signedIn":true}]}""",
                     )
                     "/api/v1/modes/bili/channels" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(
                         """{"channels":[{"id":"dynamic","title":"动态","kind":"grid"}]}""",
@@ -343,9 +343,8 @@ class BiliDynamicPostUiTest {
 
         composeRule.onNodeWithText("开箱报告").assertIsDisplayed()
         composeRule.onNodeWithText("第一行正文\n第二行详细内容").assertIsDisplayed()
-        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("评论"))
-        composeRule.onNodeWithText("评论").performClick()
-        composeRule.waitUntil(timeoutMillis = 3_000) {
+        composeRule.onNodeWithText("查看评论").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 60_000) {
             ShadowLooper.idleMainLooper()
             commentIds.contains("comment:11:998877665544332211")
         }

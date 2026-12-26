@@ -301,3 +301,33 @@ func TestSignedRequestKeepsRotatedSecretAcross502Retry(t *testing.T) {
 func jsonEncode(w http.ResponseWriter, value any) (int, error) {
 	return 0, json.NewEncoder(w).Encode(value)
 }
+
+func TestHomeFeedPaginationMode(t *testing.T) {
+	var modes, cursors []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/feed/home" {
+			http.NotFound(w, r)
+			return
+		}
+		q := r.URL.Query()
+		modes = append(modes, q.Get("mode"))
+		cursors = append(cursors, q.Get("cursor"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"sections":[{"id":"hot","title":"热播","cards":[{"id":"av_1","title":"影片"}]}],"has_more":true,"next_cursor":"cur-2"}`)
+	}))
+	defer server.Close()
+
+	client := New(Config{BaseURL: server.URL, HTTPClient: server.Client()})
+	if _, err := client.HomeFeed(context.Background(), ""); err != nil {
+		t.Fatalf("first HomeFeed: %v", err)
+	}
+	if _, err := client.HomeFeed(context.Background(), "cur-2"); err != nil {
+		t.Fatalf("paged HomeFeed: %v", err)
+	}
+	if len(modes) != 2 || modes[0] != "preview" || cursors[0] != "" {
+		t.Fatalf("first page mode=%q cursor=%q, want preview / empty", modes[0], cursors[0])
+	}
+	if modes[1] != "page" || cursors[1] != "cur-2" {
+		t.Fatalf("second page mode=%q cursor=%q, want page / cur-2", modes[1], cursors[1])
+	}
+}

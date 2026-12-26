@@ -650,7 +650,7 @@ internal fun HistoryGrid(vm: AppViewModel, onLong: ((MediaCard, List<MediaCard>)
     val isTv = LocalIsTv.current
     when (val h = vm.history) {
         Load.Loading -> StatusMessage("加载中…")
-        is Load.Failed -> ErrorPane(vm, h.error, retry = vm::refreshHistory)
+        is Load.Failed -> ErrorPane(vm, h.error, retry = { vm.refreshHistory() })
         is Load.Ready -> if (h.value.isEmpty()) {
             StatusMessage("还没有观看记录")
         } else {
@@ -671,7 +671,7 @@ internal fun HistoryGrid(vm: AppViewModel, onLong: ((MediaCard, List<MediaCard>)
                                 Aspect.LANDSCAPE,
                                 width = null,
                                 picked = picks?.let { vm.historyPickKey(card) in it },
-                                onClick = { if (picks != null) vm.toggleHistoryPick(card) else vm.openCard(card) },
+                                onClick = { if (picks != null) vm.toggleHistoryPick(card) else vm.openHistoryCard(card) },
                                 onLongClick = {
                                     if (picks != null) vm.toggleHistoryPick(card)
                                     else if (onLong != null) onLong(card, h.value)
@@ -1011,6 +1011,13 @@ private fun LazyListScope.platformAccountSettingsItems(
             val label = if (s.hongguoResolution == 0) "自动" else "${s.hongguoResolution}p"
             SettingRow("红果偏好分辨率", label) {
                 set { it.copy(hongguoResolution = cycle(HONGGUO_RESOLUTIONS, it.hongguoResolution)) }
+            }
+        }
+        if (!isTv) {
+            item {
+                SettingRow("红果隐藏进度条", onOff(vm.hongguoProgressHidden)) {
+                    vm.updateHongguoProgressHidden(!vm.hongguoProgressHidden)
+                }
             }
         }
     }
