@@ -85,9 +85,13 @@ func (h *hongguoMode) drainPendingUploads() {
 			h.mu.Unlock()
 			return
 		}
+		parentCtx := h.uploadCtx
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
 		h.mu.Unlock()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(parentCtx, 15*time.Second)
 		err := h.acct.UploadCloudProgress(ctx, picked.progress)
 		cancel()
 

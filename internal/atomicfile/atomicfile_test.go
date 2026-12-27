@@ -167,3 +167,21 @@ func TestWriterSaveDoesNotWaitOnTheDisk(t *testing.T) {
 		t.Fatalf("write failed: %v", err)
 	}
 }
+
+func TestWriterSaveNilTruncatesFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(path, []byte("non-empty"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := NewWriter(path, 0o600, func(err error) { t.Errorf("unexpected error: %v", err) })
+	w.Save(nil)
+	w.Flush()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("expected empty file after Save(nil), got %q", got)
+	}
+}

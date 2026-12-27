@@ -1083,33 +1083,45 @@ func (p *dashPlan) getAudioSubsegment(ctx context.Context, refIdx int) ([]fMP4Sa
 	a.segInFlight[refIdx] = job
 	a.segMu.Unlock()
 
-	ref := a.sidx.Refs[refIdx]
-	raw, err := p.fetchSubsegment(ctx, a, int64(ref.Offset), int64(ref.Offset+ref.Size-1))
-	var samples []fMP4Sample
-	if err == nil {
-		samples, err = ParseMoofSegment(raw, a.meta)
-	}
-
-	job.samples, job.err = samples, err
-	a.segMu.Lock()
-	delete(a.segInFlight, refIdx)
-	if err == nil {
-		if _, exists := a.segCache[refIdx]; !exists {
-			if len(a.segOrder) >= dashAudioCacheLimit {
-				evict := a.segOrder[0]
-				a.segOrder = a.segOrder[1:]
-				delete(a.segCache, evict)
-			}
-			a.segOrder = append(a.segOrder, refIdx)
-			a.segCache[refIdx] = samples
+	// Decouple the shared in-flight fetch from the first caller's cancellation
+	// so a seek/abort on one segment cannot poison another waiter joining this job.
+	fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	go func() {
+		defer cancel()
+		ref := a.sidx.Refs[refIdx]
+		raw, err := p.fetchSubsegment(fetchCtx, a, int64(ref.Offset), int64(ref.Offset+ref.Size-1))
+		var samples []fMP4Sample
+		if err == nil {
+			samples, err = ParseMoofSegment(raw, a.meta)
 		}
+
+		job.samples, job.err = samples, err
+		a.segMu.Lock()
+		delete(a.segInFlight, refIdx)
+		if err == nil {
+			if _, exists := a.segCache[refIdx]; !exists {
+				if len(a.segOrder) >= dashAudioCacheLimit {
+					evict := a.segOrder[0]
+					a.segOrder = a.segOrder[1:]
+					delete(a.segCache, evict)
+				}
+				a.segOrder = append(a.segOrder, refIdx)
+				a.segCache[refIdx] = samples
+			}
+		}
+		close(job.done)
+		a.segMu.Unlock()
+	}()
+
+	select {
+	case <-job.done:
+		if job.err != nil {
+			return nil, job.err
+		}
+		return job.samples, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	close(job.done)
-	a.segMu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	return samples, nil
 }
 
 // The split sound (split_windows.go) plays audio.ts from the audio
@@ -1532,9 +1544,10 @@ func parseMPD(data []byte, manifestURL *url.URL) (*DASHSource, error) {
 					continue
 				}
 				repBases := resolveMPDBases(asBases, rep.BaseURLs)
+				manifestPrivate := manifestURL != nil && isPrivateOrLocalHost(manifestURL.Hostname())
 				urls := make([]string, 0, len(repBases))
 				for _, u := range repBases {
-					if u != nil && (u.Scheme == "http" || u.Scheme == "https") {
+					if u != nil && (u.Scheme == "http" || u.Scheme == "https") && (manifestPrivate || !isPrivateOrLocalHost(u.Hostname())) {
 						urls = append(urls, u.String())
 					}
 				}

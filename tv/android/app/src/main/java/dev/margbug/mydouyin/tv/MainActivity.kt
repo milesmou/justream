@@ -110,6 +110,10 @@ class MainActivity : ComponentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
+            val needsNotification = vm.playback.backgroundVideoAudio || vm.audio.session != null
+            LaunchedEffect(needsNotification) {
+                if (needsNotification) maybeRequestPostNotifications()
+            }
             LaunchedEffect(tvUi) {
                 if (tvUi) configureTvWindow() else configureTouchEdgeToEdge()
                 syncTouchSystemBars()

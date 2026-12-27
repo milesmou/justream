@@ -61,7 +61,12 @@ func (t *directTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.normal.RoundTrip(req)
 	}
 	host := req.URL.Hostname()
+	if skipDirectBypassHost(host) {
+		return t.normal.RoundTrip(req)
+	}
+	triedBypass := false
 	if t.fakeIP != nil && t.fakeIP(req.Context(), host) {
+		triedBypass = true
 		if resp, err := roundTripWithFreshBody(t.bypass, req); err == nil {
 			return resp, nil
 		}
@@ -69,7 +74,7 @@ func (t *directTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// or DoH resolver is available.
 	}
 	resp, err := roundTripWithFreshBody(t.normal, req)
-	if err == nil || req.Context().Err() != nil {
+	if err == nil || req.Context().Err() != nil || triedBypass {
 		return resp, err
 	}
 	defaultFakeIPCache.invalidate(host)
@@ -77,6 +82,16 @@ func (t *directTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return bypassResp, nil
 	}
 	return nil, err
+}
+
+func skipDirectBypassHost(host string) bool {
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.To4() == nil
+	}
+	return false
 }
 
 func roundTripWithFreshBody(rt http.RoundTripper, req *http.Request) (*http.Response, error) {
@@ -381,9 +396,9 @@ func physicalIPv4s() []net.IP {
 }
 
 var virtualInterfacePrefixes = []string{
-	"docker", "br-", "veth", "cni", "flannel", "virbr", "vboxnet", "vmnet",
-	"podman", "lxc", "lxd", "incus", "vxlan", "dummy", "kube", "cali",
-	"zt", "tailscale", "wg", "tun", "tap", "utun", "awdl", "llw", "anpi",
+	"docker", "br-", "veth", "vethernet", "cni", "flannel", "virbr", "vboxnet", "virtualbox", "vmnet", "vmware",
+	"podman", "lxc", "lxd", "incus", "vxlan", "dummy", "kube", "cali", "hyper-v", "wsl",
+	"zt", "zerotier", "tailscale", "wg", "tun", "tap", "utun", "awdl", "llw", "anpi",
 	"mihomo", "clash", "meta", "sing-box", "wintun", "wireguard", "openvpn",
 	"nordlynx",
 }

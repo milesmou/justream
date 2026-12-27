@@ -225,6 +225,25 @@ func (im *images) load(key, url string, p *picture, maxEdge int, motion, across 
 	var encoded []byte
 	var err error
 	playing := 0 // the bytes the player holds
+	posted := false
+	defer func() {
+		if lane == imageLaneSoft {
+			<-im.soft
+		} else {
+			<-im.slots
+		}
+		if !posted {
+			im.post(func() {
+				if im.m[key] != p {
+					if player != nil {
+						player.Close()
+					}
+					return
+				}
+				p.loading, p.failed, p.failedURL = false, true, url
+			})
+		}
+	}()
 	cacheDir := im.cacheDir
 	if cached := readCoverCache(cacheDir, key, maxEdge); len(cached) > 0 && !motion {
 		if b, derr := ui.DecodeBitmap(cached); derr == nil {
@@ -235,24 +254,22 @@ func (im *images) load(key, url string, p *picture, maxEdge int, motion, across 
 		var raw []byte
 		raw, err = im.fetchForDisplay(url)
 		if err == nil {
-			im.decoding <- struct{}{}
-			bmp, encoded, err = decodePictureBytes(raw, maxEdge, across)
-			if motion && err == nil {
-				if d, n := motionDecoder(raw); d != nil {
-					if player, _ = ui.NewVideoPlayer(d); player != nil {
-						player.SetLoop(true)
-						playing = n
+			func() {
+				im.decoding <- struct{}{}
+				defer func() { <-im.decoding }()
+				bmp, encoded, err = decodePictureBytes(raw, maxEdge, across)
+				if motion && err == nil {
+					if d, n := motionDecoder(raw); d != nil {
+						if player, _ = ui.NewVideoPlayer(d); player != nil {
+							player.SetLoop(true)
+							playing = n
+						}
 					}
 				}
-			}
-			<-im.decoding
+			}()
 		}
 	}
-	if lane == imageLaneSoft {
-		<-im.soft
-	} else {
-		<-im.slots
-	}
+	posted = true
 	im.post(func() {
 		if im.m[key] != p {
 			if player != nil {

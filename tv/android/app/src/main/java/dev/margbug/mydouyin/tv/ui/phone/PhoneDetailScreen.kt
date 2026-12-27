@@ -1312,7 +1312,7 @@ private fun DetailCommentsSheet(vm: AppViewModel, card: MediaCard, episodeId: St
             PhoneText(status, Modifier.fillMaxWidth().padding(24.dp), style = PhoneTypography.caption, color = tokens.textSecondary, textAlign = TextAlign.Center)
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(page!!.items, key = { it.id }) { comment ->
+                itemsIndexed(page!!.items, key = { idx, it -> "${it.id}:$idx" }) { _, comment ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AvatarBadgeView(name = comment.author, url = vm.imageUrl(comment.avatar, card.source), size = 32.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

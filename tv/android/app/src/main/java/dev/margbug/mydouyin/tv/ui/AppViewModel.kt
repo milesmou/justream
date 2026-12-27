@@ -4366,7 +4366,7 @@ class AppViewModel internal constructor(
         }
         cancelEpisodePrefetch()
         playback.suspend(
-            backgroundHoldMs = if (!detectIsTvDevice(getApplication()) && !lowRam) {
+            backgroundHoldMs = if (!showsTv && !lowRam) {
                 PlaybackController.BACKGROUND_HOLD_MS
             } else {
                 0L

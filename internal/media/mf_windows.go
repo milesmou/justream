@@ -1226,6 +1226,7 @@ const (
 	// IMFAttributes (inherits IUnknown: 0..2)
 	vtAttrGetUINT32 = 7
 	vtAttrGetUINT64 = 8
+	vtAttrGetGUID   = 10
 	vtAttrGetBlob   = 15
 	vtAttrSetUINT32 = 21
 	vtAttrSetGUID   = 24
@@ -1722,7 +1723,12 @@ func (v *VideoDecoder) readFrameLocked(target time.Duration) (ui.VideoFrame, tim
 		if v.nv12 {
 			stride := int(v.stride)
 			luma := stride * v.rows
-			if stride < w || len(srcBytes) < luma+stride*((h+1)/2) {
+			chromaRows := (h + 1) / 2
+			chromaNeed := 0
+			if chromaRows > 0 {
+				chromaNeed = (chromaRows-1)*stride + ((w+1)/2)*2
+			}
+			if stride < (w+1)&^1 || len(srcBytes) < luma+chromaNeed {
 				mfCall(buf, vtBufUnlock)
 				mfRelease(&buf)
 				return ui.VideoFrame{}, 0, errors.New("media: the decoder gave a short picture")
@@ -1890,14 +1896,16 @@ func audioOutputChanged(reader uintptr) (channels, rate int, err error) {
 		return 0, 0, fmt.Errorf("media: read the changed audio format failed (%#x)", uint32(hr))
 	}
 	var ch, hz, bits uint32
+	var subtype mfGUID
 	mfCall(mt, vtAttrGetUINT32, uintptr(unsafe.Pointer(&mfMTAudioNumChannels)), uintptr(unsafe.Pointer(&ch)))
 	mfCall(mt, vtAttrGetUINT32, uintptr(unsafe.Pointer(&mfMTAudioSamplesPerSec)), uintptr(unsafe.Pointer(&hz)))
 	mfCall(mt, vtAttrGetUINT32, uintptr(unsafe.Pointer(&mfMTAudioBitsPerSample)), uintptr(unsafe.Pointer(&bits)))
+	hrSub := mfCall(mt, vtAttrGetGUID, uintptr(unsafe.Pointer(&mfMTSubtype)), uintptr(unsafe.Pointer(&subtype)))
 	mfRelease(&mt)
 	if ch == 0 || hz == 0 {
 		return 0, 0, errors.New("media: the changed audio format has no channels or rate")
 	}
-	if bits != 32 {
+	if bits != 32 || mfFailed(hrSub) || subtype != mfAudioFormatFloat {
 		ch = 0
 	}
 	return int(ch), int(hz), setAudioOutput(reader)

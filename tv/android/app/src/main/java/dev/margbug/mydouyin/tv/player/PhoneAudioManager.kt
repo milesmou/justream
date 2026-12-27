@@ -256,7 +256,11 @@ internal class PhoneAudioManager(
     }
 
     private fun attach(s: PlaySession, track: AudioTrack) {
-        val core = client() ?: return
+        val core = client() ?: run {
+            closeSession(s.sessionId)
+            buffering = false
+            return
+        }
         session = s
         parked = null
         val p = player ?: newPlayer(context).also {

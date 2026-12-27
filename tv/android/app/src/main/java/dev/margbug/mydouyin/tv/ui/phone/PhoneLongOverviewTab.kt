@@ -211,7 +211,7 @@ internal fun PhoneLongOverviewTab(
         val related = detail?.related.orEmpty()
         if (related.isNotEmpty()) {
             item("related-header") { StripHeader(if (kind == OverviewKind.CINEMA) "相关推荐" else "相关视频") }
-            items(related, key = { "rel:${it.source.id}:${it.id}" }) { rel ->
+            itemsIndexed(related, key = { i, it -> "rel:${it.source.id}:${it.id}:$i" }) { _, rel ->
                 RelatedRow(rel) { vm.openCardForPhone(rel, related) }
             }
         }
@@ -301,8 +301,10 @@ private fun TitleBlock(vm: AppViewModel, s: PlaySession, detail: Detail?, info: 
                     selected = false,
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("简介", desc))
-                        vm.showToast("已复制简介")
+                        val ok = runCatching {
+                            cm.setPrimaryClip(ClipData.newPlainText("简介", desc))
+                        }.isSuccess
+                        vm.showToast(if (ok) "已复制简介" else "复制失败")
                     },
                 )
             }
@@ -399,7 +401,7 @@ private fun biliActions(vm: AppViewModel, s: PlaySession, info: MediaCard?, host
 private fun cinemaActions(vm: AppViewModel, s: PlaySession, host: OverviewHost): List<OverviewAction> = buildList {
     if (s.actions.canCollect) add(OverviewAction(if (s.actions.collected) "已追剧" else "追剧", if (s.actions.collected) PhoneIcons.StarFilled else PhoneIcons.Star, s.actions.collected) { vm.interact(InteractAction.COLLECT) })
     add(OverviewAction(s.routes.firstOrNull { it.active }?.name ?: "线路", PhoneIcons.Globe) { host.openPicker(LongPickerTab.QUALITY) })
-    add(OverviewAction("字幕", PhoneIcons.Subtitles, vm.settings.subtitlesEnabled && s.subtitles.isNotEmpty(), host.openSubtitles))
+    add(OverviewAction("字幕", PhoneIcons.Subtitles, vm.settings.subtitlesEnabled && (s.subtitles.isNotEmpty() || vm.playback.embeddedSubtitles.isNotEmpty()), host.openSubtitles))
     add(OverviewAction("分享", PhoneIcons.Share, onClick = host.share))
 }
 

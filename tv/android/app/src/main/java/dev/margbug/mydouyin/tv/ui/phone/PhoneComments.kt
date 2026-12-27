@@ -382,7 +382,7 @@ private fun CommentsPanel(
                 !thread.loadedOnce -> PhoneText("加载评论…", Modifier.align(Alignment.Center), style = PhoneTypography.caption, color = tokens.textTertiary)
                 rows.isEmpty() -> PhoneText("还没有评论", Modifier.align(Alignment.Center), style = PhoneTypography.caption, color = tokens.textTertiary)
                 else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                    itemsIndexed(rows, key = { idx, row -> "${row.key}:$idx" }) { _, row ->
                         when (row) {
                             is CommentRow.Root -> RootCommentRow(
                                 comment = row.comment,

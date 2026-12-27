@@ -19,7 +19,7 @@ import (
 // certificate, or one for another host, does not.
 func TestTolerantTLSAcceptsOnlyExpiry(t *testing.T) {
 	t.Parallel()
-	ca, caKey := testCert(t, nil, nil, "test CA", time.Now().Add(-48*time.Hour), time.Now().Add(48*time.Hour), true, nil)
+	ca, caKey := testCert(t, nil, nil, "test CA", time.Now().Add(-400*24*time.Hour), time.Now().Add(48*time.Hour), true, nil)
 	other, otherKey := testCert(t, nil, nil, "other CA", time.Now().Add(-48*time.Hour), time.Now().Add(48*time.Hour), true, nil)
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
@@ -34,6 +34,7 @@ func TestTolerantTLSAcceptsOnlyExpiry(t *testing.T) {
 		ok     bool
 	}{
 		{"expired, trusted CA", ca, caKey, ip, time.Now().Add(-24 * time.Hour), true},
+		{"expired beyond grace window", ca, caKey, ip, time.Now().Add(-(maxExpiredCertAge + 24*time.Hour)), false},
 		{"valid, trusted CA", ca, caKey, ip, time.Now().Add(24 * time.Hour), true},
 		{"valid, unknown CA", other, otherKey, ip, time.Now().Add(24 * time.Hour), false},
 		{"expired, other host", ca, caKey, []net.IP{net.ParseIP("10.9.8.7")}, time.Now().Add(-24 * time.Hour), false},

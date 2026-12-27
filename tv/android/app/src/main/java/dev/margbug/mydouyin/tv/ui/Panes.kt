@@ -123,104 +123,6 @@ internal const val SEARCH_IME_HINT = "选中输入框按确认键，可用电视
 internal const val SEARCH_IME_FOCUSED_HINT = "确认键打开输入法 · 返回键收起"
 internal const val SEARCH_BOX_LABEL = "搜索框"
 
-/**
- * The search box. The remote keyboards below type into it, and OK on it opens the TV's own input
- * method, for Chinese, voice or a Bluetooth keyboard (#1203). Focus alone does not raise the input
- * method, so moving through the page never covers it, and Back closes it before leaving the page.
- */
-@Composable
-private fun SearchImeField(vm: AppViewModel, text: String, placeholder: String) {
-    var focused by remember { mutableStateOf(false) }
-    // Typing, and so the input method, only once OK asked for it: a read-only field opens no input
-    // session on focus. Turning editable while focused opens one, which raises the input method;
-    // turning read-only again closes it. (The String BasicTextField raises it on any focus.)
-    var editing by remember { mutableStateOf(false) }
-    var raises by remember { mutableIntStateOf(0) }
-    LaunchedEffect(raises) {
-        if (raises == 0) return@LaunchedEffect
-        // After Back put the input method away, OK opens a fresh session to raise it again.
-        editing = false
-        withFrameNanos { }
-        editing = true
-    }
-    val state = rememberTextFieldState(text)
-    LaunchedEffect(text) { if (state.text.toString() != text) state.setTextAndPlaceCursorAtEnd(text) }
-    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect { if (it != vm.search.text) vm.setSearchText(it) } }
-    DisposableEffect(Unit) { onDispose { vm.searchFieldFocused = false } }
-    fun submit() {
-        editing = false
-        vm.submitSearch(state.text.toString())
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        BasicTextField(
-            state = state,
-            readOnly = !editing,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = MaterialTheme.typography.titleMedium.copy(color = TvColors.text),
-            cursorBrush = SolidColor(LocalAccent.current),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            onKeyboardAction = { submit() },
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = SEARCH_BOX_LABEL }
-                .onFocusChanged {
-                    focused = it.isFocused
-                    if (!it.isFocused) editing = false
-                    vm.searchFieldFocused = it.isFocused
-                    if (it.isFocused) vm.onNonCardContentFocused()
-                }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (!editing) raises++
-                    }
-                }
-                .onPreviewKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (e.key) {
-                        Key.DirectionCenter -> raises++
-                        // A keyboard's Enter searches what it typed; a remote sending Enter for OK opens the input method on an empty box.
-                        Key.Enter, Key.NumPadEnter -> if (state.text.isBlank()) raises++ else submit()
-                        Key.Backspace -> {
-                            if (editing || state.text.isEmpty()) return@onPreviewKeyEvent false
-                            vm.setSearchText(vm.search.text.dropLast(1))
-                            editing = true
-                        }
-                        else -> {
-                            if (!editing && e.nativeKeyEvent.isPrintingKey) {
-                                val ch = e.nativeKeyEvent.unicodeChar
-                                if (ch != 0 && (ch and KeyCharacterMap.COMBINING_ACCENT) == 0 && !Character.isISOControl(ch)) {
-                                    state.setTextAndPlaceCursorAtEnd(state.text.toString() + ch.toChar())
-                                    editing = true
-                                    return@onPreviewKeyEvent true
-                                }
-                            }
-                            return@onPreviewKeyEvent false
-                        }
-                    }
-                    true
-                }
-                .background(if (focused) TvColors.surfaceHigh else TvColors.surface, RoundedCornerShape(10.dp))
-                .border(TvDims.focusBorder, if (focused) TvColors.focusRing else Color.Transparent, RoundedCornerShape(10.dp))
-                .padding(14.dp),
-            decorator = { field ->
-                // One height typed or not, so the keypad below never jumps.
-                Box(Modifier.height(26.dp), contentAlignment = Alignment.CenterStart) {
-                    if (state.text.isEmpty()) {
-                        Text(placeholder, style = MaterialTheme.typography.titleMedium, color = TvColors.textFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    field()
-                }
-            },
-        )
-        Text(
-            if (focused) SEARCH_IME_FOCUSED_HINT else SEARCH_IME_HINT,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (focused) LocalAccent.current else TvColors.textDim,
-        )
-    }
-}
-
 /** Remote keyboard (T9 pinyin initials or A–Z), candidates, and results per source. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -412,7 +314,7 @@ internal fun LazyListScope.searchResultItems(
                     contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp),
                     modifier = Modifier.focusRestorer(),
                 ) {
-                    itemsIndexed(section.items, key = { _, it -> "${it.source.id}:${it.id}" }) { idx, card ->
+                    itemsIndexed(section.items, key = { idx, it -> "${it.source.id}:${it.id}:$idx" }) { idx, card ->
                         val focusKey = "search/$secKey/user/${card.id}/$idx"
                         UserCardView(
                             card = card,
@@ -532,7 +434,7 @@ private fun SearchHorizontalRow(
         verticalAlignment = Alignment.Top,
         modifier = Modifier.focusRestorer(),
     ) {
-        itemsIndexed(section.items, key = { _, c -> "${c.source.id}:${c.id}" }) { index, card ->
+        itemsIndexed(section.items, key = { index, c -> "${c.source.id}:${c.id}:$index" }) { index, card ->
             val focusKey = "search/${section.sectionKey}/row/${card.id}/$index"
             if (card.isUserCard) {
                 UserCardView(

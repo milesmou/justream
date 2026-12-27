@@ -681,8 +681,8 @@ private fun PhoneRemoteTouch(url: String, loginLabel: String?, notify: (String) 
                     putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
                 }
             }
-            clipboard.setPrimaryClip(clip)
-            notify("已复制链接，仅限本机使用")
+            val copied = runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
+            notify(if (copied) "已复制链接，仅限本机使用" else "复制失败")
         })
     }
     if (loginLabel != null) {

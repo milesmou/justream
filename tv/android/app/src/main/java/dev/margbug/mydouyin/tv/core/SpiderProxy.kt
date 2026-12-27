@@ -75,16 +75,30 @@ internal class SpiderProxy(private val serve: (Map<String, String>) -> Array<*>?
         // Plugins look for the port that answers this before they use it.
         if (params["do"] == "ck") return reply(200, "text/plain; charset=utf-8", ByteArrayInputStream("ok".toByteArray()))
         // Plugins read Range and the like from the same map, by lowercase name.
+        var hostHeader: String? = null
+        var hasOrigin = false
         for (line in lines.drop(1)) {
+            if (':' !in line) continue
             val name = line.substringBefore(':').trim().lowercase()
-            if (':' in line && name !in params) params[name] = line.substringAfter(':').trim()
+            val value = line.substringAfter(':').trim()
+            if (name == "origin") hasOrigin = true
+            if (name == "host") hostHeader = value
+            if (name !in params) params[name] = value
+        }
+        // Reject browser cross-origin / DNS-rebinding calls to loopback /proxy.
+        if (hasOrigin || (hostHeader != null && !isLoopbackHostHeader(hostHeader))) {
+            return reply(403, null, null)
         }
         val result = try { serve(params) } catch (_: Throwable) { return reply(500, null, null) }
-        val status = (result?.getOrNull(0) as? Number)?.toInt() ?: return reply(404, null, null)
-        val body = when (val data = result.getOrNull(2)) {
-            is InputStream -> data
-            is ByteArray -> ByteArrayInputStream(data)
-            is String -> ByteArrayInputStream(data.toByteArray())
+        val rawBody = result?.getOrNull(2)
+        val status = (result?.getOrNull(0) as? Number)?.toInt() ?: run {
+            runCatching { (rawBody as? Closeable)?.close() }
+            return reply(404, null, null)
+        }
+        val body = when (rawBody) {
+            is InputStream -> rawBody
+            is ByteArray -> ByteArrayInputStream(rawBody)
+            is String -> ByteArrayInputStream(rawBody.toByteArray())
             else -> null
         }
         try {
@@ -92,6 +106,12 @@ internal class SpiderProxy(private val serve: (Map<String, String>) -> Array<*>?
         } finally {
             runCatching { body?.close() }
         }
+    }
+
+    private fun isLoopbackHostHeader(host: String): Boolean {
+        val h = host.lowercase()
+        val bare = if (h.startsWith("[")) h.substringBefore(']') + "]" else h.substringBefore(':')
+        return bare == "127.0.0.1" || bare == "localhost" || bare == "[::1]"
     }
 
     private fun readHead(stream: InputStream): String? {

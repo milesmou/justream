@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -565,6 +566,9 @@ func (r *vodHybridReader) Read(p []byte) (int, error) {
 	if r.closed || r.pos > r.end {
 		return 0, io.EOF
 	}
+	if len(p) == 0 {
+		return 0, nil
+	}
 	if len(r.buf) > 0 {
 		n := copy(p, r.buf)
 		r.buf = r.buf[n:]
@@ -619,8 +623,27 @@ func (r *vodHybridReader) Read(p []byte) (int, error) {
 	}
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
+		if resp.Header.Get("Content-Encoding") != "" {
+			_ = resp.Body.Close()
+			return 0, errors.New("media: unexpected Content-Encoding on partial upstream response")
+		}
+		upEnd := holeEnd
+		if cr := resp.Header.Get("Content-Range"); cr != "" {
+			rs, re, total, ok := parseContentRange(cr)
+			if !ok || rs != r.pos {
+				_ = resp.Body.Close()
+				return 0, fmt.Errorf("media: upstream Content-Range %q does not match offset %d", cr, r.pos)
+			}
+			if wantTotal := r.cache.totalSize(); wantTotal > 0 && total > 0 && total != wantTotal {
+				_ = resp.Body.Close()
+				return 0, fmt.Errorf("media: upstream Content-Range total %d != %d", total, wantTotal)
+			}
+			if re < upEnd {
+				upEnd = re
+			}
+		}
 		r.upBody = resp.Body
-		r.upEnd = holeEnd
+		r.upEnd = upEnd
 	case http.StatusOK:
 		if r.pos > 0 {
 			if _, err := io.CopyN(io.Discard, resp.Body, r.pos); err != nil {

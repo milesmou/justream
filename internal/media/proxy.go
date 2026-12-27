@@ -1017,6 +1017,14 @@ func fetch(client *http.Client, req *http.Request) (*http.Response, error) {
 				}
 				prev := via[len(via)-1]
 				if next.URL != nil && prev.URL != nil && !strings.EqualFold(next.URL.Host, prev.URL.Host) {
+					if via[0].URL != nil && !isPrivateOrLocalHost(via[0].URL.Hostname()) && isPrivateOrLocalHost(next.URL.Hostname()) {
+						return errors.New("media: blocked redirect to private host")
+					}
+					for k := range next.Header {
+						if isSensitiveHeader(k) {
+							next.Header.Del(k)
+						}
+					}
 					host := strings.ToLower(next.URL.Host)
 					hopMu.Lock()
 					redirectedHost = host
@@ -2023,21 +2031,21 @@ func (p *streamProxy) registerAt(ctx context.Context, source string, opts Stream
 			trimmed := strings.TrimSpace(string(body))
 			if !strings.HasPrefix(trimmed, "#EXTM3U") {
 				if nextURL := singleLineHTTPURL(trimmed); nextURL != "" {
-					req2, err2 := http.NewRequestWithContext(probeCtx, http.MethodGet, nextURL, nil)
-					if err2 == nil {
-						for k, v := range hdrs {
-							req2.Header.Set(k, v)
-						}
-						if resp2, err2 := fetch(client, req2); err2 == nil {
-							if resp2.StatusCode >= 200 && resp2.StatusCode < 300 {
-								if body2, rerr2 := io.ReadAll(io.LimitReader(resp2.Body, maxPlaylistBytes+1)); rerr2 == nil && len(body2) <= maxPlaylistBytes {
-									body = body2
-									trimmed = strings.TrimSpace(string(body2))
-									playlistURL = resp2.Request.URL
-									route.setSource(resp2.Request.URL.String())
+					if nextParsed, perr := url.Parse(nextURL); perr == nil && route.allowSubTarget(nextParsed) {
+						req2, err2 := http.NewRequestWithContext(probeCtx, http.MethodGet, nextURL, nil)
+						if err2 == nil {
+							route.applyHeaders(req2.Header, nextParsed)
+							if resp2, err2 := fetch(client, req2); err2 == nil {
+								if resp2.StatusCode >= 200 && resp2.StatusCode < 300 {
+									if body2, rerr2 := io.ReadAll(io.LimitReader(resp2.Body, maxPlaylistBytes+1)); rerr2 == nil && len(body2) <= maxPlaylistBytes {
+										body = body2
+										trimmed = strings.TrimSpace(string(body2))
+										playlistURL = resp2.Request.URL
+										route.setSource(resp2.Request.URL.String())
+									}
 								}
+								resp2.Body.Close()
 							}
-							resp2.Body.Close()
 						}
 					}
 				}

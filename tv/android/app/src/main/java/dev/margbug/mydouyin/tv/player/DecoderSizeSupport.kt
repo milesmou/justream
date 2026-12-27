@@ -1,6 +1,8 @@
 package dev.margbug.mydouyin.tv.player
 
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
+import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -9,9 +11,20 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 
+@Volatile private var cachedCodecInfos: Array<MediaCodecInfo>? = null
+
+private fun allCodecInfos(): Array<MediaCodecInfo> {
+    if ("robolectric".equals(Build.FINGERPRINT, ignoreCase = true)) {
+        return MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
+    }
+    return cachedCodecInfos ?: MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.also {
+        cachedCodecInfos = it
+    }
+}
+
 /** Whether the device has a decoder whose name [matches]. */
 internal fun hasDecoder(matches: (String) -> Boolean): Boolean =
-    MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.any { !it.isEncoder && matches(it.name) }
+    allCodecInfos().any { !it.isEncoder && matches(it.name) }
 
 /**
  * Whether the device's [decoderName] decodes [mimeType] at [width]×[height] exactly as given, the
@@ -24,7 +37,7 @@ internal fun hasDecoder(matches: (String) -> Boolean): Boolean =
  * without failing (#1030).
  */
 internal fun decoderTakesSize(decoderName: String, mimeType: String, width: Int, height: Int): Boolean? {
-    val info = MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
+    val info = allCodecInfos()
         .firstOrNull { !it.isEncoder && it.name == decoderName } ?: return null
     val video = runCatching { info.getCapabilitiesForType(mimeType) }.getOrNull()?.videoCapabilities ?: return null
     return video.isSizeSupported(width, height)

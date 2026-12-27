@@ -167,7 +167,8 @@ func (a *app) tvCompanionDialogOverlay(c *ui.Context, t *tvApp) {
 									a.tvOpenPanLogin("config")
 								}
 								if a.rrPill(c, "tv-comp-open-webcfg", "本机浏览器配置", false) {
-									openExternalBrowser(a.tvPanConfigURL())
+									u := a.tvPanConfigURL()
+									go openExternalBrowser(u)
 								}
 							})
 						})

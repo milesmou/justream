@@ -51,6 +51,8 @@ func tolerantDialTLSWith(baseDial func(ctx context.Context, network, addr string
 	}
 }
 
+const maxExpiredCertAge = 90 * 24 * time.Hour
+
 func verifyAllowingExpiry(certs []*x509.Certificate, host string, roots *x509.CertPool) error {
 	if len(certs) == 0 {
 		return errors.New("tvbox: server sent no certificate")
@@ -62,9 +64,12 @@ func verifyAllowingExpiry(certs []*x509.Certificate, host string, roots *x509.Ce
 	}
 	_, err := leaf.Verify(opts)
 	var invalid x509.CertificateInvalidError
-	if errors.As(err, &invalid) && invalid.Reason == x509.Expired && time.Now().After(leaf.NotAfter) {
-		opts.CurrentTime = leaf.NotAfter.Add(-time.Minute)
-		_, err = leaf.Verify(opts)
+	if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
+		now := time.Now()
+		if now.After(leaf.NotAfter) && now.Sub(leaf.NotAfter) <= maxExpiredCertAge {
+			opts.CurrentTime = leaf.NotAfter.Add(-time.Minute)
+			_, err = leaf.Verify(opts)
+		}
 	}
 	return err
 }

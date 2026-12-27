@@ -197,7 +197,7 @@ private fun WideCreatorScreen(vm: AppViewModel, ui: CreatorUi, blocked: Boolean,
                                     StatusMessage("该用户暂无可播放的视频作品")
                                 }
                             } else {
-                                itemsIndexed(items, key = { _, c -> "${c.source.id}:${c.id}" }) { i, card ->
+                                itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                                     val focusKey = "$key/creator/${card.id}/$i"
                                     MediaCardView(
                                         card = card,

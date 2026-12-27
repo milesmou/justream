@@ -18,23 +18,35 @@ set -euo pipefail
 dir=${1:?usage: $0 LIB_UNIDBG_DIR}
 maven=${MAVEN_REPO:-https://repo1.maven.org/maven2}
 
+sha256_check() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -c - >/dev/null
+  else
+    shasum -a 256 -c - >/dev/null
+  fi
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/mydouyin-unidbg-natives.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
 if [[ -f $dir/unicorn-1.0.15.jar ]]; then
   echo "==> Replacing unidbg 0.9.9 + unicorn 1.0.15 (broken Linux natives) with unidbg 0.9.8 + unicorn 1.0.14"
-  rm -f "$dir/unicorn-1.0.15.jar" "$dir/unidbg-api-0.9.9.jar" "$dir/unidbg-android-0.9.9.jar"
+  stage=$tmp/stage
+  mkdir -p "$stage"
   while read -r path sum; do
-    jar=$dir/${path##*/}
+    jar=$stage/${path##*/}
     curl -fsSL --retry 3 -o "$jar" "$maven/$path"
-    echo "$sum  $jar" | shasum -a 256 -c - >/dev/null || { echo "sha256 mismatch: $maven/$path" >&2; exit 1; }
+    echo "$sum  $jar" | sha256_check || { echo "sha256 mismatch: $maven/$path" >&2; exit 1; }
   done <<'EOF'
 com/github/zhkl0228/unicorn/1.0.14/unicorn-1.0.14.jar a18596ac7a21e07b0dddaee8d7be4d70619383ecfdb217038539a679731e7fa2
 com/github/zhkl0228/unidbg-api/0.9.8/unidbg-api-0.9.8.jar 972623b78dc13f8e1ab732998f89a3bdbf55e244de47df1034f11d75cfa7dbde
 com/github/zhkl0228/unidbg-android/0.9.8/unidbg-android-0.9.8.jar e2f71ffc5fdec4d4aaed71e7a9a2b06a9a3c7cc86316c573d1ea5bb5da8ab1fd
 commons-logging/commons-logging/1.2/commons-logging-1.2.jar daddea1ea0be0f56978ab3006b8ac92834afeefbd9b7e4e6316fca57df0fa636
 EOF
+  rm -f "$dir/unicorn-1.0.15.jar" "$dir/unidbg-api-0.9.9.jar" "$dir/unidbg-android-0.9.9.jar"
+  mv -f "$stage"/*.jar "$dir/"
 fi
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/mydouyin-unidbg-natives.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
 broken=0
 for jar in "$dir"/*.jar; do
   out=$tmp/${jar##*/}

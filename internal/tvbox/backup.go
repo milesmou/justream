@@ -29,8 +29,17 @@ func BackupState(st State) ([]byte, error) {
 			}
 		}
 	}
-	if len(st.Subscriptions) == 0 && len(st.Libraries) == 0 && len(st.SkipRules) == 0 && st.ActiveSubID == "" && st.DanmakuSource == "" {
+	if len(st.Subscriptions) == 0 && len(st.Libraries) == 0 && len(st.SkipRules) == 0 && st.ActiveSubID == "" && st.DanmakuSource == "" && len(st.SearchHistory) == 0 {
 		return nil, nil
+	}
+	if len(st.Libraries) > 0 {
+		libs := make([]RemoteLibrary, len(st.Libraries))
+		copy(libs, st.Libraries)
+		for i := range libs {
+			libs[i].Password = ""
+			libs[i].Token = ""
+		}
+		st.Libraries = libs
 	}
 	st.CompanionDir = ""
 	st.CompanionJavaPath = ""

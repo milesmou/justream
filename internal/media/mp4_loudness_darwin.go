@@ -67,7 +67,12 @@ func measureMP4Loudness(ctx context.Context, client *http.Client, rawURL string,
 	if err != nil {
 		return LoudnessMeta{}, err
 	}
-	end := samples[len(samples)-1].offset + samples[len(samples)-1].size
+	var end uint64
+	for _, s := range samples {
+		if e := s.offset + s.size; e > end {
+			end = e
+		}
+	}
 	if have := uint64(len(head)); end > have {
 		head = append(head, make([]byte, end-have)...)
 		if _, err := io.ReadFull(resp.Body, head[have:]); err != nil {

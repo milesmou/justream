@@ -709,7 +709,7 @@ func hgUnfinishedView(g hgSeasonGroup[hgTrackEntry]) hgSeasonGroup[hgTrackEntry]
 			left = append(left, m)
 		}
 	}
-	if len(left) == len(g.All) {
+	if len(left) == 0 || len(left) == len(g.All) {
 		return g
 	}
 	pick := 0

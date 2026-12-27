@@ -75,6 +75,8 @@ type hongguoMode struct {
 	pendingUpload map[string]hgPendingProgress
 	uploadTimer   *time.Timer
 	uploadDone    chan struct{} // non-nil while a cloud writer holds the slot
+	uploadCtx     context.Context
+	uploadCancel  context.CancelFunc
 	uploadRetries int
 	closed        bool
 	cloudSyncedAt time.Time
@@ -95,6 +97,7 @@ func newHongguoMode(e *env) (adapter, error) {
 	if err != nil {
 		hist, _ = hg.NewHistoryStore("")
 	}
+	uploadCtx, uploadCancel := context.WithCancel(context.Background())
 	h := &hongguoMode{
 		e: e, svc: svc, hist: hist, acct: newHGAccount(svc, e.profileDir),
 		series:        newAdaptCache[hg.Series](64),
@@ -102,6 +105,8 @@ func newHongguoMode(e *env) (adapter, error) {
 		seasons:       newAdaptCache[[]hg.Season](32),
 		lastUpload:    map[string]time.Time{},
 		pendingUpload: map[string]hgPendingProgress{},
+		uploadCtx:     uploadCtx,
+		uploadCancel:  uploadCancel,
 		cloudFavs:     map[string]hg.Series{},
 	}
 	h.takeSyncedHistory() // what the desktop synced before 红果 opened
@@ -1644,6 +1649,7 @@ func (h *hongguoMode) Close() {
 	h.mu.Lock()
 	h.closed = true
 	done := h.uploadDone
+	uploadCancel := h.uploadCancel
 	if h.uploadTimer != nil {
 		h.uploadTimer.Stop()
 		h.uploadTimer = nil
@@ -1655,15 +1661,27 @@ func (h *hongguoMode) Close() {
 	clear(h.pendingUpload)
 	h.mu.Unlock()
 
-	if len(pending) > 0 && h.signedIn() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		// Never let a delayed older upload overwrite the final position.
-		if done != nil {
+	if done != nil {
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-done:
+			timer.Stop()
+		case <-timer.C:
+			if uploadCancel != nil {
+				uploadCancel()
+			}
 			select {
 			case <-done:
-			case <-ctx.Done():
+			case <-time.After(500 * time.Millisecond):
 			}
 		}
+	}
+	if uploadCancel != nil {
+		uploadCancel()
+	}
+
+	if len(pending) > 0 && h.signedIn() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		for _, p := range pending {
 			if ctx.Err() != nil {
 				break

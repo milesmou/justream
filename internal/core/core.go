@@ -244,8 +244,9 @@ func virtualRemoteInterface(name string) bool {
 		return true
 	}
 	for _, prefix := range []string{
-		"tun", "utun", "tap", "wg", "wintun", "wireguard", "tailscale", "ppp", "zt",
-		"docker", "veth", "bridge", "loopback", "clash", "mihomo", "surge", "sing-box", "singbox",
+		"tun", "utun", "tap", "wg", "wintun", "wireguard", "tailscale", "ppp", "zt", "zerotier",
+		"docker", "veth", "vethernet", "bridge", "loopback", "clash", "mihomo", "surge", "sing-box", "singbox",
+		"vmware", "vmnet", "virtualbox", "vboxnet", "hyper-v", "wsl",
 	} {
 		if strings.HasPrefix(name, prefix) {
 			return true
@@ -321,6 +322,7 @@ func (c *Core) Stop() {
 	if c.downloads != nil {
 		c.downloads.close()
 	}
+	_, _ = c.cancelDownload(nil)
 	c.mu.Lock()
 	sessions := c.sessions
 	c.sessions = nil

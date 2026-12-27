@@ -254,7 +254,7 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 		return u.dl, nil
 	}
 	sum := u.sums[body.Asset]
-	if sum == "" || !strings.HasPrefix(body.Asset, "justream-tv-") {
+	if sum == "" || !strings.HasPrefix(body.Asset, "justream-tv-") || filepath.Base(body.Asset) != body.Asset || strings.ContainsAny(body.Asset, `/\`) {
 		return nil, errBadRequest("先检查更新")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -302,10 +302,15 @@ func (c *Core) cancelDownload(*http.Request) (any, error) {
 	return u.dl, nil
 }
 
+const maxUpdateAPKBytes = 256 << 20
+
 // downloadAPK fetches asset into dir as a .part file, checks its SHA-256 and
 // renames it, so dir never holds a cut-off APK. It first clears root, where
 // earlier updates left their APKs.
 func downloadAPK(ctx context.Context, root, dir, asset, sum string, progress func(done, total int64)) (string, error) {
+	if asset == "" || filepath.Base(asset) != asset || strings.ContainsAny(asset, `/\`) {
+		return "", errors.New("安装包文件名无效")
+	}
 	_ = os.RemoveAll(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -315,6 +320,9 @@ func downloadAPK(ctx context.Context, root, dir, asset, sum string, progress fun
 		return "", fmt.Errorf("下载失败：%w", err)
 	}
 	defer resp.Body.Close()
+	if resp.ContentLength > maxUpdateAPKBytes {
+		return "", errors.New("安装包体积超出限制")
+	}
 	part := filepath.Join(dir, asset+".part")
 	f, err := os.Create(part)
 	if err != nil {
@@ -322,13 +330,17 @@ func downloadAPK(ctx context.Context, root, dir, asset, sum string, progress fun
 	}
 	h := sha256.New()
 	w := &progressWriter{total: resp.ContentLength, report: progress}
-	_, err = io.Copy(io.MultiWriter(f, h, w), resp.Body)
+	n, err := io.Copy(io.MultiWriter(f, h, w), io.LimitReader(resp.Body, maxUpdateAPKBytes+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		os.Remove(part)
 		return "", fmt.Errorf("下载中断：%w", err)
+	}
+	if n > maxUpdateAPKBytes {
+		os.Remove(part)
+		return "", errors.New("安装包体积超出限制")
 	}
 	if hex.EncodeToString(h.Sum(nil)) != sum {
 		os.Remove(part)

@@ -115,7 +115,7 @@ func TestDirectTransportAddressSelection(t *testing.T) {
 	if isFakeIP4(net.ParseIP("192.168.1.122")) || isFakeIP4(net.ParseIP("23.224.2.34")) {
 		t.Fatal("real IP treated as fake IP")
 	}
-	for _, name := range []string{"Mihomo", "clash-verge", "tun0", "tailscale0", "wg0"} {
+	for _, name := range []string{"Mihomo", "clash-verge", "tun0", "tailscale0", "wg0", "vEthernet (WSL)", "VMware Network Adapter VMnet8", "VirtualBox Host-Only Network", "ZeroTier One"} {
 		if !isVirtualInterfaceName(name) {
 			t.Fatalf("%q should be treated as virtual", name)
 		}
@@ -182,5 +182,37 @@ func TestFakeIPCacheCachesAndInvalidates(t *testing.T) {
 	}
 	if probes != 2 {
 		t.Fatalf("probes = %d, want 2", probes)
+	}
+}
+
+func TestDirectTransportNoDoubleBypassAndSkipsLoopback(t *testing.T) {
+	bypassCalls := 0
+	normalCalls := 0
+	tr := &directTransport{
+		normal: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			normalCalls++
+			return nil, errors.New("normal down")
+		}),
+		bypass: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			bypassCalls++
+			return nil, errors.New("bypass down")
+		}),
+		fakeIP: func(context.Context, string) bool { return true },
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://example.com/a", nil)
+	if _, err := tr.RoundTrip(req); err == nil {
+		t.Fatal("expected error when both bypass and normal fail")
+	}
+	if bypassCalls != 1 || normalCalls != 1 {
+		t.Fatalf("bypassCalls=%d normalCalls=%d, want 1 and 1", bypassCalls, normalCalls)
+	}
+
+	bypassCalls, normalCalls = 0, 0
+	for _, raw := range []string{"http://127.0.0.1:8080/x", "http://localhost:8080/x", "http://[::1]:8080/x"} {
+		r, _ := http.NewRequest(http.MethodGet, raw, nil)
+		_, _ = tr.RoundTrip(r)
+	}
+	if bypassCalls != 0 || normalCalls != 3 {
+		t.Fatalf("loopback/IPv6 bypassCalls=%d normalCalls=%d, want 0 and 3", bypassCalls, normalCalls)
 	}
 }

@@ -1,6 +1,7 @@
 package dev.margbug.mydouyin.tv.player
 
 import android.media.MediaCodec
+import android.media.MediaCrypto
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
@@ -8,6 +9,7 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.mediacodec.ForwardingMediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 
@@ -41,6 +43,13 @@ internal class HisiliconVideoRenderer(builder: Builder) : MediaCodecVideoRendere
     }
 
     override fun shouldReinitCodec(): Boolean = reinitialize || super.shouldReinitCodec()
+
+    override fun getMediaCodecConfiguration(
+        codecInfo: MediaCodecInfo, format: Format, crypto: MediaCrypto?, codecOperatingRate: Float,
+    ): MediaCodecAdapter.Configuration {
+        reinitialize = false
+        return super.getMediaCodecConfiguration(codecInfo, format, crypto, codecOperatingRate)
+    }
 
     override fun onDisabled() {
         boundary = false

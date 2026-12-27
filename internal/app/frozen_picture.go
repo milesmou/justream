@@ -43,7 +43,11 @@ type frozenPicture struct {
 // step takes the player as a frame of the window draws it, and returns what
 // to try now, 0 for nothing. watching is whether new pictures are due at all.
 func (f *frozenPicture) step(now time.Time, pos time.Duration, pictures uint64, watching bool) int {
-	dt, moved, fresh := now.Sub(f.last), pos > f.pos, pictures-f.pictures
+	dt, moved := now.Sub(f.last), pos > f.pos
+	var fresh uint64
+	if pictures > f.pictures {
+		fresh = pictures - f.pictures
+	}
 	first := f.last.IsZero()
 	f.last, f.pos, f.pictures = now, pos, pictures
 	if first || !watching || pictures == 0 {

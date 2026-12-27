@@ -137,6 +137,8 @@ func (d *tsReader) next() (flvFrame, error) {
 }
 
 // readPacket reads a packet, finding the sync byte again where it is lost,
+const maxTSPESBytes = 16 << 20
+
 // and takes what it carries.
 func (d *tsReader) readPacket() error {
 	p := d.pkt[:]
@@ -180,14 +182,22 @@ func (d *tsReader) readPacket() error {
 			d.flushVideo()
 		}
 		if pusi || len(d.vPES) > 0 {
-			d.vPES = append(d.vPES, payload...)
+			if len(d.vPES)+len(payload) > maxTSPESBytes {
+				d.vPES = d.vPES[:0]
+			} else {
+				d.vPES = append(d.vPES, payload...)
+			}
 		}
 	case pid == d.aPID && d.aPID != 0:
 		if pusi {
 			d.flushAudio()
 		}
 		if pusi || len(d.aPES) > 0 {
-			d.aPES = append(d.aPES, payload...)
+			if len(d.aPES)+len(payload) > maxTSPESBytes {
+				d.aPES = d.aPES[:0]
+			} else {
+				d.aPES = append(d.aPES, payload...)
+			}
 		}
 	}
 	return nil
@@ -442,7 +452,7 @@ func CopyLiveTS(w io.Writer, r io.Reader) error {
 				continue // nothing decodes before a keyframe
 			}
 			held = append(held, f)
-			if _, audio := d.tracks(); audio == nil && f.dts-held[0].dts < 1000 {
+			if _, audio := d.tracks(); audio == nil && len(held) < 120 && f.dts >= held[0].dts && f.dts-held[0].dts < 1000 {
 				continue
 			}
 			waiting = false

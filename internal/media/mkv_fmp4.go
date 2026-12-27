@@ -1486,9 +1486,14 @@ func buildMKVSegments(cues []mkvCue, mediaEnd int64, totalDurSec float64, audio 
 // HTTP Range Fetch Helpers
 // ---------------------------------------------------------------------------
 
+const mkvHardMaxSegBytes = 256 << 20
+
 func fetchMKVRange(ctx context.Context, client *http.Client, source string, hdrs map[string]string, head []byte, start, end int64) ([]byte, error) {
 	if start < 0 || end <= start {
 		return nil, errors.New("media: invalid MKV byte range")
+	}
+	if end-start > mkvHardMaxSegBytes {
+		return nil, fmt.Errorf("%w: MKV segment too large (%d bytes)", ErrNeedsExternalPlayer, end-start)
 	}
 	if end <= int64(len(head)) {
 		return head[start:end], nil
@@ -2519,6 +2524,9 @@ func configureDolbyAudio(a *mkvTrack, frame []byte) {
 				chanLoc |= uint64(h.acmod)
 			}
 		}
+	}
+	if samples == 0 {
+		return
 	}
 	dataRate := uint64(size) * 8 * uint64(first.sampleRate) / uint64(samples) / 1000
 

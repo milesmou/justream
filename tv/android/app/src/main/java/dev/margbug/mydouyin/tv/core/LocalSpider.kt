@@ -11,6 +11,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.ByteString.Companion.encodeUtf8
+import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.CancellationException
@@ -21,6 +22,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -63,6 +65,7 @@ private class PluginClassLoader(file: File, cache: File) :
 /** Only the core's authenticated reverse bridge can submit these companion RPCs. */
 internal class LocalSpider(
     private val context: Application,
+    allowLoopback: Boolean = false,
     private val loader: (File) -> ClassLoader = { PluginClassLoader(it, context.codeCacheDir) },
 ) {
     private val workers = pool("tvbox-dex", 6, ArrayBlockingQueue(12))
@@ -70,24 +73,26 @@ internal class LocalSpider(
     // on a slow phone would otherwise start over with every call and never arrive.
     private val loading = pool("tvbox-dex-load", 8, LinkedBlockingQueue())
     private val directory = context.codeCacheDir.resolve("tvbox-dex")
-    private val jars = SpiderJar(directory)
+    private val jars = SpiderJar(directory, allowLoopback = allowLoopback)
     private val active = mutableMapOf<File, Int>()
     private val calls = ConcurrentHashMap<String, FutureTask<JsonObject>>()
     @Volatile private var session = Session()
     private var server: SpiderProxy? = null
-    @Volatile private var mainCrash: Throwable? = null
+    private val mainCrash = AtomicReference<Throwable?>(null)
 
     /** What a plugin posted to the main thread threw, for the call it left without a result ([blame]). */
     fun crashedOnMain(t: Throwable) {
         Log.w(TAG, "main thread", t)
-        mainCrash = t
+        mainCrash.set(t)
     }
 
     /** [reply], or the main thread's crash since [before] when the call came to nothing. */
     private fun blame(reply: JsonObject, before: Throwable?): JsonObject {
-        val crash = mainCrash.takeIf { it !== before } ?: return reply
+        val crash = mainCrash.get().takeIf { it !== before } ?: return reply
         val empty = reply.arg("data") == "{}" || reply.arg("stage") in setOf("call", "init", "timeout")
-        return if (empty) failure("call", crash) else reply
+        if (!empty) return reply
+        mainCrash.compareAndSet(crash, null)
+        return failure("call", crash)
     }
 
     private fun pool(name: String, size: Int, queue: BlockingQueue<Runnable>) =
@@ -103,20 +108,30 @@ internal class LocalSpider(
         fun failed() = file.failed() || plugin.failed()
     }
 
-    private class Entry(val id: String, val jar: Loading, create: () -> Spider) {
+    private class Entry(val id: String, val marker: File, val jar: Loading, create: () -> Spider) {
         val spider = FutureTask(create)
         val lock = ReentrantLock()
         val since = System.nanoTime()
         @Volatile var used = since
+        fun destroy() {
+            val done = spider.isDone && !spider.failed()
+            if (done) runCatching { spider.get().destroy() }
+            spider.cancel(true)
+        }
     }
 
     private class Session {
+        val token = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val jars = LinkedHashMap<String, Loading>()
         val spiders = LinkedHashMap<List<String>, Entry>()
-        fun cancel() = synchronized(this) {
-            spiders.values.forEach { it.spider.cancel(true) }
-            spiders.clear()
-            jars.clear()
+        fun cancel() {
+            val toDestroy = synchronized(this) {
+                val list = spiders.values.toList()
+                spiders.clear()
+                jars.clear()
+                list
+            }
+            toDestroy.forEach { it.destroy() }
         }
     }
 
@@ -134,6 +149,7 @@ internal class LocalSpider(
         synchronized(this) {
             server?.close()
             server = null
+            com.github.catvod.Proxy.set(-1)
         }
     }
 
@@ -154,15 +170,13 @@ internal class LocalSpider(
                 val timeout = params.arg("timeoutMs").toLongOrNull() ?: LIMIT_MS
                 val state = session
                 val spec = Spec(params)
-                val crash = mainCrash
+                val crash = mainCrash.get()
                 val reply = withTimeoutOrNull(timeout.coerceIn(1, LIMIT_MS)) {
                     suspendCancellableCoroutine { cont ->
                         val task = object : FutureTask<JsonObject>({ invoke(state, spec, params) }) {
                             fun reject() = set(failure("busy"))
                             override fun done() {
                                 calls.remove(id, this)
-                                // The caller is gone. If the process ends now, that is no crash of the plugin's.
-                                if (isCancelled) release(spec.marker, abandon = true)
                                 val reply = try { get() } catch (_: CancellationException) {
                                     failure("cancel")
                                 } catch (t: Throwable) { failure("call", t.cause ?: t) }
@@ -191,7 +205,6 @@ internal class LocalSpider(
     private inner class Spec(request: JsonObject) {
         val api = request.arg("api").removePrefix("csp_").removePrefix("com.github.catvod.spider.").also { require(it.matches(CLASS_NAME)) }
         val jar = request.arg("jar")
-        val proxy = request.arg("proxy")
         val siteKey = request.arg("siteKey")
         val ext = request.arg("ext")
         val key = listOf(jar, api, siteKey, ext)
@@ -228,10 +241,10 @@ internal class LocalSpider(
         if (!marker.isFile || System.currentTimeMillis() - marker.lastModified() > QUARANTINE_MS) 0
         else marker.readText().toIntOrNull() ?: 1
 
-    private fun release(marker: File, abandon: Boolean = false) {
+    private fun release(marker: File) {
         synchronized(active) {
             val left = (active[marker] ?: return) - 1
-            if (left == 0 || abandon) {
+            if (left <= 0) {
                 active.remove(marker)
                 marker.delete()
             } else active[marker] = left
@@ -253,19 +266,23 @@ internal class LocalSpider(
     }
 
     private fun entry(state: Session, spec: Spec): Entry {
+        var evicted: Entry? = null
         val (entry, fresh) = synchronized(state) {
             state.spiders[spec.key]?.let { return@synchronized it to false }
             val jar = state.jars[spec.jar]?.takeUnless { it.failed() } ?: Loading(
-                { jars.load(spec.jar, spec.proxy) }, { start(state, it) },
+                { jars.load(spec.jar) }, { start(state, it) },
             ).also {
                 state.jars.remove(spec.jar)
                 if (state.jars.size >= 8) state.jars.remove(state.jars.keys.first())
                 state.jars[spec.jar] = it
             }
-            if (state.spiders.size >= 32) state.spiders.remove(state.spiders.keys.first())
+            if (state.spiders.size >= 32) {
+                evicted = state.spiders.remove(state.spiders.keys.first())
+            }
             val id = spec.key.joinToString("\n").encodeUtf8().sha256().hex().take(16)
-            Entry(id, jar) { create(state, spec, jar) }.also { state.spiders[spec.key] = it } to true
+            Entry(id, spec.marker, jar) { create(state, spec, jar) }.also { state.spiders[spec.key] = it } to true
         }
+        evicted?.destroy()
         if (fresh) loading.execute(entry.spider)
         return entry
     }
@@ -304,7 +321,7 @@ internal class LocalSpider(
             if (!acquire(spec.marker)) return failure("quarantine")
             try {
                 entry.used = System.nanoTime()
-                return run(spider, entry.id, request)
+                return run(spider, "${entry.id}.${state.token}", request)
             } finally {
                 release(spec.marker)
             }
@@ -358,21 +375,31 @@ internal class LocalSpider(
 
     /** Answers the loopback server: by the spider the URL names, else by the one used last. */
     private fun serve(state: Session, params: Map<String, String>): Array<*>? {
-        val id = params[SPIDER_PARAM]
+        val rawId = params[SPIDER_PARAM]
+        val id = if (rawId != null) {
+            val dot = rawId.indexOf('.')
+            if (dot <= 0 || rawId.substring(dot + 1) != state.token) return null
+            rawId.substring(0, dot)
+        } else null
         val args = HashMap(params).apply { remove(SPIDER_PARAM) }
         val ready = synchronized(state) { state.spiders.values.filter { it.spider.isDone && !it.spider.failed() } }
             .sortedByDescending { it.used }
         val named = ready.firstOrNull { it.id == id } ?: params["siteKey"]?.let { key -> ready.firstOrNull { it.spider.get().siteKey == key } }
         val first = named ?: ready.firstOrNull() ?: return null
-        first.spider.get().proxy(args)?.let { return it }
-        // Playlists a plugin wrote itself name no spider, and may be another JAR's than the last one used.
-        val jars = if (named != null) listOf(named.jar) else ready.map { it.jar }.distinct()
-        for (jar in jars) {
-            val reply = runCatching { jar.plugin.get().proxy?.invoke(null, args) }
-                .onFailure { Log.w(TAG, "proxy ${(it.cause ?: it).javaClass.name}") }.getOrNull()
-            if (reply is Array<*>) return reply
+        if (!acquire(first.marker)) return null
+        try {
+            first.spider.get().proxy(args)?.let { return it }
+            // Playlists a plugin wrote itself name no spider, and may be another JAR's than the last one used.
+            val jars = if (named != null) listOf(named.jar) else ready.map { it.jar }.distinct()
+            for (jar in jars) {
+                val reply = runCatching { jar.plugin.get().proxy?.invoke(null, args) }
+                    .onFailure { Log.w(TAG, "proxy ${(it.cause ?: it).javaClass.name}") }.getOrNull()
+                if (reply is Array<*>) return reply
+            }
+            return null
+        } finally {
+            release(first.marker)
         }
-        return null
     }
 
     private fun start(state: Session, file: File): Plugin {

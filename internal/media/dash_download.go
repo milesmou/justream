@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"douyin/internal/atomicfile"
 )
 
 // DownloadDASH saves a split-track DASH video (+ optional AAC audio) stream as
@@ -93,7 +95,7 @@ func DownloadDASH(ctx context.Context, client *http.Client, headers map[string]s
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(part, dst)
+	return atomicfile.Rename(part, dst)
 }
 
 // Each muxed fragment is a moof and mdat pair. Ignore a torn final pair,

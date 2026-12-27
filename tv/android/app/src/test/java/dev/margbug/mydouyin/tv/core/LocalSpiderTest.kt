@@ -59,7 +59,7 @@ class LocalSpiderTest {
     private val fixture = LocalFixture::class.java
     private val jarUrl = server.url("/fixture.jar").toString()
     private var pluginInit: Class<*>? = null
-    private val runtime = LocalSpider(context) { file ->
+    private val runtime = LocalSpider(context, allowLoopback = true) { file ->
         check(!file.canWrite() && file.name.matches(Regex("[0-9a-f]{64}\\.jar")))
         // Robolectric runs on a JVM. Load the fixture bytecode from the downloaded archive.
         object : URLClassLoader(arrayOf(file.toURI().toURL()), fixture.classLoader) {

@@ -291,9 +291,18 @@ func forEachElement(fragment string, fn func(name string, attr map[string]string
 	}
 }
 
+const maxStorePackageBytes = 128 << 20
+
 // downloadStoreFile saves f to path, reporting progress (0-100), and checks
 // it against the SHA-1 FE3 states.
 func downloadStoreFile(ctx context.Context, client *http.Client, f storeFile, path string, progress func(int)) error {
+	maxBytes := int64(maxStorePackageBytes)
+	if f.Size > 0 {
+		if f.Size > maxStorePackageBytes {
+			return fmt.Errorf("media: download %s: declared size %d exceeds limit", f.Name, f.Size)
+		}
+		maxBytes = f.Size
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URL, nil)
 	if err != nil {
 		return err
@@ -316,12 +325,17 @@ func downloadStoreFile(ctx context.Context, client *http.Client, f storeFile, pa
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			done += int64(n)
+			if done > maxBytes {
+				out.Close()
+				_ = os.Remove(path)
+				return fmt.Errorf("media: download %s: response exceeded %d bytes", f.Name, maxBytes)
+			}
 			if _, err := out.Write(buf[:n]); err != nil {
 				out.Close()
 				return err
 			}
 			h.Write(buf[:n])
-			done += int64(n)
 			if progress != nil && f.Size > 0 {
 				progress(int(done * 100 / f.Size))
 			}

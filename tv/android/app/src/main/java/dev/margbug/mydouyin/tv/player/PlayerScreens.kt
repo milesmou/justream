@@ -273,7 +273,7 @@ fun DanmakuLayer(
     val shadow = remember { Shadow(Color.Black.copy(alpha = 0.85f), Offset(1.5f, 1.5f), 3f) }
     // Each bullet is laid out once while it is on screen; frames only move it.
     val layouts = remember(baseSp, opacity, LocalDensity.current) { HashMap<Bullet, TextLayoutResult>() }
-    Canvas(modifier.fillMaxWidth().fillMaxHeight(settings.danmakuArea).clipToBounds().testTag(DANMAKU_LAYER_TAG)) {
+    Canvas(modifier.fillMaxWidth().fillMaxHeight(settings.danmakuArea.coerceIn(0.05f, 1f)).clipToBounds().testTag(DANMAKU_LAYER_TAG)) {
         val lineH = baseSp.sp.toPx() * 1.45f
         pb.danmaku.laneCount = danmakuLanes(size.height, lineH, settings.danmakuLines)
         if (bullets.isEmpty()) {
@@ -1166,15 +1166,15 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
         if (tv) {
             TvShortFeed(vm, state)
         } else {
-            PhoneShortFeedScreen(
-                vm, state,
+            val stageSlots = remember(vm) {
                 ShortStageSlots(
                     stage = { coverUrl, modifier, raised, layout ->
                         ShortVideoStage(vm, coverUrl, modifier, raisedSubtitles = raised, touchLayout = layout)
                     },
                     wheel = { blocked -> Modifier.playerWheel(vm, blocked) },
-                ),
-            )
+                )
+            }
+            PhoneShortFeedScreen(vm, state, stageSlots)
         }
     }
 }

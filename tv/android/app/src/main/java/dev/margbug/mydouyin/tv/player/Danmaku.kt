@@ -176,20 +176,33 @@ class DanmakuScheduler(
      * more than [CATCH_UP_MS] old, so a seek never floods the screen. A paused player repeats its
      * position, which leaves every bullet where it is.
      */
+    private var snapshot: List<Bullet> = emptyList()
+    private var snapshotDirty = false
+
     internal val hasActiveOrPending: Boolean
         get() = active.isNotEmpty() || cursor < entries.size
 
     fun tick(posMs: Long, paused: Boolean = false): List<Bullet> {
-        if (paused) return if (active.isEmpty()) emptyList() else active.toList()
+        if (paused) return snapshot()
         if (lastPosMs == Long.MIN_VALUE || posMs + BACKWARD_JITTER_MS < lastPosMs) reset(posMs)
         while (cursor < entries.size && entries[cursor].timeMs <= posMs) {
             val e = entries[cursor++]
             if (posMs - e.timeMs >= CATCH_UP_MS) continue
             if (!isBlocked(e.item.text)) place(e)
         }
-        active.removeAll { posMs - it.startMs > if (it.kind == BulletKind.SCROLL) scrollMs else fixedMs }
+        if (active.removeAll { posMs - it.startMs > if (it.kind == BulletKind.SCROLL) scrollMs else fixedMs }) {
+            snapshotDirty = true
+        }
         lastPosMs = maxOf(posMs, lastPosMs)
-        return if (active.isEmpty()) emptyList() else active.toList()
+        return snapshot()
+    }
+
+    private fun snapshot(): List<Bullet> {
+        if (snapshotDirty) {
+            snapshot = if (active.isEmpty()) emptyList() else active.toList()
+            snapshotDirty = false
+        }
+        return snapshot
     }
 
     private fun place(e: Entry) {
@@ -206,6 +219,7 @@ class DanmakuScheduler(
             order.firstOrNull { fixedFreeAt[it] <= e.timeMs }?.also { fixedFreeAt[it] = e.timeMs + fixedMs }
         } ?: return
         active += Bullet(e.item.text, colorOf(e.item.color), kind, lane, e.timeMs, e.item.size)
+        snapshotDirty = true
     }
 
     /**
@@ -227,6 +241,8 @@ class DanmakuScheduler(
 
     private fun reset(posMs: Long) {
         active.clear()
+        snapshot = emptyList()
+        snapshotDirty = false
         laneStart.fill(Long.MIN_VALUE)
         fixedFreeAt.fill(Long.MIN_VALUE)
         cursor = if (posMs == Long.MIN_VALUE) 0 else firstAtOrAfter(posMs - CATCH_UP_MS + 1)

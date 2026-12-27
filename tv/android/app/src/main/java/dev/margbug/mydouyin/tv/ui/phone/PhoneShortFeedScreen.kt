@@ -836,8 +836,10 @@ private fun ShortDescriptionExpandable(vm: AppViewModel, sessionId: String, desc
                         .background(Color(0x33FFFFFF))
                         .clickable {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("简介", description))
-                            vm.showToast("已复制简介")
+                            val ok = runCatching {
+                                cm.setPrimaryClip(ClipData.newPlainText("简介", description))
+                            }.isSuccess
+                            vm.showToast(if (ok) "已复制简介" else "复制失败")
                         }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     style = PhoneTypography.meta.copy(fontSize = 12.sp),
@@ -921,7 +923,7 @@ private fun enqueueDownload(vm: AppViewModel, session: PlaySession, card: MediaC
         cover = session.cover.ifBlank { card?.cover.orEmpty() },
         aspect = if (session.isVertical) "9:16" else "16:9",
         episodeIndex = session.currentEpisodeIndex,
-        episodeId = session.episodes.getOrNull(session.currentEpisodeIndex)?.id.orEmpty(),
+        episodeId = session.episodes.firstOrNull { it.index == session.currentEpisodeIndex }?.id.orEmpty(),
     )
     vm.viewModelScope.launch {
         try {

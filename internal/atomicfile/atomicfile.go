@@ -73,10 +73,11 @@ type Writer struct {
 	perm  os.FileMode
 	onErr func(error) // called on the writing goroutine
 
-	mu      sync.Mutex
-	pending []byte
-	busy    bool
-	idle    *sync.Cond
+	mu         sync.Mutex
+	pending    []byte
+	hasPending bool
+	busy       bool
+	idle       *sync.Cond
 }
 
 // NewWriter writes path with perm; onErr, if not nil, hears of each failed
@@ -93,6 +94,7 @@ func (w *Writer) Save(data []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pending = data
+	w.hasPending = true
 	if !w.busy {
 		w.busy = true
 		go w.run()
@@ -101,9 +103,10 @@ func (w *Writer) Save(data []byte) {
 
 func (w *Writer) run() {
 	w.mu.Lock()
-	for w.pending != nil {
+	for w.hasPending {
 		data := w.pending
 		w.pending = nil
+		w.hasPending = false
 		w.mu.Unlock()
 		if err := Write(w.path, data, w.perm); err != nil && w.onErr != nil {
 			w.onErr(err)

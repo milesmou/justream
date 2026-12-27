@@ -352,6 +352,8 @@ class PlaybackController(
     fun prepareSwitch(targetCard: MediaCard? = null) {
         val keepAudioService = audioServiceRunning && suspendedInBackground
         if (!switching && !endedFired) reportProgress(flush = true)
+        backgroundHold?.cancel()
+        backgroundHold = null
         progressJob?.cancel()
         firstFrameJob?.cancel()
         firstFrameJob = null
@@ -400,6 +402,8 @@ class PlaybackController(
             return
         }
         if (!switching && !endedFired) reportProgress(flush = true)
+        backgroundHold?.cancel()
+        backgroundHold = null
         progressJob?.cancel()
         firstFrameJob?.cancel()
         firstFrameJob = null
@@ -437,6 +441,8 @@ class PlaybackController(
     /** Starts [session]. [startAtSec] overrides the session's resume point (handoff, route/quality switch). */
     fun open(session: PlaySession, request: PlayRequest, startAtSec: Int? = null, origin: MediaCard? = null) {
         if (!switching && !endedFired) reportProgress(flush = true)
+        backgroundHold?.cancel()
+        backgroundHold = null
         // Media3 fixes the codec selector when the player is built.
         if (this.session.needsLegacyHevcWorkaround != session.needsLegacyHevcWorkaround ||
             useMstarRenderer(this.session) != useMstarRenderer(session) ||
@@ -446,6 +452,11 @@ class PlaybackController(
             player = null
         }
         applyOpenedState(session, request, startAtSec, origin)
+        if (client() == null) {
+            error = "内核未就绪，请稍后重试"
+            buffering = false
+            return
+        }
         if (decoderFailure) {
             player?.let(::releasePlayer)
             player = null
@@ -749,7 +760,14 @@ class PlaybackController(
      * surface first, so a new player on the same view does not find it still connected (#930).
      */
     private fun releasePlayer(p: ExoPlayer) {
-        tvAudioFocus?.stopAsking()
+        tvAudioFocus?.let {
+            it.stopAsking()
+            p.removeListener(it)
+        }
+        tvAudioFocus = null
+        p.removeAnalyticsListener(diagnostics)
+        decoderSizeWatch?.let(p::removeAnalyticsListener)
+        decoderSizeWatch = null
         p.removeListener(listener)
         p.addListener(releaseWatch)
         p.clearVideoSurface()
@@ -1044,7 +1062,7 @@ class PlaybackController(
     internal fun reopenRequestAfterSuspend(): Pair<PlayRequest, Int?>? {
         val s = session ?: return null
         val r = request ?: return null
-        if (player != null || activeCoreSessionId != null) return null
+        if (s.sessionId.isEmpty() || player != null || activeCoreSessionId != null) return null
         val startAtSec = if (s.isLive) null else (resumeAtMs / 1000).toInt()
         return r to startAtSec
     }
@@ -1064,6 +1082,11 @@ class PlaybackController(
                 if (!renderedFirstFrame) startFirstFrameFallback(s.sessionId)
             }
             syncAudioService()
+            return
+        }
+        if (client() == null) {
+            error = "内核未就绪，请稍后重试"
+            buffering = false
             return
         }
         renderedFirstFrame = false
@@ -1164,10 +1187,14 @@ class PlaybackController(
     }
 
     private fun commitSeamlessTransition(p: ExoPlayer, next: QueuedNext, automatic: Boolean) {
-        val previous = session
+        var previous = session
         val previousRequest = request
         if (previous != null && previousRequest != null && !endedFired) {
             val exit = episodeExit(automatic, previous.durationSec, next.manualExit)
+            if (exit.finished) {
+                markEpisodeWatched()
+                previous = session
+            }
             reportProgress(
                 finished = exit.finished,
                 flush = true,
@@ -1185,7 +1212,13 @@ class PlaybackController(
         vodRecovery.reset()
         openedAt = clockMs()
         firstFrameMs = null
-        session = next.session
+        val sameItem = previous != null && previous.source == next.session.source && previous.id == next.session.id
+        val sameSeries = previous?.source == next.session.source && next.session.source != Mode.BILI &&
+            (sameItem || previousRequest?.id == next.request.id)
+        if (!sameSeries) manualLandscape = null
+        embeddedCues = emptyList()
+        embeddedSubtitles = emptyList()
+        session = next.session.keepingWatchedFrom(previous)
         request = next.request
         switching = false
         renderedFirstFrame = true
@@ -1198,11 +1231,10 @@ class PlaybackController(
         isPlaying = p.isPlaying
         placeholderAspect = next.session.aspectRatio.takeIf { it > 0f } ?: videoAspect
         measuredAspect = null
-        manualLandscape = null
         onVideoSize(p.videoSize)
         syncAudioGain(next.session, settings())
         loadOverlays(next.session)
-        onSeamlessTransition(next.session, next.request)
+        onSeamlessTransition(session ?: next.session, next.request)
     }
 
     /** Reflects a like/collect/follow result in the open session. */
@@ -1412,7 +1444,7 @@ class PlaybackController(
         if (track == null) return
         scope.launch {
             val text = runCatching { client()?.subtitleText(track.url) }.getOrNull() ?: return@launch
-            val parsed = withContext(Dispatchers.Default) { SubtitleParser.parse(text) }
+            val parsed = runCatching { withContext(Dispatchers.Default) { SubtitleParser.parse(text) } }.getOrNull() ?: return@launch
             if (subtitleId == track.id) cues = CueTrack(parsed, track.bilingual)
         }
     }
@@ -1440,7 +1472,10 @@ class PlaybackController(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, id == null)
         if (id != null) {
             val (group, track) = parseEmbeddedAudioTrackId(id) ?: return
-            params.addOverride(TrackSelectionOverride(p.currentTracks.groups[group].mediaTrackGroup, track))
+            val g = p.currentTracks.groups.getOrNull(group)
+                ?.takeIf { it.type == C.TRACK_TYPE_TEXT && track in 0 until it.length }
+                ?: return
+            params.addOverride(TrackSelectionOverride(g.mediaTrackGroup, track))
         }
         p.trackSelectionParameters = params.build()
     }
@@ -1469,6 +1504,7 @@ class PlaybackController(
     }
 
     private var tvAudioFocus: TvAudioFocus? = null
+    private var decoderSizeWatch: DecoderSizeWatch? = null
     /** This TV's system does not share audio focus (#1490): the players built from here on do not ask for it. */
     private var focusGivenUp = false
 
@@ -1510,7 +1546,7 @@ class PlaybackController(
                     canAskAgain = { !switching && !pausedForSleep && !suspendedInBackground && !heldInBackground && error == null },
                     onAskAgain = { diagnostics.record("audio_focus_asked_again") },
                 ).also(it::addListener)
-                it.addAnalyticsListener(DecoderSizeWatch(isTv, ::onDecoderSizeUnsupported))
+                decoderSizeWatch = DecoderSizeWatch(isTv, ::onDecoderSizeUnsupported).also(it::addAnalyticsListener)
                 it.videoScalingMode = videoScaling
                 player = it
             }

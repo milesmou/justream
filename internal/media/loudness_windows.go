@@ -46,10 +46,12 @@ func (l *Live) SetLoudnessMeta(meta LoudnessMeta) {
 func (l *Live) volumeLocked() float64 {
 	l.appliedVol = l.leveler.EffectiveVolume(l.userVol, l.normEnabled)
 	engVol := min(1, l.appliedVol)
-	l.lastEffVol.Store(math.Float64bits(engVol))
+	effVol := engVol
 	if l.split != nil && l.split.p != nil {
+		effVol = l.appliedVol
 		l.split.p.SetVolume(l.splitVolumeLocked())
 	}
+	l.lastEffVol.Store(math.Float64bits(effVol))
 	l.syncMeterLocked()
 	if l.muted {
 		// Not SetMuted: MyGo takes a muted video for a moving background, and

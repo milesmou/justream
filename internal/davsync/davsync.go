@@ -98,16 +98,16 @@ func (d Client) Do(ctx context.Context, method string, u *url.URL, body []byte, 
 	if client == nil {
 		client = http.DefaultClient
 	}
-	if method != http.MethodGet {
-		dav := *client
-		dav.CheckRedirect = func(next *http.Request, via []*http.Request) error {
-			from := via[0].URL
-			if !strings.EqualFold(from.Host, next.URL.Host) || (from.Scheme != next.URL.Scheme && next.URL.Scheme != "https") {
-				return errors.New("WebDAV 重定向到其他站点，请直接填写目标文件夹地址")
-			}
-			if len(via) >= 10 {
-				return errors.New("WebDAV 重定向次数过多")
-			}
+	dav := *client
+	dav.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		from := via[0].URL
+		if !strings.EqualFold(from.Host, next.URL.Host) || (from.Scheme != next.URL.Scheme && next.URL.Scheme != "https") {
+			return errors.New("WebDAV 重定向到其他站点，请直接填写目标文件夹地址")
+		}
+		if len(via) >= 10 {
+			return errors.New("WebDAV 重定向次数过多")
+		}
+		if method != http.MethodGet {
 			if next.Response.StatusCode == http.StatusSeeOther {
 				return http.ErrUseLastResponse
 			}
@@ -118,15 +118,23 @@ func (d Client) Do(ctx context.Context, method string, u *url.URL, body []byte, 
 				next.Body, _ = req.GetBody()
 				next.GetBody, next.ContentLength = req.GetBody, req.ContentLength
 			}
-			return nil
 		}
-		client = &dav
+		return nil
 	}
+	client = &dav
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("连不上 WebDAV 服务器：%w", err)
 	}
 	return resp, nil
+}
+
+func drainAndClose(rc io.ReadCloser) {
+	if rc == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(rc, 64<<10))
+	_ = rc.Close()
 }
 
 func statusError(op string, code int) error {
@@ -154,7 +162,7 @@ func (d Client) probeFolder(ctx context.Context, dir *url.URL) (*url.URL, bool, 
 	if err != nil {
 		return nil, false, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	switch resp.StatusCode {
 	case http.StatusMultiStatus:
 		return resp.Request.URL, true, nil
@@ -204,7 +212,7 @@ func (d Client) level(ctx context.Context, dir *url.URL, create bool) (*url.URL,
 	if err != nil {
 		return nil, err
 	}
-	resp.Body.Close()
+	drainAndClose(resp.Body)
 	switch resp.StatusCode {
 	case http.StatusCreated:
 		return resp.Request.URL, nil
@@ -223,7 +231,7 @@ func (d Client) Put(ctx context.Context, u *url.URL, data []byte) error {
 	if err != nil {
 		return err
 	}
-	resp.Body.Close()
+	drainAndClose(resp.Body)
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
 		return nil
@@ -245,7 +253,7 @@ func (d Client) Check(ctx context.Context) error {
 		return err
 	}
 	if resp, err := d.Do(ctx, http.MethodDelete, probe, nil, nil); err == nil {
-		resp.Body.Close()
+		drainAndClose(resp.Body)
 	}
 	return nil
 }
@@ -257,7 +265,7 @@ func (d Client) GetOptional(ctx context.Context, u *url.URL, maxBytes int64) ([]
 	if err != nil {
 		return nil, false, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:

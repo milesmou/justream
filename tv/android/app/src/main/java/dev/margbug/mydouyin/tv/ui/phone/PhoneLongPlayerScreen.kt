@@ -1273,12 +1273,12 @@ private fun LiveChat(vm: AppViewModel) {
         }
         return
     }
-    LiveChatList(items)
+    LiveChatList(items, offset = vm.playback.liveChatOffset)
 }
 
 /** The live room's chat, newest at the bottom; it follows new lines unless scrolled up to read. */
 @Composable
-internal fun LiveChatList(items: List<DanmakuItem>) {
+internal fun LiveChatList(items: List<DanmakuItem>, offset: Long = 0L) {
     val tokens = MyDouyinColors.current
     val accent = LocalAccent.current
     val list = rememberLazyListState()
@@ -1287,13 +1287,13 @@ internal fun LiveChatList(items: List<DanmakuItem>) {
         val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
         val atEnd = last >= followed - 3
         followed = items.size
-        if (atEnd) list.scrollToItem(items.lastIndex)
+        if (atEnd && items.isNotEmpty()) list.scrollToItem(items.lastIndex)
     }
     LazyColumn(
         Modifier.fillMaxSize().testTag("live_chat_list"), state = list,
         contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        itemsIndexed(items) { _, item ->
+        itemsIndexed(items, key = { i, _ -> offset + i }) { _, item ->
             Row(
                 Modifier.clip(RoundedCornerShape(MyDouyinRadius.control)).background(tokens.surfaceElevated).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1329,7 +1329,7 @@ private fun MoreSheet(vm: AppViewModel, s: PlaySession, card: MediaCard?, onOpen
                 if (LongPickerTab.EPISODES in pickers) PhoneSecondaryButton("选集 (${s.episodes.size})", { onOpen(LongSheet.Picker(LongPickerTab.EPISODES)) }, leadingIcon = PhoneIcons.ListIcon)
             }
             if (!s.isLive) SpeedSection(vm)
-            if (s.subtitles.isNotEmpty()) SubtitleSection(vm, s)
+            if (s.subtitles.isNotEmpty() || vm.playback.embeddedSubtitles.isNotEmpty()) SubtitleSection(vm, s)
             if (s.danmaku.supported) DanmakuSection(vm)
             if (!s.isLive) SwitchRow("自动连播", "播完自动播放下一集", vm.settings.autoplayNext) { on -> vm.updateSettings { it.copy(autoplayNext = on) } }
             if (s.hasSkip || s.setsSkip) SkipSection(vm, s)
@@ -1359,7 +1359,7 @@ private fun SettingsSheet(vm: AppViewModel, s: PlaySession, section: SettingsSec
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (section) {
                 SettingsSection.SPEED -> SpeedSection(vm)
-                SettingsSection.SUBTITLES -> if (s.subtitles.isEmpty()) {
+                SettingsSection.SUBTITLES -> if (s.subtitles.isEmpty() && vm.playback.embeddedSubtitles.isEmpty()) {
                     PhoneText("这个视频没有字幕", style = PhoneTypography.caption, color = MyDouyinColors.current.textSecondary)
                 } else SubtitleSection(vm, s)
                 SettingsSection.DANMAKU -> DanmakuSection(vm)
@@ -1427,12 +1427,17 @@ private fun SubtitleSection(vm: AppViewModel, s: PlaySession) {
     val pb = vm.playback
     SectionLabel("字幕")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PhoneChip("关闭", pb.subtitleId == null, { vm.updateSettings { it.copy(subtitlesEnabled = false) }; pb.selectSubtitle(null) })
+        PhoneChip("关闭", pb.subtitleId == null, { vm.chooseSubtitle(null) })
         s.subtitles.forEach { t ->
-            PhoneChip(t.label, pb.subtitleId == t.id, { vm.updateSettings { it.copy(subtitlesEnabled = true) }; pb.selectSubtitle(t) })
+            PhoneChip(t.label, pb.subtitleId == t.id, { vm.chooseSubtitle(t) })
+        }
+        pb.embeddedSubtitles.forEach { t ->
+            PhoneChip(t.label, pb.subtitleId == t.id, { vm.chooseSubtitle(t) })
         }
     }
-    SwitchRow("双语字幕", "有译文的字幕同时显示原文与译文", vm.settings.subtitlesBilingual) { on -> vm.updateSettings { it.copy(subtitlesBilingual = on) } }
+    if (s.subtitles.isNotEmpty()) {
+        SwitchRow("双语字幕", "有译文的字幕同时显示原文与译文", vm.settings.subtitlesBilingual) { on -> vm.updateSettings { it.copy(subtitlesBilingual = on) } }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -33,9 +33,9 @@ object SubtitleParser {
     /** `hh:mm:ss.mmm`, `mm:ss.mmm` or SRT's `hh:mm:ss,mmm`. */
     fun timestamp(s: String): Long {
         val (clock, fraction) = s.replace(',', '.').split('.').let { it[0] to it.getOrElse(1) { "0" } }
-        val parts = clock.split(':').map { it.toLong() }
+        val parts = clock.split(':').map { it.toLongOrNull() ?: 0L }
         val seconds = parts.fold(0L) { acc, v -> acc * 60 + v }
-        return seconds * 1000 + fraction.padEnd(3, '0').take(3).toLong()
+        return seconds * 1000 + (fraction.padEnd(3, '0').take(3).toLongOrNull() ?: 0L)
     }
 }
 

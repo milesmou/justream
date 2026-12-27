@@ -59,7 +59,7 @@ Windows 上安装 Go（版本见 `go.mod`）、JDK 17 或 21、Android SDK 和 N
 
 ## 本地测试
 
-在 Windows 的 PowerShell 7 中运行 `./scripts/test-safe.ps1`。脚本先检查监听代码和 JuStream 本地约定，通过后运行完整 Go 短测试。日常迭代可用 `./scripts/test-safe.ps1 -Fast` 跳过慢速 UI 测试，发布前应运行默认完整集。加 `-CheckOnly` 只跑预检，加 `-Android` 继续离线运行 Android 测试并构建 ARM64 测试包。
+在 Windows 的 PowerShell 7 中运行 `./scripts/test-safe.ps1`。脚本先检查监听代码和 JuStream 本地约定，通过后运行完整 Go 短测试。日常迭代可用 `./scripts/test-safe.ps1 -Fast` 跳过慢速 UI 测试，发布前应运行默认完整集。加 `-CheckOnly` 只跑预检，加 `-Android` 继续离线运行 Android 测试并构建双 ABI（`arm64-v8a` + `x86_64`）调试包。
 
 Go 测试中的动态监听统一经过 `internal/listener`，绑定前拒绝非回环地址和组播。静态检查覆盖间接调用的业务代码。此限制不阻止客户端出站请求，也不修改防火墙。真实局域网测试使用 `lanintegration` 构建标签，默认不编译。伴侣连通性检查还需显式设置 `JUSTREAM_COMPANION_ADDR` 为自有设备的私网 IP 和端口，并在非短测试下运行。
 

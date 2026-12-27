@@ -210,7 +210,12 @@ class MultiLivePlayerPool(
         val c = core()
         tile.session?.sessionId?.let { id -> if (c != null) closeSession(c, id) }
         tile.session = null
-        if (tile.retries++ < MAX_RETRIES) open(tile) else tile.error = "直播间连接中断，点击重试"
+        if (tile.retries++ < MAX_RETRIES) {
+            open(tile)
+        } else {
+            releasePlayer(tile)
+            tile.error = "直播间连接中断，点击重试"
+        }
     }
 
     private fun releaseTile(tile: LiveTile): Job? {
@@ -255,7 +260,7 @@ class MultiLivePlayerPool(
                 .setTargetBufferBytes(8 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
-            ExoPlayer.Builder(context)
+            ExoPlayer.Builder(context, TvRenderersFactory(context, checkMstar = false, hisilicon = false))
                 .setLoadControl(load)
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
                 .waitForSlowCodecRelease(context)

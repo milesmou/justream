@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,7 +130,7 @@ internal fun PhoneDramaEpisodeSheet(
             verticalArrangement = Arrangement.spacedBy(grid.spacing),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
         ) {
-            items(shown, key = { it.index }) { ep ->
+            gridItemsIndexed(shown, key = { idx, ep -> "${ep.index}:$idx" }) { _, ep ->
                 val playing = ep.index == currentIndex
                 Box(
                     Modifier.aspectRatio(grid.aspect).clip(RoundedCornerShape(10.dp))

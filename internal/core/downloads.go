@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"douyin/internal/hg"
+	"douyin/internal/netproxy"
 )
 
 // Offline downloads: a job plays its item the way the TV would, with split
@@ -444,11 +445,13 @@ type dlRun struct {
 	bytes   int64
 }
 
-var downloadClient = &http.Client{Transport: &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
-	ResponseHeaderTimeout: 60 * time.Second,
-	IdleConnTimeout:       30 * time.Second,
-}}
+var downloadClient = func() *http.Client {
+	tr := netproxy.SharedTransport().Clone()
+	tr.Proxy = nil
+	tr.ResponseHeaderTimeout = 60 * time.Second
+	tr.IdleConnTimeout = 30 * time.Second
+	return &http.Client{Transport: tr}
+}()
 
 // get fetches u, or its n bytes from off when n > 0.
 func (r *dlRun) get(u string, off, n int64) (*http.Response, error) {

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Binder
 import android.os.Build
+import android.os.DeadObjectException
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -18,11 +19,15 @@ import android.system.StructTimeval
 import android.webkit.WebView
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
@@ -35,7 +40,12 @@ import kotlinx.serialization.json.put
  */
 internal fun surviveCrashes(onCrash: (Throwable) -> Unit) {
     while (true) {
-        try { return Looper.loop() } catch (t: Throwable) { onCrash(t) }
+        try {
+            return Looper.loop()
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError) throw t
+            onCrash(t)
+        }
     }
 }
 
@@ -47,6 +57,10 @@ class SpiderService : Service() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code != IBinder.FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags)
             val socket = data.readFileDescriptor() ?: return false
+            if (!scope.isActive) {
+                runCatching { socket.close() }
+                return false
+            }
             scope.launch {
                 socket.use {
                     runCatching {
@@ -91,6 +105,15 @@ internal class SpiderConnection(private val context: Context) : ServiceConnectio
         return service
     }
 
+    @Synchronized private fun resetBinding() {
+        service.cancel()
+        service = CompletableDeferred()
+        if (bound) {
+            runCatching { context.unbindService(this) }
+            bound = false
+        }
+    }
+
     @Synchronized override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         service.complete(binder)
     }
@@ -100,10 +123,14 @@ internal class SpiderConnection(private val context: Context) : ServiceConnectio
         service = CompletableDeferred()
     }
 
+    override fun onBindingDied(name: ComponentName) {
+        resetBinding()
+    }
+
     @Synchronized fun close() {
         closed = true
         service.cancel()
-        if (bound) context.unbindService(this)
+        if (bound) runCatching { context.unbindService(this) }
         bound = false
     }
 
@@ -113,24 +140,40 @@ internal class SpiderConnection(private val context: Context) : ServiceConnectio
         if (request.method == "/health") return buildJsonObject { put("status", "ok"); put("version", "android-dex") }
         val binder = withTimeout(5_000) { connect().await() }
         val (client, remote) = ParcelFileDescriptor.createSocketPair()
-        return client.use {
-            remote.use {
-                val data = Parcel.obtain()
-                try {
-                    data.writeFileDescriptor(remote.fileDescriptor)
-                    check(binder.transact(IBinder.FIRST_CALL_TRANSACTION, data, null, IBinder.FLAG_ONEWAY))
-                } finally {
-                    data.recycle()
+        val cancelHook = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) runCatching { client.close() }
+        }
+        return try {
+            client.use {
+                remote.use {
+                    val data = Parcel.obtain()
+                    try {
+                        data.writeFileDescriptor(remote.fileDescriptor)
+                        val ok = try {
+                            binder.transact(IBinder.FIRST_CALL_TRANSACTION, data, null, IBinder.FLAG_ONEWAY)
+                        } catch (e: DeadObjectException) {
+                            resetBinding()
+                            throw e
+                        }
+                        if (!ok) {
+                            resetBinding()
+                            error("spider binder transact returned false")
+                        }
+                    } finally {
+                        data.recycle()
+                    }
                 }
+                val fd = client.fileDescriptor
+                val timeout = StructTimeval.fromMillis(LocalSpider.LIMIT_MS + 2_000)
+                Os.setsockoptTimeval(fd, OsConstants.SOL_SOCKET, OsConstants.SO_RCVTIMEO, timeout)
+                Os.setsockoptTimeval(fd, OsConstants.SOL_SOCKET, OsConstants.SO_SNDTIMEO, timeout)
+                FileOutputStream(fd).write((CoreJson.encodeToString(BridgeRequest.serializer(), request) + "\n").toByteArray())
+                val result = FileInputStream(fd).bufferedReader().readLine()
+                if (result == null) buildJsonObject { put("code", 1); put("stage", "process") }
+                else CoreJson.decodeFromString<JsonObject>(result)
             }
-            val fd = client.fileDescriptor
-            val timeout = StructTimeval.fromMillis(LocalSpider.LIMIT_MS + 2_000)
-            Os.setsockoptTimeval(fd, OsConstants.SOL_SOCKET, OsConstants.SO_RCVTIMEO, timeout)
-            Os.setsockoptTimeval(fd, OsConstants.SOL_SOCKET, OsConstants.SO_SNDTIMEO, timeout)
-            FileOutputStream(fd).write((CoreJson.encodeToString(BridgeRequest.serializer(), request) + "\n").toByteArray())
-            val result = FileInputStream(fd).bufferedReader().readLine()
-            if (result == null) buildJsonObject { put("code", 1); put("stage", "process") }
-            else CoreJson.decodeFromString<JsonObject>(result)
+        } finally {
+            cancelHook.dispose()
         }
     }
 }

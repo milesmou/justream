@@ -535,11 +535,44 @@ func mp4SeekSpan(head []byte, total uint64, at time.Duration) (key, frame uint64
 	if err != nil {
 		return 0, 0, false
 	}
-	samples, _ := buildProgressiveSamples(sizes[:n+1], chunks, stsc)
-	if uint64(len(samples)) != n+1 {
+	keyOff, ok1 := mp4SampleOffset(sizes, chunks, stsc, int(first))
+	frameOff, ok2 := mp4SampleOffset(sizes, chunks, stsc, int(n))
+	if !ok1 || !ok2 {
 		return 0, 0, false
 	}
-	return samples[first].offset, samples[n].offset, true
+	return keyOff, frameOff, true
+}
+
+// mp4SampleOffset finds the file byte offset of sample target without
+// allocating a full []sampleLoc table on every seek.
+func mp4SampleOffset(sizes []uint32, chunks []uint64, stsc []stscEntry, target int) (uint64, bool) {
+	if target < 0 || target >= len(sizes) || len(chunks) == 0 || len(stsc) == 0 {
+		return 0, false
+	}
+	sampleIdx := 0
+	for ci, chunkOff := range chunks {
+		chunkNum := uint32(ci + 1)
+		spc := stsc[0].samplesPerChunk
+		for j := len(stsc) - 1; j >= 0; j-- {
+			if chunkNum >= stsc[j].firstChunk {
+				spc = stsc[j].samplesPerChunk
+				break
+			}
+		}
+		next := sampleIdx + int(spc)
+		if target < next {
+			off := chunkOff
+			for k := sampleIdx; k < target; k++ {
+				off += uint64(sizes[k])
+			}
+			return off, true
+		}
+		sampleIdx = next
+		if sampleIdx >= len(sizes) {
+			break
+		}
+	}
+	return 0, false
 }
 
 // startLocked is block index, fetched from now on unless it was: nil past the

@@ -175,9 +175,13 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &Error{Status: http.StatusBadGateway, Code: "upstream", Message: "图片加载失败：" + resp.Status, Action: ActionRetry})
 		return
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
 	if err != nil {
 		writeError(w, ErrUpstream(err))
+		return
+	}
+	if len(data) > maxImageBytes {
+		writeError(w, &Error{Status: http.StatusBadGateway, Code: "upstream", Message: "图片体积超出限制", Action: ActionNone})
 		return
 	}
 	data, ct := maybeTranscodeHEIC(r, resp.Header.Get("Content-Type"), data)
@@ -189,6 +193,7 @@ func writeImage(w http.ResponseWriter, ct string, data []byte) {
 		ct = http.DetectContentType(data)
 	}
 	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	_, _ = w.Write(data)
 }
@@ -263,30 +268,33 @@ func heicToJPEG(data []byte) []byte {
 	heicTranscodeCache.inFlight[key] = call
 	heicTranscodeCache.mu.Unlock()
 
-	heicTranscodeSem <- struct{}{}
-	jpg := decodeHEICToJPEG(data)
-	<-heicTranscodeSem
-
-	call.jpg = jpg
-	heicTranscodeCache.mu.Lock()
-	delete(heicTranscodeCache.inFlight, key)
-	if len(jpg) > 0 && len(jpg) <= heicCacheMaxBytes/2 {
-		if _, exists := heicTranscodeCache.entries[key]; !exists {
-			for (len(heicTranscodeCache.order) >= heicCacheMaxEntries || heicTranscodeCache.used+len(jpg) > heicCacheMaxBytes) && len(heicTranscodeCache.order) > 0 {
-				oldest := heicTranscodeCache.order[0]
-				heicTranscodeCache.order = heicTranscodeCache.order[1:]
-				if old, ok := heicTranscodeCache.entries[oldest]; ok {
-					heicTranscodeCache.used -= len(old)
-					delete(heicTranscodeCache.entries, oldest)
+	var jpg []byte
+	defer func() {
+		call.jpg = jpg
+		heicTranscodeCache.mu.Lock()
+		delete(heicTranscodeCache.inFlight, key)
+		if len(jpg) > 0 && len(jpg) <= heicCacheMaxBytes/2 {
+			if _, exists := heicTranscodeCache.entries[key]; !exists {
+				for (len(heicTranscodeCache.order) >= heicCacheMaxEntries || heicTranscodeCache.used+len(jpg) > heicCacheMaxBytes) && len(heicTranscodeCache.order) > 0 {
+					oldest := heicTranscodeCache.order[0]
+					heicTranscodeCache.order = heicTranscodeCache.order[1:]
+					if old, ok := heicTranscodeCache.entries[oldest]; ok {
+						heicTranscodeCache.used -= len(old)
+						delete(heicTranscodeCache.entries, oldest)
+					}
 				}
+				heicTranscodeCache.order = append(heicTranscodeCache.order, key)
+				heicTranscodeCache.entries[key] = jpg
+				heicTranscodeCache.used += len(jpg)
 			}
-			heicTranscodeCache.order = append(heicTranscodeCache.order, key)
-			heicTranscodeCache.entries[key] = jpg
-			heicTranscodeCache.used += len(jpg)
 		}
-	}
-	close(call.done)
-	heicTranscodeCache.mu.Unlock()
+		close(call.done)
+		heicTranscodeCache.mu.Unlock()
+	}()
+
+	heicTranscodeSem <- struct{}{}
+	defer func() { <-heicTranscodeSem }()
+	jpg = decodeHEICToJPEG(data)
 	return jpg
 }
 

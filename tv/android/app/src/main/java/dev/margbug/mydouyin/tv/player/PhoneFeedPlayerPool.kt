@@ -121,8 +121,9 @@ internal class PhoneFeedPlayerPool(
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                val par = videoSize.pixelWidthHeightRatio
+                if (videoSize.width > 0 && videoSize.height > 0 && par.isFinite() && par > 0f) {
+                    aspect = videoSize.width * par / videoSize.height
                 }
             }
 
@@ -273,8 +274,12 @@ internal fun WarmSlotFrame(slot: PhoneFeedPlayerPool.Slot, scale: VideoScaleMode
             VideoScaleMode.FIT_CENTER, VideoScaleMode.FIT_TOP -> fit
             VideoScaleMode.STRETCH_FILL -> DpSize(maxWidth, maxHeight)
             VideoScaleMode.CROP_ZOOM -> {
-                val grow = maxOf(maxWidth / fit.width, maxHeight / fit.height)
-                DpSize(fit.width * grow, fit.height * grow)
+                if (fit.width.value > 0f && fit.height.value > 0f && maxWidth.value > 0f && maxHeight.value > 0f) {
+                    val grow = maxOf(maxWidth / fit.width, maxHeight / fit.height)
+                    DpSize(fit.width * grow, fit.height * grow)
+                } else {
+                    DpSize(maxWidth, maxHeight)
+                }
             }
         }
         val align = if (scale == VideoScaleMode.FIT_TOP) Alignment.TopCenter else Alignment.Center
@@ -284,15 +289,14 @@ internal fun WarmSlotFrame(slot: PhoneFeedPlayerPool.Slot, scale: VideoScaleMode
                 modifier = Modifier.requiredSize(size),
                 update = { view ->
                     if (view.tag !== player) {
+                        (view.tag as? Player)?.clearVideoTextureView(view)
                         player.setVideoTextureView(view)
                         view.tag = player
                     }
                 },
                 onRelease = { view ->
-                    if (view.tag === player) {
-                        player.clearVideoTextureView(view)
-                        view.tag = null
-                    }
+                    (view.tag as? Player)?.clearVideoTextureView(view)
+                    view.tag = null
                 },
             )
         }

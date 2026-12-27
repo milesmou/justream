@@ -14,8 +14,10 @@ import dev.margbug.mydouyin.tv.ui.VideoDownload
 import dev.margbug.mydouyin.tv.ui.commentTargetId
 import java.io.File
 import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import okhttp3.Request
 
 private val BVID = Regex("BV[0-9A-Za-z]{10}")
@@ -71,7 +73,12 @@ internal fun videoFileName(title: String, fallback: String): String =
  */
 internal suspend fun saveVideo(context: Context, core: CoreClient, s: PlaySession, name: String, onProgress: suspend (Float) -> Unit): String {
     val request = Request.Builder().url(s.streamUrl).apply { s.headers.forEach { (k, v) -> header(k, v) } }.build()
-    core.http.newCall(request).execute().use { response ->
+    val call = core.http.newCall(request)
+    val cancelHook = currentCoroutineContext().job.invokeOnCompletion { cause ->
+        if (cause is CancellationException) call.cancel()
+    }
+    try {
+        call.execute().use { response ->
         check(response.isSuccessful) { "HTTP ${response.code}" }
         val body = checkNotNull(response.body)
         val type = body.contentType()?.let { "${it.type}/${it.subtype}" }?.takeIf { it.startsWith("video/") } ?: "video/mp4"
@@ -128,5 +135,8 @@ internal suspend fun saveVideo(context: Context, core: CoreClient, s: PlaySessio
             throw e
         }
         return "$folder/$name.$ext"
+        }
+    } finally {
+        cancelHook.dispose()
     }
 }

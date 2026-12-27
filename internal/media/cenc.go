@@ -441,7 +441,17 @@ func (p *cencPlan) fetchRange(ctx context.Context, start, end int64) ([]byte, in
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusPartialContent {
-		total, ok := parseContentRangeTotal(resp.Header.Get("Content-Range"))
+		if resp.Header.Get("Content-Encoding") != "" {
+			return nil, 0, errors.New("media: unexpected Content-Encoding on partial CENC response")
+		}
+		cr := resp.Header.Get("Content-Range")
+		total, ok := parseContentRangeTotal(cr)
+		if rs, _, rt, parsed := parseContentRange(cr); parsed {
+			if rs != start {
+				return nil, 0, fmt.Errorf("media: CENC upstream returned offset %d, want %d", rs, start)
+			}
+			total, ok = rt, true
+		}
 		wantLen := end - start + 1
 		if ok && start+wantLen > total {
 			wantLen = total - start
@@ -1052,6 +1062,8 @@ func isCENCAuxBox(payload []byte) bool {
 	return string(payload[4:8]) == "cenc"
 }
 
+const cencMaxSamples = 4 << 20
+
 func parseStsz(data []byte) ([]uint32, error) {
 	if len(data) < 12 {
 		return nil, errors.New("media: truncated stsz")
@@ -1061,15 +1073,18 @@ func parseStsz(data []byte) ([]uint32, error) {
 	if count == 0 {
 		return nil, nil
 	}
+	if count > cencMaxSamples {
+		return nil, errors.New("media: stsz sample count too large")
+	}
+	if uniform == 0 && uint64(len(data)) < 12+uint64(count)*4 {
+		return nil, errors.New("media: truncated stsz entries")
+	}
 	out := make([]uint32, count)
 	if uniform != 0 {
 		for i := range out {
 			out[i] = uniform
 		}
 		return out, nil
-	}
-	if uint64(len(data)) < 12+uint64(count)*4 {
-		return nil, errors.New("media: truncated stsz entries")
 	}
 	for i := uint32(0); i < count; i++ {
 		out[i] = binary.BigEndian.Uint32(data[12+i*4 : 16+i*4])
@@ -1172,8 +1187,18 @@ func parseSenc(data []byte, enc trackEncInfo) ([]sencEntry, error) {
 	flags := uint32(data[1])<<16 | uint32(data[2])<<8 | uint32(data[3])
 	useSubsamples := (flags & 0x000002) != 0
 	count := binary.BigEndian.Uint32(data[4:8])
+	if count > cencMaxSamples {
+		return nil, errors.New("media: senc sample count too large")
+	}
 	ivSize := int(enc.perSampleIVSize)
 	pos := 8
+	minEntryBytes := ivSize
+	if useSubsamples {
+		minEntryBytes += 2
+	}
+	if minEntryBytes > 0 && uint64(len(data)-pos) < uint64(count)*uint64(minEntryBytes) {
+		return nil, errors.New("media: truncated senc entries")
+	}
 	entries := make([]sencEntry, count)
 	for i := uint32(0); i < count; i++ {
 		var e sencEntry
@@ -1225,6 +1250,9 @@ func parseSaiz(data []byte) (saizInfo, error) {
 	}
 	defSize := data[pos]
 	count := binary.BigEndian.Uint32(data[pos+1 : pos+5])
+	if count > cencMaxSamples {
+		return saizInfo{}, errors.New("media: saiz sample count too large")
+	}
 	pos += 5
 	info := saizInfo{defaultSize: defSize, sampleCount: count}
 	if defSize == 0 {
@@ -1293,6 +1321,9 @@ func (p *cencPlan) readAuxSencEntries(
 ) ([]sencEntry, error) {
 	if saiz.sampleCount == 0 || len(saio.offsets) == 0 {
 		return nil, nil
+	}
+	if saiz.sampleCount > cencMaxSamples {
+		return nil, errors.New("media: saiz sample count too large")
 	}
 	n := int(saiz.sampleCount)
 	// Map each sample index to its exact file offset and aux byte length.
@@ -1661,28 +1692,50 @@ func (p *cencPlan) ensureRange(ctx context.Context, start, end uint64, chunk []b
 			if done {
 				continue
 			}
-			box, err := header(se.offset)
-			if err != nil {
-				return err
+			segEnd := se.offset + se.size
+			if segEnd > total {
+				segEnd = total
 			}
-			if box.typ == fourCC("moof") {
-				if box.size > cencMaxMoofBytes {
-					return fmt.Errorf("media: moof too large (%d bytes)", box.size)
-				}
-				moofBuf, err := readWindow(box.offset, box.size)
+			curOff := se.offset
+			parsed := false
+			for step := 0; step < 16 && curOff+8 <= segEnd; step++ {
+				box, err := header(curOff)
 				if err != nil {
 					return err
 				}
-				spans, patches, hevc, err := p.loadAndParseMoofData(ctx, box, moofBuf)
-				if err != nil {
-					return err
+				if box.size == 0 || box.end() > total {
+					break
 				}
-				commitMoof(parsedMoofBatch{
-					moofOffset: se.offset,
-					spans:      spans,
-					patches:    patches,
-					hevc:       hevc,
-				}, 0, false)
+				if box.typ == fourCC("moof") {
+					if box.size > cencMaxMoofBytes {
+						return fmt.Errorf("media: moof too large (%d bytes)", box.size)
+					}
+					moofBuf, err := readWindow(box.offset, box.size)
+					if err != nil {
+						return err
+					}
+					spans, patches, hevc, err := p.loadAndParseMoofData(ctx, box, moofBuf)
+					if err != nil {
+						return err
+					}
+					commitMoof(parsedMoofBatch{
+						moofOffset: se.offset,
+						spans:      spans,
+						patches:    patches,
+						hevc:       hevc,
+					}, 0, false)
+					parsed = true
+					break
+				}
+				if box.typ == fourCC("mdat") {
+					break
+				}
+				curOff = box.end()
+			}
+			if !parsed {
+				p.fragMu.Lock()
+				p.parsedMoofs[se.offset] = true
+				p.fragMu.Unlock()
 			}
 		}
 	} else {
@@ -1888,17 +1941,42 @@ func (p *cencPlan) parseTrafData(ctx context.Context, moofBuf []byte, moofOffset
 		}
 		tFlags := uint32(td[1])<<16 | uint32(td[2])<<8 | uint32(td[3])
 		sCount := binary.BigEndian.Uint32(td[4:8])
+		if sCount > cencMaxSamples {
+			return prevTrafEnd, errors.New("media: trun sample count too large")
+		}
 		tp := 8
 		if tFlags&0x000001 != 0 { // data-offset-present (signed int32)
 			if tp+4 > len(td) {
 				return prevTrafEnd, errors.New("media: truncated trun data_offset")
 			}
 			rel := int32(binary.BigEndian.Uint32(td[tp : tp+4]))
+			if int64(baseDataOffset)+int64(rel) < 0 {
+				return prevTrafEnd, errors.New("media: negative trun sample offset")
+			}
 			cursor = uint64(int64(baseDataOffset) + int64(rel))
 			tp += 4
 		}
 		if tFlags&0x000004 != 0 { // first-sample-flags-present
+			if tp+4 > len(td) {
+				return prevTrafEnd, errors.New("media: truncated trun first_sample_flags")
+			}
 			tp += 4
+		}
+		perSampleBytes := uint64(0)
+		if tFlags&0x000100 != 0 {
+			perSampleBytes += 4
+		}
+		if tFlags&0x000200 != 0 {
+			perSampleBytes += 4
+		}
+		if tFlags&0x000400 != 0 {
+			perSampleBytes += 4
+		}
+		if tFlags&0x000800 != 0 {
+			perSampleBytes += 4
+		}
+		if perSampleBytes > 0 && uint64(tp)+uint64(sCount)*perSampleBytes > uint64(len(td)) {
+			return prevTrafEnd, errors.New("media: truncated trun samples")
 		}
 		for range sCount {
 			if tFlags&0x000100 != 0 { // sample-duration
@@ -2319,6 +2397,16 @@ func (p *cencPlan) serve(ctx context.Context, w http.ResponseWriter, r *http.Req
 	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
 		fail(fmt.Errorf("upstream HTTP %d", resp.StatusCode))
 		return
+	}
+	if resp.Header.Get("Content-Encoding") != "" {
+		fail(errors.New("media: unexpected Content-Encoding on CENC stream"))
+		return
+	}
+	if resp.StatusCode == http.StatusPartialContent {
+		if rs, _, _, ok := parseContentRange(resp.Header.Get("Content-Range")); ok && rs != int64(pos) {
+			fail(fmt.Errorf("media: CENC upstream returned offset %d, want %d", rs, pos))
+			return
+		}
 	}
 	if resp.StatusCode == http.StatusOK && pos > 0 {
 		if _, err := io.CopyN(io.Discard, resp.Body, int64(pos)); err != nil {

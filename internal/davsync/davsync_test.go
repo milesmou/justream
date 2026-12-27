@@ -3,7 +3,9 @@ package davsync_test
 import (
 	"bytes"
 	"errors"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -161,5 +163,29 @@ func TestOnlyLoginsAreSealedOrOpened(t *testing.T) {
 	tampered := bytes.Replace(b, []byte(`"iterations":600000`), []byte(`"iterations":600001`), 1)
 	if _, err := davsync.Open(tampered, "correct horse"); err == nil {
 		t.Fatal("a tampered header opened")
+	}
+}
+
+func TestGetOptionalBlocksCrossHostRedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"stolen":true}`))
+	}))
+	defer other.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/secret.json", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	d := davsync.Client{
+		Config: davsync.Config{URL: redirector.URL + "/dav/", User: "u", Password: "p"},
+		HTTP:   redirector.Client(),
+	}
+	target, err := url.Parse(redirector.URL + "/dav/mydouyin-settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.GetOptional(t.Context(), target, 1<<20); err == nil || !strings.Contains(err.Error(), "重定向到其他站点") {
+		t.Fatalf("expected cross-host GET redirect to be blocked, got err=%v", err)
 	}
 }

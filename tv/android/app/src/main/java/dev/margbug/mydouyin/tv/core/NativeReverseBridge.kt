@@ -1,10 +1,13 @@
 package dev.margbug.mydouyin.tv.core
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -36,22 +39,25 @@ class NativeReverseBridge(
     private var bridgeJob: Job? = null
 
     fun start() {
+        bridgeJob?.cancel()
         bridgeJob = scope.launch { runBridge() }
     }
 
     fun stop() {
         setLocalT3(false)
         bridgeJob?.cancel()
+        bridgeJob = null
     }
 
     private suspend fun runBridge() {
         var attempt = 0
         while (currentCoroutineContext().isActive) {
+            val connScope = CoroutineScope(SupervisorJob(currentCoroutineContext()[Job]) + Dispatchers.IO)
             val closed = CompletableDeferred<Unit>()
             val socket = client.bridgeSocket(object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) { attempt = 0 }
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    scope.launch(Dispatchers.IO) { webSocket.send(handle(text)) }
+                    connScope.launch { webSocket.send(handle(text)) }
                 }
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     webSocket.close(1000, null)
@@ -63,6 +69,7 @@ class NativeReverseBridge(
             try {
                 closed.await()
             } finally {
+                connScope.cancel()
                 socket.cancel()
             }
             delay((1000L shl attempt++.coerceAtMost(4)).coerceAtMost(15_000L))
@@ -77,8 +84,13 @@ class NativeReverseBridge(
             "/health", "/spider/call", "/spider/cancel", "/spider/reset" -> {
                 val runtime = spider
                 if (runtime == null) BridgeResponse(request.id, error = "local T3 disabled")
-                else runCatching { BridgeResponse(request.id, runtime.handle(request)) }
-                    .getOrElse { BridgeResponse(request.id, error = "T3 service: ${it.javaClass.simpleName}") }
+                else try {
+                    BridgeResponse(request.id, runtime.handle(request))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    BridgeResponse(request.id, error = "T3 service: ${t.javaClass.simpleName}")
+                }
             }
             else -> BridgeResponse(request.id, error = "unsupported method: ${request.method}")
         }

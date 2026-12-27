@@ -62,7 +62,6 @@
                 <data android:host="search" />
                 <data android:host="library" />
                 <data android:host="settings" />
-                <data android:host="pair" />
             </intent-filter>
         </activity>
 

@@ -216,7 +216,7 @@ internal fun PhoneDynamicPostSheet(vm: AppViewModel) {
                                 url = images[index],
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(block.ratio.takeIf { it > 0 } ?: 1f)
+                                    .aspectRatio(block.ratio.takeIf { it.isFinite() && it > 0f } ?: 1f)
                                     .semantics { contentDescription = "正文图片 ${index + 1}/${images.size}" },
                                 onClick = { openImage(index) },
                             )

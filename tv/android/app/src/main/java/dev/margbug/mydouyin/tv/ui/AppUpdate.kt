@@ -297,7 +297,8 @@ object ApkInstall {
             // (timeout watchdog or unprompted session rejection) hits the staged copy without blocking UI.
             stageForExternalInstaller(context, apk)
             val sessionId = installViaSession(context, apk)
-            main.postDelayed({ fallBackIfUnanswered(context, sessionId, apk) }, COMMIT_ANSWER_TIMEOUT_MS)
+            val watchdogContext = context.applicationContext ?: context
+            main.postDelayed({ fallBackIfUnanswered(watchdogContext, sessionId, apk) }, COMMIT_ANSWER_TIMEOUT_MS)
             ApkInstallResult.SessionCommitted
         } catch (t: Throwable) {
             Log.w(TAG, "PackageInstaller.Session failed, falling back to ACTION_VIEW", t)
@@ -386,6 +387,9 @@ object ApkInstall {
      * whenever external cache is unavailable or unwritable.
      */
     internal fun stageForExternalInstaller(context: Context, apk: File): File {
+        // On API 24-28, externalCacheDir is readable/writable by apps with WRITE_EXTERNAL_STORAGE.
+        // The HyperOS 2 FileProvider workaround only applies on Android 10+ (scoped storage).
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return apk
         val extCache = runCatching { context.externalCacheDir }.getOrNull() ?: return apk
         val dir = File(extCache, "update")
         val target = File(dir, apk.name)

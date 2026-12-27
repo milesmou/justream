@@ -54,7 +54,9 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneDiagnosticsSheet
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 import dev.margbug.mydouyin.tv.ui.theme.TvDims
 import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val FEEDBACK_ISSUE_BASE_URL = "https://github.com/milesmou/JuStream/issues/new"
@@ -192,11 +194,13 @@ internal fun DiagnosticsDialog(vm: AppViewModel) {
     val isTv = LocalIsTv.current
     val diagnostics = vm.playback.diagnostics
     var revision by remember { mutableIntStateOf(0) }
-    var report by remember(revision) { mutableStateOf(diagnostics.report(context)) }
+    var report by remember(revision) { mutableStateOf("正在收集诊断信息…") }
     val diagQrUrl = remember(vm.remoteWebUrl) { diagnosticsRemoteUrl(vm.remoteWebUrl) }
 
     LaunchedEffect(revision) {
-        val full = report + diagnostics.nativeSummary(context)
+        val base = withContext(Dispatchers.IO) { diagnostics.report(context) }
+        report = base
+        val full = base + diagnostics.nativeSummary(context)
         report = full
         vm.publishDiagnosticsSnapshot(
             DiagnosticsSnapshot(

@@ -5,19 +5,19 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
-import java.net.InetSocketAddress
-import java.net.Proxy
-import java.net.URI
+import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
-import okhttp3.Credentials
+import okhttp3.Dns
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 
@@ -25,14 +25,47 @@ import okio.ByteString.Companion.toByteString
 internal class SpiderJarException(message: String) : Exception(message)
 
 /** Go resolves subscription-relative paths before sending the companion RPC. */
-internal class SpiderJar(private val directory: File) {
+internal class SpiderJar(private val directory: File, private val allowLoopback: Boolean = false) {
     // The download outlives the call that asked for it (LocalSpider), so a slow phone still gets its JAR.
+    // Always connect directly (JuStream policy), handle redirects explicitly to block HTTPS->HTTP downgrade
+    // and loopback/link-local SSRF (including raw IP literals, which OkHttp's RouteSelector dials without Dns).
     private val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> = resolveAllowed(hostname)
+        })
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
     private val locks = Array(16) { Any() }
     private val publish = Any()
 
-    fun load(ref: String, proxy: String = ""): File {
+    private fun resolveAllowed(host: String): List<InetAddress> {
+        val addrs = Dns.SYSTEM.lookup(host)
+        if (!allowLoopback && addrs.any { it.isLoopbackAddress || it.isLinkLocalAddress || it.isAnyLocalAddress }) {
+            throw SpiderJarException("blocked host")
+        }
+        return addrs
+    }
+
+    private fun fetchFollowingSafeRedirects(startUrl: HttpUrl): Response {
+        var current = startUrl
+        repeat(MAX_REDIRECTS + 1) {
+            resolveAllowed(current.host)
+            val request = Request.Builder().url(current).header("User-Agent", USER_AGENT).build()
+            val response = client.newCall(request).execute()
+            val location = if (response.code in setOf(301, 302, 303, 307, 308)) response.header("Location") else null
+            if (location == null) return response
+            val next = current.resolve(location)
+            response.close()
+            if (next == null || (current.isHttps && !next.isHttps)) {
+                throw SpiderJarException("blocked redirect")
+            }
+            current = next
+        }
+        throw SpiderJarException("too many redirects")
+    }
+
+    fun load(ref: String): File {
         val parts = ref.split(';')
         val url = parts.first().trim().toHttpUrl()
         require(url.username.isEmpty() && url.password.isEmpty())
@@ -50,9 +83,8 @@ internal class SpiderJar(private val directory: File) {
             val raw = File.createTempFile("raw-", ".tmp", directory)
             val tmp = File.createTempFile("download-", ".tmp", directory)
             try {
-                val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
                 val hash = MessageDigest.getInstance("MD5")
-                through(proxy).newCall(request).execute().use { response ->
+                fetchFollowingSafeRedirects(url).use { response ->
                     if (!response.isSuccessful) throw SpiderJarException("HTTP ${response.code}")
                     val body = checkNotNull(response.body)
                     if (body.contentLength() > MAX_JAR) throw SpiderJarException("JAR too large")
@@ -99,22 +131,6 @@ internal class SpiderJar(private val directory: File) {
         }
     }
 
-    /** MyTV's own proxy setting, as Go resolved it for this JAR; empty is direct. */
-    private fun through(proxy: String): OkHttpClient {
-        val uri = proxy.takeIf { it.isNotBlank() }?.let(::URI) ?: return client
-        val host = uri.host ?: return client
-        val socks = uri.scheme.startsWith("socks", true)
-        val port = if (uri.port > 0) uri.port else if (socks) 1080 else 80
-        val builder = client.newBuilder().proxy(Proxy(if (socks) Proxy.Type.SOCKS else Proxy.Type.HTTP, InetSocketAddress(host, port)))
-        val login = uri.userInfo
-        if (!socks && login != null) builder.proxyAuthenticator { _, response ->
-            if (response.request.header("Proxy-Authorization") != null) null
-            else response.request.newBuilder()
-                .header("Proxy-Authorization", Credentials.basic(login.substringBefore(':'), login.substringAfter(':', ""))).build()
-        }
-        return builder.build()
-    }
-
     /**
      * Copies the ZIP inside [raw] to [out]. Many hosts serve the JAR behind a picture or some text;
      * the JVM reads such a file, but Android's class loader wants the archive at its first byte.
@@ -127,11 +143,16 @@ internal class SpiderJar(private val directory: File) {
         file.seek(tailAt)
         file.readFully(tail)
         val end = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN)
-        val at = (tail.size - 22 downTo 0).firstOrNull { end.getInt(it) == 0x06054b50 } ?: throw notZip
-        val size = end.getInt(at + 12)
-        val directoryAt = tailAt + at - size
-        val shift = directoryAt - end.getInt(at + 16)
-        if (size !in 46..MAX_DIRECTORY || directoryAt < 0 || shift < 0) throw notZip
+        val at = (tail.size - 22 downTo 0).firstOrNull { pos ->
+            end.getInt(pos) == 0x06054b50 && pos + 22 + (end.getShort(pos + 20).toInt() and 0xFFFF) == tail.size
+        } ?: throw notZip
+        val sizeLong = end.getInt(at + 12).toLong() and 0xFFFFFFFFL
+        if (sizeLong !in 46L..MAX_DIRECTORY.toLong()) throw notZip
+        val size = sizeLong.toInt()
+        val directoryAt = tailAt + at - sizeLong
+        val cdOffset = end.getInt(at + 16).toLong() and 0xFFFFFFFFL
+        val shift = directoryAt - cdOffset
+        if (directoryAt < 0 || shift < 0) throw notZip
         val directory = ByteArray(size)
         file.seek(directoryAt)
         file.readFully(directory)
@@ -143,10 +164,17 @@ internal class SpiderJar(private val directory: File) {
             offsets += pos + 42
             pos += 46 + (28..32 step 2).sumOf { entries.getShort(pos + it).toInt() and 0xFFFF }
         }
-        val start = offsets.minOf { entries.getInt(it) } + shift
+        if (offsets.isEmpty()) throw notZip
+        val start = offsets.minOf { entries.getInt(it).toLong() and 0xFFFFFFFFL } + shift
         if (start !in 0 until directoryAt) throw notZip
-        for (it in offsets) entries.putInt(it, (entries.getInt(it) + shift - start).toInt())
-        end.putInt(at + 16, (directoryAt - start).toInt())
+        for (it in offsets) {
+            val relocated = (entries.getInt(it).toLong() and 0xFFFFFFFFL) + shift - start
+            if (relocated !in 0..0xFFFFFFFFL) throw notZip
+            entries.putInt(it, relocated.toInt())
+        }
+        val relocatedDir = directoryAt - start
+        if (relocatedDir !in 0..0xFFFFFFFFL) throw notZip
+        end.putInt(at + 16, relocatedDir.toInt())
         end.putShort(at + 20, 0) // the archive's comment is left out
         file.seek(start)
         val buffer = ByteArray(32 * 1024)
@@ -205,6 +233,7 @@ internal class SpiderJar(private val directory: File) {
         const val MAX_CACHE = 96L * 1024 * 1024
         const val CACHE_MS = 24 * 60 * 60 * 1000L
         const val MAX_DIRECTORY = 8 * 1024 * 1024
+        const val MAX_REDIRECTS = 5
         // What TVBox apps send. Some hosts answer other clients with a web page or 403.
         const val USER_AGENT = "okhttp/3.15"
         val MD5 = Regex("[a-fA-F0-9]{32}")

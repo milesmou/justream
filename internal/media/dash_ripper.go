@@ -418,6 +418,10 @@ func (a *DASHAccel) race(ctx context.Context, src *ripSource, i int, from int64,
 				continue
 			}
 			hfrom = int(pgot.Load())
+			if hfrom >= len(dst) {
+				a.nodes.release(src.hosts[j])
+				continue
+			}
 			hbuf = make([]byte, len(dst)-hfrom)
 			var hctx context.Context
 			hctx, hcancel = context.WithCancel(ctx)
@@ -534,7 +538,11 @@ func (t *nodeTable) node(host string) *accelNode {
 	n := t.m[host]
 	if n == nil {
 		if len(t.m) >= maxAccelNodes {
-			clear(t.m)
+			for k, existing := range t.m {
+				if existing.inflight <= 0 {
+					delete(t.m, k)
+				}
+			}
 		}
 		n = &accelNode{}
 		t.m[host] = n
@@ -621,7 +629,10 @@ func (t *nodeTable) pick(hosts []string, avoid int, hedge bool) int {
 // release undoes a pick whose request never ran.
 func (t *nodeTable) release(host string) {
 	t.mu.Lock()
-	t.node(host).inflight--
+	nd := t.node(host)
+	if nd.inflight > 0 {
+		nd.inflight--
+	}
 	t.mu.Unlock()
 }
 
@@ -632,7 +643,9 @@ func (t *nodeTable) finish(host string, n int, took time.Duration, err error, ga
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	nd := t.node(host)
-	nd.inflight--
+	if nd.inflight > 0 {
+		nd.inflight--
+	}
 	if n >= accelSampleMin && took > 0 && (err == nil || took >= 500*time.Millisecond) {
 		s := float64(n) / took.Seconds()
 		if nd.bps == 0 {

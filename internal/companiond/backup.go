@@ -210,17 +210,7 @@ func (s *Server) tvboxStateBackupPayload() ([]byte, error) {
 	if s.tvbox == nil {
 		return nil, nil
 	}
-	st := s.tvbox.store.LoadState()
-	hasContent := len(st.Subscriptions) > 0 || len(st.Libraries) > 0 || strings.TrimSpace(st.TMDBKey) != "" ||
-		len(st.SearchHistory) > 0 || len(st.SkipRules) > 0 || len(st.PanCookies) > 0
-	if !hasContent {
-		return nil, nil
-	}
-	// Strip machine-local JVM engine paths before exporting.
-	st.CompanionDir = ""
-	st.CompanionJavaPath = ""
-	st.CompanionURL = ""
-	return json.MarshalIndent(st, "", "  ")
+	return tvbox.BackupState(s.tvbox.store.LoadState())
 }
 
 func (s *Server) restoreTVBoxStateBackup(payload []byte) error {

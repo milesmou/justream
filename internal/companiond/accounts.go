@@ -323,12 +323,19 @@ func (m *accountManager) IsSessionExportable(relPath string) bool {
 	return true
 }
 
+func (q *activeQR) close() {
+	if q != nil && q.douyuLogin != nil {
+		q.douyuLogin.close()
+	}
+}
+
 func (m *accountManager) putQR(q *activeQR) {
 	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, old := range m.qrs {
 		if now.After(old.expiresAt) || now.Sub(old.createdAt) > qrSessionTTL {
+			old.close()
 			delete(m.qrs, id)
 		}
 	}
@@ -341,6 +348,7 @@ func (m *accountManager) putQR(q *activeQR) {
 			}
 		}
 		if oldestID != "" {
+			m.qrs[oldestID].close()
 			delete(m.qrs, oldestID)
 		}
 	}
@@ -355,6 +363,7 @@ func (m *accountManager) getQR(platform, qrID string) (*activeQR, bool) {
 		return nil, false
 	}
 	if time.Now().After(q.expiresAt) {
+		q.close()
 		delete(m.qrs, qrID)
 		return nil, false
 	}
@@ -363,7 +372,10 @@ func (m *accountManager) getQR(platform, qrID string) (*activeQR, bool) {
 
 func (m *accountManager) deleteQR(qrID string) {
 	m.mu.Lock()
-	delete(m.qrs, qrID)
+	if q, ok := m.qrs[qrID]; ok {
+		q.close()
+		delete(m.qrs, qrID)
+	}
 	m.mu.Unlock()
 }
 
@@ -729,6 +741,7 @@ func (m *accountManager) Logout(ctx context.Context, platform string) error {
 	m.mu.Lock()
 	for id, q := range m.qrs {
 		if q.platform == spec.id {
+			q.close()
 			delete(m.qrs, id)
 		}
 	}
@@ -1202,9 +1215,10 @@ func cryptoRandHex(byteLen int) string {
 // douyuQRSession implements pure-Go QR login against Douyu Passport
 // (/scan/generateCode -> /japi/scan/auth -> JSONP callback Set-Cookie).
 type douyuQRSession struct {
-	base   string
-	client *http.Client
-	code   string
+	base           string
+	client         *http.Client
+	ownedTransport *http.Transport
+	code           string
 
 	mu      sync.Mutex
 	cookies map[string]*http.Cookie
@@ -1217,6 +1231,7 @@ func newDouyuQRSession(base string, baseTransport http.RoundTripper) *douyuQRSes
 	}
 	jar, _ := cookiejar.New(nil)
 	var rt http.RoundTripper
+	var owned *http.Transport
 	if baseTransport != nil {
 		if tr, ok := baseTransport.(*http.Transport); ok {
 			cloned := tr.Clone()
@@ -1229,6 +1244,7 @@ func newDouyuQRSession(base string, baseTransport http.RoundTripper) *douyuQRSes
 				cloned.TLSClientConfig.CipherSuites = live.LegacyCipherSuites()
 			}
 			rt = cloned
+			owned = cloned
 		} else {
 			rt = baseTransport
 		}
@@ -1236,11 +1252,19 @@ func newDouyuQRSession(base string, baseTransport http.RoundTripper) *douyuQRSes
 		cloned := http.DefaultTransport.(*http.Transport).Clone()
 		cloned.TLSClientConfig = &tls.Config{CipherSuites: live.LegacyCipherSuites()}
 		rt = cloned
+		owned = cloned
 	}
 	return &douyuQRSession{
-		base:    base,
-		client:  &http.Client{Transport: rt, Jar: jar, Timeout: 15 * time.Second},
-		cookies: map[string]*http.Cookie{},
+		base:           base,
+		client:         &http.Client{Transport: rt, Jar: jar, Timeout: 15 * time.Second},
+		ownedTransport: owned,
+		cookies:        map[string]*http.Cookie{},
+	}
+}
+
+func (d *douyuQRSession) close() {
+	if d != nil && d.ownedTransport != nil {
+		d.ownedTransport.CloseIdleConnections()
 	}
 }
 

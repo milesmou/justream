@@ -470,11 +470,12 @@ func (a *amf0) value(depth int) any {
 		if n == nil {
 			return nil
 		}
-		count := int(binary.BigEndian.Uint32(n))
-		if count > len(a.b) { // each value takes a byte at least
+		rawCount := binary.BigEndian.Uint32(n)
+		if uint64(rawCount) > uint64(len(a.b)) { // each value takes a byte at least
 			a.err = true
 			return nil
 		}
+		count := int(rawCount)
 		out := make([]any, 0, count)
 		for range count {
 			out = append(out, a.value(depth+1))
@@ -666,7 +667,7 @@ func newFLVPlan(ctx, routeCtx context.Context, client *http.Client, source strin
 	if !vod && d.audio == nil {
 		// Its audio's codec, which an FLV's first keyframe may come before,
 		// tells how it is cut.
-		pending = readToAudio(d, pending)
+		pending = readToAudio(ctx, d, pending)
 	}
 	if !keep() {
 		body.Close()
@@ -685,15 +686,15 @@ func newFLVPlan(ctx, routeCtx context.Context, client *http.Client, source strin
 // readToAudio reads d on past pending, which ends at its first keyframe, to
 // its first audio frame, for a second of video at most, and returns pending
 // with what it read.
-func readToAudio(d *flvReader, pending []flvFrame) []flvFrame {
+func readToAudio(ctx context.Context, d *flvReader, pending []flvFrame) []flvFrame {
 	first := pending[len(pending)-1].dts
-	for d.audio == nil {
+	for d.audio == nil && len(pending) < 256 && ctx.Err() == nil {
 		f, err := d.next()
 		if err != nil {
 			break // for follow to meet again
 		}
 		pending = append(pending, f)
-		if f.video && f.dts-first > 1000 {
+		if f.video && (f.dts < first || f.dts-first > 1000) {
 			break
 		}
 	}
@@ -779,13 +780,25 @@ func (p *flvPlan) scan(d *flvReader, pending []flvFrame, body io.ReadCloser) {
 	}
 	fails := 0
 	for {
-		f, err := d.next()
-		if err == nil {
+		curBody := body
+		var closeOnce sync.Once
+		closeBody := func() { closeOnce.Do(func() { _ = curBody.Close() }) }
+		stopClose := context.AfterFunc(p.ctx, closeBody)
+		var err error
+		for {
+			if p.ctx.Err() != nil {
+				err = p.ctx.Err()
+				break
+			}
+			var f flvFrame
+			if f, err = d.next(); err != nil {
+				break
+			}
 			see(f)
 			fails = 0
-			continue
 		}
-		body.Close()
+		stopClose()
+		closeBody()
 		// The file's end, give or take what a tool left after its last tag;
 		// short of it, the body broke.
 		if errors.Is(err, io.EOF) && d.pos >= p.total-16 || errors.Is(err, io.EOF) && fails >= 5 {
