@@ -1,5 +1,12 @@
 # 更新说明
 
+## 0.1.36
+
+- **标准媒体会话与硬件解码** Android 手机、平板与 TV 主播放器统一接入标准 Media3 `MediaSession`，支持系统媒体卡片、蓝牙/线控与通知栏封面和进度控制（直播自动隐藏进度条并保留切台），进入后台听视频时无冲突移交至前台音频服务。全端移除视频软解回退、仅保留硬件解码：Android 全部视频播放器屏蔽软件视频解码器，`hevcDecoders` 仅统计硬件 HEVC 解码器并在异常时按硬解路径重建或单标题降档；Windows Source Reader 移除内置纯 Go HEVC 软解回退，缺失系统扩展时直接走系统 HEVC 扩展安装流程。
+- **安全与凭据保护** WebDAV 与伴侣备份统一脱敏远程库凭据与 TMDB/网盘/弹幕密钥，`davsync` 拦截含 GET 在内的跨站重定向与 HTTPS 降级并复用连接；Android 正式包移除用户 CA 信任，本机 T3 运行时移除残留代理并拦截回环/降级 SSRF 与 `/proxy` 跨源/DNS 重绑定，API 24–28 避免外置缓存暂存更新 APK，限制 TVBox 过期证书宽限期。
+- **媒体解析与网络稳健性** 为 MP4/CENC/sidx 解析增加样本数上限并支持跳过 `styp` 解析 `moof`，修复 E-AC-3 MKV 除零崩溃、代理重定向与 DASH `<BaseURL>` SSRF、`vodHybridReader` 206 响应校验、DASH 对冲与音频单飞取消污染、直播 TS/FLV 内存上界、Windows NV12/32 位音频切换及直连虚拟网卡识别；离线下载改用直连传输，HEIC 与桌面图片解码防范异常死锁。
+- **Android 播放与界面修复** 修复 HiSilicon 电视解码器重建标记未复位、播放器切换越界与后台定时器泄漏、离线会话退后台恢复、手机长播放器 MKV 内嵌字幕切换、多画面直播 MP2 音轨与释放、短视频预热框 NaN 崩溃及列表唯一键；优化主线程编解码器缓存与 Compose 稳定性配置。
+
 ## 0.1.35
 
 - **播放与解码** 改进 Windows 分离音轨同步、音轨切换恢复、MKV 无损 PCM 转 FLAC、FLV HE-AAC 与 AAC 响度均衡、分片 MP4 预读与代理缓存，并新增旧 Intel/AMD Vega 核显单解码引擎开关；Android 端新增 IPTV MP2 软解、TV 端 MKV 内嵌 SRT/ASS/PGS 字幕与旧款 MStar/HiSilicon 电视播放优化，改进无 HEVC 检测与软解回退、单标题画质降档（含 4K→2K）及音频焦点恢复。
