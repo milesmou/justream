@@ -33,6 +33,10 @@ import java.nio.ByteBuffer
 internal open class TvRenderersFactory(
     context: Context, private val checkMstar: Boolean, private val hisilicon: Boolean,
 ) : DefaultRenderersFactory(context) {
+    init {
+        setMediaCodecSelector(hardwareOnlyVideoCodecSelector())
+    }
+
     override fun buildAudioRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector,
         enableDecoderFallback: Boolean, audioSink: AudioSink, eventHandler: Handler,

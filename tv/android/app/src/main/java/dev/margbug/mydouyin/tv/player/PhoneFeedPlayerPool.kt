@@ -28,6 +28,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -235,7 +236,9 @@ private fun warmPlayer(context: Context): ExoPlayer {
         .setBufferDurationsMs(1_000, 2_500, 500, 500)
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
-    return ExoPlayer.Builder(context).setLoadControl(load).waitForSlowCodecRelease(context).build().also {
+    val renderers = DefaultRenderersFactory(context)
+        .setMediaCodecSelector(hardwareOnlyVideoCodecSelector())
+    return ExoPlayer.Builder(context, renderers).setLoadControl(load).waitForSlowCodecRelease(context).build().also {
         it.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
     }
 }

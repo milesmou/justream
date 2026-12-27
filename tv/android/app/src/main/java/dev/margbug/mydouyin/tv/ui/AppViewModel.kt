@@ -818,17 +818,19 @@ class AppViewModel internal constructor(
         onStartedPlaying = { if (playback.player?.playWhenReady == true) playback.playWhenReady(false) },
     )
 
-    /** The player [AudioPlaybackService]'s MediaSession follows on a phone: the short-feed audio player. */
+    /** The player [AudioPlaybackService]'s MediaSession follows across phone, tablet and TV. */
     private val mediaSessionPlayer: () -> Player? = provider@{
-        if (!touchRouting) return@provider null
-        audio.sessionPlayer
+        audio.sessionPlayer ?: playback.sessionPlayer
     }
+
+    private val mediaBitmapClient: () -> CoreClient? = { client }
 
     init {
         viewModelScope.launch {
             snapshotFlow { playback.isPlaying }.collect { if (it && audio.isPlaying) audio.pause() }
         }
         AudioPlaybackService.sessionPlayer = mediaSessionPlayer
+        AudioPlaybackService.bitmapLoaderClient = mediaBitmapClient
     }
     var liveList by mutableStateOf<LiveList?>(null)
         private set
@@ -4415,6 +4417,7 @@ class AppViewModel internal constructor(
         sleepTimer.clear()
         audio.stop()
         if (AudioPlaybackService.sessionPlayer === mediaSessionPlayer) AudioPlaybackService.sessionPlayer = null
+        if (AudioPlaybackService.bitmapLoaderClient === mediaBitmapClient) AudioPlaybackService.bitmapLoaderClient = null
         playback.close()
         bridge?.stop()
         imageLoader?.shutdown()

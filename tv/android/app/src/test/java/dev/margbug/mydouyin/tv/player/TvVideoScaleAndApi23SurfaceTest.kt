@@ -203,16 +203,18 @@ class TvVideoScaleAndApi23SurfaceTest {
     }
 
     @Test
-    fun alternativeHevcDecoderComesFirstAndSoleDecoderRemainsAvailable() {
+    fun alternativeHevcDecoderComesFirstAndSoftwareDecoderIsExcluded() {
         val mime = MimeTypes.VIDEO_H265
-        fun decoder(name: String) = MediaCodecInfo.newInstance(name, mime, mime, null, false, false, false, false, false)
+        fun decoder(name: String, sw: Boolean = false) =
+            MediaCodecInfo.newInstance(name, mime, mime, null, !sw, sw, !sw, false, false)
         val amlogic = decoder("OMX.amlogic.hevc.decoder.awesome")
-        val software = decoder("OMX.google.hevc.decoder")
-        val available = mutableListOf(amlogic)
-        val selector = amlogicCodecSelector { _, _, _ -> available }
+        val software = decoder("OMX.google.hevc.decoder", sw = true)
+        val altHardware = decoder("OMX.amlogic.hevc.decoder.alt")
+        val available = mutableListOf(amlogic, software)
+        val selector = amlogicCodecSelector(hardwareOnlyVideoCodecSelector { _, _, _ -> available })
         assertEquals(listOf(amlogic), selector.getDecoderInfos(mime, false, false))
-        available += software
-        assertEquals(listOf(software, amlogic), selector.getDecoderInfos(mime, false, false))
+        available += altHardware
+        assertEquals(listOf(altHardware, amlogic), selector.getDecoderInfos(mime, false, false))
     }
 
     @Test

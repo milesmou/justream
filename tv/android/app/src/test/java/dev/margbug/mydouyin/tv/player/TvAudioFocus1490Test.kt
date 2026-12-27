@@ -72,6 +72,7 @@ class TvAudioFocus1490Test {
                 .setProfileLevels(arrayOf(level)).setColorFormats(intArrayOf(CodecCapabilities.COLOR_FormatYUV420Flexible)).build(),
         ).build())
         ShadowMediaCodec.addDecoder(decoder, ShadowMediaCodec.CodecConfig(100_000, 100_000) { input, output -> output.put(input) })
+        MediaCodecUtil.clearDecoderInfoCache()
     }
 
     @After fun tearDown() {

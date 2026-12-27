@@ -17,7 +17,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaStyleNotificationHelper
-import dev.margbug.mydouyin.tv.MainActivity
+import dev.margbug.mydouyin.tv.core.CoreClient
 import java.lang.ref.WeakReference
 
 /**
@@ -104,18 +104,17 @@ class AudioPlaybackService : Service() {
                 mediaSession = null
             }
             current == null -> mediaSession = runCatching {
-                MediaSession.Builder(this, player).setId(SESSION_ID).setSessionActivity(contentIntent()).build()
+                MediaSession.Builder(this, player)
+                    .setId(SESSION_ID)
+                    .setSessionActivity(openAppContentIntent(this, REQ_CONTENT))
+                    .setBitmapLoader(CoreBitmapLoader { bitmapLoaderClient?.invoke() })
+                    .build()
             }.getOrNull()
             current.player !== player -> current.player = player
         }
     }
 
-    private fun contentIntent(): PendingIntent {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        return PendingIntent.getActivity(this, REQ_CONTENT, intent, pendingFlags())
-    }
+    private fun contentIntent(): PendingIntent = openAppContentIntent(this, REQ_CONTENT)
 
     private fun pendingFlags(): Int {
         val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
@@ -174,12 +173,25 @@ class AudioPlaybackService : Service() {
             }
             return builder.build()
         }
-        // Media style: previous, -15s, play/pause, +30s, next, the lock screen's transport too.
+        val canSeek = session.player.isCommandAvailable(Player.COMMAND_SEEK_BACK) &&
+            session.player.isCommandAvailable(Player.COMMAND_SEEK_FORWARD)
+        if (!canSeek) {
+            return builder
+                .addAction(android.R.drawable.ic_media_previous, "上一个", serviceAction(ACTION_PREVIOUS, REQ_PREVIOUS))
+                .addAction(playPauseIcon, playPauseLabel, togglePending)
+                .addAction(android.R.drawable.ic_media_next, "下一个", serviceAction(ACTION_NEXT, REQ_NEXT))
+                .setDeleteIntent(stopPending)
+                .setStyle(MediaStyleNotificationHelper.MediaStyle(session).setShowActionsInCompactView(0, 1, 2))
+                .build()
+        }
+        val backSec = (session.player.seekBackIncrement / 1000L).coerceAtLeast(1L)
+        val fwdSec = (session.player.seekForwardIncrement / 1000L).coerceAtLeast(1L)
+        // Media style: previous, -Ns, play/pause, +Ns, next, the lock screen's transport too.
         return builder
             .addAction(android.R.drawable.ic_media_previous, "上一个", serviceAction(ACTION_PREVIOUS, REQ_PREVIOUS))
-            .addAction(android.R.drawable.ic_media_rew, "后退15秒", serviceAction(ACTION_SEEK_BACK, REQ_SEEK_BACK))
+            .addAction(android.R.drawable.ic_media_rew, "后退${backSec}秒", serviceAction(ACTION_SEEK_BACK, REQ_SEEK_BACK))
             .addAction(playPauseIcon, playPauseLabel, togglePending)
-            .addAction(android.R.drawable.ic_media_ff, "前进30秒", serviceAction(ACTION_SEEK_FORWARD, REQ_SEEK_FORWARD))
+            .addAction(android.R.drawable.ic_media_ff, "前进${fwdSec}秒", serviceAction(ACTION_SEEK_FORWARD, REQ_SEEK_FORWARD))
             .addAction(android.R.drawable.ic_media_next, "下一个", serviceAction(ACTION_NEXT, REQ_NEXT))
             .setDeleteIntent(stopPending)
             .setStyle(MediaStyleNotificationHelper.MediaStyle(session).setShowActionsInCompactView(0, 2, 4))
@@ -243,9 +255,13 @@ class AudioPlaybackService : Service() {
         @Volatile
         private var stopWhenStarted = false
 
-        /** The player the MediaSession follows, read on every update; set by the phone app, null on TV. */
+        /** The player the MediaSession follows, read on every update (phone, tablet and TV). */
         @Volatile
         internal var sessionPlayer: (() -> Player?)? = null
+
+        /** Core HTTP client provider for loading authenticated loopback artwork in [CoreBitmapLoader]. */
+        @Volatile
+        internal var bitmapLoaderClient: (() -> CoreClient?)? = null
 
         internal fun attach(bridge: ControlBridge) {
             activeBridge = WeakReference(bridge)

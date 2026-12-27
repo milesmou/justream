@@ -37,7 +37,7 @@ type Config struct {
 	EnableRemoteWeb bool   `json:"enableRemoteWeb"`
 	APIPort         int    `json:"apiPort"`
 	RemotePort      int    `json:"remotePort"`
-	NoHEVC          bool   `json:"noHevc"` // the device has no HEVC decoder, hardware or software
+	NoHEVC          bool   `json:"noHevc"` // the device has no hardware HEVC decoder
 	ConfigDir       string `json:"-"`
 }
 

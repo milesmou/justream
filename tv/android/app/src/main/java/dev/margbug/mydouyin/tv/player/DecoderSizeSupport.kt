@@ -9,7 +9,9 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo as Media3CodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import java.util.Locale
 
 @Volatile private var cachedCodecInfos: Array<MediaCodecInfo>? = null
 
@@ -44,13 +46,39 @@ internal fun decoderTakesSize(decoderName: String, mimeType: String, width: Int,
 }
 
 /**
- * The HEVC decoders Media3 can use here, hardware or software; null when the platform cannot say. Some
- * Chromebooks list none: Media3 then drops an HEVC title's picture without an error and plays its sound
+ * Whether [info] is a software-only video decoder (`softwareOnly` or Google/AOSP CPU decoders
+ * such as `OMX.google.*` / `c2.android.*`).
+ */
+@OptIn(UnstableApi::class)
+internal fun isSoftwareVideoDecoder(info: Media3CodecInfo): Boolean {
+    if (info.softwareOnly) return true
+    val lower = info.name.lowercase(Locale.ROOT)
+    return lower.startsWith("omx.google.") ||
+        lower.startsWith("c2.android.") ||
+        lower.startsWith("c2.google.")
+}
+
+/**
+ * [delegate] restricted to hardware video decoders only: software video decoders (`OMX.google.*`,
+ * `c2.android.*`, or any codec flagged `softwareOnly`) are excluded. Audio decoders are untouched.
+ */
+@OptIn(UnstableApi::class)
+internal fun hardwareOnlyVideoCodecSelector(delegate: MediaCodecSelector = MediaCodecSelector.DEFAULT) =
+    MediaCodecSelector { mime, secure, tunneling ->
+        val codecs = delegate.getDecoderInfos(mime, secure, tunneling)
+        if (!MimeTypes.isVideo(mime)) codecs else codecs.filterNot(::isSoftwareVideoDecoder)
+    }
+
+/**
+ * The hardware HEVC decoders Media3 can use here; null when the platform cannot say. Devices with no
+ * hardware HEVC decoder report `noHevc = true` to the core so it picks H.264 instead of playing sound
  * over black (#1431, #1088).
  */
 @OptIn(UnstableApi::class)
-internal fun hevcDecoders(): List<String>? = runCatching {
-    MediaCodecSelector.DEFAULT.getDecoderInfos(MimeTypes.VIDEO_H265, false, false).map { it.name }
+internal fun hevcDecoders(delegate: MediaCodecSelector = MediaCodecSelector.DEFAULT): List<String>? = runCatching {
+    hardwareOnlyVideoCodecSelector(delegate)
+        .getDecoderInfos(MimeTypes.VIDEO_H265, false, false)
+        .map { it.name }
 }.getOrNull()
 
 /**
@@ -99,64 +127,5 @@ internal class DecoderSizeWatch(
             else -> return
         }
         onUnsupported(decoder, format, reason)
-    }
-}
-
-/**
- * [delegate]'s decoders with the software ones (`OMX.google.*`, `c2.android.*`) ahead of the
- * hardware ones for video, for a stream the hardware decoder garbles: it keeps the quality, where
- * stepping down would lose it (#1030). Audio and secure video keep their order.
- */
-@OptIn(UnstableApi::class)
-internal fun softwareFirstVideoCodecSelector(delegate: MediaCodecSelector) = MediaCodecSelector { mime, secure, tunneling ->
-    val codecs = delegate.getDecoderInfos(mime, secure, tunneling)
-    if (!MimeTypes.isVideo(mime) || secure) codecs else codecs.sortedBy { !it.softwareOnly }
-}
-
-/**
- * Whether a software video decoder keeps up (#1030): over a [WINDOW_MS] of playback, it falls behind
- * when it drops at least [MIN_DROPPED] frames and more than it shows. Two such windows in a row are a slide
- * show: then the title steps down to hardware at a lower quality instead. One alone may be a single hiccup,
- * as Media3 catches up by skipping to the next keyframe and counts every frame on the way as dropped (#1546).
- * It says so once per player.
- */
-internal class SoftwareDecodeLag {
-    private var sinceMs = -1L
-    private var rendered = 0
-    private var dropped = 0
-    private var behind = false
-    private var said = false
-
-    fun reset() {
-        sinceMs = -1L
-        behind = false
-        said = false
-    }
-
-    /** The frames dropped and shown in the second window in a row that fell behind, or null. */
-    fun observe(nowMs: Long, renderedCount: Int, droppedCount: Int): Pair<Int, Int>? {
-        if (said) return null
-        if (sinceMs < 0 || renderedCount < rendered || droppedCount < dropped) {
-            sinceMs = nowMs
-            rendered = renderedCount
-            dropped = droppedCount
-            return null
-        }
-        if (nowMs - sinceMs < WINDOW_MS) return null
-        val droppedNow = droppedCount - dropped
-        val renderedNow = renderedCount - rendered
-        sinceMs = nowMs
-        rendered = renderedCount
-        dropped = droppedCount
-        val wasBehind = behind
-        behind = droppedNow >= MIN_DROPPED && droppedNow > renderedNow
-        if (!behind || !wasBehind) return null
-        said = true
-        return droppedNow to renderedNow
-    }
-
-    companion object {
-        const val WINDOW_MS = 6_000L
-        const val MIN_DROPPED = 30
     }
 }
