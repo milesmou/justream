@@ -297,11 +297,9 @@ func TestHuyaDanmakuAuthenticatesAndDecodesSelfOnlyPush(t *testing.T) {
 	got := make(chan live.DanmakuMsg, 1)
 	go func() {
 		_ = p.ConnectDanmaku(ctx, "10188", func(m live.DanmakuMsg) {
-			if !m.SuperChat {
-				select {
-				case got <- m:
-				default:
-				}
+			select {
+			case got <- m:
+			default:
 			}
 		})
 	}()

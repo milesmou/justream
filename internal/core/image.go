@@ -37,6 +37,7 @@ const maxImageRedirects = 5
 var (
 	awsIPv6Metadata  = netip.MustParseAddr("fd00:ec2::254")
 	cloudIPv4MetaAlt = netip.MustParseAddr("100.100.100.200")
+	cgnatPrefix      = netip.MustParsePrefix("100.64.0.0/10")
 	errImageBlocked  = errBadRequest("图片地址指向本机或内网，已拒绝")
 )
 

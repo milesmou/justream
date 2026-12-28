@@ -308,7 +308,7 @@ class RemoteMachineTest {
     @Test
     fun modalBackReturnsToWhereItOpened() {
         val player = RemoteState.LongPlayer(false, RemoteState.BrowseContent)
-        val d = Driver(player).intent(UiIntent.OpenModal(ModalKind.PHONE_REMOTE))
+        val d = Driver(player).intent(UiIntent.OpenModal(ModalKind.SLEEP_TIMER))
         listOf(UP, DOWN, OK).forEach { d.down(it); assertFalse(it.name, d.lastConsumed) }
         assertTrue(d.effects.isEmpty())
         d.down(BACK)

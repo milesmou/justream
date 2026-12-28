@@ -410,17 +410,6 @@ func (a *app) topRight(c *ui.Context) {
 	}
 	row.Children(func() {
 		a.updatePill(c)
-		ui.Box(c.Key("top-dl-wrap")).Children(func() {
-			active := a.hasActiveDownloads()
-			if iconButton(c.Key("top-downloads"), iconDownload, 16, onOff(active, pal.accent, pal.muted), "下载列表").Clicked() {
-				a.openDownloadsList()
-			}
-			if active {
-				ui.Box(c).Absolute().Top(5).Right(5).Size(7, 7).Radius(4).
-					Background(pal.accent).
-					HitTest(func(float32, float32, ui.Rect) bool { return false })
-			}
-		})
 		dark := a.orbitIsDark()
 		themeIcon := onOff(dark, iconSun, iconMoon)
 		themeLabel := onOff(dark, "切换浅色主题", "切换深色主题")

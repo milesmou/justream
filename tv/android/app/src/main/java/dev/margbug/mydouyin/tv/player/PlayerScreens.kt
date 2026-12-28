@@ -165,7 +165,6 @@ import dev.margbug.mydouyin.tv.ui.issueNumber
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.PillButton
 import dev.margbug.mydouyin.tv.ui.ReplyThread
-import dev.margbug.mydouyin.tv.ui.VideoDownload
 import dev.margbug.mydouyin.tv.ui.WATCHED_LABEL
 import dev.margbug.mydouyin.tv.ui.replyThreadKey
 import dev.margbug.mydouyin.tv.ui.ShortDrawerTab
@@ -538,18 +537,6 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 PlayerChrome(vm, session, state, pointerSeekMs) { pointerSeekMs = it }
             }
             TvPlayerClockBadge(showClock, Modifier.align(Alignment.TopEnd).padding(top = TvDims.overscanV, end = TvDims.overscanH))
-            pb.sponsorSkip?.let { skip ->
-                // B站空降助手's skip just made (#1140); OK takes it back (AppViewModel.sponsorUndoKey).
-                Text(
-                    "已跳过「${skip.label}」· 按 OK 撤销",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = TvDims.overscanH, bottom = if (chrome) 132.dp else TvDims.overscanV)
-                        .background(Color(0xB3000000), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
             when (phase) {
                 LongPhase.BottomDrawer -> BottomDrawer(vm, session, Modifier.align(Alignment.BottomCenter))
                 LongPhase.ChannelList -> ChannelList(vm, Modifier.align(Alignment.CenterStart))
@@ -675,7 +662,6 @@ private fun LongProgressSection(
         val corner = CornerRadius(thick / 2)
         drawRoundRect(Color(0x44FFFFFF), Offset(0f, top), Size(size.width, thick), corner)
         drawRoundRect(accent, Offset(0f, top), Size(size.width * fraction, thick), corner)
-        if (vm.skipsSponsors(s)) drawSkipSegments(s.skipSegments, dur, thick)
         drawChapterMarks(s.chapters, dur)
         if (lit) drawCircle(accent, 8.dp.toPx(), Offset(size.width * fraction, center.y))
     }
@@ -1038,9 +1024,6 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                         }
                         if (!isTv && sessionShareUrl(s) != null) {
                             item { PillButton("分享", vm::shareCurrentVideo, leading = Glyph.Share) }
-                        }
-                        if (!isTv && !s.isLive) {
-                            item { PillButton(videoDownloadLabel(vm.videoDownload), vm::toggleVideoDownload, selected = vm.videoDownload != null, leading = Glyph.Download) }
                         }
                         if (canOpenPlayerDetail(s, vm.playbackQueue?.current ?: vm.playOrigin)) {
                             item { PillButton("查看剧集详情", { vm.openCurrentPlayerDetail() }) }
@@ -2237,7 +2220,6 @@ internal sealed interface DockAction {
     data class Drawer(val tab: ShortDrawerTab) : DockAction
     data class Interact(val action: InteractAction) : DockAction
     data object ShareVideo : DockAction
-    data object DownloadVideo : DockAction
     data object OpenDetail : DockAction
     data object RelatedWorks : DockAction
     data object ToggleDanmaku : DockAction
@@ -2281,9 +2263,8 @@ internal fun shortFeedButtons(
     includeSwitchMode: Boolean = false,
     includeDrawer: Boolean = false,
     videoScale: VideoScaleMode? = null,
-    /** Touch screens also share and download the video (#742). */
+    /** Touch screens also share the video (#742). */
     touch: Boolean = false,
-    download: VideoDownload? = null,
 ) = buildList {
     if (includeDrawer && session != null && !session.isLive) {
         if (session.episodes.size > 1) add(DockButton("选集", DockAction.Drawer(ShortDrawerTab.EPISODES)))
@@ -2317,9 +2298,6 @@ internal fun shortFeedButtons(
     }
     if (touch && session != null) {
         if (sessionShareUrl(session) != null) add(DockButton("分享", DockAction.ShareVideo, Glyph.Share))
-        if (!session.isLive) {
-            add(DockButton("下载视频", DockAction.DownloadVideo, Glyph.Download, selected = download != null, text = videoDownloadLabel(download)))
-        }
     }
     if (canOpenDetail) add(DockButton("剧集详情", DockAction.OpenDetail, text = "查看剧集详情"))
     if (session?.source == Mode.HONGGUO || relatedCount > 0) {
@@ -2337,7 +2315,6 @@ private fun AppViewModel.pressDock(action: DockAction, toggleClean: () -> Unit) 
     is DockAction.Drawer -> openShortDrawer(action.tab)
     is DockAction.Interact -> interact(action.action)
     DockAction.ShareVideo -> shareCurrentVideo()
-    DockAction.DownloadVideo -> toggleVideoDownload()
     DockAction.OpenDetail -> openCurrentPlayerDetail()
     DockAction.RelatedWorks -> openRelatedWorksDrawer()
     DockAction.ToggleDanmaku -> updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) }

@@ -27,7 +27,6 @@ type env struct {
 	settings *settingsStore
 	hub      *hub.Log
 	events   *events
-	bridge   *bridge
 
 	mu        sync.Mutex
 	subtitles map[string]subtitleEntry
@@ -59,9 +58,6 @@ type PlayScope struct {
 	releases []func()
 	released bool
 	live     bool
-	// muxed serves split DASH tracks as one fMP4 stream, which an offline
-	// download saves as a single file.
-	muxed bool
 }
 
 func newScope(e *env) *PlayScope {
@@ -83,13 +79,6 @@ func (s *PlayScope) isLive() bool {
 // Stream exposes source through the loopback media proxy for as long as
 // the session lives, and returns the URL the player opens.
 func (s *PlayScope) Stream(ctx context.Context, source string, opts media.StreamOptions, vod bool) (string, error) {
-	if s.muxed {
-		if opts.DASH != nil {
-			d := *opts.DASH
-			d.ForceMuxedFMP4 = true
-			opts.DASH = &d
-		}
-	}
 	u, release, err := media.ExposeCoreProxy(ctx, source, opts, vod)
 	if err != nil {
 		return "", err

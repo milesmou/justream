@@ -196,23 +196,6 @@ func fixRelativeRefs(base, data string) string {
 // parseConfig parses decoded config text fetched from finalURL (empty for
 // pasted text, where relative references stay as written).
 func (c configLoader) parseConfig(ctx context.Context, text, subURL, finalURL, depotURL, customUA string, depth int, allowLocal bool) (*LoadedConfig, error) {
-	var defaultLiveHeaders map[string]string
-	if customUA != "" {
-		defaultLiveHeaders = map[string]string{"User-Agent": customUA}
-	}
-	if isLivePlaylist(text) {
-		name := firstNonEmpty(pathBase(finalURL), "直播")
-		return &LoadedConfig{
-			SourceURL: finalURL,
-			Lives: []LiveSource{{
-				Name:     name,
-				URL:      finalURL,
-				Headers:  mergeHeaders(defaultLiveHeaders, nil),
-				Channels: parsePlaylist(text, defaultLiveHeaders, allowLocal),
-			}},
-		}, nil
-	}
-
 	var rc rawConfig
 	switch {
 	case strings.HasPrefix(text, "{"):
@@ -280,7 +263,7 @@ func (c configLoader) parseConfig(ctx context.Context, text, subURL, finalURL, d
 	// .../api.php/provide/vod) wraps its list in code and msg ("数据列表"),
 	// which T4 (e.g. alist-tvbox /t4/{t4token}) has not: asked as T4 to play,
 	// it would answer that list again and the episode not play (#123).
-	if len(rc.Sites) == 0 && len(rc.Lives) == 0 && (rc.Class != nil || rc.List != nil) {
+	if len(rc.Sites) == 0 && (rc.Class != nil || rc.List != nil) {
 		key, t := "t4", SiteT4
 		if rc.Code != nil && rc.Msg != nil {
 			key, t = "cms", SiteCMSJSON
@@ -293,30 +276,21 @@ func (c configLoader) parseConfig(ctx context.Context, text, subURL, finalURL, d
 		return cfg, nil
 	}
 
-	spiders := c.companionReady()
 	for _, rs := range rc.Sites {
 		cfg.Diag.TotalSites++
 		t := SiteType(rs.Type.v)
-		if t == SiteSpider && !spiders {
+		if t == SiteSpider {
 			cfg.Diag.SkippedType3++
-			if rs.Hide.v != 1 && DexSpider(string(rs.API), firstNonEmpty(string(rs.Jar), string(rc.Spider))) {
-				cfg.Diag.SkippedDex++
-			}
 			if len(cfg.Diag.SkippedNames) < maxSkipNames {
 				cfg.Diag.SkippedNames = append(cfg.Diag.SkippedNames, firstNonEmpty(string(rs.Name), string(rs.Key)))
 			}
 			continue
 		}
 		api := strings.TrimSpace(string(rs.API))
-		if !(t.Supported() || t == SiteSpider) || api == "" || rs.Hide.v == 1 {
+		if !t.Supported() || api == "" || rs.Hide.v == 1 {
 			continue
 		}
-		if t == SiteSpider {
-			api = resolveSpiderAPI(finalURL, api)
-			cfg.Diag.EnabledType3++
-		} else {
-			api = unwrapLocalProxyURL(resolveRef(finalURL, api))
-		}
+		api = unwrapLocalProxyURL(resolveRef(finalURL, api))
 		s := Site{
 			Key:         strings.TrimSpace(string(rs.Key)),
 			Name:        strings.TrimSpace(string(rs.Name)),
@@ -333,9 +307,6 @@ func (c configLoader) parseConfig(ctx context.Context, text, subURL, finalURL, d
 			Headers:     parseSiteHeaders(rs.Header, rs.Headers),
 			Timeout:     rs.Timeout.v,
 		}
-		if t == SiteSpider {
-			s.Jar = firstNonEmpty(resolveSpiderRef(finalURL, string(rs.Jar)), resolveSpiderRef(finalURL, string(rc.Spider)))
-		}
 		if s.Key == "" {
 			s.Key = s.API
 		}
@@ -346,7 +317,6 @@ func (c configLoader) parseConfig(ctx context.Context, text, subURL, finalURL, d
 	}
 	cfg.Diag.SupportedSites = len(cfg.Sites)
 
-	cfg.Lives = parseLives(rc.Lives, finalURL, allowLocal && !isHTTP(finalURL), defaultLiveHeaders)
 	for _, p := range rc.Parses {
 		u := strings.TrimSpace(string(p.URL))
 		if u == "" {
@@ -364,9 +334,6 @@ func (c configLoader) parseConfig(ctx context.Context, text, subURL, finalURL, d
 		cfg.Parses = append(cfg.Parses, rule)
 	}
 
-	lowerURL := strings.ToLower(subURL + " " + finalURL)
-	cfg.Diag.HasAlistPG = strings.Contains(lowerURL, "/sub/pg") || strings.Contains(lowerURL, "/pg/jsm.json") ||
-		strings.Contains(text, "/pg/lib/tokenm") || strings.Contains(text, "spring.jar") || strings.Contains(text, "csp_PyProxy")
 	cfg.Diag.Hint = diagHint(cfg.Diag)
 	return cfg, nil
 }
@@ -422,12 +389,10 @@ func inferSiteType(api string) SiteType {
 
 func diagHint(d LoadDiagnostics) string {
 	switch {
-	case d.HasAlistPG && d.EnabledType3 == 0:
-		return "检测到 PG / alist-tvbox 订阅：里面的安卓站点要先在「设置 → MyTV」安装安卓源引擎包；alist-tvbox 也可以改用后台「系统配置 → T4 接口」里的独立 T4 地址（形如 http://服务器:4567/t4/{t4token}），不用装引擎。"
 	case d.SkippedType3 > 0 && d.SupportedSites == 0:
-		return fmt.Sprintf("这个订阅的 %d 个站点都是 type 3（安卓 JAR / 脚本爬虫），在「设置 → MyTV」安装安卓源引擎包后就能用，或换用 T4 / CMS 订阅。", d.SkippedType3)
+		return fmt.Sprintf("这个订阅的 %d 个站点都是 type 3（安卓 JAR / 脚本爬虫），当前不支持，请换用 T4 / CMS 订阅。", d.SkippedType3)
 	case d.SkippedType3 > 0:
-		return fmt.Sprintf("已跳过 %d 个 type 3（安卓 JAR / 脚本爬虫）站点，在「设置 → MyTV」安装安卓源引擎包后就能用。", d.SkippedType3)
+		return fmt.Sprintf("已跳过 %d 个不支持的 type 3（安卓 JAR / 脚本爬虫）站点。", d.SkippedType3)
 	}
 	return ""
 }
@@ -441,10 +406,9 @@ func bareSiteName(t SiteType, rawURL string) string {
 
 // rawConfig mirrors the subset of a TVBox config MyDouyin understands.
 type rawConfig struct {
-	URLs      []rawDepot        `json:"urls"`
-	Sites     []rawSite         `json:"sites"`
-	Lives     []json.RawMessage `json:"lives"`
-	Parses    []rawParse        `json:"parses"`
+	URLs      []rawDepot      `json:"urls"`
+	Sites     []rawSite       `json:"sites"`
+	Parses    []rawParse      `json:"parses"`
 	Flags     []string          `json:"flags"`
 	Logo      flexString        `json:"logo"`
 	Notice    flexString        `json:"notice"`
@@ -593,115 +557,6 @@ func parseHeaderValue(b json.RawMessage) map[string]string {
 	return out
 }
 
-func parseLives(items []json.RawMessage, base string, allowLocal bool, defaultHeaders map[string]string) []LiveSource {
-	var out []LiveSource
-	var inline []LiveChannel
-	for _, raw := range items {
-		var l struct {
-			Name      flexString      `json:"name"`
-			Group     flexString      `json:"group"`
-			Type      flexInt         `json:"type"`
-			URL       flexString      `json:"url"`
-			API       flexString      `json:"api"`
-			EPG       flexString      `json:"epg"`
-			UA        flexString      `json:"ua"`
-			UserAgent flexString      `json:"userAgent"`
-			Referer   flexString      `json:"referer"`
-			Origin    flexString      `json:"origin"`
-			Header    json.RawMessage `json:"header"`
-			Headers   json.RawMessage `json:"headers"`
-			Channels  []struct {
-				Name flexString   `json:"name"`
-				URLs []flexString `json:"urls"`
-			} `json:"channels"`
-		}
-		if json.Unmarshal(raw, &l) != nil {
-			continue
-		}
-		entryHeaders := mergeHeaders(parseHeaderValue(l.Headers), parseHeaderValue(l.Header))
-		explicit := map[string]string{}
-		if ua := firstNonEmpty(strings.TrimSpace(string(l.UA)), strings.TrimSpace(string(l.UserAgent))); ua != "" {
-			explicit["User-Agent"] = ua
-		}
-		if ref := strings.TrimSpace(string(l.Referer)); ref != "" {
-			explicit["Referer"] = ref
-		}
-		if ori := strings.TrimSpace(string(l.Origin)); ori != "" {
-			explicit["Origin"] = ori
-		}
-		if len(explicit) > 0 {
-			entryHeaders = mergeHeaders(entryHeaders, explicit)
-		}
-		headers := mergeHeaders(defaultHeaders, entryHeaders)
-		if u := strings.TrimSpace(firstNonEmpty(string(l.URL), string(l.API))); u != "" {
-			resolved := unwrapLocalProxyURL(resolveRef(base, u))
-			if isUNCPath(u) || isUNCPath(resolved) || (!allowLocal && !isHTTP(resolved)) {
-				continue
-			}
-			out = append(out, LiveSource{
-				Name: firstNonEmpty(string(l.Name), string(l.Group), "直播"), URL: resolved,
-				Type: l.Type.v, EPG: string(l.EPG), Headers: mergeHeaders(headers, nil), Remote: !allowLocal,
-			})
-			continue
-		}
-		// Legacy format: {"group":"redirect","channels":[{"name":"x","urls":["proxy://do=live&type=txt&ext=<base64 url>"]}]}
-		group := firstNonEmpty(string(l.Group), string(l.Name), "直播")
-		for _, ch := range l.Channels {
-			var direct []string
-			chHeaders := mergeHeaders(headers, nil)
-			for _, u := range ch.URLs {
-				u := strings.TrimSpace(string(u))
-				if target := legacyLiveProxyTarget(u); target != "" {
-					resolved := unwrapLocalProxyURL(resolveRef(base, target))
-					if isUNCPath(target) || isUNCPath(resolved) || (!allowLocal && !isHTTP(resolved)) {
-						continue
-					}
-					out = append(out, LiveSource{Name: firstNonEmpty(string(ch.Name), group), URL: resolved, Headers: mergeHeaders(headers, nil), Remote: !allowLocal})
-				} else if u != "" {
-					cleanURL, pipeHdrs := splitPipeHeaders(u)
-					if cleanURL != "" && allowLiveChannelURL(cleanURL, allowLocal) {
-						direct = append(direct, safeMediaURL(cleanURL))
-						if len(pipeHdrs) > 0 {
-							chHeaders = mergeHeaders(chHeaders, pipeHdrs)
-						}
-					}
-				}
-			}
-			if len(direct) > 0 {
-				inline = append(inline, LiveChannel{Name: string(ch.Name), Group: group, URLs: direct, Headers: chHeaders})
-			}
-		}
-	}
-	if len(inline) > 0 {
-		out = append(out, LiveSource{Name: "内置直播", Headers: mergeHeaders(defaultHeaders, nil), Channels: inline})
-	}
-	return out
-}
-
-func legacyLiveProxyTarget(u string) string {
-	if !strings.HasPrefix(u, "proxy://") {
-		return ""
-	}
-	i := strings.Index(u, "ext=")
-	if i < 0 {
-		return ""
-	}
-	ext := u[i+4:]
-	if j := strings.IndexByte(ext, '&'); j >= 0 {
-		ext = ext[:j]
-	}
-	if unescaped, err := url.QueryUnescape(ext); err == nil {
-		ext = unescaped
-	}
-	if dec := decodeBase64Loose(ext); dec != nil && strings.Contains(string(dec), "://") {
-		return strings.TrimSpace(string(dec))
-	}
-	if strings.Contains(ext, "://") {
-		return ext
-	}
-	return ""
-}
-
 var base64MarkRe = regexp.MustCompile(`[A-Za-z0-9]{8}\*\*`)
 
 // decodeConfigText unwraps FongMi Decoder.java payloads: "**" base64 and
@@ -837,10 +692,6 @@ func stripJSONComments(s string) string {
 	return b.String()
 }
 
-func isLivePlaylist(text string) bool {
-	return isM3U(text) || strings.Contains(text, "#genre#")
-}
-
 // resolveRef resolves "./" and "../" references against the config location
 // (an http(s) URL or a local file path). Other values pass through.
 func resolveRef(base, ref string) string {
@@ -866,53 +717,6 @@ var scriptPathRe = regexp.MustCompile(`(?i)\.(js|py|php)(\?|;|#|$)`)
 // resolveSpiderAPI resolves a type-3 site's api when it is a path ("./x.js",
 // "/lib/x.py", "drpy/x.js"); a Java class name such as "csp_Wogg" and URLs
 // with a scheme stay as written.
-func resolveSpiderAPI(base, api string) string {
-	switch {
-	case api == "" || strings.Contains(api, "://"):
-		return api
-	case strings.HasPrefix(api, "./"), strings.HasPrefix(api, "../"), strings.HasPrefix(api, "/"), scriptPathRe.MatchString(api):
-		return resolveSpiderPath(base, api)
-	}
-	return api
-}
-
-// resolveSpiderRef resolves a spider/jar reference while keeping TVBox's
-// ";md5;<hash>" suffix: "./a.jar;md5;x" -> "https://host/cfg/a.jar;md5;x".
-func resolveSpiderRef(base, raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	ref, suffix := raw, ""
-	if i := strings.IndexByte(raw, ';'); i >= 0 {
-		ref, suffix = raw[:i], raw[i:]
-	}
-	if strings.Contains(ref, "://") {
-		return raw
-	}
-	return resolveSpiderPath(base, ref) + suffix
-}
-
-// resolveSpiderPath extends resolveRef to host-absolute ("/x") and bare
-// relative ("x/y.js") paths.
-func resolveSpiderPath(base, ref string) string {
-	if base == "" || strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "../") {
-		return resolveRef(base, ref)
-	}
-	if isHTTP(base) {
-		b, err := url.Parse(base)
-		r, err2 := url.Parse(ref)
-		if err != nil || err2 != nil {
-			return ref
-		}
-		return b.ResolveReference(r).String()
-	}
-	if filepath.IsAbs(ref) || strings.HasPrefix(ref, "/") {
-		return ref
-	}
-	return filepath.Join(filepath.Dir(localPath(base)), filepath.FromSlash(ref))
-}
-
 func isHTTP(s string) bool {
 	l := strings.ToLower(s)
 	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")

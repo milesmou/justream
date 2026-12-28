@@ -38,32 +38,7 @@ import dev.margbug.mydouyin.tv.ui.theme.GlyphIcon
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
 
-@Composable
-internal fun LocalT3Setting(vm: AppViewModel) {
-    val enabled = vm.settings.tvboxLocalT3
-    SettingRow(
-        label = "允许电视本机解析 T3 源（实验）",
-        value = if (enabled) "开" else "关",
-        valueColor = if (enabled) LocalAccent.current else TvColors.textDim,
-    ) { vm.updateSettings { it.copy(tvboxLocalT3 = !it.tvboxLocalT3) } }
-    Text(
-        "电脑关机、未配对或桌面引擎不可用时，由这台设备下载并运行订阅代码，只支持含 classes.dex 的 JAR，不支持 Python 或 JS 脚本。请仅使用可信订阅。",
-        style = MaterialTheme.typography.bodySmall,
-        color = TvColors.textDim,
-    )
-}
-
-@Composable
-internal fun T3Diagnostics(local: List<String>, skipped: List<String>) {
-    if (local.isNotEmpty()) {
-        Text("本机可解析 · " + local.joinToString("、", limit = 6, truncated = "等"), style = MaterialTheme.typography.bodySmall, color = LocalAccent.current)
-    }
-    if (skipped.isNotEmpty()) {
-        Text("本机已跳过 · " + skipped.joinToString("、", limit = 6, truncated = "等"), style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
-    }
-}
-
-/** Subscriptions, disks and live sources. Supports both phone push and inline adding with custom User-Agent. */
+/** Subscriptions and inline adding with custom User-Agent. */
 @Composable
 fun SourcesPane(vm: AppViewModel) {
     val isTv = LocalIsTv.current
@@ -95,7 +70,6 @@ fun SourcesPane(vm: AppViewModel) {
                         modifier = if (isTv) Modifier else Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        PillButton("用手机添加订阅", vm::openPhoneRemote, selected = true, leading = Glyph.Phone)
                         if (!hasBuiltin) {
                             PillButton("添加 CineFlow 内置源", vm::addBuiltinCineFlowSource)
                         }
@@ -170,22 +144,10 @@ fun SourcesPane(vm: AppViewModel) {
                     }
                 }
                 item { SourceRow("订阅", "sub", s.value.subscriptions, s.value.activeSubId, vm) { vm.activateSource(it.id) } }
-                item(key = "tvbox-local-t3") {
-                    LocalT3Setting(vm)
-                    if (vm.settings.tvboxLocalT3) T3Diagnostics(s.value.localType3, s.value.skippedType3)
-                }
-                if (!vm.settings.tvboxLocalT3 && s.value.skippedType3.isNotEmpty()) item {
+                if (s.value.skippedType3.isNotEmpty()) item {
                     val names = s.value.skippedType3
                     Text(
-                        "已跳过 ${names.size} 个安卓源（type-3）：${names.take(6).joinToString("、")}${if (names.size > 6) " 等" else ""}。" +
-                            "打开上面的「允许电视本机解析 T3 源」后，其中含 classes.dex 的 JAR 源可在本机运行；Python / JS 源暂不支持本机解析，请换用 DEX、CMS 或 T4 片源。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TvColors.textDim,
-                    )
-                }
-                item {
-                    Text(
-                        if (s.value.tmdbKey.isEmpty()) "TMDB Key 未设置：海报与评分来自片源本身" else "TMDB 已启用",
+                        "已跳过 ${names.size} 个不支持的安卓源（type-3）：${names.take(6).joinToString("、")}${if (names.size > 6) " 等" else ""}，请使用 CMS / T4 或内置片源。",
                         style = MaterialTheme.typography.bodySmall,
                         color = TvColors.textDim,
                     )

@@ -214,7 +214,7 @@ func TestTVBoxLazyDiscover(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := make(chan string, 32)
-	a.(*tvboxMode).discover = func(_ context.Context, cat string, page int, _ string) ([]tvbox.DiscoverItem, bool, error) {
+	a.(*tvboxMode).discover = func(_ context.Context, cat string, page int) ([]tvbox.DiscoverItem, bool, error) {
 		calls <- fmt.Sprintf("%s:%d", cat, page)
 		return []tvbox.DiscoverItem{{Source: "douban", Title: "三体"}}, page == 1, nil
 	}
@@ -261,7 +261,7 @@ func TestTVBoxSubscriptionToPlayback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.(*tvboxMode).discover = func(_ context.Context, catID string, _ int, _ string) ([]tvbox.DiscoverItem, bool, error) {
+	a.(*tvboxMode).discover = func(_ context.Context, catID string, _ int) ([]tvbox.DiscoverItem, bool, error) {
 		if catID != "movie_hot" {
 			return nil, false, fmt.Errorf("offline")
 		}
@@ -339,25 +339,11 @@ func TestTVBoxSubscriptionToPlayback(t *testing.T) {
 	if len(found.Sections) != 1 || found.Sections[0].Error != "" || len(found.Sections[0].Items) == 0 || found.Sections[0].Items[0].ID != "cms::42" {
 		t.Fatalf("search %+v", found.Sections)
 	}
-
-	var live struct {
-		Groups []tvboxGroupView `json:"groups"`
-	}
-	api.do("GET", "/api/v1/tvbox/live/groups", nil, &live)
-	if len(live.Groups) != 1 || live.Groups[0].Name != "央视" || len(live.Groups[0].Channels) != 1 {
-		t.Fatalf("live groups %+v", live.Groups)
-	}
-	var ls PlaySession
-	api.do("POST", "/api/v1/play", PlayRequest{Source: ModeTVBox, ID: live.Groups[0].Channels[0].ID}, &ls)
-	if !ls.IsLive || ls.StreamType != "hls" || ls.Title != "CCTV-1" {
-		t.Fatalf("live session %+v", ls)
-	}
 }
 
 // A site whose film plays from a loopback address, as a netdisk spider's
-// proxy on 6677 does (#312), fails in words of where that address lives:
-// with no Android source engine the TV asks for the desktop; with a paired
-// desktop the failure is the desktop's.
+// proxy on 6677 does (#312), fails with a clear need_engine error when no
+// local T3 engine is available on this device.
 func TestTVBoxLoopbackStreamSaysWhereItShouldComeFrom(t *testing.T) {
 	swap(t, &enableTVBoxBuiltinDefaults, false)
 	closed := func() string {
@@ -379,13 +365,6 @@ func TestTVBoxLoopbackStreamSaysWhereItShouldComeFrom(t *testing.T) {
 		}}})
 	}))
 	defer sub.Close()
-	// The desktop's relay refuses the port, as one whose engine never handed it out.
-	desktop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "not handed out", http.StatusForbidden)
-	}))
-	defer desktop.Close()
-	// "localhost." reaches this machine without reading as loopback, so the TV
-	// treats it as another machine on the LAN, and connects to it without a proxy.
 	lan := func(u string) string { return strings.Replace(u, "127.0.0.1", "localhost.", 1) }
 
 	c := startCore(t, Config{})
@@ -393,80 +372,17 @@ func TestTVBoxLoopbackStreamSaysWhereItShouldComeFrom(t *testing.T) {
 	if status := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(sub.URL) + "/config.json"}, &added); status != http.StatusOK {
 		t.Fatalf("adding the subscription: HTTP %d %+v", status, added.Error)
 	}
-	a, err := c.mode(ModeTVBox)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name, engine, action, says string
-	}{
-		{"no engine", "", ActionNone, "这台设备上没有可用的安卓源引擎"},
-		{"external refuses", lan(desktop.URL) + "/engine", ActionRetry, "外部安卓源引擎没有送来这条线路的视频"},
-		{"external away", "http://localhost.:" + closed() + "/engine", ActionRetry, "连不上外部安卓源引擎"},
-	} {
-		if err := a.(*tvboxMode).SetExternalEngine(tc.engine); err != nil {
-			t.Fatal(err)
-		}
-		var env struct{ Error Error }
-		status := call(t, c, "POST", "/api/v1/play", PlayRequest{Source: ModeTVBox, ID: "cms::42"}, &env)
-		if status == http.StatusOK || env.Error.Action != tc.action || !strings.Contains(env.Error.Message, tc.says) ||
-			strings.Contains(env.Error.Message, "connection refused") {
-			t.Errorf("%s: HTTP %d %+v, want action %s saying %q", tc.name, status, env.Error, tc.action, tc.says)
-		}
-	}
-}
-
-// A netdisk spider on a paired desktop's engine that gave up waiting for a
-// QR scan sends the user to the desktop, where the engine's dialog shows
-// (#312): the TV cannot show it.
-func TestTVBoxSpiderWaitingForAScanSendsTheUserToTheDesktop(t *testing.T) {
-	swap(t, &enableTVBoxBuiltinDefaults, false)
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/engine/health" {
-			io.WriteString(w, `{"status":"ok"}`)
-			return
-		}
-		var call struct{ Method string }
-		_ = json.NewDecoder(r.Body).Decode(&call)
-		if call.Method == "playerContent" {
-			io.WriteString(w, `{"code":1,"stage":"interaction","error":"等待扫码超时"}`)
-			return
-		}
-		io.WriteString(w, `{"code":0,"data":{"list":[{"vod_id":"7","vod_name":"巴拿马文件","vod_play_from":"夸父智","vod_play_url":"正片$pan/7"}]}}`)
-	}))
-	defer engine.Close()
-	sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"sites":[{"key":"kf","name":"夸父智","type":3,"api":"csp_KuaFu"}]}`)
-	}))
-	defer sub.Close()
-	// "localhost." is the desktop on the LAN, as in the test above.
-	lan := func(u string) string { return strings.Replace(u, "127.0.0.1", "localhost.", 1) }
-
-	c := startCore(t, Config{})
-	a, err := c.mode(ModeTVBox)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.(*tvboxMode).SetExternalEngine(lan(engine.URL) + "/engine"); err != nil {
-		t.Fatal(err)
-	}
-	var added struct{ Error Error }
-	if status := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(sub.URL)}, &added); status != http.StatusOK {
-		t.Fatalf("adding the subscription: HTTP %d %+v", status, added.Error)
-	}
 	var env struct{ Error Error }
-	status := call(t, c, "POST", "/api/v1/play", PlayRequest{Source: ModeTVBox, ID: "kf::7"}, &env)
-	if status == http.StatusOK || env.Error.Action != ActionRetry || !strings.Contains(env.Error.Message, "二维码会在电脑上弹出") {
-		t.Fatalf("HTTP %d %+v, want the user sent to scan on the desktop", status, env.Error)
+	status := call(t, c, "POST", "/api/v1/play", PlayRequest{Source: ModeTVBox, ID: "cms::42"}, &env)
+	if status == http.StatusOK || env.Error.Code != "unsupported" || !strings.Contains(env.Error.Message, "127.0.0.1:") ||
+		strings.Contains(env.Error.Message, "connection refused") {
+		t.Errorf("loopback stream: HTTP %d %+v", status, env.Error)
 	}
 }
 
-// Pure type-3 JAR spider subscriptions (e.g. 肥猫 / 摸鱼儿) explain why search
-// cannot run without an Android source engine, distinguish unpaired vs paired
-// desktop states, search normally once an external engine is connected, and
-// leave genuinely unsearchable non-T3 subscriptions unchanged (#369).
-func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
+// Pure type-3 JAR spider subscriptions report unsupported cleanly, and leave
+// genuinely unsearchable non-T3 subscriptions unchanged.
+func TestTVBoxSearchRejectsPureType3Subscription(t *testing.T) {
 	swap(t, &enableTVBoxBuiltinDefaults, false)
 	t3Sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"sites":[{"key":"fm","name":"肥猫","type":3,"api":"csp_FeiMao","searchable":1}]}`)
@@ -478,30 +394,9 @@ func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
 	}))
 	defer unsearchableSub.Close()
 
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/engine/health" {
-			io.WriteString(w, `{"status":"ok"}`)
-			return
-		}
-		var req struct{ Method string }
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.Method == "searchContent" {
-			io.WriteString(w, `{"code":0,"data":{"list":[{"vod_id":"99","vod_name":"三体"}]}}`)
-			return
-		}
-		io.WriteString(w, `{"code":0,"data":{"list":[]}}`)
-	}))
-	defer engine.Close()
-
-	brokenDesktop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "电脑端没有安卓源引擎", http.StatusNotFound)
-	}))
-	defer brokenDesktop.Close()
-
 	lan := func(u string) string { return strings.Replace(u, "127.0.0.1", "localhost.", 1) }
 
-	t.Run("pure T3 without engine guides to local T3", func(t *testing.T) {
+	t.Run("pure T3 reports unsupported", func(t *testing.T) {
 		c := startCore(t, Config{})
 		var added struct{ Error Error }
 		if st := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(t3Sub.URL)}, &added); st != http.StatusOK {
@@ -513,57 +408,8 @@ func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
 		}
 		_, err = a.Search(context.Background(), "三体", "")
 		var ce *Error
-		if !errors.As(err, &ce) || ce.Code != "need_engine" || ce.Action != ActionNone || !strings.Contains(ce.Message, "本机解析 T3") {
-			t.Fatalf("Search err = %v (%+v), want need_engine guiding to local T3", err, ce)
-		}
-		var found struct{ Sections []SearchSection }
-		if st := call(t, c, "GET", "/api/v1/search?mode=tvbox&q="+url.QueryEscape("三体"), nil, &found); st != http.StatusOK {
-			t.Fatalf("search HTTP %d", st)
-		}
-		if len(found.Sections) != 1 || !strings.Contains(found.Sections[0].Error, "安卓源引擎") || !strings.Contains(found.Sections[0].Error, "本机解析 T3") {
-			t.Fatalf("sections = %+v", found.Sections)
-		}
-	})
-
-	t.Run("pure T3 with broken external engine reports need_engine", func(t *testing.T) {
-		c := startCore(t, Config{})
-		var added struct{ Error Error }
-		if st := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(t3Sub.URL)}, &added); st != http.StatusOK {
-			t.Fatalf("add sub: HTTP %d %+v", st, added.Error)
-		}
-		a, err := c.mode(ModeTVBox)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := a.(*tvboxMode).SetExternalEngine(lan(brokenDesktop.URL) + "/engine"); err != nil {
-			t.Fatal(err)
-		}
-		_, err = a.Search(context.Background(), "三体", "")
-		var ce *Error
-		if !errors.As(err, &ce) || ce.Code != "need_engine" || ce.Action != ActionNone {
-			t.Fatalf("broken external engine Search err = %v (%+v), want need_engine", err, ce)
-		}
-	})
-
-	t.Run("pure T3 with external engine searches normally", func(t *testing.T) {
-		c := startCore(t, Config{})
-		a, err := c.mode(ModeTVBox)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := a.(*tvboxMode).SetExternalEngine(lan(engine.URL) + "/engine"); err != nil {
-			t.Fatal(err)
-		}
-		var added struct{ Error Error }
-		if st := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(t3Sub.URL)}, &added); st != http.StatusOK {
-			t.Fatalf("add sub: HTTP %d %+v", st, added.Error)
-		}
-		var found struct{ Sections []SearchSection }
-		if st := call(t, c, "GET", "/api/v1/search?mode=tvbox&q="+url.QueryEscape("三体"), nil, &found); st != http.StatusOK {
-			t.Fatalf("search HTTP %d", st)
-		}
-		if len(found.Sections) != 1 || found.Sections[0].Error != "" || len(found.Sections[0].Items) != 1 || found.Sections[0].Items[0].ID != "fm::99" {
-			t.Fatalf("sections = %+v", found.Sections)
+		if !errors.As(err, &ce) || ce.Code != "unsupported" || !strings.Contains(ce.Message, "CMS / T4") {
+			t.Fatalf("Search err = %v (%+v), want unsupported", err, ce)
 		}
 	})
 
@@ -585,143 +431,65 @@ func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
 	})
 }
 
-func TestTVBoxLiveCustomUserAgent(t *testing.T) {
+func TestTVBoxSubCustomUserAgent(t *testing.T) {
 	swap(t, &enableTVBoxBuiltinDefaults, false)
 	configDir := t.TempDir()
 	var mu sync.Mutex
 	wantUA := "AptvPlayer/1.4.10"
-	playlistHits := 0
-	streamHits := 0
-	var lastPlaylistUA, lastStreamUA string
+	hits := 0
+	var lastUA string
 
 	mux := http.NewServeMux()
-	var base string
-	mux.HandleFunc("/live.m3u", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/sub.json", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		playlistHits++
-		lastPlaylistUA = r.Header.Get("User-Agent")
+		hits++
+		lastUA = r.Header.Get("User-Agent")
 		expect := wantUA
 		mu.Unlock()
 		if r.Header.Get("User-Agent") != expect {
-			http.Error(w, "bad playlist ua: "+r.Header.Get("User-Agent"), http.StatusForbidden)
+			http.Error(w, "bad sub ua: "+r.Header.Get("User-Agent"), http.StatusForbidden)
 			return
 		}
-		fmt.Fprintf(w, "#EXTM3U\n#EXTINF:-1 group-title=\"央视\",CCTV-1\n%s/stream/1.m3u8\n", base)
-	})
-	mux.HandleFunc("/stream/1.m3u8", func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		streamHits++
-		lastStreamUA = r.Header.Get("User-Agent")
-		expect := wantUA
-		mu.Unlock()
-		if r.Header.Get("User-Agent") != expect {
-			http.Error(w, "bad stream ua: "+r.Header.Get("User-Agent"), http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:4,\n"+base+"/stream/seg.ts\n")
-	})
-	mux.HandleFunc("/stream/seg.ts", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, "tsdata")
+		fmt.Fprint(w, `{"sites":[{"key":"cms","name":"测试站","type":1,"api":"https://cms.example/api.php/provide/vod"}]}`)
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	base = srv.URL
 
-	c, err := Start(t.TempDir(), t.TempDir(), Config{EnableRemoteWeb: true, ConfigDir: configDir})
+	c, err := Start(t.TempDir(), t.TempDir(), Config{ConfigDir: configDir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Stop()
 	api := apiClient{t: t, base: c.Info().APIBaseURL, tok: c.Info().Token}
 
-	// Phone remote HTML includes the optional User-Agent input.
-	remoteResp, err := http.Get(c.Info().RemoteWebURL)
-	if err != nil {
-		t.Fatalf("GET remote web: %v", err)
-	}
-	remoteBody, _ := io.ReadAll(remoteResp.Body)
-	remoteResp.Body.Close()
-	if !strings.Contains(string(remoteBody), `id="sua"`) || !strings.Contains(string(remoteBody), `userAgent`) {
-		t.Fatalf("remote.html missing custom User-Agent input")
-	}
-
-	// Add live source with custom UA via API.
 	var added TVSourceAdded
 	api.do("POST", "/api/v1/tvbox/sources", TVSourceInput{
-		Kind:      "live",
-		Name:      "定制UA直播",
-		URL:       base + "/live.m3u",
+		Kind:      "sub",
+		Name:      "定制UA订阅",
+		URL:       srv.URL + "/sub.json",
 		UserAgent: "AptvPlayer/1.4.10",
 	}, &added)
-	if added.Kind != "live" || added.Name != "定制UA直播" {
+	if added.Kind != "sub" || added.Name != "定制UA订阅" {
 		t.Fatalf("added = %+v", added)
 	}
 
-	// Sources API exposes userAgent.
 	var sources struct {
-		Lives []struct {
+		Subscriptions []struct {
 			ID        string `json:"id"`
 			Name      string `json:"name"`
 			URL       string `json:"url"`
 			UserAgent string `json:"userAgent"`
-		} `json:"lives"`
+		} `json:"subscriptions"`
 	}
 	api.do("GET", "/api/v1/tvbox/sources", nil, &sources)
-	if len(sources.Lives) != 1 || sources.Lives[0].UserAgent != "AptvPlayer/1.4.10" {
-		t.Fatalf("sources.Lives = %+v", sources.Lives)
+	if len(sources.Subscriptions) != 1 || sources.Subscriptions[0].UserAgent != "AptvPlayer/1.4.10" {
+		t.Fatalf("sources.Subscriptions = %+v", sources.Subscriptions)
 	}
-
-	// LiveGroups returns channel; Play forwards custom UA to upstream stream.
-	var groups struct {
-		Groups []struct {
-			Name     string `json:"name"`
-			Channels []struct {
-				ID   string `json:"id"`
-				Name string `json:"name"`
-			} `json:"channels"`
-		} `json:"groups"`
-	}
-	api.do("GET", "/api/v1/tvbox/live/groups", nil, &groups)
-	if len(groups.Groups) != 1 || len(groups.Groups[0].Channels) != 1 {
-		t.Fatalf("groups = %+v", groups)
-	}
-	chID := groups.Groups[0].Channels[0].ID
-
-	var sess PlaySession
-	api.do("POST", "/api/v1/play", PlayRequest{Source: ModeTVBox, ID: chID}, &sess)
-	streamResp, err := http.Get(sess.StreamURL)
-	if err != nil {
-		t.Fatalf("GET proxied live stream: %v", err)
-	}
-	streamBody, _ := io.ReadAll(streamResp.Body)
-	streamResp.Body.Close()
-	if streamResp.StatusCode != http.StatusOK || !strings.Contains(string(streamBody), "#EXTM3U") {
-		t.Fatalf("stream response = %d %q", streamResp.StatusCode, string(streamBody))
-	}
-
 	mu.Lock()
-	gotPlUA, gotStUA, hits1 := lastPlaylistUA, lastStreamUA, playlistHits
+	gotUA, hits1 := lastUA, hits
 	mu.Unlock()
-	if gotPlUA != "AptvPlayer/1.4.10" || gotStUA != "AptvPlayer/1.4.10" || streamHits == 0 {
-		t.Fatalf("upstream UAs playlist=%q stream=%q streamHits=%d", gotPlUA, gotStUA, streamHits)
-	}
-
-	// Updating the live source UA invalidates cache and sends the new UA.
-	mu.Lock()
-	wantUA = "UpdatedLiveUA/2.0"
-	mu.Unlock()
-	api.do("POST", "/api/v1/tvbox/sources", TVSourceInput{
-		Kind:      "live",
-		Name:      "定制UA直播",
-		URL:       base + "/live.m3u",
-		UserAgent: "UpdatedLiveUA/2.0",
-	}, &added)
-	mu.Lock()
-	gotPlUA2, hits2 := lastPlaylistUA, playlistHits
-	mu.Unlock()
-	if gotPlUA2 != "UpdatedLiveUA/2.0" || hits2 <= hits1 {
-		t.Fatalf("cache did not invalidate on UA change: lastPlaylistUA=%q hits=%d->%d", gotPlUA2, hits1, hits2)
+	if gotUA != "AptvPlayer/1.4.10" || hits1 == 0 {
+		t.Fatalf("upstream UA=%q hits=%d", gotUA, hits1)
 	}
 }
 

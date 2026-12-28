@@ -95,7 +95,9 @@ func TestHealWindowStateFileReopensAMaximizedFrameMaximized(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "window-state.json")
-			writeTestFile(t, path, `{"main": `+tc.main+`, `+pip+`}`)
+			if err := os.WriteFile(path, []byte(`{"main": `+tc.main+`, `+pip+`}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if err := healWindowStateFile("windows", path, func(mygo.Rectangle) mygo.Rectangle { return tc.work }); err != nil {
 				t.Fatal(err)
 			}
@@ -121,7 +123,9 @@ func TestHealWindowStateFileLeavesSaneStatesAlone(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "window-state.json")
-			writeTestFile(t, path, tc.file)
+			if err := os.WriteFile(path, []byte(tc.file), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if err := healWindowStateFile(tc.goos, path, work); err != nil {
 				t.Fatal(err)
 			}

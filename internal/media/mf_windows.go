@@ -2079,3 +2079,36 @@ func (a *AudioDecoder) Close() error {
 	mfRelease(&a.reader)
 	return nil
 }
+
+// openAudioDecoder opens source's first audio stream as float32 48 kHz
+// stereo, reading its length, so that the player's first Read does not wait
+// for the network.
+func openAudioDecoder(source string) (*AudioDecoder, error) {
+	return openAudioReader(source, func() (uintptr, error) { return createSourceReader(source, false) })
+}
+
+// openAudioReader is openAudioDecoder on the Source Reader create returns.
+func openAudioReader(source string, create func() (uintptr, error)) (*AudioDecoder, error) {
+	leave, err := enterMediaCOM()
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	reader, err := create()
+	if err != nil {
+		return nil, err
+	}
+	var amt uintptr
+	hr := mfCall(reader, vtSRGetNativeMediaType, mfFirstAudioStream, 0, uintptr(unsafe.Pointer(&amt)))
+	if mfFailed(hr) || amt == 0 {
+		mfRelease(&reader)
+		return nil, errors.New("media: no audio track")
+	}
+	mfRelease(&amt)
+	f := &File{source: source, hasAudio: true, Duration: presentationDuration(reader)}
+	if err := configureAudioReader(reader); err != nil {
+		mfRelease(&reader)
+		return nil, err
+	}
+	return &AudioDecoder{f: f, reader: reader}, nil
+}

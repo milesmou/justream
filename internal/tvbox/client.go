@@ -47,24 +47,16 @@ type Client struct {
 	tr        *http.Transport
 	directTr  *http.Transport
 	mediaRT   http.RoundTripper
-	api       *http.Client
-	media     *http.Client
-	liveMedia *http.Client
+	api      *http.Client
+	media    *http.Client
 
-	// Discovery endpoints; tests point them at httptest servers.
-	doubanBase    string
-	tmdbBase      string
-	tmdbImageBase string
-	panProxyBase  string // test override for the local netdisk bridge URL
+	// Discovery endpoint; tests point it at an httptest server.
+	doubanBase string
 
 	mu            sync.RWMutex
 	parses        []ParseRule          // from the most recent LoadConfig, used by Play
 	httpPreferred map[string]time.Time // https hosts that only answered over http, until expiry
-	remoteTokens  map[string]remoteToken
-	builtin       BuiltinSiteBackend // optional compiled-in virtual site backend (e.g. Dongpian)
-
-	compOnce sync.Once
-	comp     *companion // type-3 engine, created on first use
+	builtin       BuiltinSiteBackend   // optional compiled-in virtual site backend (e.g. Dongpian)
 }
 
 var _ CineService = (*Client)(nil)
@@ -77,9 +69,7 @@ func New(cfg Config) *Client {
 	}
 	c := &Client{
 		cfg: cfg, ua: ua,
-		doubanBase:    "https://movie.douban.com",
-		tmdbBase:      "https://api.themoviedb.org/3",
-		tmdbImageBase: "https://image.tmdb.org/t/p/w500",
+		doubanBase: "https://movie.douban.com",
 	}
 	c.tr = netproxy.NewTransport()
 	c.directTr = netproxy.NewTransport()
@@ -89,40 +79,13 @@ func New(cfg Config) *Client {
 		bypass.DialTLSContext = tolerantDialTLSWith(bypass.DialContext, nil)
 		bypass.ForceAttemptHTTP2 = true
 	})
-	c.api = &http.Client{Transport: relayTransport{c, netproxy.WithReleaseMirror(c.tr)}, Timeout: apiTimeout}
-	c.media = &http.Client{Transport: relayTransport{c, &mediaRoundTripper{c: c}}}
-	c.liveMedia = c.media
+	c.api = &http.Client{Transport: netproxy.WithReleaseMirror(c.tr), Timeout: apiTimeout}
+	c.media = &http.Client{Transport: &mediaRoundTripper{c: c}}
 	return c
-}
-
-// relayTransport sends a loopback request through the external engine's
-// relay when the engine runs on another machine (companion.relayURL), and
-// everything else to next. The response keeps the request as sent, so
-// redirects and playlists resolve against the engine's loopback URL.
-type relayTransport struct {
-	c    *Client
-	next http.RoundTripper
-}
-
-func (t relayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	u := t.c.companion().relayURL(req.URL)
-	if u == nil {
-		return t.next.RoundTrip(req)
-	}
-	out := req.Clone(req.Context())
-	out.URL, out.Host = u, ""
-	resp, err := t.next.RoundTrip(out)
-	if resp != nil {
-		resp.Request = req
-	}
-	return resp, err
 }
 
 // MediaClient returns a client without a whole-request timeout for streams.
 func (c *Client) MediaClient() *http.Client { return c.media }
-
-// LiveMediaClient returns a direct client for live streams.
-func (c *Client) LiveMediaClient() *http.Client { return c.liveMedia }
 
 // mediaRoundTripper connects directly and ensures a default User-Agent while
 // keeping loopback T3 engine streams alive.
@@ -142,18 +105,6 @@ func (m *mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 		// CDNs such as vip.dytt-cinema.com answer 403 to Go's default UA.
 		req = req.Clone(req.Context())
 		req.Header.Set("User-Agent", m.c.ua)
-	}
-	if isLoopbackHost(req.URL.Hostname()) {
-		// Streams proxied by the T3 engine keep it from idling out.
-		if release := m.c.companion().holdForMedia(req.URL.Host); release != nil {
-			resp, err := rt.RoundTrip(req)
-			if err != nil {
-				release()
-				return nil, err
-			}
-			resp.Body = &releaseOnClose{ReadCloser: resp.Body, release: release}
-			return resp, nil
-		}
 	}
 	return rt.RoundTrip(req)
 }
@@ -515,13 +466,6 @@ func (c *Client) Home(ctx context.Context, site Site) (*HomeResult, error) {
 		return b.Home(ctx, site)
 	case SiteT4:
 		r, err = c.t4Result(ctx, site, url.Values{"filter": {"true"}})
-	case SiteSpider:
-		r, err = c.spiderResult(ctx, site, "homeContent", map[string]string{"filter": "true"})
-		if err == nil && len(r.items) == 0 {
-			if rec, err2 := c.spiderResult(ctx, site, "homeVideoContent", nil); err2 == nil {
-				r.items = rec.items
-			}
-		}
 	case SiteCMSJSON, SiteCMSXML:
 		var data []byte
 		if data, err = c.siteGet(ctx, site, nil); err == nil {
@@ -578,13 +522,6 @@ func (c *Client) Category(ctx context.Context, site Site, tid string, page int, 
 			params.Set("ext", base64.RawURLEncoding.EncodeToString(b))
 		}
 		r, err = c.t4Result(ctx, site, params)
-	case SiteSpider:
-		fields := map[string]string{"tid": tid, "pg": strconv.Itoa(page), "filter": "true"}
-		if len(filters) > 0 {
-			b, _ := json.Marshal(filters)
-			fields["extend"] = string(b)
-		}
-		r, err = c.spiderResult(ctx, site, "categoryContent", fields)
 	case SiteCMSJSON, SiteCMSXML:
 		params.Set("ac", cmsListAction(site))
 		for k, v := range filters {
@@ -616,8 +553,6 @@ func (c *Client) Detail(ctx context.Context, site Site, vodID string) (*VodDetai
 		return b.Detail(ctx, site, vodID)
 	case SiteT4:
 		r, err = c.t4Result(ctx, site, url.Values{"ac": {"detail"}, "ids": {vodID}})
-	case SiteSpider:
-		r, err = c.spiderResult(ctx, site, "detailContent", map[string]string{"id": vodID})
 	case SiteCMSJSON, SiteCMSXML:
 		r, err = c.cmsResult(ctx, site, url.Values{"ac": {cmsListAction(site)}, "ids": {vodID}})
 	default:
@@ -655,12 +590,6 @@ func (c *Client) Search(ctx context.Context, site Site, keyword string, page int
 			params.Set("pg", strconv.Itoa(page))
 		}
 		r, err := c.t4Result(ctx, site, params)
-		if err != nil {
-			return nil, err
-		}
-		return r.page(page), nil
-	case SiteSpider:
-		r, err := c.spiderResult(ctx, site, "searchContent", map[string]string{"wd": keyword, "quick": "false", "pg": strconv.Itoa(page)})
 		if err != nil {
 			return nil, err
 		}
@@ -725,19 +654,15 @@ func (c *Client) searchSeason(ctx context.Context, site Site, keyword string) (*
 
 // SearchSites searches sites concurrently (at most 6 at a time, each bounded
 // by site.Timeout seconds or 8s), calling onHit as each finishes. The returned
-// hits follow the order of sites; sites that cannot search are left out, as
-// are type-3 sites while the T3 engine is not ready.
+// hits follow the order of sites; sites that cannot search are left out.
 func (c *Client) SearchSites(ctx context.Context, sites []Site, keyword string, onHit func(SearchHit)) []SearchHit {
 	hits := make([]SearchHit, len(sites))
 	used := make([]bool, len(sites))
 	sem := make(chan struct{}, searchWorkers)
 	var wg sync.WaitGroup
 	var cbMu sync.Mutex
-	var compOnce sync.Once
-	spiders := c.companionReady()
-	android := c.androidSpider()
 	for i, s := range sites {
-		if !s.CanSearch() || s.Type == SiteSpider && !spiders {
+		if !s.CanSearch() {
 			continue
 		}
 		used[i] = true
@@ -745,16 +670,9 @@ func (c *Client) SearchSites(ctx context.Context, sites []Site, keyword string, 
 		go func(i int, s Site) {
 			defer wg.Done()
 			hit := SearchHit{SiteKey: s.Key, SiteName: s.Name}
-			if s.Type == SiteSpider && android == nil {
-				// Start/probe the engine once outside the per-site budget; errors surface below.
-				compOnce.Do(func() { _, _ = c.StartCompanion(ctx) })
-			}
 			select {
 			case sem <- struct{}{}:
 				timeout := defaultSiteTimeout
-				if s.Type == SiteSpider && android != nil && !android.online() {
-					timeout = androidSearchLimit
-				}
 				if s.Timeout > 0 {
 					timeout = time.Duration(s.Timeout) * time.Second
 				}
@@ -852,14 +770,8 @@ func (c *Client) Play(ctx context.Context, site Site, flag, epURL string) (*Play
 			return nil, unsupported(site)
 		}
 		return b.Play(ctx, site, flag, epURL)
-	case SiteT4, SiteSpider:
-		var data []byte
-		var err error
-		if site.Type == SiteT4 {
-			data, err = c.t4Call(ctx, site, url.Values{"play": {epURL}, "flag": {flag}})
-		} else {
-			data, err = c.spiderCall(ctx, site, "playerContent", map[string]string{"flag": flag, "id": epURL})
-		}
+	case SiteT4:
+		data, err := c.t4Call(ctx, site, url.Values{"play": {epURL}, "flag": {flag}})
 		if err != nil {
 			return nil, err
 		}

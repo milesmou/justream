@@ -99,11 +99,7 @@ func (a *app) liveSetRoomDelayForCell(cell *liveCell, sec int) {
 	if sec > 0 {
 		msg = fmt.Sprintf("已设播放延迟 +%d 秒", sec)
 	}
-	if cell.owner != nil {
-		cell.owner.toast = msg
-	} else {
-		a.toast = msg
-	}
+	a.toast = msg
 	if changed && cell.state != livepkg.StateOffline {
 		a.liveLoadStreamForCell(cell, false)
 	}
@@ -142,32 +138,9 @@ func (q *liveDanmakuDelayQueue) reset() {
 
 func (q *liveDanmakuDelayQueue) enqueue(msg livepkg.DanmakuMsg, delay time.Duration, now time.Time) {
 	if len(q.items) >= liveMaxDelayedDanmaku {
-		// Use bounded admission (tail-drop) for normal danmaku so messages
-		// approaching delivery are never starved under sustained room traffic.
-		if !msg.SuperChat {
-			return
-		}
-		// SuperChats bypass tail-drop by evicting the newest normal message.
-		dropIdx := -1
-		for i := len(q.items) - 1; i >= 0; i-- {
-			if !q.items[i].msg.SuperChat {
-				dropIdx = i
-				break
-			}
-		}
-		if dropIdx < 0 {
-			dropIdx = 0
-		}
-		q.items = append(q.items[:dropIdx], q.items[dropIdx+1:]...)
-	}
-	if msg.SuperChat {
-		// The SC panel counts down against the delayed picture, not the live edge.
-		if !msg.At.IsZero() {
-			msg.At = msg.At.Add(delay)
-		}
-		if !msg.ExpiresAt.IsZero() {
-			msg.ExpiresAt = msg.ExpiresAt.Add(delay)
-		}
+		// Use bounded admission (tail-drop) so messages approaching delivery
+		// are never starved under sustained room traffic.
+		return
 	}
 	q.items = append(q.items, delayedLiveMsg{dueAt: now.Add(delay), msg: msg})
 }
@@ -175,7 +148,7 @@ func (q *liveDanmakuDelayQueue) enqueue(msg livepkg.DanmakuMsg, delay time.Durat
 // drainDue removes and returns messages whose dueAt <= now. While paused, no
 // messages are released; resuming from a brief pause rebases queued deadlines
 // so danmaku stays aligned with the resumed picture. Normal danmaku that remain
-// stale beyond liveDanmakuLateDropWindow are skipped, whereas SuperChats are preserved.
+// stale beyond liveDanmakuLateDropWindow are skipped.
 func (q *liveDanmakuDelayQueue) drainDue(now time.Time, paused bool) (ready []livepkg.DanmakuMsg, nextWait time.Duration) {
 	if paused {
 		if q.pausedSince.IsZero() && len(q.items) > 0 {
@@ -198,7 +171,7 @@ func (q *liveDanmakuDelayQueue) drainDue(now time.Time, paused bool) (ready []li
 	for consumed < len(q.items) && !q.items[consumed].dueAt.After(now) {
 		it := q.items[consumed]
 		consumed++
-		if !it.msg.SuperChat && now.Sub(it.dueAt) > liveDanmakuLateDropWindow {
+		if now.Sub(it.dueAt) > liveDanmakuLateDropWindow {
 			continue
 		}
 		ready = append(ready, it.msg)

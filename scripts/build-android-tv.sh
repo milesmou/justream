@@ -10,8 +10,7 @@
 #                  starts, then shows "内核缺失" instead of the app)
 #   --test         run the JVM unit tests (testDebugUnitTest) before assembling
 #   --release-dir  copy the signed arm64-v8a release APK into DIR/android-tv as
-#                  justream-tv-<version>-arm64-v8a.apk, where publish-release.sh
-#                  uploads it with the desktop release built into DIR
+#                  justream-tv-<version>-arm64-v8a.apk alongside the desktop build
 #
 # Environment: JAVA_HOME (default: Homebrew OpenJDK 21), ANDROID_HOME (default:
 # /opt/homebrew/share/android-commandlinetools). A release build is signed when

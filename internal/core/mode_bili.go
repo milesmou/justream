@@ -50,7 +50,6 @@ type biliMode struct {
 	shots       *adaptCache[*SeekPreview] // by bvid:cid
 	lastReport  map[int64]time.Time
 	home        biliHomeRecs
-	sponsor     *bili.SponsorClient // 空降助手's server, asked when the setting is on (#1140)
 }
 
 // biliHomeRecs is the session's 首页 recommendation state (#1034). B站 answers
@@ -94,7 +93,6 @@ func newBiliMode(e *env) (adapter, error) {
 		danmaku:     newAdaptCache[[]bili.Danmaku](20),
 		shots:       newAdaptCache[*SeekPreview](8),
 		lastReport:  map[int64]time.Time{},
-		sponsor:     &bili.SponsorClient{},
 	}, nil
 }
 
@@ -1450,7 +1448,6 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 		cur = part
 	}
 	b.rememberRef(pg.CID, d.AID, pg.CID)
-	segments := b.skipSegments(d.BVID, pg.CID, len(d.Pages) <= 1)
 
 	var (
 		info    bili.PlayerInfo
@@ -1525,7 +1522,6 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 	}
 	s.Danmaku = DanmakuInfo{Supported: true, Mode: "vod", Endpoint: biliDanmakuEndpoint(d.BVID, part)}
 	s.SeekPreviewEndpoint = b.seekPreviewEndpoint(d.BVID, part)
-	s.SkipSegments = segments()
 	s.Actions = PlayActions{
 		CanLike: true, Liked: rel.Liked, CanCollect: true, Collected: rel.Favorited,
 		CanFollow: d.Owner.MID > 0, Followed: follow, Coined: rel.Coins > 0,
@@ -1533,43 +1529,6 @@ func (b *biliMode) playVideo(ctx context.Context, scope *PlayScope, t biliTarget
 		CommentCount: d.Stat.Reply,
 	}
 	return s, nil
-}
-
-// biliSegmentsWait is how long Play waits for 空降助手 past its own work,
-// which the query runs beside.
-var biliSegmentsWait = 2 * time.Second
-
-// skipSegments asks the 空降助手 server in the settings for part cid's
-// segments of bvid while Play goes on, and gives what came of it: none when
-// the setting is off, or the server failed or was late, so a server gone, as
-// bsbsb.top went (#1108), never holds up a video (#1140). A segment with no
-// cid is the video's when it has a single part, as on the desktop.
-func (b *biliMode) skipSegments(bvid string, cid int64, single bool) func() []SkipSegment {
-	st := b.e.settings.Get()
-	if !st.BiliSponsor || st.BiliSponsorServer == "" {
-		return func() []SkipSegment { return nil }
-	}
-	got := make(chan []SkipSegment, 1)
-	go func() {
-		segs, _ := b.sponsor.Segments(context.Background(), st.BiliSponsorServer, bvid)
-		var out []SkipSegment
-		for _, g := range segs {
-			if g.CID == cid || (g.CID == 0 && single) {
-				out = append(out, SkipSegment{
-					ID: g.UUID, Category: g.Category, Action: g.Action, StartSec: g.Start.Seconds(), EndSec: g.End.Seconds(),
-				})
-			}
-		}
-		got <- out
-	}()
-	return func() []SkipSegment {
-		select {
-		case out := <-got:
-			return out
-		case <-time.After(biliSegmentsWait):
-			return nil
-		}
-	}
 }
 
 // Bili shows "-" for a video posted without a description.
@@ -1920,7 +1879,7 @@ func (b *biliMode) LiveDanmaku(ctx context.Context, roomID string, connected fun
 		return errBadRequest("缺少 roomId")
 	}
 	stop, err := b.service().LiveConnect(ctx, room, func(ev bili.LiveEvent) {
-		if (ev.Kind == bili.LiveEventDanmaku || ev.Kind == bili.LiveEventSuperChat) && ev.Text != "" {
+		if ev.Kind == bili.LiveEventDanmaku && ev.Text != "" {
 			send(DanmakuItem{Text: ev.Text, Color: adaptColor(ev.Color), Mode: 1, Size: 25})
 		}
 	})

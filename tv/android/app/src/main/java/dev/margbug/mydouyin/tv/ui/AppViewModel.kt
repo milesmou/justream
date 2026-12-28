@@ -29,8 +29,6 @@ import dev.margbug.mydouyin.tv.core.CoreException
 import dev.margbug.mydouyin.tv.core.CoreRuntime
 import dev.margbug.mydouyin.tv.core.CoreStart
 import dev.margbug.mydouyin.tv.core.Detail
-import dev.margbug.mydouyin.tv.core.DiagnosticsSnapshot
-import dev.margbug.mydouyin.tv.core.DownloadItem
 import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.ErrorAction
 import dev.margbug.mydouyin.tv.core.ErrorDetail
@@ -43,7 +41,6 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.NativeCrash
-import dev.margbug.mydouyin.tv.core.NativeReverseBridge
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.PostBody
@@ -74,12 +71,8 @@ import dev.margbug.mydouyin.tv.player.mobileDataCap
 import dev.margbug.mydouyin.tv.player.onMobileData
 import dev.margbug.mydouyin.tv.player.AudioPlaybackService
 import dev.margbug.mydouyin.tv.player.PlaybackController
-import dev.margbug.mydouyin.tv.player.skipsSponsors
-import dev.margbug.mydouyin.tv.player.saveVideo
 import dev.margbug.mydouyin.tv.player.sessionShareUrl
 import dev.margbug.mydouyin.tv.player.shareIntent
-import dev.margbug.mydouyin.tv.player.videoDownloadRefusal
-import dev.margbug.mydouyin.tv.player.videoFileName
 import dev.margbug.mydouyin.tv.player.watchedEpisodeIds
 import dev.margbug.mydouyin.tv.player.withWatched
 import dev.margbug.mydouyin.tv.remote.Effect
@@ -96,12 +89,8 @@ import dev.margbug.mydouyin.tv.remote.Transition
 import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.remote.openActionFor
 import dev.margbug.mydouyin.tv.DeepLink
-import dev.margbug.mydouyin.tv.ui.phone.DownloadPhase
-import dev.margbug.mydouyin.tv.ui.phone.DownloadsStore
 import dev.margbug.mydouyin.tv.ui.phone.PhoneNavStack
 import dev.margbug.mydouyin.tv.ui.phone.PhoneRoute
-import dev.margbug.mydouyin.tv.ui.phone.offlineEpisodes
-import dev.margbug.mydouyin.tv.ui.phone.phase
 import dev.margbug.mydouyin.tv.ui.phone.skipSummary
 import java.io.File
 import java.util.Calendar
@@ -203,9 +192,6 @@ data class CommentsState(
     val loadingMore: Boolean = false,
     val loadMoreError: String? = null,
 )
-
-/** The one video download running (#742): the session it came from, and how far, 0..1 or -1 while the size is unknown. */
-data class VideoDownload(val sessionId: String, val title: String, val progress: Float = -1f)
 
 /** Second-level replies under one loaded comment; [page] is what the core paged in, null until first fetched. */
 data class ReplyThread(
@@ -468,22 +454,11 @@ data class ToastUi(val message: String, val level: ToastLevel, val id: Long)
 /** 3 s, longer for a message with steps to follow (#221's WebView guide), up to 10 s. */
 internal fun toastDurationMs(message: String): Long = (message.length * 100L).coerceIn(3_000L, 10_000L)
 
-/** A phone can open the remote's QR code only when it names the TV's LAN address, not loopback (#306). */
-internal fun phoneCanReach(remoteWebUrl: String): Boolean {
-    val host = remoteWebUrl.substringAfter("://", "").substringBefore('/').substringBeforeLast(':')
-    return host.isNotEmpty() && host != "127.0.0.1" && host != "localhost"
-}
-
 /** Error code of MyTV calls made before any subscription is added (HTTP 409). */
 const val NEED_SOURCE = "need_source"
 
 internal const val BUILTIN_CINEFLOW_URL = "builtin://cineflow"
 internal const val BUILTIN_CINEFLOW_NAME = "CineFlow 内置源"
-/** Code for type-3 JAR sites this device could run once 本机解析 T3 is on (#747). */
-const val NEED_LOCAL_T3 = "need_local_t3"
-
-/** What turning 本机解析 T3 on costs, said wherever the app offers it. */
-const val LOCAL_T3_OFFER = "可以让这台设备自己解析其中含 classes.dex 的 JAR 源（实验）：会下载并运行订阅里的代码，请只对可信订阅开启。Python / JS 源不支持本机解析，可换用 DEX、CMS 或 T4 片源。"
 
 /** [AppViewModel.restoreFocusKey] value asking the page's first card to take focus once it exists. */
 const val FOCUS_FIRST = "\u0000first"
@@ -571,9 +546,6 @@ class AppViewModel internal constructor(
         private set
     var imageLoader by mutableStateOf<ImageLoader?>(null)
         private set
-    var remoteWebUrl by mutableStateOf("")
-        private set
-    private var bridge: NativeReverseBridge? = null
     private var eventsJob: Job? = null
 
     // --- remote control ---
@@ -582,9 +554,6 @@ class AppViewModel internal constructor(
     private val _focus = MutableSharedFlow<Effect>(extraBufferCapacity = 8)
     /** [Effect.FocusRail] / [Effect.FocusContent] for the composition to act on. */
     val focusEffects: SharedFlow<Effect> = _focus
-    private val _injectKeys = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    /** Phone-remote keys (`remote.key`) the activity replays as real key events. */
-    val injectKeys: SharedFlow<String> = _injectKeys
     enum class ExitReason { BACK, SLEEP }
     private val _exit = Channel<ExitReason>(Channel.BUFFERED)
     val exitRequests = _exit.receiveAsFlow()
@@ -827,9 +796,6 @@ class AppViewModel internal constructor(
     private var commentsJob: Job? = null
     var replyThreads by mutableStateOf(ReplyThreads())
         private set
-    var videoDownload by mutableStateOf<VideoDownload?>(null)
-        private set
-    private var videoDownloadJob: Job? = null
     var shortDrawerTab by mutableStateOf(ShortDrawerTab.EPISODES)
         private set
     var shortDetail by mutableStateOf<Load<Detail>?>(null)
@@ -847,14 +813,8 @@ class AppViewModel internal constructor(
 
     fun openDiagnostics() {
         diagnosticsOpen = true
-        refreshRemoteUrl()
     }
     fun closeDiagnostics() { diagnosticsOpen = false }
-
-    fun publishDiagnosticsSnapshot(snapshot: DiagnosticsSnapshot) {
-        val c = client ?: return
-        viewModelScope.launch { runCatching { c.uploadDiagnosticsSnapshot(snapshot) } }
-    }
 
     internal var settingsCategory by mutableStateOf(SettingsCategory.GENERAL)
     internal var pendingSettingsCategoryFocus by mutableStateOf<SettingsCategory?>(null)
@@ -913,24 +873,17 @@ class AppViewModel internal constructor(
                     c.playMaxHeight = { mobileDataCap(mobileDataMaxHeight, onMobileData(app)) }
                     eventsJob?.cancel()
                     eventsJob = null
-                    bridge?.stop()
-                    bridge = null
                     imageLoader?.shutdown()
                     client = c
                     imageLoader = CoverImages.loader(app, c)
-                    remoteWebUrl = r.endpoint.remoteWebUrl
-                    bridge = NativeReverseBridge(app, c, viewModelScope).also { it.start() }
                     val modesJob = launch { loadModes() }
                     settings = runCatching { c.settings() }.getOrDefault(TvSettings())
-                    bridge?.setLocalT3(settings.tvboxLocalT3)
                     modesJob.join()
                     selectMode(startupMode(settings.defaultMode, modes, hiddenModes))
                     core = CoreUi.Ready
                     eventsJob = launch { c.events().collect(::onEvent) }
                     refreshHistory()
-                    downloads.refresh() // 继续观看 plays what is downloaded from disk
                     syncHongguoCloud(force = true)
-                    refreshRemoteUrl()
                 }
             }
         }
@@ -967,25 +920,6 @@ class AppViewModel internal constructor(
         playerInputTick++
     }
 
-    private var sponsorOkHeld = false
-
-    /**
-     * B站空降助手's 撤销 on a remote (#1140): OK while a skip's notice shows goes back over it instead
-     * of pausing. True when [input] was that press, or its repeats and release.
-     */
-    private fun sponsorUndoKey(input: KeyInput): Boolean {
-        if (input.key != RemoteKey.OK) return false
-        if (sponsorOkHeld) {
-            if (input.phase == KeyPhase.UP) sponsorOkHeld = false
-            return true
-        }
-        val r = remote as? RemoteState.LongPlayer ?: return false
-        if (r.phase != LongPhase.Playing || input.phase != KeyPhase.DOWN || input.repeat > 0 || playback.sponsorSkip == null) return false
-        sponsorOkHeld = true
-        playback.undoSponsorSkip()
-        return true
-    }
-
     /** Feeds one key into the state machine; false hands it to Compose focus. */
     fun onKey(input: KeyInput): Boolean {
         if (restoreFocusKey == FOCUS_FIRST) restoreFocusKey = null
@@ -996,7 +930,6 @@ class AppViewModel internal constructor(
             }
             return false
         }
-        if (sponsorUndoKey(input)) return true
         if (diagnosticsOpen) {
             if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN) {
                 closeDiagnostics()
@@ -1136,66 +1069,25 @@ class AppViewModel internal constructor(
 
     private fun onEvent(event: CoreEvent) {
         when (event) {
-            is CoreEvent.RemoteSearch -> {
-                leaveOverlays()
-                val targetMode = Mode.fromId(event.mode)?.takeIf { it !in hiddenModes }
-                if (targetMode != null && targetMode != mode) chooseMode(targetMode)
-                searchReturnPage = null
-                searchReturnFocusKey = null
-                search = search.copy(lockedMode = null)
-                setSearchText(event.query.trim())
-                showPage(Page.SEARCH)
-                submitSearch(event.query, allSources = event.mode == "all")
-                _focus.tryEmit(Effect.FocusContent)
-            }
-            is CoreEvent.RemoteOpen -> {
-                leaveOverlays()
-                openCard(MediaCard(source = event.source, id = event.id, isLive = event.source == Mode.LIVE, extra = buildJsonObject { if (event.url.isNotEmpty()) put("url", event.url) }))
-            }
-            is CoreEvent.SourceAdded -> {
-                showToast("手机已添加片源：${event.name.ifEmpty { event.kind }}")
-                refreshSources()
-                feeds.keys.filter { it.startsWith("${Mode.TVBOX.id}/") }.forEach(feeds::remove)
-                if (mode == Mode.TVBOX) loadChannels(Mode.TVBOX)
-            }
-            is CoreEvent.RemoteKeyPressed -> _injectKeys.tryEmit(event.key)
-            is CoreEvent.Handoff -> {
-                leaveOverlays()
-                val label = if (event.card.source == Mode.LIVE) "正在播放直播：${event.card.title}" else "已从电脑接力：${event.card.title}"
-                showToast(label)
-                if (event.card.isLive || event.card.source == Mode.LIVE) {
-                    val candidates = feeds.values.flatMap { it.load.valueOrNull?.items.orEmpty() }.filter { it.source == event.card.source }
-                    liveList = liveListFor(event.card, candidates)
-                }
-                // `episode` here is the 0-based index (internal/companion Handoff); the card's is 1-based.
-                val req = PlayRequest(event.card.source, event.card.id, episodeIndex = event.episode, extra = event.card.extra)
-                playOrigin = event.card
-                play(req, live = event.card.isLive || event.card.source == Mode.LIVE, startAtSec = event.positionSec)
-            }
             is CoreEvent.AuthUpdated -> {
                 modes = modes.map { if (it.id == event.mode) it.copy(signedIn = event.signedIn, needsLogin = !event.signedIn && it.needsLogin) else it }
                 if (event.signedIn) showToast("${event.mode.fallbackLabel} 已登录 ${event.account}")
                 if (login?.mode == event.mode && event.signedIn) closeLogin()
-                if (phoneRemoteLoginMode == event.mode && event.signedIn) closeModal()
                 viewModelScope.launch { refreshAuth() }
                 invalidateMode(event.mode)
             }
             is CoreEvent.Toast -> showToast(event.message, event.level)
-            is CoreEvent.DownloadUpdated -> downloads.onUpdated(event.download)
             is CoreEvent.Unknown -> Unit
         }
     }
 
-    /** A phone action takes over the screen: drop players, details and modals first. */
-    /** MyTV has no subscription yet (`need_source`): go to its source manager, or the phone remote. */
+    /** MyTV has no subscription yet (`need_source`): go to its source manager. */
     fun openSources() {
         leaveOverlays()
         val tab = channels.valueOrNull?.firstOrNull { it.kind == ChannelKind.SOURCES }
         if (mode == Mode.TVBOX && tab != null) {
             selectChannel(tab)
             run(Effect.FocusContent)
-        } else {
-            openPhoneRemote()
         }
     }
 
@@ -1222,8 +1114,7 @@ class AppViewModel internal constructor(
         val detail = (e as? CoreException)?.detail
         val hint = when {
             detail?.action == ErrorAction.LOGIN -> "（到 设置 › 平台与账号 扫码登录）"
-            detail?.code == NEED_LOCAL_T3 -> "（可在设置中开启「本机解析 T3」）"
-            detail?.code == NEED_SOURCE -> "（MyTV › 片源，或用手机扫码助手粘贴订阅）"
+            detail?.code == NEED_SOURCE -> "（到 MyTV › 片源管理 添加订阅）"
             else -> ""
         }
         showToast((detail?.message ?: e.message ?: "出错了") + hint, ToastLevel.ERROR)
@@ -1741,75 +1632,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** Offline downloads, kept current by `download.updated`. */
-    internal val downloads = DownloadsStore(viewModelScope, { client }, { showToast(it) })
-
-    /** A drama's finished downloads while one of them plays, so its next episode plays from disk too (#1068). */
-    private var offlineDrama: List<DownloadItem>? = null
-    /** Offline play that began in 继续观看 streams on after the last downloaded episode, as it did before (#1542). */
-    private var offlineStreamsOn = false
-
-    /**
-     * Plays a finished download from the core's loopback file server, without asking the platform again. A drama's
-     * other finished episodes come along as its episodes, so auto-play and the picker go on offline (#1068). It
-     * goes on from [startAtSec], by default where the episode was left (#1542).
-     */
-    internal fun openDownload(
-        item: DownloadItem,
-        startAtSec: Int = item.positionSec,
-        streamsOn: Boolean = false,
-    ) {
-        val c = client ?: return
-        val drama = offlineEpisodes(downloads.items, item).takeIf { eps -> eps.size > 1 && eps.any { it.jobId == item.jobId } }
-        val card = MediaCard(
-            source = item.source,
-            id = item.id,
-            title = item.title,
-            subtitle = item.subtitle,
-            author = item.author,
-            cover = item.cover,
-            isVertical = item.aspect == "9:16",
-            episode = item.episodeIndex + 1,
-            totalEpisodes = item.totalEpisodes,
-        )
-        val last = drama == null || drama.last().jobId == item.jobId
-        val session = PlaySession(
-            sessionId = "",
-            source = item.source,
-            id = item.id,
-            title = item.title,
-            subtitle = item.subtitle,
-            author = item.author,
-            cover = item.cover,
-            isVertical = card.isVertical,
-            streamUrl = item.fileUrl.ifEmpty { c.downloadFileUrl(item.jobId) },
-            streamType = item.streamType,
-            episodes = drama?.map { Episode(index = it.episodeIndex, id = it.episodeId, title = "第 ${it.episodeIndex + 1} 集") }.orEmpty(),
-            currentEpisodeIndex = item.episodeIndex,
-            resumePositionSec = startAtSec,
-            skipIntroSec = item.skipIntroSec,
-            skipOutroSec = item.skipOutroSec,
-            nextCard = if (streamsOn && last && card.episode < item.totalEpisodes) card.copy(subtitle = "", episode = card.episode + 1) else null,
-        )
-        resolveJob?.cancel()
-        offlineDrama = drama
-        offlineStreamsOn = streamsOn
-        playbackQueue = null
-        liveList = null
-        playOrigin = card
-        if (remote !is RemoteState.LongPlayer) intent(UiIntent.PlayLong(live = false))
-        playback.open(session, PlayRequest(item.source, item.id, episodeIndex = item.episodeIndex, episodeId = item.episodeId), origin = card)
-    }
-
-    /** Opens [card] of 继续观看, from its file when the episode it was left at is downloaded (#1542). */
-    internal fun openHistoryCard(card: MediaCard) {
-        val saved = downloads.items.firstOrNull {
-            it.phase == DownloadPhase.COMPLETED && it.source == card.source && it.id == card.id && it.episodeIndex == card.episodeIndex
-        } ?: return openCard(card)
-        // Downloaded after it was watched online: only the record knows where it was left.
-        val recorded = card.progressSec.takeIf { !saved.watched && (card.durationSec == 0 || it < card.durationSec - 15) } ?: 0
-        openDownload(saved, startAtSec = saved.positionSec.takeIf { it > 0 } ?: recorded, streamsOn = true)
-    }
+    internal fun openHistoryCard(card: MediaCard) = openCard(card)
 
     /** Keeps how much of the MyTV title playing is skipped at either end of every episode (#1542). */
     internal fun setSkip(introSec: Int, outroSec: Int) {
@@ -2422,10 +2245,6 @@ class AppViewModel internal constructor(
 
     fun playEpisode(index: Int) {
         val s = playback.session ?: return
-        offlineDrama?.takeIf { s.sessionId.isEmpty() && it.first().id == s.id }?.let { drama ->
-            drama.firstOrNull { it.episodeIndex == index }?.let { openDownload(it, streamsOn = offlineStreamsOn) }
-            return
-        }
         val r = playback.request ?: return
         val ep = s.episodes.firstOrNull { it.index == index } ?: return
         if (playback.tryAdvanceToQueuedNext(ep.index)) return
@@ -2881,46 +2700,6 @@ class AppViewModel internal constructor(
             .onFailure { showToast("没有可以分享的应用", ToastLevel.ERROR) }
     }
 
-    /**
-     * Starts saving the playing video, or cancels the download already running. It plays the same request in a
-     * core session of its own, so swiping on or closing the player does not cut it off.
-     */
-    fun toggleVideoDownload() {
-        videoDownloadJob?.let {
-            it.cancel()
-            return
-        }
-        val s = playback.session ?: return
-        val r = playback.request ?: return
-        val c = client ?: return
-        videoDownloadRefusal(s)?.let { return showToast(it, ToastLevel.WARN) }
-        val title = s.title.ifBlank { s.author }
-        videoDownload = VideoDownload(s.sessionId, title)
-        showToast("开始下载：${title.ifBlank { "视频" }}")
-        videoDownloadJob = viewModelScope.launch {
-            var own: PlaySession? = null
-            try {
-                val fresh = c.play(r).also { own = it }
-                val name = videoFileName(title, "MyDouyin_${System.currentTimeMillis()}")
-                val path = withContext(Dispatchers.IO) {
-                    saveVideo(getApplication(), c, fresh, name) { p ->
-                        withContext(Dispatchers.Main) { videoDownload = videoDownload?.copy(progress = p) }
-                    }
-                }
-                showToast("已保存视频：$path")
-            } catch (e: CancellationException) {
-                showToast("已取消下载")
-                throw e
-            } catch (e: Exception) {
-                showToast("下载视频失败：${errorOf(e).message}", ToastLevel.ERROR)
-            } finally {
-                own?.let { closeCorePlayAsync(it.sessionId) }
-                videoDownload = null
-                videoDownloadJob = null
-            }
-        }
-    }
-
     fun toggleCommentReplies(index: Int, comment: Comment) {
         val s = playback.session ?: return
         val key = replyThreadKey(index, comment)
@@ -3215,16 +2994,14 @@ class AppViewModel internal constructor(
         resolve(r, startAtSec = null)
     }
 
-    /** [keepLive]: the other rooms of a live grid go on playing beside this one (#1508). */
-    fun playLiveChannel(index: Int, keepLive: Boolean = false) {
+    fun playLiveChannel(index: Int) {
         val l = liveList ?: return
         val card = l.flat.getOrNull(index) ?: return
         liveList = l.copy(index = index)
         playOrigin = card
         resetLiveRecoveryState()
         playback.resetLiveRecovery()
-        val request = liveRequestFor(card)
-        resolve(if (keepLive) request.copy(keepLive = true) else request)
+        resolve(liveRequestFor(card))
     }
 
     /** ↑↓, CH± or a swipe on live (#352): the channel's name shows at once, before its stream resolves. */
@@ -3730,14 +3507,6 @@ class AppViewModel internal constructor(
 
     fun updateSettings(transform: (TvSettings) -> TvSettings) = saveSettings(transform) {}
 
-    /** Saves B站空降助手's server; Core says what is wrong with an address it cannot ask (#1140). */
-    fun saveBiliSponsorServer(raw: String) = saveSettings({ it.copy(biliSponsorServer = raw.trim()) }) {
-        showToast(if (raw.isBlank()) "已清除空降助手服务器" else "空降助手服务器已保存")
-    }
-
-    /** Whether 空降助手 skips and colors [s]'s segments (#1140). */
-    internal fun skipsSponsors(s: PlaySession): Boolean = skipsSponsors(s, settings)
-
     /** [then] runs once the core has the new settings. */
     private fun saveSettings(transform: (TvSettings) -> TvSettings, then: () -> Unit) {
         val c = client ?: return
@@ -3755,17 +3524,9 @@ class AppViewModel internal constructor(
         }
     }
 
-    /** One tap from a type-3 error to the device's own DEX engine, then [retry] what failed (#747). */
-    fun enableLocalT3(retry: () -> Unit) = saveSettings({ it.copy(tvboxLocalT3 = true) }, retry)
-
     private fun applySavedSettings(prev: TvSettings, saved: TvSettings) {
         settings = saved
         if (prev.backgroundPlayback != saved.backgroundPlayback) playback.followBackgroundSetting()
-        if (prev.tvboxLocalT3 != saved.tvboxLocalT3) {
-            bridge?.setLocalT3(saved.tvboxLocalT3)
-            invalidateMode(Mode.TVBOX)
-            refreshSources()
-        }
     }
 
     private suspend fun refreshAuth() {
@@ -3782,7 +3543,11 @@ class AppViewModel internal constructor(
         val c = client ?: return
         if (!modeSupportsQrLogin(m)) {
             closeLogin()
-            openPhoneRemote(m)
+            if (!showsTv) {
+                openAccount(m)
+            } else {
+                showToast("${modeInfo(m).label}暂不支持电视扫码登录")
+            }
             return
         }
 
@@ -3874,22 +3639,7 @@ class AppViewModel internal constructor(
         }
     }
 
-    var phoneRemoteLoginMode by mutableStateOf<Mode?>(null)
-        private set
-
-    fun openPhoneRemote(loginMode: Mode? = null) {
-        phoneRemoteLoginMode = loginMode
-        intent(UiIntent.OpenModal(ModalKind.PHONE_REMOTE))
-        refreshRemoteUrl()
-    }
-
-    /** The core finds the TV's LAN address again: Wi-Fi may have come up or changed since it started (#306). */
-    fun refreshRemoteUrl() {
-        val c = client ?: return
-        viewModelScope.launch { runCatching { c.health() }.onSuccess { if (it.remoteWebUrl.isNotEmpty()) remoteWebUrl = it.remoteWebUrl } }
-    }
     fun closeModal() {
-        phoneRemoteLoginMode = null
         dynamicPost = null
         intent(UiIntent.CloseModal)
     }
@@ -3906,10 +3656,6 @@ class AppViewModel internal constructor(
         name: String,
         url: String,
         userAgent: String = "",
-        type: String = "",
-        username: String = "",
-        password: String = "",
-        token: String = "",
         onError: (String) -> Unit = ::showErrorMessage,
         onDone: () -> Unit = {},
     ) {
@@ -3927,10 +3673,6 @@ class AppViewModel internal constructor(
                         name = name.trim(),
                         url = cleanUrl,
                         userAgent = userAgent.trim(),
-                        type = type,
-                        username = username.trim(),
-                        password = password,
-                        token = token.trim(),
                     ),
                 )
             }.onSuccess { res ->
@@ -4063,7 +3805,6 @@ class AppViewModel internal constructor(
         if (AudioPlaybackService.bitmapLoader === playback.bitmapLoader) AudioPlaybackService.bitmapLoader = null
         if (AudioPlaybackService.bitmapLoaderClient === mediaBitmapClient) AudioPlaybackService.bitmapLoaderClient = null
         playback.close()
-        bridge?.stop()
         CoverImages.shutdown(imageLoader)
         imageLoader = null
         CoreRuntime.stop()

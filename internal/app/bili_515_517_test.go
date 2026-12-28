@@ -94,7 +94,7 @@ func TestBiliImmersiveTopBarAlignsWithClassic(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	classicControls := []string{"返回", "下载列表", "切换深色主题", "设置"}
+	classicControls := []string{"返回", "窗口置顶", "切换深色主题", "设置"}
 	classicRects := make(map[string]ui.Rect, len(classicControls))
 	for _, label := range classicControls {
 		r, ok := tt.Find(label)
@@ -151,7 +151,7 @@ func TestBiliImmersiveTopBarAlignsWithClassic(t *testing.T) {
 		if !ok || searchRect.W < 80 {
 			t.Fatalf("immersive search box %+v missing or collapsed at %dx%d", searchRect, sz[0], sz[1])
 		}
-		for _, neighbor := range []string{"经典布局", "沉浸布局", "下载列表"} {
+		for _, neighbor := range []string{"经典布局", "沉浸布局", "窗口置顶"} {
 			nr, ok := tt.Find(neighbor)
 			if !ok {
 				t.Fatalf("%q missing at %dx%d", neighbor, sz[0], sz[1])

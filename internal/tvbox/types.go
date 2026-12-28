@@ -1,6 +1,6 @@
 // Package tvbox implements a pure-Go TVBox HTTP client for T4 remote spiders,
-// CMS JSON/XML sites (type 0/1), alist-tvbox T4 servers, M3U/TXT live playlists,
-// external subtitle parsing, and local subscription/history/favorite persistence.
+// CMS JSON/XML sites (type 0/1), alist-tvbox T4 servers, external subtitle
+// parsing, and local subscription/history/favorite persistence.
 package tvbox
 
 import (
@@ -23,9 +23,7 @@ var (
 	ErrNeedWebSniff      = errors.New("tvbox: stream requires web sniffing or external parse")
 	// ErrNotSubscription is a document that is none of the formats a
 	// subscription comes in, as a web page pasted for its address.
-	ErrNotSubscription = errors.New("tvbox: no sites found; expected TVBox JSON, a JSON site array, an M3U/TXT playlist, or 名称|接口地址 lines")
-	// ErrRemoteAuth is an OpenList or WebDAV server refusing the login.
-	ErrRemoteAuth = errors.New("tvbox: remote library rejected the credentials")
+	ErrNotSubscription = errors.New("tvbox: no sites found; expected TVBox JSON, a JSON site array, or 名称|接口地址 lines")
 	// ErrNeedInteraction is a type-3 spider waiting in vain for the user to
 	// scan a netdisk QR code or verify a page in the engine's dialog.
 	ErrNeedInteraction = errors.New("tvbox: spider needs the user to scan or verify first")
@@ -112,19 +110,7 @@ type Site struct {
 
 // CanSearch reports whether the site allows keyword search.
 func (s Site) CanSearch() bool {
-	return (s.Type.Supported() || s.Type == SiteSpider) && s.API != "" && s.Searchable != 0
-}
-
-// LiveSource is one live TV entry from a TVBox config's "lives" array or a
-// standalone M3U/TXT playlist URL.
-type LiveSource struct {
-	Name     string            `json:"name"`
-	URL      string            `json:"url"`
-	Type     int               `json:"type,omitempty"`
-	EPG      string            `json:"epg,omitempty"`
-	Headers  map[string]string `json:"headers,omitempty"`
-	Channels []LiveChannel     `json:"channels,omitempty"`
-	Remote   bool              `json:"-"`
+	return s.Type.Supported() && s.API != "" && s.Searchable != 0
 }
 
 // ParseRule is one entry from a TVBox config's "parses" array.
@@ -136,16 +122,12 @@ type ParseRule struct {
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
-// LoadDiagnostics summarizes compatibility findings from loading a config so
-// the UI can explain skipped type-3 / PG sites clearly.
+// LoadDiagnostics summarizes compatibility findings from loading a config.
 type LoadDiagnostics struct {
 	TotalSites     int
 	SupportedSites int
-	EnabledType3   int
 	SkippedType3   int
-	SkippedDex     int // of SkippedType3, the DEX JAR spiders an Android engine could run
 	SkippedNames   []string
-	HasAlistPG     bool
 	Hint           string
 }
 
@@ -156,7 +138,6 @@ type LoadedConfig struct {
 	Depots      []Depot
 	ActiveDepot string
 	Sites       []Site
-	Lives       []LiveSource
 	Parses      []ParseRule
 	Flags       []string
 	Logo        string
@@ -291,21 +272,6 @@ type PlayResult struct {
 	Message    string
 }
 
-// LiveChannel is one live TV channel with one or more stream URLs (lines).
-type LiveChannel struct {
-	Name    string            `json:"name"`
-	Group   string            `json:"group,omitempty"`
-	Logo    string            `json:"logo,omitempty"`
-	URLs    []string          `json:"urls"`
-	Headers map[string]string `json:"headers,omitempty"`
-}
-
-// LiveGroup groups channels by category name.
-type LiveGroup struct {
-	Name     string
-	Channels []LiveChannel
-}
-
 // SubtitleCue is one parsed timed subtitle line (SRT, WebVTT, or ASS/SSA).
 type SubtitleCue struct {
 	Start time.Duration
@@ -321,20 +287,14 @@ type SkipRule struct {
 
 // State is the persisted TVBox user configuration in ProfileDir.
 type State struct {
-	Subscriptions     []Subscription      `json:"subscriptions"`
-	ActiveSubID       string              `json:"activeSubId,omitempty"`
-	ActiveDepotURL    string              `json:"activeDepotUrl,omitempty"`
-	ActiveSiteKey     string              `json:"activeSiteKey,omitempty"`
-	Libraries         []RemoteLibrary     `json:"libraries,omitempty"`
-	DanmakuSource     string              `json:"danmakuSource,omitempty"`
-	TMDBKey           string              `json:"tmdbKey,omitempty"`
-	FilterAds         *bool               `json:"filterAds,omitempty"`
-	SearchHistory     []string            `json:"searchHistory,omitempty"`
-	SkipRules         map[string]SkipRule `json:"skipRules,omitempty"`
-	CompanionDir      string              `json:"companionDir,omitempty"`
-	CompanionJavaPath string              `json:"companionJavaPath,omitempty"`
-	CompanionURL      string              `json:"companionUrl,omitempty"`
-	PanCookies        map[string]string   `json:"panCookies,omitempty"`
+	Subscriptions  []Subscription      `json:"subscriptions"`
+	ActiveSubID    string              `json:"activeSubId,omitempty"`
+	ActiveDepotURL string              `json:"activeDepotUrl,omitempty"`
+	ActiveSiteKey  string              `json:"activeSiteKey,omitempty"`
+	DanmakuSource  string              `json:"danmakuSource,omitempty"`
+	FilterAds      *bool               `json:"filterAds,omitempty"`
+	SearchHistory  []string            `json:"searchHistory,omitempty"`
+	SkipRules      map[string]SkipRule `json:"skipRules,omitempty"`
 
 	// BuiltinInitialized marks that the default built-in CineFlow subscription
 	// has been seeded once, so manually removing all subscriptions stays empty.
@@ -408,55 +368,6 @@ type MoodPreset struct {
 	Keywords []string
 }
 
-// RemoteKind identifies a native remote media library protocol.
-type RemoteKind string
-
-const (
-	RemoteOpenList RemoteKind = "openlist"
-	RemoteWebDAV   RemoteKind = "webdav"
-)
-
-// Label returns a concise UI label for k.
-func (k RemoteKind) Label() string {
-	if k == RemoteWebDAV {
-		return "WebDAV"
-	}
-	return "OpenList"
-}
-
-// RemoteLibrary is one user-configured OpenList (AList) or WebDAV server.
-type RemoteLibrary struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	Kind     RemoteKind `json:"kind"`
-	BaseURL  string     `json:"baseUrl"`
-	Username string     `json:"username,omitempty"`
-	Password string     `json:"password,omitempty"`
-	Token    string     `json:"token,omitempty"`
-	RootPath string     `json:"rootPath,omitempty"`
-	AddedAt  time.Time  `json:"addedAt"`
-}
-
-// RemoteEntry is one folder or video file inside a RemoteLibrary.
-type RemoteEntry struct {
-	LibraryID   string
-	LibraryName string
-	Path        string
-	Name        string
-	IsDir       bool
-	Size        int64
-	Modified    time.Time
-	CoverURL    string
-}
-
-// RemotePlayResult holds the resolved direct stream, auth headers, and sibling
-// subtitles for a video inside a RemoteLibrary.
-type RemotePlayResult struct {
-	URL     string
-	Headers map[string]string
-	Subs    []SubtitleTrack
-}
-
 // MergedVod combines matching hits for the same title across multiple sources.
 type MergedVod struct {
 	Key      string
@@ -526,11 +437,9 @@ type Service interface {
 	Search(ctx context.Context, site Site, keyword string, page int) (*PageResult, error)
 	SearchSites(ctx context.Context, sites []Site, keyword string, onHit func(SearchHit)) []SearchHit
 	Play(ctx context.Context, site Site, flag, epURL string) (*PlayResult, error)
-	LoadLive(ctx context.Context, src LiveSource) ([]LiveGroup, error)
 	FetchImage(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error)
 	FetchSubtitle(ctx context.Context, track SubtitleTrack, headers map[string]string) ([]SubtitleCue, error)
 	MediaClient() *http.Client
-	LiveMediaClient() *http.Client
 }
 
 // SubscriptionLoader extends Service with per-subscription options (such as a
@@ -539,61 +448,12 @@ type SubscriptionLoader interface {
 	LoadSubscription(ctx context.Context, sub Subscription, depotURL string) (*LoadedConfig, error)
 }
 
-// CineService extends Service with metadata discovery (Douban/TMDB), native
-// OpenList/WebDAV media libraries, inline text/CMS config import, and site
-// speed probing.
+// CineService extends Service with Douban metadata discovery, inline
+// text/CMS config import, and site speed probing.
 type CineService interface {
 	Service
-	Discover(ctx context.Context, catID string, page int, tmdbKey string) ([]DiscoverItem, bool, error)
-	SearchDiscover(ctx context.Context, query string, tmdbKey string) ([]DiscoverItem, error)
+	Discover(ctx context.Context, catID string, page int) ([]DiscoverItem, bool, error)
+	SearchDiscover(ctx context.Context, query string) ([]DiscoverItem, error)
 	ParseTextConfig(ctx context.Context, rawText string) (*LoadedConfig, error)
 	ProbeSites(ctx context.Context, sites []Site, onDone func(SiteProbe)) []SiteProbe
-	BrowseRemote(ctx context.Context, lib RemoteLibrary, dirPath string) ([]RemoteEntry, error)
-	SearchRemote(ctx context.Context, lib RemoteLibrary, keyword string) ([]RemoteEntry, error)
-	PlayRemote(ctx context.Context, lib RemoteLibrary, filePath string) (*RemotePlayResult, error)
-}
-
-// ExtraCineService extends CineService with every.film ID lookup, Movy 4K
-// overseas streaming, and TMDB credential testing.
-type ExtraCineService interface {
-	LookupEveryfilm(ctx context.Context, title, year string, isTV bool) (*EveryfilmMeta, error)
-	LookupTMDB(ctx context.Context, key, title, year string, isTV bool) (*EveryfilmMeta, error)
-	FetchMovy4K(ctx context.Context, tmdbID int, imdbID, title, year string, isTV bool, provider string, season, episode int) (*MovyResult, error)
-	TestTMDBKey(ctx context.Context, key string) (string, error)
-}
-
-// CompanionStatus describes the standalone local Android T3 spider engine.
-type CompanionStatus struct {
-	Installed      bool   // companion-service.jar found on disk or external URL configured
-	Running        bool   // companion HTTP server is currently alive and healthy
-	EngineDir      string // resolved directory containing companion-service.jar
-	JarPath        string // resolved companion-service.jar path
-	JavaPath       string // resolved java executable path (empty when missing)
-	JavaVersion    string // java version reported by /health when running
-	BaseURL        string // active http://127.0.0.1:<port> or configured external URL
-	Port           int    // bound local port when running
-	Version        string // companion server version from /health
-	PackageVersion string // official engine release parsed from SOURCE.txt (e.g. "1.3.3")
-	HasUnidbg      bool   // lib-unidbg/ present for hardened .dex/.so decryption
-	HasPyShell     bool   // pyshell/ present for Python T3 spiders
-	Err            string // human-readable last detection or startup error
-}
-
-// CompanionService extends Service with standalone local Android T3 spider
-// engine lifecycle management, configuration, and archive installation.
-type CompanionService interface {
-	CompanionStatus() CompanionStatus
-	ConfigureCompanion(engineDir, javaPath, externalURL string) CompanionStatus
-	StartCompanion(ctx context.Context) (CompanionStatus, error)
-	StopCompanion() error
-	ResetCompanion(ctx context.Context) error
-	CompanionDownloadURL(ctx context.Context) (string, error)
-	InstallCompanion(ctx context.Context, source string, onProgress func(done, total int64)) (CompanionStatus, error)
-	Close() error
-}
-
-// CompanionVersionChecker reports the latest official Android T3 engine
-// package version published in the release manifest.
-type CompanionVersionChecker interface {
-	CompanionLatestVersion(ctx context.Context) (string, error)
 }

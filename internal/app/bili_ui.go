@@ -60,7 +60,6 @@ type biliGridSpec struct {
 	avatarSize  float32
 	wide        bool
 	framed      bool // 动态's cards (#280): each in a bordered box, its stats in pills
-	canDislike  bool // 首页 / 热门 cards (#428): hover ⋯ menu for dislike / mute / block UP
 	batchMode   bool // 收藏夹批量管理：点击勾选而非播放
 	selected    bool // 当前卡片是否已被选中
 }
@@ -195,10 +194,9 @@ func (a *app) biliView(c *ui.Context) {
 					a.biliPlayerView(c, b, b.top())
 				}
 			})
-			a.biliDownloadPickerDialog(c)
 			return
 		}
-		immersiveStage := a.biliImmersiveStage(nil)
+		immersiveStage := a.biliImmersiveStage()
 		renderMainBody := func() {
 			if top := b.top(); top != nil {
 				switch top.kind {
@@ -272,12 +270,7 @@ func (a *app) biliView(c *ui.Context) {
 				a.biliDock(c, b, winH)
 			}
 			a.renderDockBackToTop(c)
-			if a.biliMultiWindow() && a.biliHasWindows() && !a.biliPlaying() && !a.biliLivePlaying() {
-				a.biliWindowManager(c, b.windows)
-			}
 		}
-		a.biliFilterDialog(c)
-		a.biliDownloadPickerDialog(c)
 	})
 }
 
@@ -293,7 +286,7 @@ func (a *app) biliWantImmTopBar(c *ui.Context, root ui.Element, b *biliApp) bool
 	nearTop := over && py <= topBarHeight+16
 	playing := !bp.paused && bp.pl.vp != nil && !bp.loading && bp.errMsg == ""
 	pinned := c.Focused(b.searchBox) || (b.searchFieldEl.Valid() && b.searchFieldEl.Hovered()) ||
-		b.accountOpen || b.loginOpen || a.settingsOpen || a.dl.open || a.upd.dialogOpen || a.brandMenuOpen
+		b.accountOpen || b.loginOpen || a.settingsOpen || a.upd.dialogOpen || a.brandMenuOpen
 	if pinned || nearTop {
 		bp.immTopAt = now
 		return true
@@ -318,7 +311,6 @@ func (a *app) biliWantImmTopBar(c *ui.Context, root ui.Element, b *biliApp) bool
 var biliDockCatalog = newDockCatalog([]dockSpec{
 	{id: "hist", icon: iconHistory, label: "历史"},
 	{id: "watchlater", icon: iconLater, label: "稍后再看"},
-	{id: "downloads", icon: iconDownload, label: "下载"},
 	{id: "home", icon: iconCompass, label: "首页", isPage: true, root: biliRootHome},
 	{id: "dynamic", icon: iconFollow, label: "动态", isPage: true, root: biliRootDynamic},
 	{id: "popular", icon: iconSpark, label: "热门", isPage: true, root: biliRootPopular},
@@ -393,8 +385,6 @@ func (a *app) biliDock(c *ui.Context, b *biliApp, winH float32) {
 				on, click = a.hubUI.open, a.openHubHistory
 			case "watchlater":
 				on, click = watchLaterActive, func() { a.biliOpenMineTab(biliMineTabWatchLater) }
-			case "downloads":
-				on, click = a.dl.open, func() { a.dl.open = true }
 			}
 			if dockRow(c, "bili-dock:"+it.id, it.icon, it.label, on, pal.accent, look, "") {
 				click()
@@ -469,88 +459,6 @@ func (a *app) biliTopBar(c *ui.Context, b *biliApp) {
 				a.biliSearch(a.query)
 			}
 		})
-	})
-}
-
-func (a *app) biliWindowManager(c *ui.Context, windows []*biliWindow) {
-	label := fmt.Sprintf("播放窗口 · %d", len(windows))
-	w, h := a.roomSize(c)
-	row := ui.Row(c.Key("bili-windows")).Absolute().Right(20).Bottom(20).ZIndex(35).Gap(6).AlignItems(ui.Center)
-	open := ui.Local(row, "open", func() bool { return false })
-	var badge ui.Element
-	row.Children(func() {
-		space := (w-a.pageLeft()-210)/float32(max(1, len(windows))) - 6
-		if !*open && len(windows) <= 7 && space >= 94 {
-			for _, bw := range windows {
-				title := bw.title()
-				btn := ui.ButtonBase(c.Key(fmt.Sprintf("quick:%d", bw.id))).Height(32).MaxWidth(min(space, 152)).PaddingX(10).Radius(10).
-					Center().Label(tl(title)).Tooltip(tl(title)).Border(1, pal.popoverBd)
-				btn.Background(onOff(btn.Hovered() || btn.FocusVisible(), pal.popoverHover.Over(pal.popover), pal.popover)).Children(func() {
-					ui.Text(c, tl(title)).FontSize(12).TextColor(pal.text).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
-				})
-				if btn.Clicked() {
-					bw.focus()
-				}
-			}
-		}
-		badge = ui.ButtonBase(c.Key("manage")).Row().Height(36).PaddingX(14).Gap(7).Radius(18).AlignItems(ui.Center).Label(tl(label)).
-			Border(1, pal.popoverBd).Shadow(0, 6, 18, -4, pal.cardShadow)
-		if badge.Clicked() {
-			*open = !*open
-		}
-		badge.Background(onOff(*open || badge.Hovered(), pal.popoverHover.Over(pal.popover), pal.popover)).Children(func() {
-			ui.Icon(c, iconExternalWindow).Size(15, 15).TextColor(pal.accent)
-			ui.Text(c, tl(label)).FontSize(13).FontWeight(600).TextColor(pal.text).SingleLine()
-		})
-	})
-	ui.PopoverBase(c.Key("bili-window-list"), badge, open, func(panel ui.Element) {
-		panel.AttachTo(badge, ui.AnchorTopRight, ui.AnchorBottomRight).MarginBottom(8).
-			Width(min(360, max(200, w-40))).Padding(8).Gap(6).Radius(12).Background(pal.popover).
-			Border(1, pal.popoverBd).Shadow(0, 12, 28, -6, pal.cardShadow)
-		ui.Row(c.Key("header")).PaddingStart(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tl("已打开的窗口")).FontSize(13).FontWeight(600).TextColor(pal.text).Grow(1)
-			if a.biliPill(c, "close-all", "全部关闭", false) {
-				*open = false
-				a.biliCloseAllWindows()
-			}
-		})
-		if !*open {
-			return
-		}
-		var closing *biliWindow
-		const rowH = 38
-		listH := min(float32(min(8, len(windows))*rowH), max(rowH, h-140))
-		ui.Scroll(c.Key("windows")).Height(listH).Children(func() {
-			for _, bw := range windows {
-				title := bw.title()
-				ui.Row(c.Key(fmt.Sprintf("bili-window:%d", bw.id))).Height(rowH).AlignItems(ui.Center).Children(func() {
-					focus := ui.ButtonBase(c.Key("focus")).Grow(1).MinWidth(0).Height(36).PaddingX(10).Radius(7).
-						Row().Gap(8).AlignItems(ui.Center).Label(tl(title)).Tooltip(tl(title))
-					if focus.Hovered() || focus.FocusVisible() {
-						focus.Background(pal.popoverHover)
-					}
-					focus.Children(func() {
-						icon := iconExternalWindow
-						if bp := bw.player; bp != nil && bp.pl.vp != nil && !bp.finished {
-							icon = onOff(bp.paused, iconPause, iconPlay)
-						}
-						ui.Icon(c, icon).Size(13, 13).TextColor(pal.accent)
-						ui.Text(c, tl(title)).FontSize(13).TextColor(pal.text).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
-					})
-					if focus.Clicked() {
-						*open = false
-						bw.focus()
-					}
-					closeLabel := fmt.Sprintf("关闭窗口 %s", title)
-					if iconButton(c.Key("close"), iconClose, 13, pal.muted, closeLabel).Tooltip(tl("关闭窗口")).Clicked() {
-						closing = bw
-					}
-				})
-			}
-		})
-		if closing != nil {
-			closing.close()
-		}
 	})
 }
 
@@ -785,7 +693,6 @@ func (a *app) biliHomeView(c *ui.Context, b *biliApp) {
 			if b.partitionID == 0 {
 				a.biliRecSourceToggle(c, b, "home")
 			}
-			a.biliFilterManageButton(c, b, "home")
 			a.biliGridDensityBar(c, "home")
 
 			refreshLabel := onOff(l.loading && len(l.items) == 0, "刷新中", "换一换")
@@ -828,7 +735,6 @@ func (a *app) biliPopularView(c *ui.Context, b *biliApp) {
 	ui.Row(c.Key("bili-popular-bar")).Height(48).Padding(4, inset+barGutter, 4, inset).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, tl("综合热门")).FontSize(17).FontWeight(700).TextColor(pal.strong)
 		ui.Text(c, tl("当前全站热度飙升视频")).FontSize(12.5).TextColor(pal.faint).Grow(1).SingleLine()
-		a.biliFilterManageButton(c, b, "popular")
 		a.biliGridDensityBar(c, "popular")
 		rb := ui.ButtonBase(c.Key("bili-popular-refresh")).Height(32).PaddingX(12).Gap(5).Radius(16).
 			AlignItems(ui.Center).FocusRing(false).Label(tl("刷新热门"))
@@ -1303,7 +1209,6 @@ func (a *app) biliVideoGrid(c *ui.Context, b *biliApp, key string, l *biliVideoL
 	}
 	cols, spec := biliGridForWidth(avail, a.biliDensity(key), padding)
 	spec.framed = l.framed
-	spec.canDislike = l.allowDislike
 	spec.batchMode = l.isSelected != nil
 	if spec.framed {
 		spec.coverRadius = 6
@@ -1525,10 +1430,7 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 			open()
 		}
 
-		// Two-line UP avatar + author/date/tag footer (clicking jumps to UP Space),
-		// paired with the card's subtle ⋯ dislike / block menu on homepage feeds (#428).
-		cardKey := biliFirstNonEmpty(v.BVID, v.Title)
-		menuOpen := spec.canDislike && b != nil && b.cardMenuKey != "" && b.cardMenuKey == cardKey
+		// Two-line UP avatar + author/date/tag footer (clicking jumps to UP Space).
 		ui.Row(c.Key("foot")).Gap(4).AlignItems(ui.Center).Children(func() {
 			upRow := ui.ButtonBase(c.Key("up")).Row().Grow(1).Shrink(1).MinWidth(0).Gap(10).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl(biliFirstNonEmpty(v.Owner.Name, "UP主")))
 			upNameColor := pal.text
@@ -1570,84 +1472,40 @@ func (a *app) biliVideoCardWithOpen(c *ui.Context, b *biliApp, v bili.Video, spe
 					a.biliOpenSpace(v.Owner.MID, v.Owner.Name, v.Owner.Avatar)
 				}
 			}
-
-			if spec.canDislike && v.BVID != "" && (cardHov || menuOpen) {
-				moreBtn := ui.ButtonBase(c.Key("card-more")).Size(28, 28).Radius(7).Center().Shrink(0).
-					FocusRing(false).Label(tl("更多操作")).Tooltip(tl("不感兴趣 / 屏蔽"))
-				if menuOpen {
-					moreBtn.Background(pal.accent.Alpha(0.16))
-				} else if moreBtn.Hovered() {
-					moreBtn.Background(pal.hover)
-				}
-				moreBtn.Children(func() {
-					ui.Icon(c, iconMore).Size(15, 15).TextColor(onOff(menuOpen || moreBtn.Hovered(), pal.accent, pal.muted))
-				})
-				if moreBtn.Clicked() && b != nil {
-					if menuOpen {
-						b.cardMenuKey = ""
-					} else {
-						b.cardMenuKey = cardKey
-					}
-				}
-				if menuOpen {
-					openFlag := true
-					ui.PopoverBase(c, moreBtn, &openFlag, func(panel ui.Element) {
-						panel.Width(228).MarginTop(4).Padding(6).Gap(2).Radius(10).
-							Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 10, 28, -6, pal.cardShadow)
-						for i, act := range biliBuildCardMenuActions(v) {
-							action := act
-							item := ui.ButtonBase(c.Key(fmt.Sprintf("bact:%d:%s", i, action.label))).Row().FillWidth().MinHeight(32).
-								Padding(6, 10).Gap(6).Radius(7).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl(action.label))
-							if item.Hovered() {
-								item.Background(pal.hover)
-							}
-							isDanger := action.kind == biliCardMenuBlockAuthor
-							item.Children(func() {
-								tc := pal.text
-								if isDanger {
-									tc = onOff(item.Hovered(), pal.accent, pal.strong)
-								}
-								ui.Text(c, tl(action.label)).FontSize(12.5).FontWeight(onOff(isDanger, 600, 500)).
-									TextColor(tc).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-								if action.badge != "" {
-									ui.Text(c, tl(action.badge)).FontSize(11).TextColor(pal.faint).SingleLine().MaxWidth(84)
-								}
-							})
-							if item.Clicked() {
-								switch action.kind {
-								case biliCardMenuDislike:
-									a.biliDislikeVideo(v)
-								case biliCardMenuMuteTopic:
-									a.biliMuteTopic(action.topic, v.BVID)
-								case biliCardMenuHideAuthor:
-									a.biliBlockAuthor(action.mid, action.name, false)
-								case biliCardMenuBlockAuthor:
-									a.biliBlockAuthor(action.mid, action.name, true)
-								}
-							}
-						}
-						ui.Box(c).FillWidth().Height(1).Margin(3, 4).Background(pal.hairline)
-						mgr := ui.ButtonBase(c.Key("bact:manage")).Row().FillWidth().Height(30).PaddingX(10).Radius(7).
-							AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(tl("屏蔽管理…"))
-						if mgr.Hovered() {
-							mgr.Background(pal.hover)
-						}
-						mgr.Children(func() {
-							ui.Text(c, tl("屏蔽管理…")).FontSize(12).TextColor(pal.muted).SingleLine()
-						})
-						if mgr.Clicked() && b != nil {
-							b.cardMenuKey = ""
-							b.filterOpen = true
-						}
-					})
-					if !openFlag && b != nil && b.cardMenuKey == cardKey {
-						b.cardMenuKey = ""
-					}
-				}
-			}
 		})
 	})
 	return wrap
+}
+
+func (a *app) biliRecSourceToggle(c *ui.Context, b *biliApp, scope string) {
+	cur := a.biliRecSource(b)
+	opts := []struct {
+		key, label, tip string
+	}{
+		{biliRecSourceApp, "App 推荐", "使用哔哩哔哩移动端个性化推荐接口"},
+		{biliRecSourceWeb, "网页推荐", "使用哔哩哔哩网页端推荐接口"},
+	}
+	ui.Row(c.Key("bili-rec-src:"+scope)).Height(32).Padding(3, 4).Gap(2).Radius(16).AlignItems(ui.Center).
+		Background(pal.pillBg).Border(1, pal.pillBorder).Shrink(0).Children(func() {
+		for _, opt := range opts {
+			active := cur == opt.key
+			btn := ui.ButtonBase(c.Key("brecsrc:" + scope + ":" + opt.key)).Height(26).PaddingX(10).Radius(13).
+				Center().FocusRing(false).Label(tl(opt.label)).Tooltip(tl(opt.tip))
+			switch {
+			case active:
+				btn.Background(pal.accent.Alpha(0.18)).Border(1, pal.accent.Alpha(0.42))
+			case btn.Hovered():
+				btn.Background(pal.pillHoverBg)
+			}
+			btn.Children(func() {
+				ui.Text(c, tl(opt.label)).FontSize(12).FontWeight(onOff(active, 600, 500)).
+					TextColor(onOff(active, pal.accent, onOff(btn.Hovered(), pal.text, pal.muted))).SingleLine()
+			})
+			if btn.Clicked() {
+				a.biliSetRecSource(opt.key)
+			}
+		}
+	})
 }
 
 // biliPayBadge is bilibili.com's pink 充电专属 / 付费 label, on a card's

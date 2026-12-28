@@ -341,19 +341,13 @@ func (a *app) biliSuspend() {
 		if a.bili.live != nil {
 			a.bili.live.closeAll()
 		}
-		if !a.biliHasWindows() {
-			a.bili.img.clear()
-		}
+		a.bili.img.clear()
 	}
 	a.dropPicture(modeBili)
 }
 
 // biliClose cleans up Bilibili resources on window close.
 func (a *app) biliClose() {
-	if a.biliCDN.cancel != nil {
-		a.biliCDN.cancel()
-	}
-	a.biliCloseAllWindows()
 	a.biliSuspend()
 	a.bili = nil
 }
@@ -470,7 +464,6 @@ func (a *app) ensureTV() *tvApp {
 // MyTV mode, keeping the player page on the stack so returning resumes.
 func (a *app) tvSuspend() {
 	if a.tv != nil {
-		a.tvClosePanLogin()
 		a.tv.subDialogOpen = false
 		a.tv.siteMenuOpen = false
 		a.tvCheckpoint(true)
@@ -489,14 +482,8 @@ func (a *app) tvSuspend() {
 func (a *app) tvClose() {
 	a.tvSuspend()
 	if a.tv != nil {
-		if a.tv.compUICancel != nil {
-			a.tv.compUICancel() // the dialog poller, which would outlive this MyTV
-		}
 		if a.tv.store != nil {
 			_ = a.tv.store.Flush()
-		}
-		if cs := a.tv.companion(); cs != nil {
-			_ = cs.Close() // reaps the local Java T3 engine
 		}
 	}
 	a.tv = nil
@@ -505,13 +492,7 @@ func (a *app) tvClose() {
 // switchMode transitions cleanly between channels, releasing active media from
 // the outgoing channel and lazily initializing the target channel.
 func (a *app) switchMode(next appMode) {
-	returningToBili := next == modeBili && a.mode != modeBili
 	a.switchMainMode(next)
-	if returningToBili && a.biliMultiWindow() && !a.settingsSave.biliFocusMainOnReturn {
-		if bw := a.bili.recentWindow(); bw != nil {
-			focusBiliOSWindow(bw)
-		}
-	}
 }
 
 // Explicit navigation (browse, search, downloads) keeps the main window in front.
@@ -553,11 +534,8 @@ func (a *app) applyMode(next appMode) {
 	a.redraw()
 }
 
-// releaseIdleWebViews destroys background WebViews that have no active eval,
-// login modal, or pinned layout so hidden windows do not keep WebContent alive.
-func (a *app) releaseIdleWebViews() {
-	cctvH5E.destroyIfIdle()
-}
+// releaseIdleWebViews is a hook for tearing down idle background WebViews.
+func (a *app) releaseIdleWebViews() {}
 
 // scheduleHeapTrim coalesces an asynchronous FreeOSMemory pass after dropping
 // an outgoing mode's bitmaps or hiding the window to the tray. Headless unit

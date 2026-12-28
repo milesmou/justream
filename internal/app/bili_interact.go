@@ -255,7 +255,6 @@ func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
 		if len(bp.subtitles) == 0 && bp.needLoginSubtitle {
 			if choice(c, "扫码登录解锁 B 站字幕", false).Clicked() {
 				bp.subtitleOpen = false
-				a.biliFocusMainForBrowse()
 				a.biliOpenLogin()
 			}
 		}
@@ -270,7 +269,7 @@ func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
 }
 
 func (a *app) biliSubtitleOverlay(c *ui.Context, bp *biliPlayer, at time.Duration, controlsVisible bool, stageH float32) {
-	if bp == nil || a.biliClear(bp.owner) || bp.activeSubIdx < 0 || len(bp.subCues) == 0 {
+	if bp == nil || a.clear || bp.activeSubIdx < 0 || len(bp.subCues) == 0 {
 		return
 	}
 	text := bili.ActiveSubtitle(bp.subCues, at)
@@ -298,7 +297,6 @@ func (a *app) biliRequireLogin(hint string) bool {
 		if hint != "" {
 			a.toast = hint
 		}
-		a.biliFocusMainForBrowse()
 		a.biliOpenLogin()
 		return false
 	}
@@ -639,7 +637,6 @@ func (a *app) biliWatchActionBar(c *ui.Context, bp *biliPlayer, compact bool) {
 			a.biliVideoActions(c, bp, compact)
 		}
 		a.biliShareButton(c, bp, compact)
-		a.biliWatchDownloadButton(c, bp, compact)
 		if cover := bp.downloadCoverURL(); cover != "" && watchQuiet(c, "bili-act-cover", iconImage, "下载封面").Clicked() {
 			a.downloadCover(cover, platformBili, biliPipTitle(bp), bp.video.BVID, a.bili.img.fetch)
 		}

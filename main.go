@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"log"
-	"os"
 	"runtime/debug"
 
 	"douyin/internal/app"
@@ -15,9 +14,6 @@ func main() {
 	// the soft limit nudges the scavenger after bursty cover or JSON decodes.
 	debug.SetGCPercent(25)
 	debug.SetMemoryLimit(256 << 20)
-	if code, handled := app.RunCLI(os.Args[1:], os.Stdout, os.Stderr); handled {
-		os.Exit(code)
-	}
 	if err := app.Run(); err != nil {
 		log.Printf("douyin: fatal: %v", err)
 		showStartupError(formatStartupError(err, app.LogFile()))

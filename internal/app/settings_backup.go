@@ -40,7 +40,6 @@ func (s *settings) keepLocal(from settings) {
 	s.HGSignerToken = from.HGSignerToken
 	s.HGSourceReader = from.HGSourceReader
 	s.HGOneEngine = from.HGOneEngine
-	s.DownloadDir = from.DownloadDir
 }
 
 // settingsBackupJSON is the settings as they are now, as a backup.

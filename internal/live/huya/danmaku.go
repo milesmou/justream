@@ -140,19 +140,8 @@ func (p *Provider) runSingleDanmakuSession(
 		onMsg(m)
 	}
 
-	var boardMu sync.Mutex
-	var lastBoardFetch time.Time
-	var pendingTimer *time.Timer
-	var closing bool
 	defer func() {
 		sessCancel()
-		boardMu.Lock()
-		closing = true
-		if pendingTimer != nil {
-			pendingTimer.Stop()
-			pendingTimer = nil
-		}
-		boardMu.Unlock()
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 		wg.Wait()
 	}()
@@ -175,57 +164,6 @@ func (p *Provider) runSingleDanmakuSession(
 	}
 	opened = true
 	live.NotifyDanmakuStatus(ctx, true, nil)
-
-	var startBoardFetch func(backfill bool)
-	startBoardFetch = func(backfill bool) {
-		if onMsg == nil || presenter <= 0 || sessCtx.Err() != nil {
-			return
-		}
-		now := p.now()
-		boardMu.Lock()
-		if closing || sessCtx.Err() != nil {
-			boardMu.Unlock()
-			return
-		}
-		if !backfill && !lastBoardFetch.IsZero() {
-			elapsed := now.Sub(lastBoardFetch)
-			if elapsed < huyaBoardRefreshMinGap {
-				if pendingTimer == nil {
-					wait := huyaBoardRefreshMinGap - elapsed
-					pendingTimer = time.AfterFunc(wait, func() {
-						boardMu.Lock()
-						pendingTimer = nil
-						stopped := closing
-						boardMu.Unlock()
-						if !stopped {
-							startBoardFetch(false)
-						}
-					})
-				}
-				boardMu.Unlock()
-				return
-			}
-		}
-		lastBoardFetch = now
-		wg.Add(1)
-		boardMu.Unlock()
-
-		go func() {
-			defer wg.Done()
-			items, ferr := p.FetchMessageBoard(sessCtx, presenter)
-			if ferr != nil || sessCtx.Err() != nil {
-				return
-			}
-			for _, it := range items {
-				if sessCtx.Err() != nil {
-					return
-				}
-				it.SuperChatBackfill = backfill
-				emit(it)
-			}
-		}()
-	}
-	startBoardFetch(true)
 
 	hbInterval := p.heartbeatInterval
 	if hbInterval <= 0 {
@@ -260,16 +198,13 @@ func (p *Provider) runSingleDanmakuSession(
 		if typ != websocket.MessageBinary {
 			continue
 		}
-		now := p.now()
-		batch, refreshBoard := DecodeFrameWithSC(data, now)
-		if refreshBoard {
-			startBoardFetch(false)
-		}
+		now := time.Now()
+		batch := DecodeFrame(data)
 		if len(batch) == 0 || onMsg == nil {
 			continue
 		}
 		for i := range batch {
-			if !batch[i].SuperChat && batch[i].ID == "" {
+			if batch[i].ID == "" {
 				seq := msgSeq.Add(1)
 				batch[i].ID = "huya-" + strconv.FormatUint(seq, 10)
 			}

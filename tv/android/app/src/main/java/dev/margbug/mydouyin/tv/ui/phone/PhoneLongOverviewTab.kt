@@ -56,7 +56,6 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
-import dev.margbug.mydouyin.tv.player.LiveGridMode
 import dev.margbug.mydouyin.tv.player.activeChapterIndex
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
@@ -69,7 +68,6 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcon
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcons
 import dev.margbug.mydouyin.tv.ui.designsystem.PhonePrimaryButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSecondaryButton
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSegmentedControl
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSwitch
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
@@ -97,16 +95,13 @@ internal data class OverviewAction(
     val onClick: () -> Unit,
 )
 
-/** What the overview asks of the player screen: sheets it owns and the live grid. */
+/** What the overview asks of the player screen: sheets it owns. */
 internal class OverviewHost(
     val share: () -> Unit,
     val openPicker: (LongPickerTab) -> Unit,
     val openSubtitles: () -> Unit,
     val openSkip: () -> Unit,
     val openChannels: (() -> Unit)?,
-    val gridMode: LiveGridMode,
-    /** Null where the live grid cannot run (TV, a low-RAM phone, not live). */
-    val setGridMode: ((LiveGridMode) -> Unit)?,
 )
 
 internal const val OVERVIEW_TAG = "phone_long_overview"
@@ -145,7 +140,6 @@ internal fun PhoneLongOverviewTab(
         when (kind) {
             OverviewKind.LIVE -> {
                 item("live-header") { LiveHeader(vm, session, info) }
-                if (host.setGridMode != null) item("live-grid") { LiveLayoutSwitcher(host.gridMode, host.setGridMode) }
                 item("live-actions") {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         host.openChannels?.let { PhoneSecondaryButton("频道列表", it, leadingIcon = PhoneIcons.ListIcon) }
@@ -368,14 +362,6 @@ private fun LiveHeader(vm: AppViewModel, s: PlaySession, info: MediaCard?) {
             if (followed) PhoneSecondaryButton("已关注", { vm.interact(InteractAction.FOLLOW) }, height = 32.dp)
             else PhonePrimaryButton("+ 关注", { vm.interact(InteractAction.FOLLOW) }, height = 32.dp)
         }
-    }
-}
-
-@Composable
-private fun LiveLayoutSwitcher(mode: LiveGridMode, onSelect: (LiveGridMode) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PhoneText("多屏同看", style = PhoneTypography.label, color = MyDouyinColors.current.textSecondary)
-        PhoneSegmentedControl(LiveGridMode.entries, mode, { it.label }, onSelect)
     }
 }
 

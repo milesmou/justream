@@ -13,19 +13,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import dev.margbug.mydouyin.tv.core.CoreEvent
 import dev.margbug.mydouyin.tv.core.CoreJson
-import dev.margbug.mydouyin.tv.core.DownloadItem
-import dev.margbug.mydouyin.tv.core.DownloadsResponse
 import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.ui.phone.DownloadPhase
-import dev.margbug.mydouyin.tv.ui.phone.downloadGroups
-import dev.margbug.mydouyin.tv.ui.phone.upsert
 import kotlinx.serialization.encodeToString
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -57,16 +50,6 @@ class PhoneLibraryUiTest {
                     PhoneTestCore.json("""{"error":{"code":"need_login","message":"请先登录","action":"login"}}""", 401)
                 } else feed()
                 "/api/v1/modes/renren/feed" -> feed(MediaCard(Mode.RENREN, "rr1", "漫长的季节"))
-                "/api/v1/downloads" -> PhoneTestCore.json(
-                    CoreJson.encodeToString(
-                        DownloadsResponse(
-                            listOf(
-                                DownloadItem("j1", Mode.BILI, "BV1", "进行中的视频", status = "downloading", progress = 0.4),
-                                DownloadItem("j2", Mode.BILI, "BV2", "已经下完的视频", status = "completed", bytesTotal = 3L shl 20, filePath = "/x/a.mp4", streamType = "progressive"),
-                            ),
-                        ),
-                    ),
-                )
                 else -> null
             }
         }
@@ -105,29 +88,6 @@ class PhoneLibraryUiTest {
         core.await { "/api/v1/modes/hongguo/feed" in core.paths() }
         core.await { compose.onAllNodes(hasText("重生之我在红果追剧")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("重生之我在红果追剧").assertIsDisplayed()
-    }
-
-    @Test
-    fun downloadsTabGroupsJobsAndFollowsDownloadEvents() {
-        val vm = openLibrary()
-        compose.onNodeWithText("离线下载").performScrollTo().performClick()
-        core.await { vm.downloads.items.size == 2 }
-        compose.onNodeWithText("正在下载 · 1 个").assertIsDisplayed()
-        compose.onNodeWithText("已下载 · 1 个 · 共 3.0 MB").assertIsDisplayed()
-
-        // `download.updated` is how the core reports progress and completion.
-        val done = CoreEvent.parse("""{"type":"download.updated","payload":{"jobId":"j1","source":"bili","id":"BV1","title":"进行中的视频","status":"completed","bytesTotal":1048576}}""")
-        compose.runMain { vm.downloads.onUpdated((done as CoreEvent.DownloadUpdated).download) }
-        compose.onNodeWithText("已下载 · 2 个 · 共 4.0 MB").assertIsDisplayed()
-    }
-
-    @Test
-    fun downloadGroupsAndUpsertKeepOrderAndPhase() {
-        val a = DownloadItem("a", Mode.BILI, status = "queued")
-        val b = DownloadItem("b", Mode.BILI, status = "failed")
-        val list = listOf(a, b).upsert(a.copy(status = "canceled")).upsert(DownloadItem("c", Mode.BILI, status = "completed"))
-        assertEquals(listOf("c", "a", "b"), list.map { it.jobId })
-        assertEquals(listOf(DownloadPhase.COMPLETED, DownloadPhase.FAILED), downloadGroups(list).map { it.phase })
     }
 
     @Test

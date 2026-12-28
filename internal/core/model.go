@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"time"
 
 	"douyin/internal/bili"
@@ -264,10 +263,7 @@ type PlayRequest struct {
 	// AudioTrack is the language track to play (an AudioTracks ID); "" is
 	// the original one.
 	AudioTrack string         `json:"audioTrack,omitempty"`
-	Extra      map[string]any `json:"extra"`
-	// KeepLive keeps the older live sessions playing beside this live one
-	// (a live grid) instead of releasing them.
-	KeepLive bool `json:"keepLive,omitempty"`
+	Extra map[string]any `json:"extra"`
 	// MaxHeight caps a video's quality at this many lines when Quality names
 	// none (a phone on mobile data, #875); 0 leaves the mode's pick.
 	MaxHeight int `json:"maxHeight,omitempty"`
@@ -364,22 +360,6 @@ type PlaySession struct {
 	// SeekPreviewEndpoint is where the frames shown over the progress bar
 	// while seeking come from (GET, a SeekPreview), "" when there are none.
 	SeekPreviewEndpoint string `json:"seekPreviewEndpoint,omitempty"`
-	// SkipSegments are the stretches the SponsorBlock community marked
-	// (B站 with 空降助手 on, #1140), for clients to skip, offer or
-	// color by Category.
-	SkipSegments []SkipSegment `json:"skipSegments,omitempty"`
-}
-
-// SkipSegment is a stretch of a video: Action is skip or mute over
-// StartSec..EndSec, poi a highlight at StartSec, full the whole video.
-// Category is SponsorBlock's: sponsor, selfpromo, interaction, intro,
-// outro, preview, music_offtopic, poi_highlight, filler, exclusive_access.
-type SkipSegment struct {
-	ID       string  `json:"id"`
-	Category string  `json:"category"`
-	Action   string  `json:"action"`
-	StartSec float64 `json:"startSec"`
-	EndSec   float64 `json:"endSec"`
 }
 
 // SeekPreview is a video's seek preview: Count small frames of Width×Height
@@ -465,9 +445,7 @@ type SearchSection struct {
 	Error     string      `json:"error"`
 	ErrorCode string      `json:"errorCode,omitempty"`
 	// NextCursor pages a single-mode search; "" when there is no more.
-	NextCursor   string   `json:"nextCursor,omitempty"`
-	LocalType3   []string `json:"localType3,omitempty"`
-	SkippedType3 []string `json:"skippedType3,omitempty"`
+	NextCursor string `json:"nextCursor,omitempty"`
 }
 
 type QRStart struct {
@@ -505,88 +483,8 @@ type AuthState struct {
 	CanImport bool `json:"canImport"`
 }
 
-// DownloadRequest is POST /api/v1/downloads: what to play, as a PlayRequest
-// names it, and the card to show while it saves.
-type DownloadRequest struct {
-	Source       Mode   `json:"source"`
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	Subtitle     string `json:"subtitle"`
-	Author       string `json:"author"`
-	Cover        string `json:"cover"`
-	Aspect       string `json:"aspect"`
-	RouteID      string `json:"routeId"`
-	EpisodeIndex int    `json:"episodeIndex"`
-	EpisodeID    string `json:"episodeId"`
-	Quality      string `json:"quality"`
-	AudioQuality string `json:"audioQuality"`
-}
-
-// Download statuses.
-const (
-	DownloadQueued      = "queued"
-	DownloadDownloading = "downloading"
-	DownloadCompleted   = "completed"
-	DownloadFailed      = "failed"
-	DownloadCanceled    = "canceled"
-)
-
-// DownloadItem is one offline download. FileURL plays it: a single file, or
-// with StreamType "hls" a local playlist.
-type DownloadItem struct {
-	JobID        string  `json:"jobId"`
-	Source       Mode    `json:"source"`
-	ID           string  `json:"id"`
-	Title        string  `json:"title"`
-	Subtitle     string  `json:"subtitle"`
-	Author       string  `json:"author"`
-	Cover        string  `json:"cover"`
-	Aspect       string  `json:"aspect"`
-	EpisodeIndex int     `json:"episodeIndex"`
-	EpisodeID    string  `json:"episodeId"`
-	Quality      string  `json:"quality"`
-	MediaType    string  `json:"mediaType"`  // video audio
-	StreamType   string  `json:"streamType"` // progressive hls
-	Status       string  `json:"status"`
-	Progress     float64 `json:"progress"`
-	BytesDone    int64   `json:"bytesDone"`
-	BytesTotal   int64   `json:"bytesTotal"`
-	FilePath     string  `json:"filePath"`
-	FileURL      string  `json:"fileUrl"`
-	// TotalEpisodes counts the title's episodes, downloaded or not; 0 unknown.
-	TotalEpisodes int `json:"totalEpisodes"`
-	// PositionSec is where the episode was left, 0 at its start or once
-	// Watched, that is played through.
-	PositionSec int  `json:"positionSec"`
-	DurationSec int  `json:"durationSec"`
-	Watched     bool `json:"watched"`
-	// SkipIntroSec and SkipOutroSec are a PlaySession's.
-	SkipIntroSec int    `json:"skipIntroSec"`
-	SkipOutroSec int    `json:"skipOutroSec"`
-	Error        string `json:"error"`
-	CreatedAt    string `json:"createdAt"`
-	UpdatedAt    string `json:"updatedAt"`
-}
-
-type DownloadList struct {
-	Items []DownloadItem `json:"items"`
-}
-
 // Event is one frame of WS /api/v1/events.
 type Event struct {
 	Type    string `json:"type"`
 	Payload any    `json:"payload"`
-}
-
-// bridgeRequest and bridgeReply are WS /api/v1/native/bridge frames.
-type bridgeRequest struct {
-	ID     string `json:"id"`
-	Method string `json:"method"`
-	Params any    `json:"params"`
-}
-
-type bridgeReply struct {
-	ID     string          `json:"id"`
-	Result json.RawMessage `json:"result"`
-	Error  string          `json:"error"`
 }

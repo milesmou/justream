@@ -3,10 +3,9 @@
 package media
 
 // On Android no system player lives in this package: the TV app's ExoPlayer
-// plays what the loopback proxy serves. Desktop Linux has its own, through
-// GStreamer (gst_linux.go, #70); GOOS=android counts as linux too, so those
-// files leave Android out. iOS is the same case for darwin: the app's
-// AVPlayer plays the proxy, and the macOS player files leave ios out.
+// plays what the loopback proxy serves. GOOS=android counts as linux too, so
+// desktop Linux stubs leave Android out. iOS is the same case for darwin: the
+// app's AVPlayer plays the proxy, and the macOS player files leave ios out.
 
 // A live FLV's first playlist (flv_fmp4.go) starts at the newest keyframe of
 // the CDN's GOP cache with 2.5 s after it: ExoPlayer buffers 2.5 s before it

@@ -51,12 +51,11 @@ func TestMyLiveDelaySettingsPersistence(t *testing.T) {
 }
 
 func TestMyLiveDelayDanmakuQueueTimingPauseOverloadAndRebase(t *testing.T) {
-	t.Run("brief pause rebases and long pause stale-drops normal while preserving SC", func(t *testing.T) {
+	t.Run("brief pause rebases and long pause stale-drops normal", func(t *testing.T) {
 		var q liveDanmakuDelayQueue
 		t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
 		q.enqueue(livepkg.DanmakuMsg{ID: "n1", User: "Alice", Text: "hello"}, 5*time.Second, t0)
-		q.enqueue(livepkg.DanmakuMsg{ID: "sc1", User: "Bob", Text: "superchat", SuperChat: true}, 5*time.Second, t0.Add(time.Second))
 
 		// Before due time: nothing delivered, nextWait points to t0+5s.
 		ready, wait := q.drainDue(t0.Add(3*time.Second), false)
@@ -79,12 +78,12 @@ func TestMyLiveDelayDanmakuQueueTimingPauseOverloadAndRebase(t *testing.T) {
 			t.Fatalf("at +8s after rebase: ready=%+v, want [n1]", ready)
 		}
 
-		// Long pause beyond livePauseSuspendAfter does not rebase; stale normal dropped, SC kept.
+		// Long pause beyond livePauseSuspendAfter does not rebase; stale normal dropped.
 		q.enqueue(livepkg.DanmakuMsg{ID: "n2", User: "Carol", Text: "stale"}, 2*time.Second, t0.Add(8*time.Second))
 		q.drainDue(t0.Add(9*time.Second), true)
 		ready, _ = q.drainDue(t0.Add(25*time.Second), false)
-		if len(ready) != 1 || ready[0].ID != "sc1" {
-			t.Fatalf("after long pause stale drop: ready=%+v, want [sc1]", ready)
+		if len(ready) != 0 {
+			t.Fatalf("after long pause stale drop: ready=%+v, want empty", ready)
 		}
 	})
 
@@ -92,31 +91,16 @@ func TestMyLiveDelayDanmakuQueueTimingPauseOverloadAndRebase(t *testing.T) {
 		var q liveDanmakuDelayQueue
 		t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
-		// Simulate 30s delay at 60 msg/s (1800 normal messages > liveMaxDelayedDanmaku),
-		// plus a SuperChat arriving while queue is already full.
+		// Simulate 30s delay at 60 msg/s (1800 normal messages > liveMaxDelayedDanmaku).
 		for i := range liveMaxDelayedDanmaku + 300 {
 			at := t0.Add(time.Duration(i) * 16 * time.Millisecond)
 			q.enqueue(livepkg.DanmakuMsg{ID: fmt.Sprintf("m%d", i), Text: "hi"}, 30*time.Second, at)
 		}
-		q.enqueue(livepkg.DanmakuMsg{ID: "vip-sc", Text: "keep me", SuperChat: true}, 30*time.Second, t0.Add(29*time.Second))
 
 		// Earliest admitted message m0 must STILL be delivered right at t0+30s (not evicted!).
 		ready, _ := q.drainDue(t0.Add(30*time.Second), false)
 		if len(ready) == 0 || ready[0].ID != "m0" {
 			t.Fatalf("overload starved earliest normal message m0: got %d ready", len(ready))
-		}
-		// Advance past all remaining messages and verify the SuperChat was retained.
-		var sawSC bool
-		for step := 1; step <= 60; step++ {
-			batch, _ := q.drainDue(t0.Add(30*time.Second+time.Duration(step)*time.Second), false)
-			for _, m := range batch {
-				if m.ID == "vip-sc" {
-					sawSC = true
-				}
-			}
-		}
-		if !sawSC {
-			t.Fatal("overload dropped SuperChat")
 		}
 	})
 }
@@ -274,53 +258,5 @@ func TestMyLiveDelaySetReloadRestoreAndDanmakuSync(t *testing.T) {
 	}
 	if len(env.a.settingsSave.liveRoomDelays) != 0 {
 		t.Fatalf("expected empty liveRoomDelays map after reset, got %+v", env.a.settingsSave.liveRoomDelays)
-	}
-}
-
-func TestMyLiveDelaySuperChatFollowsDelayedPicture(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	env.a.switchMode(modeLive)
-	env.settle()
-	cell := env.a.ml.cells[0]
-	env.a.liveOpenRoomForCell(cell, livepkg.PlatformBili, "10086", "", "", "", "")
-	env.settle()
-	env.a.liveSetRoomDelayForCell(cell, 10)
-	env.settle()
-
-	t0 := env.a.clockNow()
-	// 8 s left on the live edge, less than the 10 s delay.
-	env.a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{
-		ID: "bili:1", Platform: livepkg.PlatformBili, User: "老板", Text: "[SC ¥30] 快结束的",
-		SuperChat: true, PriceCNY: 30, DurationSec: 60,
-		At: t0.Add(-52 * time.Second), ExpiresAt: t0.Add(8 * time.Second),
-	})
-	env.a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{
-		ID: "bili:2", Platform: livepkg.PlatformBili, User: "粉丝", Text: "[SC ¥50] 被撤回的",
-		SuperChat: true, PriceCNY: 50, DurationSec: 60,
-		At: t0, ExpiresAt: t0.Add(60 * time.Second),
-	})
-	env.advance(time.Second)
-	env.a.liveHandleDanmakuForCell(cell, livepkg.DanmakuMsg{
-		ID: "bili:2", Platform: livepkg.PlatformBili, SuperChat: true, SuperChatDelete: true,
-	})
-
-	if vis := cell.sc.Visible(env.a.clockNow()); len(vis) != 0 {
-		t.Fatalf("SC shown before the delayed picture reached it: %+v", vis)
-	}
-	env.advance(9500 * time.Millisecond) // t0+10.5s
-	if vis := cell.sc.Visible(env.a.clockNow()); len(vis) != 2 {
-		t.Fatalf("at +10.5s want both SCs on the delayed panel, got %+v", vis)
-	}
-	env.advance(time.Second) // t0+11.5s: the revoke reaches the delayed picture
-	if vis := cell.sc.Visible(env.a.clockNow()); len(vis) != 1 || vis[0].ID != "bili:1" {
-		t.Fatalf("at +11.5s want only bili:1 after the delayed revoke, got %+v", vis)
-	}
-	env.advance(6 * time.Second) // t0+17.5s: still inside 8 s + 10 s delay
-	if vis := cell.sc.Visible(env.a.clockNow()); len(vis) != 1 {
-		t.Fatalf("SC expired on the live-edge clock instead of the delayed one: %+v", vis)
-	}
-	env.advance(time.Second) // t0+18.5s
-	if vis := cell.sc.Visible(env.a.clockNow()); len(vis) != 0 {
-		t.Fatalf("SC outlived its delayed expiry: %+v", vis)
 	}
 }

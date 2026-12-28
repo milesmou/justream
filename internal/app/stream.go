@@ -251,8 +251,7 @@ func (p *streamPlayer) update() {
 		if errors.Is(p.err, errNoPicture) {
 			p.err = nil
 		}
-	} else if (p.native && (p.layer == nil || p.layer.Ready() || p.layer.Hidden())) ||
-		(!p.room && p.width == 0 && p.height == 0 && p.audioOnlyAdvancing()) { // no pixels to wait for before mounting, while hidden, or for audio-only playback
+	} else if p.native && (p.layer == nil || p.layer.Ready() || p.layer.Hidden()) { // no pixels to wait for before mounting or while hidden
 		p.waitFrom = now
 		p.resetByteProgress()
 		if errors.Is(p.err, errNoPicture) {
@@ -264,16 +263,6 @@ func (p *streamPlayer) update() {
 			p.failWithStall(errNoPicture, wait, p.bitmap != nil, false, p.live.Position(), p.lastPictures)
 		}
 	}
-}
-
-func (p *streamPlayer) audioOnlyAdvancing() bool {
-	if p.live == nil {
-		return false
-	}
-	pos := p.live.Position()
-	advancing := p.hasPos && pos != p.lastPos && pos > 0
-	p.lastPos, p.hasPos = pos, true
-	return advancing
 }
 
 // watch fails an engine's player that has played where it shows with no

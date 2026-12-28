@@ -44,36 +44,26 @@ func (a *app) pauseForTray() {
 }
 
 // trayHushed reports whether background tabs play silent: the window is in
-// the tray without 缩到托盘时继续播放, or behind 老板键 (#1191).
+// the tray without 缩到托盘时继续播放.
 func (a *app) trayHushed() bool {
-	return a.inTray && (a.bossHidden || !a.trayKeepsPlaying)
+	return a.inTray && !a.trayKeepsPlaying
 }
 
 // reopened runs as macOS reopens the app from its Dock icon, Launchpad or
 // Finder. AppKit only brings back a minimized window, so a window hidden in
-// the tray or by 老板键 stayed hidden behind a bare Dock icon (#1191).
+// the tray stayed hidden behind a bare Dock icon (#1191).
 func (a *app) reopened(bool) {
 	a.post(func() {
-		switch {
-		case a.bossHidden:
-			a.bossKey()
-		case a.inTray:
+		if a.inTray {
 			a.showFromTray()
 		}
 	})
 }
 
 // minimizedToTray runs as the main window is minimized: with 最小化窗口时缩
-// 到托盘 on (#362) the window goes on to the tray. Minimizing is leaving the
-// app, so 切走窗口时 still decides what plays (#785): 自动暂停 pauses it to
-// play on as the window comes back, 自动小窗播放 opens 小窗 instead of the
-// tray, the window left minimized for 小窗 to return to. 缩到托盘时继续播放
-// overrides both and plays on in the tray; with 不处理, or nothing for 小窗
-// to play, the tray pauses as a close does. 小窗 minimizes the window
-// itself, and 老板键 and a quit hide it their own way. Without a tray the
-// window stays minimized, and the blur that follows does 切走窗口时.
+// 到托盘 on (#362) the window goes on to the tray.
 func (a *app) minimizedToTray() {
-	if !a.minimizeToTray || a.pipOn || a.bossHidden || a.quitting || a.inTray {
+	if !a.minimizeToTray || a.pipOn || a.quitting || a.inTray {
 		return
 	}
 	follow := !a.trayKeepsPlaying
@@ -122,7 +112,7 @@ func (a *app) playToggle() func() {
 		if rp := a.rr.player; rp != nil && !rp.paused && !rp.finished {
 			toggle = a.rrTogglePlay
 		}
-	case a.tvPlaying() || a.tvLivePlaying():
+	case a.tvPlaying():
 		if tp := a.tv.player; tp != nil && !tp.paused && !tp.finished {
 			toggle = a.tvTogglePlay
 		}
@@ -269,18 +259,11 @@ func (a *app) isAppActive() bool {
 
 // leftApp runs as the user goes to another app (#220): with 自动暂停 it
 // pauses what plays, with 自动小窗播放 it plays it on in 小窗, where
-// there is one. 小窗 open already, 老板键 and a quit are left alone.
-// MyBili's video windows pause with 自动暂停 whatever the main window
-// shows (#1165).
+// there is one. 小窗 open already and a quit are left alone.
 func (a *app) leftApp() {
 	a.clearHeldPlayerKey()
-	if a.blurAction == blurPause && !a.quitting && a.bili != nil {
-		for _, bw := range a.bili.windows {
-			bw.autoPause()
-		}
-	}
 	// The tray decided what plays there as the window went (minimizedToTray).
-	if a.pipOn || a.stealth.hidMain || a.bossHidden || a.inTray || a.quitting {
+	if a.pipOn || a.inTray || a.quitting {
 		return
 	}
 	a.leaveAs(a.blurAction)
@@ -322,11 +305,6 @@ func (a *app) cameBack() {
 		a.blurPip = false
 		a.setPip(false)
 	}
-	if a.bili != nil {
-		for _, bw := range a.bili.windows {
-			bw.comeBack()
-		}
-	}
 	a.syncFollowAway()
 }
 
@@ -345,7 +323,7 @@ func (a *app) pauseOnScreenLock() {
 func (a *app) pauseOnOpen() func() bool {
 	locked, locks := a.screenLocked, a.screenLocks
 	return func() bool {
-		if locked || locks != a.screenLocks || a.bossHidden {
+		if locked || locks != a.screenLocks {
 			return true
 		}
 		if a.blurAutoPause {
@@ -355,25 +333,6 @@ func (a *app) pauseOnOpen() func() bool {
 			return true
 		}
 		return a.inTray && !a.trayKeepsPlaying
-	}
-}
-
-// bossKey is 老板键 (#48): it pauses and hides the window and its Dock or
-// taskbar icon at once, behind the tray; pressed again, it brings the
-// window back and plays on what it paused.
-func (a *app) bossKey() {
-	if a.bossHidden {
-		resume := a.bossResume
-		a.showFromTray() // which focuses the app, in the background as the key came
-		if resume != nil {
-			resume()
-		}
-		a.redraw()
-		return
-	}
-	a.bossHidden, a.bossResume = true, a.pausePlayback()
-	if !a.hideToTray() {
-		a.bossHidden, a.bossResume = false, nil
 	}
 }
 
@@ -419,7 +378,7 @@ func (a *app) mainPlayControl() (toggle func(), playing bool) {
 	case a.rrPlaying():
 		rp := a.rr.player
 		return a.rrTogglePlay, rp != nil && !rp.paused && !rp.finished
-	case a.tvPlaying() || a.tvLivePlaying():
+	case a.tvPlaying():
 		tp := a.tv.player
 		return a.tvTogglePlay, tp != nil && !tp.paused && !tp.finished
 	case a.mode == modeLive && a.livePlaying():
@@ -437,9 +396,6 @@ func (a *app) mainPlayControl() (toggle func(), playing bool) {
 // globalPlayPause pauses or resumes active playback without hiding or
 // focusing any window (#531).
 func (a *app) globalPlayPause() {
-	if a.bossHidden {
-		return
-	}
 	a.blurResume = nil
 	toggle, _ := a.mainPlayControl()
 	if toggle == nil {
@@ -451,44 +407,29 @@ func (a *app) globalPlayPause() {
 	a.redraw()
 }
 
-// applyBossKey syncs 老板键 and 全局播放 / 暂停's system-wide shortcuts,
-// unregistering changed bindings first so swapping keys between global actions
-// never collides with an old registration (#48, #531).
-func (a *app) applyBossKey() {
+// applyGlobalPlayKey syncs 全局播放 / 暂停's system-wide shortcut (#531).
+func (a *app) applyGlobalPlayKey() {
 	gs := a.globalShortcuts()
 	if gs == nil {
 		return
 	}
-	wantBoss := a.boundAccelerator(actBoss)
 	wantPlay := a.boundAccelerator(actGlobalPlay)
-	if a.bossAcc != "" && a.bossAcc != wantBoss {
-		gs.Unregister(a.bossAcc)
-		a.bossAcc = ""
+	if wantPlay == a.globalPlayAcc && a.globalPlayErr == "" {
+		return
 	}
-	if a.globalPlayAcc != "" && a.globalPlayAcc != wantPlay {
+	if a.globalPlayAcc != "" {
 		gs.Unregister(a.globalPlayAcc)
-		a.globalPlayAcc = ""
 	}
-	sync := func(want string, acc, keyErr *string, label string, fn func()) {
-		if want == *acc && *keyErr == "" {
-			return
-		}
-		if *acc != "" {
-			gs.Unregister(*acc)
-		}
-		*acc, *keyErr = "", ""
-		if want == "" {
-			return
-		}
-		if err := gs.Register(want, fn); err != nil {
-			log.Printf("douyin: %s %s: %v", label, want, err)
-			*keyErr = "这个键被别的程序占用了，换一个"
-			return
-		}
-		*acc = want
+	a.globalPlayAcc, a.globalPlayErr = "", ""
+	if wantPlay == "" {
+		return
 	}
-	sync(wantBoss, &a.bossAcc, &a.bossErr, "老板键", a.bossKey)
-	sync(wantPlay, &a.globalPlayAcc, &a.globalPlayErr, "全局播放 / 暂停", a.globalPlayPause)
+	if err := gs.Register(wantPlay, a.globalPlayPause); err != nil {
+		log.Printf("douyin: 全局播放 / 暂停 %s: %v", wantPlay, err)
+		a.globalPlayErr = "这个键被别的程序占用了，换一个"
+		return
+	}
+	a.globalPlayAcc = wantPlay
 }
 
 func (a *app) unregisterGlobalKeys() {
@@ -496,11 +437,9 @@ func (a *app) unregisterGlobalKeys() {
 	if gs == nil {
 		return
 	}
-	for _, acc := range []*string{&a.bossAcc, &a.globalPlayAcc, &a.stealth.acc} {
-		if *acc != "" {
-			gs.Unregister(*acc)
-			*acc = ""
-		}
+	if a.globalPlayAcc != "" {
+		gs.Unregister(a.globalPlayAcc)
+		a.globalPlayAcc = ""
 	}
 }
 
@@ -701,9 +640,17 @@ type trayMenuState struct {
 }
 
 func (a *app) trayState() trayMenuState {
-	s := trayMenuState{canHide: !a.inTray && !a.bossHidden, muted: a.trayIsMuted()}
+	s := trayMenuState{canHide: !a.inTray, muted: a.trayIsMuted()}
 	_, s.playing, s.canPlay = a.trayPlayControl()
 	return s
+}
+
+func (a *app) trayToggleMute() {
+	if a.mode == modeLive && a.livePlaying() {
+		a.liveToggleFocusedMute()
+		return
+	}
+	a.setVolume(a.volume, !a.muted)
 }
 
 func (a *app) refreshTrayMenu() {
@@ -741,7 +688,7 @@ func (s trayMenuState) items(a *app) []*mygo.MenuItem {
 		&mygo.MenuItem{
 			Label: tl(muteLabel),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.cliMute()
+				a.trayToggleMute()
 				a.redraw()
 			},
 		},
@@ -768,7 +715,7 @@ func (s trayMenuState) items(a *app) []*mygo.MenuItem {
 // A Dock can restore or activate the window without a tray click.
 // Never call Show or Focus from inside those notifications.
 func (a *app) restoreExternalTray() {
-	if !a.inTray || a.bossHidden || a.quitting || (a.win != nil && (!a.win.IsVisible() || a.win.IsMinimized())) {
+	if !a.inTray || a.quitting || (a.win != nil && (!a.win.IsVisible() || a.win.IsMinimized())) {
 		return
 	}
 	a.inTray = false
@@ -782,7 +729,7 @@ func (a *app) restoreExternalTray() {
 // showFromTray brings the window back from the tray, restored if it went
 // there minimized, and tears down the tray icon unless 托盘图标常驻 is on.
 func (a *app) showFromTray() {
-	a.bossHidden, a.bossResume, a.inTray = false, nil, false
+	a.inTray = false
 	if a.win != nil {
 		mygo.App.Dock.Show()
 		a.win.Show()

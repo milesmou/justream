@@ -66,7 +66,7 @@ internal sealed interface FocusedTarget {
 }
 
 internal enum class RailFocusItem {
-    SEARCH, HISTORY, MODE, CHANNEL, ACCOUNT, PHONE_REMOTE, SETTINGS, OTHER
+    SEARCH, HISTORY, MODE, CHANNEL, ACCOUNT, SETTINGS, OTHER
 }
 
 internal data class ContextMenuAction(

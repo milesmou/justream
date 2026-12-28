@@ -11,9 +11,37 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
+
+	"douyin/internal/atomicfile"
 )
+
+const (
+	platformHongguo = "红果"
+	platformBili    = "哔哩哔哩"
+)
+
+// downloadsDir returns the system's Downloads directory (overridable in tests).
+var downloadsDir = systemDownloadsDir
+
+func sanitizeCoverFileName(raw, fallback string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(raw) {
+		if r < 0x20 || strings.ContainsRune(`\/:*?"<>|`, r) {
+			b.WriteByte(' ')
+		} else if !unicode.IsControl(r) {
+			b.WriteRune(r)
+		}
+	}
+	s := strings.Join(strings.Fields(b.String()), " ")
+	s = strings.TrimRight(s, ". ")
+	if s == "" {
+		return fallback
+	}
+	return s
+}
 
 func (a *app) coverMenu(el ui.Element, im *images, cover, prefix, title, id string) {
 	if im == nil || strings.TrimSpace(cover) == "" {
@@ -98,11 +126,11 @@ func saveCover(name string, data []byte) (string, error) {
 	}
 	defer os.Remove(stage)
 	src := filepath.Join(stage, "cover")
-	if err := writeSidecarAtomic(src, data); err != nil {
+	if err := atomicfile.Write(src, data, 0o644); err != nil {
 		return "", err
 	}
 	defer os.Remove(src)
-	base := biliFileName(name, "cover")
+	base := sanitizeCoverFileName(name, "cover")
 	if len(base) > 220 {
 		base = strings.ToValidUTF8(base[:220], "")
 	}

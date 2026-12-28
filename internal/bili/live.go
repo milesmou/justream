@@ -17,40 +17,6 @@ import (
 	"time"
 )
 
-// LiveSuperChats fetches the currently active SuperChat messages for a Bilibili live room.
-func (c *Client) LiveSuperChats(ctx context.Context, roomID int64) ([]LiveEvent, error) {
-	if roomID <= 0 {
-		return nil, errors.New("bili: invalid live room id")
-	}
-	data, _, err := c.getAPIAt(ctx, c.liveBaseURL, "/av/v1/SuperChat/getMessageList", map[string]string{
-		"room_id": strconv.FormatInt(roomID, 10),
-	}, false, liveReferer)
-	if err != nil {
-		return nil, err
-	}
-	var payload struct {
-		List []json.RawMessage `json:"list"`
-	}
-	if err := json.Unmarshal(data, &payload); err != nil {
-		return nil, err
-	}
-	now := time.Now()
-	out := make([]LiveEvent, 0, min(len(payload.List), 50))
-	for _, rawItem := range payload.List {
-		if len(out) >= 50 {
-			break
-		}
-		var raw biliSuperChatPayload
-		if err := json.Unmarshal(rawItem, &raw); err != nil {
-			continue
-		}
-		if ev, ok := raw.toLiveEvent(now); ok {
-			out = append(out, ev)
-		}
-	}
-	return out, nil
-}
-
 // LiveRecommend fetches recommended live rooms from api.live.bilibili.com
 // (page 1 uses webMain/getList, page > 1 uses webMain/getMoreRecList so both
 // guests and signed-in users get crisp 2026 live feeds without -352 blocks).
@@ -512,7 +478,7 @@ type parsedBiliLivePlay struct {
 
 var errNoCompatibleLiveStream = errors.New("未获取到兼容的直播流")
 
-func parseBiliLivePlay(roomID int64, goos string, payload biliPlayInfoPayload, requested int, audioOnly bool) (parsedBiliLivePlay, error) {
+func parseBiliLivePlay(roomID int64, goos string, payload biliPlayInfoPayload, requested int) (parsedBiliLivePlay, error) {
 	rid := payload.RoomID
 	if rid == 0 {
 		rid = roomID
@@ -562,12 +528,6 @@ func parseBiliLivePlay(roomID int64, goos string, payload biliPlayInfoPayload, r
 						continue
 					}
 					raw := ui.Host + cd.BaseURL + ui.Extra
-					if audioOnly {
-						u, err := url.Parse(raw)
-						if err != nil || fm.FormatName != "flv" || u.Query().Get("ptype") != "1" {
-							continue
-						}
-					}
 					urls = append(urls, raw)
 				}
 				if len(urls) == 0 {
@@ -636,16 +596,6 @@ func parseBiliLivePlay(roomID int64, goos string, payload biliPlayInfoPayload, r
 
 // LivePlayURL resolves the preferred live stream and its fallback URLs.
 func (c *Client) LivePlayURL(ctx context.Context, roomID int64, qn int) (LivePlayback, error) {
-	return c.livePlayURL(ctx, roomID, qn, false)
-}
-
-// LiveAudioURL requests a separate audio feed. The server still labels the
-// codec avc and sets ptype=1 on HLS too, but HLS continues to carry video.
-func (c *Client) LiveAudioURL(ctx context.Context, roomID int64) (LivePlayback, error) {
-	return c.livePlayURL(ctx, roomID, 80, true)
-}
-
-func (c *Client) livePlayURL(ctx context.Context, roomID int64, qn int, audioOnly bool) (LivePlayback, error) {
 	if roomID <= 0 {
 		return LivePlayback{}, errors.New("bili: invalid live room id")
 	}
@@ -673,10 +623,6 @@ func (c *Client) livePlayURL(ctx context.Context, roomID int64, qn int, audioOnl
 			"panorama":   "1",
 			"ptype":      "8",
 		}
-		if audioOnly {
-			params["only_audio"] = "1"
-			params["protocol"], params["format"], params["codec"] = "0", "0", "0"
-		}
 		data, _, err := c.getAPIAt(ctx, c.liveBaseURL, "/xlive/web-room/v2/index/getRoomPlayInfo", params, signWBI, ref)
 		if err != nil {
 			return biliPlayInfoPayload{}, err
@@ -692,7 +638,7 @@ func (c *Client) livePlayURL(ctx context.Context, roomID int64, qn int, audioOnl
 	if err != nil {
 		return LivePlayback{}, err
 	}
-	parsed, err := parseBiliLivePlay(roomID, runtime.GOOS, payload, qn, audioOnly)
+	parsed, err := parseBiliLivePlay(roomID, runtime.GOOS, payload, qn)
 	// An empty highest tier has no accept_qn to guide upgrades. Try one
 	// standard tier, keeping manual selection and offline rooms untouched.
 	emptyTier := autoHighest && errors.Is(err, errNoCompatibleLiveStream)
@@ -703,7 +649,7 @@ func (c *Client) livePlayURL(ctx context.Context, roomID int64, qn int, audioOnl
 		}
 		payload, err = fetchPlayInfo(fallbackQN)
 		if err == nil {
-			parsed, err = parseBiliLivePlay(roomID, runtime.GOOS, payload, qn, audioOnly)
+			parsed, err = parseBiliLivePlay(roomID, runtime.GOOS, payload, qn)
 		}
 	}
 	if err != nil {
@@ -728,7 +674,7 @@ func (c *Client) livePlayURL(ctx context.Context, roomID int64, qn int, audioOnl
 			if uerr != nil {
 				continue
 			}
-			upgraded, uerr := parseBiliLivePlay(roomID, runtime.GOOS, upPayload, qn, audioOnly)
+			upgraded, uerr := parseBiliLivePlay(roomID, runtime.GOOS, upPayload, qn)
 			if uerr != nil {
 				continue
 			}

@@ -604,12 +604,10 @@ func (a *app) biliLoadFavFolderVideos(folderID int64, reset bool) {
 			l.appendUnique(items)
 			l.page = reqPage + 1
 			l.hasMore = hasMore
-			for _, bp := range b.allPlayers() {
-				if bp.playlist != nil &&
-					bp.playlist.source == biliPlaylistFavFolder &&
-					bp.playlist.folderID == folderID {
-					bp.playlist.appendItems(items, hasMore)
-				}
+			if bp := b.player; bp != nil && bp.playlist != nil &&
+				bp.playlist.source == biliPlaylistFavFolder &&
+				bp.playlist.folderID == folderID {
+				bp.playlist.appendItems(items, hasMore)
 			}
 		})
 	}()
@@ -1024,7 +1022,6 @@ func (a *app) biliOpenSpace(mid int64, name, avatar string) {
 		return
 	}
 	b := a.ensureBili()
-	a.biliFocusMainForBrowse()
 	a.biliHidePlayer()
 	a.biliStopLive()
 

@@ -184,7 +184,6 @@ class PhoneBrowseUiTest {
         is PhoneBrowseSection.Hero -> section.items.map { it.id }
         is PhoneBrowseSection.Top10 -> section.items.map { it.id }
         is PhoneBrowseSection.Grid -> section.items.map { it.id }
-        is PhoneBrowseSection.MultiLive -> emptyList()
         is PhoneBrowseSection.Rail -> section.shelf.items.map { it.id }
         PhoneBrowseSection.Resume -> emptyList()
     }
@@ -225,11 +224,10 @@ class PhoneBrowseUiTest {
     }
 
     @Test
-    fun liveChannelsLeadWithTheMultiLiveCalloutAndUseLiveRooms() {
+    fun liveChannelsUseLiveRoomsGrid() {
         val tab = ChannelTab("live", "直播", ChannelKind.LIVE)
         val page = FeedPage(items = List(6) { MediaCard(Mode.BILI, "l$it", "直播间$it", isLive = true) })
         val sections = phoneBrowseSections(Mode.BILI, tab, listOf(ChannelTab("home", "推荐"), tab), page, 6, false)
-        assertTrue(sections.first() is PhoneBrowseSection.MultiLive)
         assertEquals(PhoneCardStyle.LIVE_ROOM, sections.filterIsInstance<PhoneBrowseSection.Grid>().single().style)
     }
 

@@ -26,9 +26,6 @@ func (t *tvboxMode) selectHome(ctx context.Context, cfg *tvbox.LoadedConfig, wan
 	if want != "" {
 		for _, s := range sites {
 			if s.Key == want {
-				if _, failed := t.androidSite(s); failed {
-					return s, nil, t.engineError([]tvbox.Site{s}, 0, false)
-				}
 				site = s
 				break
 			}
@@ -72,24 +69,6 @@ func (t *tvboxMode) selectHome(ctx context.Context, cfg *tvbox.LoadedConfig, wan
 		}
 		if home == nil && ctx.Err() == nil {
 			site, home, err = t.raceHomes(ctx, cfg, alternatives)
-		}
-	}
-	// A local T3 site can be discovered but still fail to initialise. Match the
-	// upstream fallback by trying the remaining visible sites before giving up.
-	if err != nil && !pinned && want == "" && site.Type == tvbox.SiteSpider {
-		ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
-		defer cancel()
-		for _, next := range t.availableSites(cfg) {
-			if next.Key == site.Key {
-				continue
-			}
-			if h, nextErr := t.home(ctx, cfg, next); nextErr == nil {
-				site, home, err = next, h, nil
-				break
-			}
-			if ctx.Err() != nil {
-				break
-			}
 		}
 	}
 	if ctx.Err() != nil {

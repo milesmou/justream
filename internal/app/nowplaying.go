@@ -228,7 +228,7 @@ func (a *app) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 
 // mediaSession is the player the media keys go to, false while none is.
 func (a *app) mediaSession() (mediaSession, bool) {
-	if a.quitting || a.bossHidden || a.stealth.hidMain {
+	if a.quitting {
 		return mediaSession{}, false
 	}
 	return a.videoSession()
@@ -237,7 +237,7 @@ func (a *app) mediaSession() (mediaSession, bool) {
 // videoSession is the main pane's video player, false while it shows none.
 func (a *app) videoSession() (mediaSession, bool) {
 	shows := a.hgPlaying() || a.biliPlaying() || a.biliLivePlaying() || a.rrPlaying() ||
-		a.tvPlaying() || a.tvLivePlaying() || a.mode == modeLive && a.livePlaying()
+		a.tvPlaying() || a.mode == modeLive && a.livePlaying()
 	if !shows {
 		return mediaSession{}, false
 	}

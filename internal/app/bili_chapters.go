@@ -15,7 +15,7 @@ func (a *app) biliToggleChaptersMenu(bp *biliPlayer) {
 	if bp.chaptersOpen {
 		bp.chaptersReveal = true
 		bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.coinOpen = false, false, false, false, false, false
-		bp.sponsor.menuOpen, bp.accel.menuOpen = false, false
+		bp.accel.menuOpen = false
 	}
 }
 

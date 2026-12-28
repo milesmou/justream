@@ -230,20 +230,12 @@ func TestLiveWSBinaryProtocolZlibAndBrotli(t *testing.T) {
 			[]any{12345, "观众甲"},
 		},
 	})
-	scJSON, _ := json.Marshal(map[string]any{
-		"cmd": "SUPER_CHAT_MESSAGE",
-		"data": map[string]any{
-			"message":   "主播加油",
-			"price":     50,
-			"user_info": map[string]any{"uname": "土豪乙"},
-		},
-	})
 	giftJSON, _ := json.Marshal(map[string]any{
 		"cmd":  "SEND_GIFT",
 		"data": map[string]any{"uname": "粉丝丙", "giftName": "小花花", "num": 3},
 	})
 
-	innerBatch := append(encodeLivePacket(liveProtoJSON, liveOpCommand, dmJSON), encodeLivePacket(liveProtoJSON, liveOpCommand, scJSON)...)
+	innerBatch := append(encodeLivePacket(liveProtoJSON, liveOpCommand, dmJSON), encodeLivePacket(liveProtoJSON, liveOpCommand, giftJSON)...)
 
 	// 1. Test ProtoVer=2 (zlib) nested batch
 	var zbuf bytes.Buffer
@@ -259,8 +251,8 @@ func TestLiveWSBinaryProtocolZlibAndBrotli(t *testing.T) {
 	if !ok0 || ev0.Kind != LiveEventDanmaku || ev0.User != "观众甲" || ev0.Text != "233333" || ev0.Color != 0xFF6699 {
 		t.Fatalf("unexpected danmaku event: %+v ok=%v", ev0, ok0)
 	}
-	if !ok1 || ev1.Kind != LiveEventSuperChat || ev1.User != "土豪乙" || ev1.PriceCNY != 50 {
-		t.Fatalf("unexpected SC event: %+v ok=%v", ev1, ok1)
+	if !ok1 || ev1.Kind != LiveEventGift || ev1.GiftName != "小花花" || ev1.GiftNum != 3 {
+		t.Fatalf("unexpected gift event: %+v ok=%v", ev1, ok1)
 	}
 
 	// 2. Test ProtoVer=3 (brotli) nested batch

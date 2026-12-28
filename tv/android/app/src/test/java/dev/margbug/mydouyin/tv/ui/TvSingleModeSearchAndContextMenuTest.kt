@@ -148,15 +148,10 @@ class TvSingleModeSearchAndContextMenuTest {
         val endpoint = CoreEndpoint(
             apiBaseUrl = server.url("/").toString(),
             token = "test-token",
-            remoteWebUrl = "http://192.168.1.50:43218/",
         )
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true
             set(vm, CoreClient(endpoint))
-        }
-        AppViewModel::class.java.declaredMethods.first { it.name == "setRemoteWebUrl" }.apply {
-            isAccessible = true
-            invoke(vm, endpoint.remoteWebUrl)
         }
         AppViewModel::class.java.declaredMethods.first { it.name == "setCore" }.apply {
             isAccessible = true

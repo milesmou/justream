@@ -185,10 +185,6 @@ fun SearchPane(vm: AppViewModel) {
                     PillButton("搜索", { submit(s.text) }, selected = true, onFocus = { if (it) vm.onNonCardContentFocused() })
                     PillButton("清空", vm::clearInput, onFocus = { if (it) vm.onNonCardContentFocused() })
                 }
-                PillButton("手机输入", {
-                    keyboard?.hide()
-                    vm.openPhoneRemote()
-                }, leading = Glyph.Phone, onFocus = { if (it) vm.onNonCardContentFocused() })
             }
             val candidates = s.candidates()
             LazyColumn(
@@ -218,7 +214,7 @@ fun SearchPane(vm: AppViewModel) {
                     SearchScopeButton(query, submission, ::submit)
                 }
                 if (submission == null) {
-                    StatusMessage(if (lockedInfo != null) "输入关键词搜索 ${lockedInfo.label}，或用手机扫码输入" else "挑一个词，或者用手机扫码输入")
+                    StatusMessage(if (lockedInfo != null) "输入关键词搜索 ${lockedInfo.label}" else "输入或挑选关键词开始搜索")
                 } else when (val r = submission.load) {
                     Load.Loading -> StatusMessage("正在搜索「${submission.query}」…")
                     is Load.Failed -> ErrorPane(vm, r.error, retry = vm::retrySearch)
@@ -292,9 +288,6 @@ internal fun LazyListScope.searchResultItems(
         val countSuffix = if (section.nextCursor.isNotEmpty()) "+" else ""
         item(key = "sec-title:$secKey") {
             SectionTitle("${section.label} · ${section.items.size}$countSuffix", Modifier.padding(top = 4.dp, bottom = 2.dp))
-            if (section.source == Mode.TVBOX && vm.settings.tvboxLocalT3) {
-                T3Diagnostics(section.localType3, section.skippedType3)
-            }
         }
         if (section.items.isEmpty()) {
             if (singleMode && section.error.isEmpty()) {
@@ -383,8 +376,6 @@ internal fun LazyListScope.searchResultItems(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (section.errorCode == "need_login") {
                             PillButton("登录", { vm.startLogin(section.source) })
-                        } else if (section.errorCode == NEED_LOCAL_T3) {
-                            PillButton("本机解析 T3", { vm.enableLocalT3(vm::retrySearch) })
                         }
                         if (loadingMore) {
                             Text("正在加载更多…", color = TvColors.textDim)
@@ -919,10 +910,7 @@ private fun LazyListScope.platformAccountSettingsItems(
                 set { it.copy(biliAudioQuality = nextBiliAudioTier(it.biliAudioQuality)) }
             }
         }
-        item { SettingRow("B 站空降助手", biliSponsorSummary(s)) { set { it.copy(biliSponsor = !it.biliSponsor) } } }
-        if (s.biliSponsor) item { BiliSponsorServerField(vm) }
     }
-    if (Mode.TVBOX !in hidden) item { LocalT3Setting(vm) }
     if (accountModes.isNotEmpty()) {
         item { SettingsHeader("平台账号") }
         items(accountModes, key = { "acct-${it.id}" }) { m -> // MyTV has no account
@@ -931,16 +919,15 @@ private fun LazyListScope.platformAccountSettingsItems(
             val signedIn = st?.signedIn ?: info.signedIn
             val action = when {
                 signedIn -> listOfNotNull("已登录", st?.account?.takeIf { it.isNotBlank() }, "管理").joinToString(" · ")
-                m == Mode.LIVE -> "未导入 · 用手机导入虎牙/斗鱼 Cookie"
-                !modeSupportsQrLogin(m) -> "未登录 · 手机导入"
+                m == Mode.LIVE && isTv -> "未登录 · 电视暂不支持扫码"
+                !modeSupportsQrLogin(m) -> "未登录 · 粘贴 Cookie"
                 isTv -> "未登录 · OK 扫码"
                 else -> "未登录 · 扫码登录"
             }
             SettingRow(info.label, action) {
                 when {
                     signedIn -> vm.openAccount(m)
-                    m == Mode.LIVE -> vm.openPhoneRemote()
-                    !modeSupportsQrLogin(m) -> vm.openPhoneRemote(m)
+                    !modeSupportsQrLogin(m) -> if (!isTv) vm.openAccount(m) else vm.showToast("${info.label}暂不支持电视扫码登录")
                     else -> vm.startLogin(m)
                 }
             }
@@ -1152,37 +1139,6 @@ internal fun SettingRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (focused && valueColor == TvColors.textDim) TvColors.text else valueColor,
             )
-        }
-    }
-}
-
-/** B站空降助手's row value (#1140): on, it needs a server before it skips anything. */
-internal fun biliSponsorSummary(s: TvSettings): String = when {
-    !s.biliSponsor -> "关"
-    s.biliSponsorServer.isEmpty() -> "开 · 请先填写服务器"
-    else -> "开 · 跳过广告、片头与片尾"
-}
-
-/** The 空降助手 server, saved via the keyboard's 完成 or the 保存 button below it (#1140). */
-@Composable
-private fun BiliSponsorServerField(vm: AppViewModel) {
-    val saved = vm.settings.biliSponsorServer
-    var draft by remember(saved) { mutableStateOf(saved) }
-    val dirty = draft.trim() != saved
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SourceInputField(
-            label = "空降助手服务器（兼容 SponsorBlock 协议）",
-            value = draft,
-            placeholder = "https:// 开头；原公共服务器 bsbsb.top 已停服，请填自建或可用的服务器",
-            keyboardType = KeyboardType.Uri,
-            imeAction = ImeAction.Done,
-            onDone = { if (dirty) vm.saveBiliSponsorServer(draft) },
-        ) { draft = it }
-        if (dirty) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("保存", { vm.saveBiliSponsorServer(draft) }, selected = true)
-                PillButton("还原", { draft = saved })
-            }
         }
     }
 }

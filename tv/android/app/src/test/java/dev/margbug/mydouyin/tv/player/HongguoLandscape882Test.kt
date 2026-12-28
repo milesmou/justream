@@ -149,8 +149,8 @@ class HongguoLandscape882Test {
         compose.waitForIdle()
         val rootBottom = compose.onRoot().getBoundsInRoot().bottom
 
-        // 分享 · 离线下载 · 下载封面 · 清屏 · 定时关闭 share one row instead of wrapping onto a second.
-        val tops = listOf("分享", "离线下载", "下载封面", "清屏", "定时关闭").map { compose.onNodeWithText(it).getBoundsInRoot().top }
+        // 分享 · 下载封面 · 清屏 · 定时关闭 share one row instead of wrapping onto a second.
+        val tops = listOf("分享", "下载封面", "清屏", "定时关闭").map { compose.onNodeWithText(it).getBoundsInRoot().top }
         assertTrue("actions on one row: $tops", tops.all { it == tops.first() })
         // 画质 and 倍速 sit fully on screen.
         for (chip in listOf("超清", "1.0×", "3.0×")) {

@@ -3,7 +3,6 @@ package app
 import (
 	"testing"
 
-	"douyin/internal/bili"
 	livepkg "douyin/internal/live"
 
 	"github.com/egoist/mygo/ui"
@@ -88,48 +87,24 @@ func TestSystemFullScreen1544ModeSwitch(t *testing.T) {
 	}
 }
 
-// #1544: a room of 聚合直播 fills the user's full-screen window and gives the
-// grid back, the window kept.
-func TestSystemFullScreen1544LiveGrid(t *testing.T) {
+// #1544: a room of 聚合直播 fills the user's full-screen window and exits back,
+// the window kept.
+func TestSystemFullScreen1544Live(t *testing.T) {
 	t.Parallel()
 	env := newMyLiveTestEnv(t)
 	a := env.a
 	a.switchMode(modeLive)
-	a.liveSetLayout(liveLayout2x2)
-	a.liveOpenRoomInSlot(1, livepkg.PlatformHuya, "660000", "", "直播", "主播", "")
+	a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "660000", "", "直播", "主播", "")
 	env.settle()
 	a.winFS = true
-	a.liveToggleFullScreen(1)
+	a.liveToggleFullScreen(0)
 	env.settle()
-	if !a.theater || !a.fullScreen() || a.ml.maximizedSlot != 1 {
-		t.Fatalf("全屏: theater %v, full screen %v, slot %d", a.theater, a.fullScreen(), a.ml.maximizedSlot)
+	if !a.theater || !a.fullScreen() {
+		t.Fatalf("全屏: theater %v, full screen %v", a.theater, a.fullScreen())
 	}
 	env.tt.Key(0, ui.KeyEscape)
 	env.tt.Frame()
-	if a.theater || !a.fullScreen() || a.ml.maximizedSlot != -1 {
-		t.Fatalf("Escape: theater %v, full screen %v, slot %d", a.theater, a.fullScreen(), a.ml.maximizedSlot)
-	}
-}
-
-// #1544: a B 站 window of its own does the same.
-func TestSystemFullScreen1544BiliWindow(t *testing.T) {
-	t.Parallel()
-	a, _, _ := newBiliTestApp(t, &stubBiliService{})
-	a.switchMode(modeBili)
-	a.setBiliWindowMode(biliWindowModeMulti)
-	a.biliOpenVideo(bili.Video{AID: 1, BVID: "BV1fs1544001", Title: "独立窗口"})
-	bw := a.bili.windows[0]
-	for _, system := range []bool{true, false} {
-		for _, leave := range []func(){bw.toggleFullScreen, func() { bw.setFullScreen(false) }} {
-			bw.winFS = system
-			bw.toggleFullScreen()
-			if !bw.theater || !bw.fullScreen() {
-				t.Fatalf("system %v, 全屏: theater %v, full screen %v", system, bw.theater, bw.fullScreen())
-			}
-			leave()
-			if bw.theater || bw.fullScreen() != system {
-				t.Fatalf("system %v, after leaving: theater %v, full screen %v", system, bw.theater, bw.fullScreen())
-			}
-		}
+	if a.theater || !a.fullScreen() {
+		t.Fatalf("Escape: theater %v, full screen %v", a.theater, a.fullScreen())
 	}
 }

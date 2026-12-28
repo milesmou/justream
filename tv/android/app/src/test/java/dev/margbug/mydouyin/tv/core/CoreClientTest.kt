@@ -180,31 +180,30 @@ class CoreClientTest {
 
     @Test
     fun addSourceAndSourcesCarryCustomUserAgent() = runBlocking {
-        server.enqueue(json("""{"id":"live-1","kind":"live","name":"自定义直播"}"""))
+        server.enqueue(json("""{"id":"sub-1","kind":"sub","name":"自定义订阅"}"""))
         val added = client.addSource(
             AddSourceRequest(
-                kind = "live",
-                name = "自定义直播",
-                url = "https://iptv.example/live.m3u",
+                kind = "sub",
+                name = "自定义订阅",
+                url = "https://box.example/tv.json",
                 userAgent = "AptvPlayer/1.4.10",
             ),
         )
-        assertEquals("live-1", added.id)
+        assertEquals("sub-1", added.id)
         val req = server.takeRequest()
         assertEquals("POST", req.method)
         assertEquals("/api/v1/tvbox/sources", req.path)
         val body = CoreJson.decodeFromString(AddSourceRequest.serializer(), req.body.readUtf8())
-        assertEquals("live", body.kind)
+        assertEquals("sub", body.kind)
         assertEquals("AptvPlayer/1.4.10", body.userAgent)
 
         server.enqueue(
             json(
-                """{"subscriptions":[{"id":"sub-1","name":"订阅","url":"https://box.example/tv.json","userAgent":"SubUA/1.0","active":true}],"disks":[],"lives":[{"id":"live-1","name":"自定义直播","url":"https://iptv.example/live.m3u","userAgent":"AptvPlayer/1.4.10","fromSub":false}],"activeSubId":"sub-1","tmdbKey":""}""",
+                """{"subscriptions":[{"id":"sub-1","name":"订阅","url":"https://box.example/tv.json","userAgent":"SubUA/1.0","active":true}],"activeSubId":"sub-1","tmdbKey":""}""",
             ),
         )
         val sources = client.tvboxSources()
         assertEquals("SubUA/1.0", sources.subscriptions.single().userAgent)
-        assertEquals("AptvPlayer/1.4.10", sources.lives.single().userAgent)
     }
 
     @Test
@@ -232,32 +231,6 @@ class CoreClientTest {
         server.enqueue(json("""{"packages":[{"id":"1","title":"小黄脸","emotes":[{"text":"[doge]","url":"u"}]}]}"""))
         assertEquals("[doge]", client.emotes(Mode.BILI).packages.single().emotes.single().text)
         assertEquals("/api/v1/modes/bili/emotes", server.takeRequest().path)
-    }
-
-    @Test
-    fun downloads() = runBlocking {
-        val item = """{"jobId":"dl-1","source":"bili","id":"BV1","status":"queued"}"""
-        server.enqueue(json("""{"items":[$item]}"""))
-        assertEquals("dl-1", client.downloads().single().jobId)
-        assertEquals("/api/v1/downloads", server.takeRequest().path)
-        server.enqueue(json(item))
-        client.enqueueDownload(DownloadRequest(Mode.BILI, "BV1", quality = "80"))
-        val enqueue = server.takeRequest()
-        assertEquals("POST" to "/api/v1/downloads", enqueue.method to enqueue.path)
-        assertEquals("80", CoreJson.decodeFromString(DownloadRequest.serializer(), enqueue.body.readUtf8()).quality)
-        server.enqueue(json(item))
-        client.cancelDownload("dl-1")
-        val cancel = server.takeRequest()
-        assertEquals("POST" to "/api/v1/downloads/dl-1/cancel", cancel.method to cancel.path)
-        server.enqueue(json(item))
-        assertEquals("dl-1", client.retryDownload("dl-1").jobId)
-        val retry = server.takeRequest()
-        assertEquals("POST" to "/api/v1/downloads/dl-1/retry", retry.method to retry.path)
-        server.enqueue(json("""{"ok":true}"""))
-        client.deleteDownload("dl-1")
-        val del = server.takeRequest()
-        assertEquals("DELETE" to "/api/v1/downloads/dl-1", del.method to del.path)
-        assertEquals(server.url("/api/v1/downloads/dl-1/file?token=t0k3n").toString(), client.downloadFileUrl("dl-1"))
     }
 
     @Test

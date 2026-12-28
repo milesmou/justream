@@ -89,7 +89,6 @@ import dev.margbug.mydouyin.tv.ui.phone.PhoneSheetHost
 import dev.margbug.mydouyin.tv.ui.phone.PhoneBrowseScreen
 import dev.margbug.mydouyin.tv.ui.phone.PhoneDockBottomClearance
 import dev.margbug.mydouyin.tv.ui.phone.PhoneLoginSheet
-import dev.margbug.mydouyin.tv.ui.phone.PhoneRemoteSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneModeDeckSheet
 import dev.margbug.mydouyin.tv.ui.phone.PhoneShell
 import dev.margbug.mydouyin.tv.ui.phone.TabletSidebarShell
@@ -305,7 +304,6 @@ private fun ReadyRoot(vm: AppViewModel) {
     }
     if (remote is RemoteState.Modal) {
         when (remote.kind) {
-            ModalKind.PHONE_REMOTE -> if (isTv) PhoneRemoteModal(vm) else PhoneRemoteSheet(vm)
             ModalKind.LOGIN -> if (isTv) LoginModal(vm) else PhoneLoginSheet(vm)
             ModalKind.LOGOUT -> if (isTv) AccountModal(vm) else PhoneAccountSheet(vm)
             ModalKind.SLEEP_TIMER -> SleepTimerModal(vm)
@@ -674,103 +672,6 @@ private fun AccountModal(vm: AppViewModel) {
     }
 }
 
-internal fun localPhoneRemoteUrl(url: String): String? {
-    val uri = Uri.parse(url)
-    if (uri.scheme != "http" || uri.host.isNullOrEmpty() || uri.port !in 1..65535 || uri.path != "/remote") return null
-    return uri.buildUpon().encodedAuthority("127.0.0.1:${uri.port}").build().toString()
-}
-
-@Composable
-private fun PhoneRemoteTouch(url: String, loginLabel: String?, notify: (String) -> Unit) {
-    val local = localPhoneRemoteUrl(url)
-    if (local == null) {
-        Text("助手地址无效，请重新获取地址。", color = TvColors.danger)
-        return
-    }
-    val browser = LocalUriHandler.current
-    val context = LocalContext.current
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PillButton("在本机浏览器打开", {
-            runCatching { browser.openUri(local) }.onFailure { notify("无法打开浏览器，请复制链接后在本机浏览器粘贴") }
-        }, selected = true)
-        PillButton("复制链接", {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("扫码助手（仅本机）", local)
-            if (Build.VERSION.SDK_INT >= 33) {
-                clip.description.extras = PersistableBundle().apply {
-                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
-                }
-            }
-            val copied = runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
-            notify(if (copied) "已复制链接，仅限本机使用" else "复制失败")
-        })
-    }
-    if (loginLabel != null) {
-        Text("打开后切到「导入登录」，选择「$loginLabel」并粘贴 Cookie。", color = TvColors.textDim)
-    }
-    if (phoneCanReach(url)) {
-        Text("也可以用另一台手机扫码", color = TvColors.text)
-        QrCode(url, 180.dp)
-        Text("扫码打不开时，请用系统浏览器打开，确认两台设备连接同一 Wi-Fi，关闭移动数据、VPN 或代理后重试。",
-            style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
-    } else {
-        Text("本机可以直接打开。要让其他手机扫码，请连上 Wi-Fi 后重新获取地址。", color = TvColors.textDim)
-    }
-}
-
-@Composable
-internal fun PhoneRemoteContent(url: String, loginLabel: String?, notify: (String) -> Unit) {
-    when {
-        url.isEmpty() -> Text("内核没有开启局域网助手", color = TvColors.textDim)
-        !LocalIsTv.current -> PhoneRemoteTouch(url, loginLabel, notify)
-        !phoneCanReach(url) -> Text(
-            "电视还没有局域网地址，手机扫码会连不上。请确认电视已连上 Wi-Fi 或网线，再点「重新获取地址」。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TvColors.danger,
-        )
-        else -> Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            QrCode(url, 200.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (loginLabel != null) {
-                    Text("$loginLabel 暂不支持直接扫码，请使用手机扫码助手导入 Cookie：", style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
-                    listOf(
-                        "手机扫码打开遥控页 › 切到「导入登录」› 选择「$loginLabel」粘贴 Cookie",
-                    ).forEach {
-                        Text("· $it", style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
-                    }
-                } else {
-                    Text("用手机相机扫码（同一 Wi-Fi），无需装 App：", style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
-                    listOf("输入中文搜索词，电视直接出结果", "粘贴 BV 号直达播放", "粘贴 TVBox 订阅、网盘、直播源", "导入各平台登录").forEach {
-                        Text("· $it", style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
-                    }
-                }
-                Text(url, style = MaterialTheme.typography.labelSmall, color = TvColors.textFaint)
-                Text(
-                    "扫码打不开时，请用系统浏览器打开，确认手机和电视在同一局域网，关闭移动数据、VPN 或代理后重试。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TvColors.textDim,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PhoneRemoteModal(vm: AppViewModel) {
-    val isTv = LocalIsTv.current
-    val loginMode = vm.phoneRemoteLoginMode
-    val loginLabel = loginMode?.let { vm.modeInfo(it).label }
-    val title = if (loginLabel != null) "登录 $loginLabel" else "手机扫码助手"
-    ModalFrame(title, vm::closeModal) {
-        PhoneRemoteContent(vm.remoteWebUrl, loginLabel) { vm.showToast(it) }
-        if (vm.remoteWebUrl.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("重新获取地址", vm::refreshRemoteUrl)
-            }
-        }
-    }
-}
-
 @Composable
 private fun LoginModal(vm: AppViewModel) {
     val login = vm.login ?: return
@@ -820,15 +721,9 @@ private fun LoginModal(vm: AppViewModel) {
                 }
             }
         }
-        if (showFallbacks) {
+        if (login.retry || login.start is Load.Failed) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (login.retry || login.start is Load.Failed) {
-                    PillButton("刷新二维码", { vm.startLogin(login.mode) }, selected = true)
-                }
-                PillButton("手机扫码导入", {
-                    vm.closeLogin()
-                    vm.openPhoneRemote(login.mode)
-                })
+                PillButton("刷新二维码", { vm.startLogin(login.mode) }, selected = true)
             }
         }
     }
@@ -870,14 +765,7 @@ fun ErrorPane(vm: AppViewModel, error: dev.margbug.mydouyin.tv.core.ErrorDetail,
     if (error.code == NEED_SOURCE) {
         StatusMessage(
             error.message.ifEmpty { "还没有添加片源" }, pane,
-            "去片源管理", vm::openSources, autoFocus, secondLabel = "用手机添加", onSecond = vm::openPhoneRemote,
-        )
-        return
-    }
-    if (error.code == NEED_LOCAL_T3) {
-        StatusMessage(
-            error.message + "\n" + LOCAL_T3_OFFER, pane,
-            "本机解析 T3", { vm.enableLocalT3(retry) }, autoFocus,
+            "去片源管理", vm::openSources, autoFocus,
         )
         return
     }

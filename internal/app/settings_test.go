@@ -367,35 +367,35 @@ func TestKeyBindingSettings(t *testing.T) {
 		t.Fatalf("⌘⇧J while recording: 清屏 %q, %q", a.bound(actClear).name, tt.Texts())
 	}
 
-	// 老板键 has no key until one is bound, and only one another app's
+	// 全局播放 / 暂停 has no key until one is bound, and only one another app's
 	// typing cannot need: with Ctrl, Alt or ⌘, or an F key.
-	if a.bound(actBoss).name != "未设置" {
-		t.Fatalf("老板键 by default: %q", a.bound(actBoss).name)
+	if a.bound(actGlobalPlay).name != "未设置" {
+		t.Fatalf("全局播放 / 暂停 by default: %q", a.bound(actGlobalPlay).name)
 	}
-	tvClickScrolled(t, a, tt, "修改老板键的快捷键")
+	tvClickScrolled(t, a, tt, "修改全局播放 / 暂停的快捷键")
 	tt.Frame()
 	tt.Key(0, ui.KeyB)
 	tt.Frame()
-	if a.keyRec == nil || !tt.HasText("老板键在别的程序里也生效") {
-		t.Fatalf("B for 老板键: %q", tt.Texts())
+	if a.keyRec == nil || !tt.HasText("全局播放 / 暂停在别的程序里也生效") {
+		t.Fatalf("B for 全局播放 / 暂停: %q", tt.Texts())
 	}
 	tt.Key(ui.Ctrl|ui.Alt, ui.KeyB)
 	tt.Frame()
-	if a.keyRec != nil || a.bound(actBoss).combos[0].accelerator() != "Ctrl+Alt+B" {
-		t.Fatalf("Ctrl+Alt+B for 老板键: %v", a.bound(actBoss).combos)
+	if a.keyRec != nil || a.bound(actGlobalPlay).combos[0].accelerator() != "Ctrl+Alt+B" {
+		t.Fatalf("Ctrl+Alt+B for 全局播放 / 暂停: %v", a.bound(actGlobalPlay).combos)
 	}
 	flushTestSettings(t, a)
 	again := &app{}
 	again.loadSettings(file)
-	if again.bound(actBoss).name != a.bound(actBoss).name {
-		t.Fatalf("老板键 read back as %q", again.bound(actBoss).name)
+	if again.bound(actGlobalPlay).name != a.bound(actGlobalPlay).name {
+		t.Fatalf("全局播放 / 暂停 read back as %q", again.bound(actGlobalPlay).name)
 	}
-	tvClickScrolled(t, a, tt, "修改老板键的快捷键")
+	tvClickScrolled(t, a, tt, "修改全局播放 / 暂停的快捷键")
 	tt.Frame()
 	tt.Key(0, ui.KeyBackspace)
 	tt.Frame()
-	if a.keyRec != nil || a.bound(actBoss).name != "未设置" {
-		t.Fatalf("⌫ for 老板键: %q", a.bound(actBoss).name)
+	if a.keyRec != nil || a.bound(actGlobalPlay).name != "未设置" {
+		t.Fatalf("⌫ for 全局播放 / 暂停: %q", a.bound(actGlobalPlay).name)
 	}
 	tvClickScrolled(t, a, tt, "恢复默认")
 	tt.Frame()
@@ -482,7 +482,7 @@ func TestSettingsSmartContextEntryAndQuickJump(t *testing.T) {
 		sibCard   string
 	}{
 		{"bili", modeBili, modeGroupVideo, "哔哩哔哩（MyBili）", ""},
-		{"tvbox", modeTVBox, modeGroupVOD, "MyTV 影视（TVBox 订阅与网盘）", "人人视频（MyRenren）"},
+		{"tvbox", modeTVBox, modeGroupVOD, "MyTV 影视（TVBox 订阅）", "人人视频（MyRenren）"},
 		{"hongguo", modeHongguo, modeGroupHongguo, "红果短剧 · 播放与浏览", ""},
 	}
 	for _, tc := range cases {
@@ -588,8 +588,8 @@ func TestSettingsGlobalSearch(t *testing.T) {
 		query string
 		want  []string
 	}{
-		{"TMDB", []string{"搜索结果", "MyTV 高级 · TMDB 与安卓源引擎"}},
-		{"空降", []string{"搜索结果", "B 站空降助手"}},
+		{"订阅源", []string{"搜索结果", "MyTV 片源"}},
+		{"默认最高音质", []string{"搜索结果", "默认最高音质"}},
 	} {
 		a.settingsQuery = tc.query
 		tt.Frame()
@@ -636,7 +636,7 @@ func TestSettingsKeysScopeFilterPills(t *testing.T) {
 		t.Fatalf("click 哔哩哔哩 pill: %v", err)
 	}
 	tt.Frame()
-	if a.settingsKeyScope != "bili" || !tt.HasText("三连") || tt.HasText("老板键") {
+	if a.settingsKeyScope != "bili" || !tt.HasText("三连") || tt.HasText("全局播放 / 暂停") {
 		t.Fatalf("bili scope filter failed: scope=%q texts=%q", a.settingsKeyScope, tt.Texts())
 	}
 
@@ -644,7 +644,7 @@ func TestSettingsKeysScopeFilterPills(t *testing.T) {
 		t.Fatalf("click 全部 pill: %v", err)
 	}
 	tt.Frame()
-	if a.settingsKeyScope != "all" || !tt.HasText("老板键") || !tt.HasText("三连") {
+	if a.settingsKeyScope != "all" || !tt.HasText("全局播放 / 暂停") || !tt.HasText("三连") {
 		t.Fatalf("all scope filter did not restore groups: scope=%q texts=%q", a.settingsKeyScope, tt.Texts())
 	}
 }

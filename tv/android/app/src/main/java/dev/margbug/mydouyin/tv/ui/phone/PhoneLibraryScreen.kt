@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,7 +40,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreException
-import dev.margbug.mydouyin.tv.core.DownloadItem
 import dev.margbug.mydouyin.tv.core.ErrorAction
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
@@ -78,7 +76,6 @@ internal enum class PhoneLibraryTab(val label: String) {
     HISTORY("继续观看"),
     COLLECTIONS("收藏追剧"),
     SOURCES("影视源"),
-    DOWNLOADS("离线下载"),
 }
 
 /** One platform shelf a library tab gathers from the core's `mine`-style channel (iOS `RemoteShelf`). */
@@ -150,9 +147,6 @@ private fun LibraryShelfGroup.forTab(tab: PhoneLibraryTab): Boolean =
 private fun MediaCard.matches(q: String) =
     title.contains(q, ignoreCase = true) || subtitle.contains(q, ignoreCase = true) || author.contains(q, ignoreCase = true)
 
-private fun DownloadItem.matches(q: String) =
-    title.contains(q, ignoreCase = true) || subtitle.contains(q, ignoreCase = true) || author.contains(q, ignoreCase = true)
-
 @Composable
 internal fun PhoneLibraryScreen(vm: AppViewModel) {
     val tokens = MyDouyinColors.current
@@ -161,22 +155,18 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     val shelves = remember(vm) { LibraryShelves(vm, scope) }
     var menu by remember { mutableStateOf<CardMenuTarget?>(null) }
-    var deleting by remember { mutableStateOf<List<DownloadItem>?>(null) }
-    val context = LocalContext.current
     val trimmed = query.trim()
 
     fun refresh(tab: PhoneLibraryTab) = when (tab) {
         PhoneLibraryTab.HISTORY -> vm.refreshHistory(pulled = true)
         PhoneLibraryTab.COLLECTIONS -> shelves.load(LibraryShelfGroup.COLLECTIONS)
         PhoneLibraryTab.SOURCES -> vm.refreshSources()
-        PhoneLibraryTab.DOWNLOADS -> vm.downloads.refresh()
     }
     LaunchedEffect(selectedTab) { if (selectedTab != PhoneLibraryTab.HISTORY) refresh(selectedTab) }
     // Searching the library looks through every shelf: the ones not opened yet load now.
     LaunchedEffect(trimmed.isNotEmpty()) {
         if (trimmed.isEmpty()) return@LaunchedEffect
         LibraryShelfGroup.entries.filterNot(shelves::loaded).forEach(shelves::load)
-        if (vm.downloads.items.isEmpty()) vm.downloads.refresh()
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -203,8 +193,7 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
             trimmed.isNotEmpty() -> shelves.loading.values.any { it }
             selectedTab == PhoneLibraryTab.HISTORY -> vm.history is Load.Loading || vm.historyPulled
             selectedTab == PhoneLibraryTab.COLLECTIONS -> shelves.loading[LibraryShelfGroup.COLLECTIONS] == true
-            selectedTab == PhoneLibraryTab.SOURCES -> vm.sources is Load.Loading
-            else -> vm.downloads.loading
+            else -> vm.sources is Load.Loading
         }
         PhonePullToRefreshBox(
             refreshing = refreshing,
@@ -216,23 +205,9 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
                 val bottom = phoneListBottomPadding()
                 val onLong: (MediaCard, List<MediaCard>) -> Unit = { card, list -> menu = CardMenuTarget(card, list, null) }
                 when {
-                    trimmed.isNotEmpty() -> LibrarySearchResults(vm, shelves, trimmed, contentWidth, bottom, onLong, { deleting = it }) {
-                        if (!exportDownload(context, it)) vm.showToast("文件已不在本机")
-                    }
+                    trimmed.isNotEmpty() -> LibrarySearchResults(vm, shelves, trimmed, contentWidth, bottom, onLong)
                     selectedTab == PhoneLibraryTab.HISTORY -> HistoryGrid(vm, onLong)
                     selectedTab == PhoneLibraryTab.SOURCES -> PhoneSourcesList(vm, inBrowse = false, bottomPadding = bottom)
-                    selectedTab == PhoneLibraryTab.DOWNLOADS -> LibraryList(bottom) {
-                        val groups = downloadGroups(vm.downloads.items)
-                        if (groups.isEmpty()) {
-                            item(key = "downloads-empty") {
-                                LibraryEmpty(
-                                    if (vm.downloads.loading) "正在读取离线下载…" else vm.downloads.error ?: "暂无离线下载",
-                                    "在详情页、播放器或短视频的「下载」里加入，下载完成后没有网络也能在这里播放",
-                                )
-                            }
-                        }
-                        phoneDownloadItems(vm, groups, onExport = { if (!exportDownload(context, it)) vm.showToast("文件已不在本机") }, onDelete = { deleting = it })
-                    }
                     else -> {
                         val group = LibraryShelfGroup.entries.first { it.forTab(selectedTab) }
                         LibraryList(bottom) { libraryShelfItems(vm, shelves, group, contentWidth, onLong, showEmpty = true) }
@@ -242,10 +217,6 @@ internal fun PhoneLibraryScreen(vm: AppViewModel) {
         }
     }
     menu?.let { PhoneCardActionSheet(vm, it) { menu = null } }
-    deleting?.let { items ->
-        val (title, message) = downloadDeletePrompt(items)
-        PhoneConfirmSheet(title = title, message = message, onConfirm = { vm.downloads.delete(items) }) { deleting = null }
-    }
 }
 
 @Composable
@@ -336,7 +307,7 @@ private fun LibraryHintCard(vm: AppViewModel, mode: Mode?, message: String, logi
     }
 }
 
-/** Library search: history, every platform shelf and the downloads that match, each under its own heading. */
+/** Library search: history and every platform shelf that matches, each under its own heading. */
 @Composable
 private fun LibrarySearchResults(
     vm: AppViewModel,
@@ -345,13 +316,10 @@ private fun LibrarySearchResults(
     contentWidth: Dp,
     bottom: Dp,
     onLong: (MediaCard, List<MediaCard>) -> Unit,
-    onDelete: (List<DownloadItem>) -> Unit,
-    onExport: (DownloadItem) -> Unit,
 ) {
     val history = vm.history.let { (it as? Load.Ready)?.value.orEmpty() }.filter {
         it.matches(query) || vm.modeInfo(it.source).label.contains(query, ignoreCase = true)
     }
-    val downloads = vm.downloads.items.filter { it.matches(query) }
     val shelfHits = LibraryShelfGroup.entries.flatMap { g -> shelves.visible(g).flatMap { shelves.items(it) } }.any { it.matches(query) }
     val loading = shelves.loading.values.any { it }
     LibraryList(bottom) {
@@ -360,12 +328,9 @@ private fun LibrarySearchResults(
             historyRows(vm, history, onLong)
         }
         LibraryShelfGroup.entries.forEach { libraryShelfItems(vm, shelves, it, contentWidth, onLong, showEmpty = false, query = query) }
-        if (downloads.isNotEmpty()) {
-            phoneDownloadItems(vm, listOf(DownloadGroup("离线下载", "${downloads.size} 个", null, downloads)), onExport, onDelete)
-        }
-        if (history.isEmpty() && downloads.isEmpty() && !shelfHits && !loading) {
+        if (history.isEmpty() && !shelfHits && !loading) {
             item(key = "q-empty") {
-                LibraryEmpty("片库里没有「$query」", "搜的是继续观看、收藏追剧和离线下载；想找新内容请用「搜索」页")
+                LibraryEmpty("片库里没有「$query」", "搜的是继续观看和收藏追剧；想找新内容请用「搜索」页")
             }
         }
     }

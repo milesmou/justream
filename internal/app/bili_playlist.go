@@ -334,16 +334,12 @@ func (a *app) biliPlayPlaylistAt(pl *biliPlaylist, qIdx int) bool {
 	return a.biliPlayPlaylistAtFor(bp, pl, qIdx)
 }
 
-func (a *app) biliPlayPlaylistAtFor(bp *biliPlayer, pl *biliPlaylist, qIdx int) bool {
+func (a *app) biliPlayPlaylistAtFor(_ *biliPlayer, pl *biliPlaylist, qIdx int) bool {
 	v, ok := pl.jump(qIdx)
 	if !ok {
 		return false
 	}
-	if bp != nil && bp.owner != nil {
-		a.biliOpenVideoInWindow(bp.owner, v, 0, pl, false)
-	} else {
-		a.biliOpenVideoInMain(v, 0, pl, false)
-	}
+	a.biliOpenVideoInMain(v, 0, pl, false)
 	if pl.hasMore && len(pl.queue)-1-pl.pos <= 3 {
 		a.biliLoadPlaylistMore(pl)
 	}

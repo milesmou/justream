@@ -120,15 +120,11 @@ func (a *app) playback(m appMode) (playbackState, bool) {
 		}
 		tp := a.tv.player
 		eps := len(tp.episodes())
-		var seek func(time.Duration)
-		if !tp.live {
-			seek = func(t time.Duration) { a.tvSeek(tp, t) }
-		}
 		return playbackState{
 			vp: tp.pl.vp, title: tp.title(), paused: tp.paused,
-			at: tp.at(), dur: tp.duration(), toggle: a.tvTogglePlay, step: a.tvStepEpisode, seek: seek,
-			canPrev: !tp.live && tp.epIdx > 0, canNext: !tp.live && tp.epIdx+1 < eps,
-			live: tp.live,
+			at: tp.at(), dur: tp.duration(), toggle: a.tvTogglePlay, step: a.tvStepEpisode,
+			seek:    func(t time.Duration) { a.tvSeek(tp, t) },
+			canPrev: tp.epIdx > 0, canNext: tp.epIdx+1 < eps,
 		}, true
 	case modeLive:
 		return a.livePlayback()

@@ -1,12 +1,9 @@
 {
   "addSourceRequest": {
-    "kind": "disk",
-    "name": "家里 NAS",
-    "url": "http://192.168.1.20:5005",
-    "type": "webdav",
-    "username": "admin",
-    "password": "secret",
-    "token": ""
+    "kind": "sub",
+    "name": "主源",
+    "url": "https://example.com/sub.json",
+    "userAgent": "AptvPlayer/1.4.10"
   },
   "authStatus": {
     "modes": {
@@ -23,19 +20,6 @@
         "canImport": true
       }
     }
-  },
-  "bridgeReply": {
-    "id": "req-1",
-    "result": {
-      "value": "2",
-      "cookies": []
-    },
-    "error": ""
-  },
-  "bridgeRequest": {
-    "id": "req-1",
-    "method": "spider.init",
-    "params": {}
   },
   "channelsResponse": {
     "all": [
@@ -218,76 +202,6 @@
     "canFollow": false,
     "followed": false
   },
-  "diagnosticsSnapshot": {
-    "report": "MyDouyin 0.3.12-tv (312)\n设备  Dangbei B3\nAndroid 9  SDK=28",
-    "version": "0.3.12",
-    "platform": "Android TV",
-    "osDetail": "Dangbei B3，Android 9",
-    "mode": "红果短剧（MyHongguo）",
-    "updatedAt": 1797177600000
-  },
-  "diskListing": {
-    "entries": [
-      {
-        "cover": "",
-        "id": "remote:d1:/a.mp4",
-        "isDir": false,
-        "isVideo": true,
-        "name": "a.mp4",
-        "path": "/a.mp4",
-        "size": 1024,
-        "url": ""
-      }
-    ]
-  },
-  "downloadRequest": {
-    "source": "bili",
-    "id": "BV1xx411c7mD",
-    "title": "标题",
-    "subtitle": "第1集",
-    "author": "UP主",
-    "cover": "https://example.com/cover.jpg",
-    "aspect": "16:9",
-    "routeId": "route-0",
-    "episodeIndex": 0,
-    "episodeId": "ep1",
-    "quality": "80",
-    "audioQuality": "30280"
-  },
-  "downloadsResponse": {
-    "items": [
-      {
-        "jobId": "dl-1",
-        "source": "bili",
-        "id": "BV1xx411c7mD",
-        "title": "标题",
-        "subtitle": "第1集",
-        "author": "UP主",
-        "cover": "https://example.com/cover.jpg",
-        "aspect": "16:9",
-        "episodeIndex": 0,
-        "episodeId": "ep1",
-        "quality": "80",
-        "mediaType": "video",
-        "streamType": "progressive",
-        "status": "completed",
-        "progress": 1,
-        "bytesDone": 52428800,
-        "bytesTotal": 52428800,
-        "filePath": "/data/user/0/dev.margbug.mydouyin.tv/files/core/downloads/dl-1.mp4",
-        "fileUrl": "http://127.0.0.1:43210/api/v1/downloads/dl-1/file?token=abc",
-        "totalEpisodes": 12,
-        "positionSec": 145,
-        "durationSec": 620,
-        "watched": true,
-        "skipIntroSec": 90,
-        "skipOutroSec": 60,
-        "error": "",
-        "createdAt": "2026-12-03T18:00:00Z",
-        "updatedAt": "2026-12-03T18:05:00Z"
-      }
-    ]
-  },
   "dynamicDetail": {
     "postBody": {
       "title": "图文标题",
@@ -387,46 +301,6 @@
       "action": "login"
     }
   },
-  "eventDownloadUpdated": {
-    "type": "download.updated",
-    "payload": {
-      "jobId": "dl-2",
-      "source": "hongguo",
-      "id": "7300000000000000001",
-      "title": "短视频",
-      "subtitle": "",
-      "author": "",
-      "cover": "",
-      "aspect": "",
-      "episodeIndex": 0,
-      "episodeId": "",
-      "quality": "",
-      "mediaType": "video",
-      "streamType": "hls",
-      "status": "downloading",
-      "progress": 0.42,
-      "bytesDone": 4200,
-      "bytesTotal": 10000,
-      "filePath": "",
-      "fileUrl": "",
-      "totalEpisodes": 0,
-      "positionSec": 0,
-      "durationSec": 0,
-      "watched": false,
-      "skipIntroSec": 0,
-      "skipOutroSec": 0,
-      "error": "",
-      "createdAt": "2026-12-03T18:00:00Z",
-      "updatedAt": "2026-12-03T18:01:00Z"
-    }
-  },
-  "eventRemoteSearch": {
-    "type": "remote.search",
-    "payload": {
-      "mode": "all",
-      "query": "三体"
-    }
-  },
   "feedPage": {
     "hero": null,
     "shelves": [
@@ -457,7 +331,6 @@
   },
   "health": {
     "ok": true,
-    "remoteWebUrl": "http://192.168.1.100:43212/remote",
     "version": "tvcore-1"
   },
   "historyResponse": {
@@ -492,24 +365,6 @@
     "authorId": "12345",
     "action": "like",
     "on": true
-  },
-  "liveGroups": {
-    "groups": [
-      {
-        "channels": [
-          {
-            "group": "央视",
-            "id": "c1",
-            "logo": "",
-            "name": "CCTV1",
-            "urls": [
-              "http://example.com/1.m3u8"
-            ]
-          }
-        ],
-        "name": "央视"
-      }
-    ]
   },
   "mediaCard": {
     "source": "bili",
@@ -796,7 +651,6 @@
   },
   "settings": {
     "theme": "dark",
-    "tvboxLocalT3": false,
     "allowAdSources": true,
     "autoNext": true,
     "danmaku": true,
@@ -831,23 +685,18 @@
       "live"
     ],
     "tapToPause": "single",
-    "backgroundPlayback": true,
-    "biliSponsor": true,
-    "biliSponsorServer": "https://bsb.example.com"
+    "backgroundPlayback": true
   },
   "startCoreConfig": {
     "deviceId": "android-tv-uuid",
     "deviceName": "客厅电视",
     "appVersion": "0.2.87-tv",
-    "enableRemoteWeb": true,
     "apiPort": 0,
-    "remotePort": 0,
     "noHevc": false
   },
   "startCoreResult": {
     "apiBaseUrl": "http://127.0.0.1:43210",
     "mediaBaseUrl": "http://127.0.0.1:43211",
-    "remoteWebUrl": "http://192.168.1.100:43212/remote",
     "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     "error": ""
   },
@@ -886,37 +735,16 @@
     "source": "tvbox",
     "label": "影视",
     "items": [],
-    "error": "",
-    "localType3": [
-      "本机站"
-    ],
-    "skippedType3": [
-      "伴侣站"
-    ]
+    "error": ""
   },
   "tvboxSources": {
     "activeSubId": "sub-1",
-    "disks": [
-      {
-        "id": "d1",
-        "name": "家里 NAS",
-        "kind": "webdav",
-        "url": "http://192.168.1.20:5005",
-        "username": "admin",
-        "rootPath": "/影视"
-      }
-    ],
-    "engineUrl": "http://192.168.1.10:43221",
     "filterAds": true,
-    "lives": [],
-    "localType3": [
-      "本机站"
-    ],
     "sites": [
       {
-        "key": "csp_Douban",
-        "name": "豆瓣",
-        "type": "3",
+        "key": "cms",
+        "name": "测试站",
+        "type": "CMS",
         "searchable": true,
         "active": true
       }
@@ -929,7 +757,6 @@
         "url": "https://example.com/sub.json",
         "active": true
       }
-    ],
-    "tmdbKey": ""
+    ]
   }
 }

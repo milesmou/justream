@@ -312,8 +312,6 @@ data class PlayRequest(
     val audioQuality: String = "",
     /** The language track of a dubbed video (a [PlaySession.audioTracks] id); "" is the original. */
     val audioTrack: String = "",
-    /** Keeps the older live sessions playing beside this live one (a live grid); null is omitted. */
-    val keepLive: Boolean? = null,
     /** On mobile data, the most lines a video may start in when [quality] names none (#875); null is omitted. */
     val maxHeight: Int? = null,
 )
@@ -416,8 +414,6 @@ data class PlaySession(
     val videoCodec: String = "",
     /** Where the seek preview frames come from ([SeekPreview]), "" when there are none (#861). */
     val seekPreviewEndpoint: String = "",
-    /** SponsorBlock stretches for B站空降助手 (#1140). */
-    val skipSegments: List<SkipSegment> = emptyList(),
 ) {
     val streamKind: StreamType
         get() = when (streamType.lowercase()) {
@@ -557,69 +553,9 @@ data class EmotePackage(
 @Serializable
 data class Emote(val text: String = "", val url: String = "")
 
-/** `POST /api/v1/downloads`: one episode of a card at a quality, and the card shown while it saves. */
-@Serializable
-data class DownloadRequest(
-    val source: Mode,
-    val id: String,
-    val title: String = "",
-    val subtitle: String = "",
-    val author: String = "",
-    val cover: String = "",
-    val aspect: String = "",
-    val routeId: String = "",
-    val episodeIndex: Int = 0,
-    val episodeId: String = "",
-    val quality: String = "",
-    val audioQuality: String = "",
-)
-
-/**
- * One offline download; the `download.updated` event carries the same shape. [status] is queued,
- * downloading, completed, failed or canceled; [streamType] "progressive" is one file at [filePath],
- * "hls" a local playlist the core serves at [fileUrl].
- */
-@Serializable
-data class DownloadItem(
-    val jobId: String,
-    val source: Mode,
-    val id: String = "",
-    val title: String = "",
-    val subtitle: String = "",
-    val author: String = "",
-    val cover: String = "",
-    val aspect: String = "",
-    val episodeIndex: Int = 0,
-    val episodeId: String = "",
-    val quality: String = "",
-    val mediaType: String = "",
-    val streamType: String = "",
-    val status: String = "",
-    /** 0..1. */
-    val progress: Double = 0.0,
-    val bytesDone: Long = 0,
-    val bytesTotal: Long = 0,
-    val filePath: String = "",
-    val fileUrl: String = "",
-    /** The title's episodes, downloaded or not; 0 when unknown. */
-    val totalEpisodes: Int = 0,
-    /** Where the episode was left; 0 at its start, or once [watched] through (#1542). */
-    val positionSec: Int = 0,
-    val durationSec: Int = 0,
-    val watched: Boolean = false,
-    val skipIntroSec: Int = 0,
-    val skipOutroSec: Int = 0,
-    val error: String = "",
-    val createdAt: String = "",
-    val updatedAt: String = "",
-)
-
 /** The seconds left out at either end of each episode of the MyTV title [id] (#1542). */
 @Serializable
 data class TvSkipRule(val id: String, val introSec: Int = 0, val outroSec: Int = 0)
-
-@Serializable
-data class DownloadsResponse(val items: List<DownloadItem> = emptyList())
 
 @Serializable
 data class SearchSection(
@@ -630,8 +566,6 @@ data class SearchSection(
     val error: String = "",
     val nextCursor: String = "",
     val errorCode: String = "",
-    val localType3: List<String> = emptyList(),
-    val skippedType3: List<String> = emptyList(),
 ) {
     /** Stable key within a SearchResponse when a mode returns multiple categorized sections. */
     val sectionKey: String get() = if (kind.isEmpty()) source.id else "${source.id}:$kind"
@@ -759,23 +693,15 @@ data class SourceEntry(
     val kind: String = "",
     val userAgent: String = "",
     val active: Boolean = false,
-    val fromSub: Boolean = false,
-    /** Disks only. */
-    val username: String = "",
-    val rootPath: String = "",
 )
 
-/** `POST /api/v1/tvbox/sources`; [type] picks a disk's protocol (openlist or webdav). */
+/** `POST /api/v1/tvbox/sources` (`kind` = `"sub"` or `"tmdb"`). */
 @Serializable
 data class AddSourceRequest(
     val kind: String,
     val name: String = "",
     val url: String,
     val userAgent: String = "",
-    val type: String = "",
-    val username: String = "",
-    val password: String = "",
-    val token: String = "",
 )
 
 @Serializable
@@ -788,15 +714,10 @@ data class AddSourceResult(
 @Serializable
 data class TvboxSources(
     val subscriptions: List<SourceEntry> = emptyList(),
-    val disks: List<SourceEntry> = emptyList(),
-    val lives: List<SourceEntry> = emptyList(),
     val activeSubId: String = "",
-    val tmdbKey: String = "",
     val skippedType3: List<String> = emptyList(),
-    val localType3: List<String> = emptyList(),
     /** The active subscription's sites once it is loaded. */
     val sites: List<TvboxSiteSummary> = emptyList(),
-    val engineUrl: String = "",
     val filterAds: Boolean = false,
 )
 
@@ -808,37 +729,6 @@ data class TvboxSiteSummary(
     val searchable: Boolean = false,
     val active: Boolean = false,
 )
-
-/** [id] is a playable MyTV id (`remote:<disk>` + path): play it as `PlayRequest(tvbox, id)`. */
-@Serializable
-data class DiskEntry(
-    val id: String = "",
-    val cover: String = "",
-    val name: String,
-    val path: String,
-    val isDir: Boolean = false,
-    val size: Long = 0,
-    val isVideo: Boolean = false,
-    val url: String = "",
-)
-
-@Serializable
-data class DiskListing(val entries: List<DiskEntry> = emptyList())
-
-@Serializable
-data class LiveChannel(
-    val id: String,
-    val name: String,
-    val logo: String = "",
-    val urls: List<String> = emptyList(),
-    val group: String = "",
-)
-
-@Serializable
-data class LiveGroup(val name: String, val channels: List<LiveChannel> = emptyList())
-
-@Serializable
-data class LiveGroups(val groups: List<LiveGroup> = emptyList())
 
 @Serializable
 data class AuthModeStatus(
@@ -905,7 +795,6 @@ data class TvSettings(
     val theme: String = "dark",
     @SerialName("oledBlack") val oledPureBlack: Boolean = false,
     val shortVideoScale: VideoScaleMode = VideoScaleMode.FIT_CENTER,
-    val tvboxLocalT3: Boolean = false,
     val allowAdSources: Boolean = false,
     @SerialName("autoNext") val autoplayNext: Boolean = true,
     @SerialName("danmaku") val danmakuEnabled: Boolean = true,
@@ -934,26 +823,12 @@ data class TvSettings(
     val tapToPause: TapToPause = TapToPause.DOUBLE,
     /** A phone video keeps playing its sound after the app leaves the screen, with a media notification. */
     val backgroundPlayback: Boolean = false,
-    /** B站空降助手 (#1140): Core asks [biliSponsorServer], a SponsorBlock-compatible server, for the segments to skip. */
-    val biliSponsor: Boolean = false,
-    /** Empty until the user sets one: bsbsb.top stopped in 2026-12 (#1108). */
-    val biliSponsorServer: String = "",
-)
-
-@Serializable
-data class SkipSegment(
-    val id: String = "",
-    val category: String = "",
-    val action: String = "",
-    val startSec: Double = 0.0,
-    val endSec: Double = 0.0,
 )
 
 @Serializable
 data class Health(
     val ok: Boolean = false,
     val version: String = "",
-    val remoteWebUrl: String = "",
 )
 
 /** `GET /api/v1/update`: the newest release and the APK that upgrades this install in place (#304). */
@@ -1001,9 +876,7 @@ data class CoreStartConfig(
     val deviceId: String,
     val deviceName: String,
     val appVersion: String,
-    val enableRemoteWeb: Boolean = true,
     val apiPort: Int = 0,
-    val remotePort: Int = 0,
     /** The device has no hardware HEVC decoder (#1431): the core then picks H.264. */
     val noHevc: Boolean = false,
 )
@@ -1013,18 +886,6 @@ data class CoreStartConfig(
 data class CoreEndpoint(
     val apiBaseUrl: String = "",
     val mediaBaseUrl: String = "",
-    val remoteWebUrl: String = "",
     val token: String = "",
     val error: String = "",
-)
-
-/** Latest Android/TV diagnostic text shared over the LAN QR export page. */
-@Serializable
-data class DiagnosticsSnapshot(
-    val report: String = "",
-    val version: String = "",
-    val platform: String = "",
-    val osDetail: String = "",
-    val mode: String = "",
-    val updatedAt: Long = 0,
 )

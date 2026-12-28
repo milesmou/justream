@@ -125,10 +125,6 @@ class CoreClient(
 
     suspend fun health(): Health = getNow(v1("health"), healthHttp)
 
-    suspend fun uploadDiagnosticsSnapshot(snapshot: DiagnosticsSnapshot) {
-        post<DiagnosticsSnapshot, Unit>(v1("diagnostics", "snapshot"), snapshot)
-    }
-
     // --- app update (#304) ---
 
     /** [abis] is Build.SUPPORTED_ABIS, preferred first; the core picks the APK for them. */
@@ -256,20 +252,6 @@ class CoreClient(
     fun danmakuSocket(wsEndpoint: String, listener: WebSocketListener): WebSocket =
         http.newWebSocket(Request.Builder().url(resolve(wsEndpoint)).build(), listener)
 
-    // --- offline downloads ---
-
-    suspend fun downloads(): List<DownloadItem> = get<DownloadsResponse>(v1("downloads")).items
-    suspend fun enqueueDownload(req: DownloadRequest): DownloadItem = post(v1("downloads"), req)
-    suspend fun cancelDownload(id: String): DownloadItem = post(v1("downloads", id, "cancel"), emptyMap<String, String>())
-    suspend fun retryDownload(id: String): DownloadItem = post(v1("downloads", id, "retry"), emptyMap<String, String>())
-
-    /** Removes the job and its files. */
-    suspend fun deleteDownload(id: String) { send<Unit>("DELETE", v1("downloads", id)) }
-
-    /** A completed progressive download's file, with the token in the query for players that send no header. */
-    fun downloadFileUrl(id: String): String =
-        v1("downloads", id, "file").addQueryParameter("token", endpoint.token).build().toString()
-
     // --- hub history ---
 
     /** The newest [limit] records, or a device-only snapshot when [remote] is false. */
@@ -286,7 +268,7 @@ class CoreClient(
         send<Unit>("DELETE", v1("hub", "history").addQueryParameter("source", source.id).addQueryParameter("id", id))
     }
 
-    // --- MyTV sources, disks, live ---
+    // --- MyTV sources ---
 
     suspend fun tvboxSources(): TvboxSources = get(v1("tvbox", "sources"))
     suspend fun addSource(request: AddSourceRequest): AddSourceResult = post(v1("tvbox", "sources"), request)
@@ -294,10 +276,7 @@ class CoreClient(
         send<Unit>("DELETE", v1("tvbox", "sources", id).addQueryParameter("kind", kind))
     }
     suspend fun activateSource(id: String) { post<Map<String, String>, Unit>(v1("tvbox", "sources", id, "activate"), emptyMap()) }
-    suspend fun diskList(sourceId: String, path: String): List<DiskEntry> =
-        get<DiskListing>(v1("tvbox", "disk", "list").addQueryParameter("sourceId", sourceId).addQueryParameter("path", path)).entries
     suspend fun setTvboxSkip(rule: TvSkipRule): TvSkipRule = post(v1("tvbox", "skip"), rule)
-    suspend fun liveGroups(): List<LiveGroup> = get<LiveGroups>(v1("tvbox", "live", "groups")).groups
 
 
     // --- Hongguo ---
@@ -375,10 +354,6 @@ class CoreClient(
             delay(reconnectDelayMs(attempt++))
         }
     }
-
-    /** Opens `WS /api/v1/native/bridge`. */
-    fun bridgeSocket(listener: WebSocketListener): WebSocket =
-        http.newWebSocket(Request.Builder().url(v1("native", "bridge").build()).build(), listener)
 
     // --- plumbing ---
 

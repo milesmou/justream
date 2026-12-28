@@ -48,7 +48,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.BuildConfig
-import dev.margbug.mydouyin.tv.core.DiagnosticsSnapshot
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.ui.phone.PhoneDiagnosticsSheet
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
@@ -57,23 +56,10 @@ import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val FEEDBACK_ISSUE_BASE_URL = "https://github.com/milesmou/JuStream/issues/new"
 private const val FEEDBACK_DIAG_MAX_ENCODED = 3200
 private const val FEEDBACK_DIAG_TRIM_NOTICE = "\n…（日志较长已精简，完整诊断信息已复制到剪贴板，可直接粘贴替换）…\n"
-
-internal fun diagnosticsRemoteUrl(remoteWebUrl: String): String {
-    if (remoteWebUrl.isBlank() || !phoneCanReach(remoteWebUrl)) return ""
-    val parsed = remoteWebUrl.toHttpUrlOrNull() ?: return ""
-    val key = parsed.queryParameter("k") ?: return ""
-    return parsed.newBuilder()
-        .encodedPath("/remote/diagnostics")
-        .query(null)
-        .addQueryParameter("k", key)
-        .build()
-        .toString()
-}
 
 internal fun androidBugVersion(versionName: String): String =
     Regex("""\b(\d+\.\d+\.\d+)\b""").find(versionName)?.groupValues?.get(1).orEmpty()
@@ -195,22 +181,11 @@ internal fun DiagnosticsDialog(vm: AppViewModel) {
     val diagnostics = vm.playback.diagnostics
     var revision by remember { mutableIntStateOf(0) }
     var report by remember(revision) { mutableStateOf("正在收集诊断信息…") }
-    val diagQrUrl = remember(vm.remoteWebUrl) { diagnosticsRemoteUrl(vm.remoteWebUrl) }
 
     LaunchedEffect(revision) {
         val base = withContext(Dispatchers.IO) { diagnostics.report(context) }
         report = base
-        val full = base + diagnostics.nativeSummary(context)
-        report = full
-        vm.publishDiagnosticsSnapshot(
-            DiagnosticsSnapshot(
-                report = full,
-                version = androidBugVersion(BuildConfig.VERSION_NAME),
-                platform = androidBugPlatformLabel(isTv),
-                osDetail = androidBugOsDetail(),
-                mode = androidBugModeLabel(vm.mode),
-            )
-        )
+        report = base + diagnostics.nativeSummary(context)
     }
 
     if (!isTv) {
@@ -226,10 +201,7 @@ internal fun DiagnosticsDialog(vm: AppViewModel) {
                 Toast.makeText(context, if (copied) "已复制诊断信息" else "无法访问剪贴板", Toast.LENGTH_SHORT).show()
             },
             onFeedback = { openFeedbackIssue(context, vm.mode, report) },
-            onRefresh = {
-                revision++
-                vm.refreshRemoteUrl()
-            },
+            onRefresh = { revision++ },
             onDismiss = vm::closeDiagnostics,
         )
     }
@@ -262,64 +234,19 @@ internal fun DiagnosticsDialog(vm: AppViewModel) {
                 }
                 .focusable().verticalScroll(scroll).padding(12.dp)
 
-            if (isTv) {
-                Row(
-                    Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(
-                        report,
-                        color = TvColors.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f).fillMaxHeight().then(reportBoxModifier),
-                    )
-                    Column(
-                        Modifier.width(220.dp).fillMaxHeight()
-                            .background(TvColors.ground, shape).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("手机扫码导出", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
-                        if (diagQrUrl.isNotEmpty()) {
-                            QrCode(diagQrUrl, 168.dp)
-                            Text(
-                                "同一 Wi-Fi 用手机扫码，可一键复制完整日志或直达 GitHub 提 Issue",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TvColors.textDim,
-                            )
-                            Text(
-                                diagQrUrl,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TvColors.textFaint,
-                                maxLines = 2,
-                            )
-                        } else {
-                            Text(
-                                "暂未获取到局域网地址，确认电视联网后点「刷新」即可生成扫码导出二维码。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TvColors.textDim,
-                            )
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    report,
-                    color = TvColors.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().weight(1f).then(reportBoxModifier),
-                )
-            }
+            Text(
+                report,
+                color = TvColors.text,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().weight(1f).then(reportBoxModifier),
+            )
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("复制诊断信息", {
                     val copied = copyDiagnosticsToClipboard(context, report)
                     Toast.makeText(context, if (copied) "已复制诊断信息" else "无法访问剪贴板", Toast.LENGTH_SHORT).show()
                 }, Modifier.focusRequester(focus))
-                PillButton("刷新", {
-                    revision++
-                    vm.refreshRemoteUrl()
-                })
+                PillButton("刷新", { revision++ })
                 PillButton("关闭", vm::closeDiagnostics)
             }
         }

@@ -324,7 +324,7 @@ class PhoneLongPlayerTest {
         }
     }
 
-    @Test fun liveRoomShowsLayoutSwitcherAndChatFeed() {
+    @Test fun liveRoomShowsReconnectAndChatFeed() {
         val live = PlaySession(
             "s-live", Mode.LIVE, "room1", title = "直播间", author = "主播", streamUrl = "", isLive = true,
             danmaku = DanmakuInfo(supported = true, mode = DanmakuMode.LIVE),
@@ -334,7 +334,7 @@ class PhoneLongPlayerTest {
         open(live, live = true)
         render()
         compose.onNodeWithContentDescription("退出全屏").performClick()
-        listOf("单屏", "1+2", "2×2", "刷新重连").forEach { compose.onNodeWithText(it).assertExists() }
+        compose.onNodeWithText("刷新重连").assertExists()
         compose.runMain { vm.playback.onLiveFrame("s-live", listOf(DanmakuItem(text = "主播好", user = "路人", badge = "粉丝团"))) }
         compose.onNodeWithText("弹幕").performClick()
         compose.onNodeWithText("主播好").assertExists()
@@ -422,13 +422,11 @@ class PhoneLongPlayerTest {
 
     @Test fun stageGeometryAndSwipesMatchIos() {
         // 16:9 is an exact 16:9 stage; vertical grows up to 56% of the screen.
-        assertEquals(412.dp * (9f / 16f), phoneLongStageHeight(412.dp, 844.dp, 16f / 9f, grid = false))
-        assertEquals(844.dp * 0.56f, phoneLongStageHeight(412.dp, 844.dp, 9f / 16f, grid = false))
-        assertEquals(412.dp * (9f / 16f) + 96.dp, phoneLongStageHeight(412.dp, 844.dp, 16f / 9f, grid = true))
-        assertFalse(phoneLongUsesSidePanel(800.dp, landscape = true, fullscreen = false, grid = false))
-        assertTrue(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = false, grid = false))
-        assertFalse(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = true, grid = false))
-        assertFalse(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = false, grid = true))
+        assertEquals(412.dp * (9f / 16f), phoneLongStageHeight(412.dp, 844.dp, 16f / 9f))
+        assertEquals(844.dp * 0.56f, phoneLongStageHeight(412.dp, 844.dp, 9f / 16f))
+        assertFalse(phoneLongUsesSidePanel(800.dp, landscape = true, fullscreen = false))
+        assertTrue(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = false))
+        assertFalse(phoneLongUsesSidePanel(1280.dp, landscape = true, fullscreen = true))
         assertEquals(360f, phoneLongSidePanelWidth(960.dp).value, 0.01f)
         assertEquals(435.2f, phoneLongSidePanelWidth(1280.dp).value, 0.01f)
         assertEquals(440f, phoneLongSidePanelWidth(1600.dp).value, 0.01f)

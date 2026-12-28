@@ -3,7 +3,6 @@ package tvbox
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path"
 	"reflect"
 	"strings"
 	"sync"
@@ -40,7 +38,7 @@ func titles(items []DiscoverItem) []string {
 	return out
 }
 
-func TestDiscoverDoubanAndTMDB(t *testing.T) {
+func TestDiscoverDouban(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var doubanReqs []string
@@ -66,30 +64,8 @@ func TestDiscoverDoubanAndTMDB(t *testing.T) {
 	}))
 	defer douban.Close()
 
-	const bearer = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ4In0.sig"
-	tmdb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		auth := r.Header.Get("Authorization")
-		okKey := q.Get("api_key") == "v3key" && auth == ""
-		okBearer := auth == "Bearer "+bearer && !q.Has("api_key")
-		if !okKey && !okBearer || q.Get("language") != "zh-CN" {
-			w.WriteHeader(http.StatusUnauthorized)
-			fmt.Fprint(w, `{"status_code":7,"status_message":"Invalid API key"}`)
-			return
-		}
-		switch r.URL.Path {
-		case "/trending/movie/week":
-			fmt.Fprintf(w, `{"page":%s,"total_pages":3,"results":[{"id":27205,"media_type":"movie","title":"盗梦空间","poster_path":"/p.jpg","vote_average":8.369,"release_date":"2010-07-15","genre_ids":[28,878],"overview":" 梦境 "}]}`, q.Get("page"))
-		case "/search/multi":
-			fmt.Fprintf(w, `{"page":1,"total_pages":1,"results":[{"id":1,"media_type":"tv","name":"%s剧","first_air_date":"2020-01-01","origin_country":["CN"]},{"id":2,"media_type":"person","name":"某人"}]}`, q.Get("query"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer tmdb.Close()
-
 	c := newTestClient()
-	c.doubanBase, c.tmdbBase, c.tmdbImageBase = douban.URL, tmdb.URL, "https://img.example/w500"
+	c.doubanBase = douban.URL
 	ctx := context.Background()
 	lastDouban := func() string {
 		mu.Lock()
@@ -102,7 +78,7 @@ func TestDiscoverDoubanAndTMDB(t *testing.T) {
 		t.Fatalf("categories = %+v", cats)
 	}
 
-	items, more, err := c.Discover(ctx, "tv_us", 2, "")
+	items, more, err := c.Discover(ctx, "tv_us", 2)
 	if err != nil || more || len(items) != 2 {
 		t.Fatalf("douban tv_us: %v more=%v %+v", err, more, items)
 	}
@@ -113,26 +89,14 @@ func TestDiscoverDoubanAndTMDB(t *testing.T) {
 		t.Fatalf("douban query = %s", got)
 	}
 
-	for _, key := range []string{"v3key", bearer} {
-		items, more, err = c.Discover(ctx, "movie_hot", 1, key)
-		if err != nil || !more || len(items) != 1 {
-			t.Fatalf("tmdb %s: %v more=%v %+v", key, err, more, items)
-		}
-		want := DiscoverItem{ID: "27205", Source: "tmdb", Title: "盗梦空间", CoverURL: "https://img.example/w500/p.jpg",
-			Score: "8.4", Year: "2010", Genres: []string{"动作", "科幻"}, Overview: "梦境"}
-		if !reflect.DeepEqual(items[0], want) {
-			t.Fatalf("tmdb item = %+v", items[0])
-		}
-	}
-
-	items, _, err = c.Discover(ctx, "movie_top", 1, "badkey")
+	items, _, err = c.Discover(ctx, "movie_top", 1)
 	if err != nil || len(items) != 2 || items[0].Source != "douban" || items[0].IsTV {
-		t.Fatalf("tmdb failure fallback: %v %+v", err, items)
+		t.Fatalf("douban movie_top: %v %+v", err, items)
 	}
 	if got := lastDouban(); !strings.Contains(got, "sort=rank") || !strings.Contains(got, "type=movie") {
-		t.Fatalf("fallback query = %s", got)
+		t.Fatalf("movie_top query = %s", got)
 	}
-	if _, _, err := c.Discover(ctx, "nope", 1, ""); err == nil {
+	if _, _, err := c.Discover(ctx, "nope", 1); err == nil {
 		t.Fatal("unknown category should fail")
 	}
 
@@ -149,7 +113,7 @@ func TestDiscoverDoubanAndTMDB(t *testing.T) {
 		t.Fatalf("presets = %+v", ps)
 	}
 
-	found, err := c.SearchDiscover(ctx, "科幻", "")
+	found, err := c.SearchDiscover(ctx, "科幻")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,15 +122,6 @@ func TestDiscoverDoubanAndTMDB(t *testing.T) {
 	}
 	if !found[2].IsTV || found[2].Year != "2023" {
 		t.Fatalf("suggest item = %+v", found[2])
-	}
-
-	found, err = c.SearchDiscover(ctx, "流浪地球", "v3key")
-	if err != nil || len(found) != 1 || found[0].Title != "流浪地球剧" || !found[0].IsTV || found[0].Area != "CN" || found[0].Source != "tmdb" {
-		t.Fatalf("tmdb search: %v %+v", err, found)
-	}
-	found, err = c.SearchDiscover(ctx, "流浪地球", "badkey")
-	if err != nil || len(found) != 2 || found[0].Source != "douban" || found[0].Title != "流浪地球剧" {
-		t.Fatalf("tmdb search fallback: %v %+v", err, found)
 	}
 }
 
@@ -304,207 +259,6 @@ func TestGBKResponses(t *testing.T) {
 		if got := res.Items[0].Title + " " + res.Items[0].Remarks; got != tc.want {
 			t.Errorf("%s decoded %q, want %q", tc.site.Name, got, tc.want)
 		}
-	}
-}
-
-func TestOpenListLibrary(t *testing.T) {
-	t.Parallel()
-	var logins atomic.Int32
-	var revoked, searchOn atomic.Bool
-	listing := map[string][]map[string]any{
-		"/Movies": {
-			{"name": "第10集.mkv", "size": 10, "modified": "2024-05-01T10:00:00+08:00", "sign": "s10", "thumb": "http://t/10.jpg"},
-			{"name": "B", "is_dir": true}, {"name": "a", "is_dir": true}, {"name": "第2集.mkv", "sign": "s2"},
-			{"name": "readme.txt"}, {"name": "第2集.chs.srt", "sign": "sub1"}, {"name": "第2集.eng.ass", "sign": "sub2"}, {"name": "其它.vtt", "sign": "sub3"},
-		},
-		"/Movies/a": {{"name": "第2集 番外.mp4", "size": 5}},
-		"/Movies/B": {},
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&body) != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		reply := func(code int, msg string, data any) {
-			json.NewEncoder(w).Encode(map[string]any{"code": code, "message": msg, "data": data})
-		}
-		if r.URL.Path == "/api/auth/login" {
-			if body["username"] != "admin" || body["password"] != "pw" {
-				reply(400, "password is incorrect", nil)
-				return
-			}
-			reply(200, "success", map[string]string{"token": fmt.Sprintf("tok%d", logins.Add(1))})
-			return
-		}
-		tok := r.Header.Get("Authorization")
-		if tok != "tok2" && (tok != "tok1" || revoked.Load()) {
-			reply(401, "token is expired", nil)
-			return
-		}
-		p, _ := body["path"].(string)
-		switch r.URL.Path {
-		case "/api/fs/list":
-			reply(200, "success", map[string]any{"content": listing[p], "total": len(listing[p])})
-		case "/api/fs/search":
-			if !searchOn.Load() || body["parent"] != "/Movies" || body["scope"] != float64(2) {
-				reply(500, "search not available", nil)
-				return
-			}
-			reply(200, "success", map[string]any{"content": []map[string]any{
-				{"parent": "/Movies/a", "name": "第2集 番外.mp4", "size": 5}, {"parent": "/Movies", "name": "第2集", "is_dir": true},
-			}, "total": 2})
-		case "/api/fs/get":
-			reply(200, "success", map[string]any{"name": path.Base(p), "sign": "sig-main", "raw_url": ""})
-		}
-	}))
-	defer srv.Close()
-	c := newTestClient()
-	ctx := context.Background()
-	lib := RemoteLibrary{ID: "ol", Name: "家庭影院", Kind: RemoteOpenList, BaseURL: strings.TrimPrefix(srv.URL, "http://") + "/",
-		Username: "admin", Password: "pw", RootPath: "/Movies"}
-	names := func(es []RemoteEntry) []string {
-		out := make([]string, len(es))
-		for i, e := range es {
-			out[i] = e.Path
-		}
-		return out
-	}
-
-	got, err := c.BrowseRemote(ctx, lib, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"/Movies/a", "/Movies/B", "/Movies/第2集.mkv", "/Movies/第10集.mkv"}; !reflect.DeepEqual(names(got), want) {
-		t.Fatalf("browse = %v, want %v", names(got), want)
-	}
-	if e := got[3]; e.LibraryName != "家庭影院" || e.Size != 10 || e.CoverURL != "http://t/10.jpg" || e.Modified.IsZero() || e.IsDir {
-		t.Fatalf("entry = %+v", e)
-	}
-	if got, err = c.BrowseRemote(ctx, lib, "Movies/a/"); err != nil || len(got) != 1 || got[0].Name != "第2集 番外.mp4" {
-		t.Fatalf("browse sub: %v %+v", err, got)
-	}
-	if n := logins.Load(); n != 1 {
-		t.Fatalf("logins = %d, want 1 (token cached)", n)
-	}
-	revoked.Store(true)
-	if _, err := c.BrowseRemote(ctx, lib, ""); err != nil {
-		t.Fatalf("browse after token expiry: %v", err)
-	}
-	if n := logins.Load(); n != 2 {
-		t.Fatalf("logins = %d, want 2 (re-login after 401)", n)
-	}
-
-	got, err = c.SearchRemote(ctx, lib, "第2集")
-	if want := []string{"/Movies/a/第2集 番外.mp4", "/Movies/第2集.mkv"}; err != nil || !reflect.DeepEqual(names(got), want) {
-		t.Fatalf("walk search = %v %v, want %v", names(got), err, want)
-	}
-	searchOn.Store(true)
-	got, err = c.SearchRemote(ctx, lib, "第2集")
-	if want := []string{"/Movies/a/第2集 番外.mp4"}; err != nil || !reflect.DeepEqual(names(got), want) {
-		t.Fatalf("index search = %v %v, want %v", names(got), err, want)
-	}
-
-	play, err := c.PlayRemote(ctx, lib, "/Movies/第2集.mkv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := srv.URL + "/d/Movies/%E7%AC%AC2%E9%9B%86.mkv?sign=sig-main"; play.URL != want {
-		t.Fatalf("play url = %s, want %s", play.URL, want)
-	}
-	wantSubs := []SubtitleTrack{
-		{URL: srv.URL + "/d/Movies/%E7%AC%AC2%E9%9B%86.chs.srt?sign=sub1", Name: "第2集.chs.srt", Lang: "chs", Format: "srt"},
-		{URL: srv.URL + "/d/Movies/%E7%AC%AC2%E9%9B%86.eng.ass?sign=sub2", Name: "第2集.eng.ass", Lang: "eng", Format: "ass"},
-	}
-	if !reflect.DeepEqual(play.Subs, wantSubs) {
-		t.Fatalf("subs = %+v", play.Subs)
-	}
-	static := RemoteLibrary{Kind: RemoteOpenList, BaseURL: srv.URL, Token: "tok2", RootPath: "/Movies"}
-	if _, err := c.BrowseRemote(ctx, static, ""); err != nil || logins.Load() != 2 {
-		t.Fatalf("static token: %v logins=%d", err, logins.Load())
-	}
-	bad := lib
-	bad.ID, bad.Password = "other", "wrong"
-	if _, err := c.BrowseRemote(ctx, bad, ""); err == nil || !strings.Contains(err.Error(), "login") {
-		t.Fatalf("bad password error = %v", err)
-	}
-}
-
-func TestWebDAVLibrary(t *testing.T) {
-	t.Parallel()
-	const root = `<?xml version="1.0" encoding="utf-8"?>
-<D:multistatus xmlns:D="DAV:">
-<D:response><D:href>/dav/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
-<D:response><D:href>/dav/%E5%89%A7%E9%9B%86/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
-<D:response><D:href>/dav/Movie%20One.mp4</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1234</D:getcontentlength><D:getlastmodified>Tue, 02 Jan 2024 03:04:05 GMT</D:getlastmodified></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
-<D:response><D:href>/dav/notes.txt</D:href><D:propstat><D:prop><D:resourcetype/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
-</D:multistatus>`
-	const show = `<?xml version="1.0"?>
-<multistatus xmlns="DAV:">
-<response><href>%[1]s/dav/%%E5%%89%%A7%%E9%%9B%%86/</href><propstat><prop><resourcetype><collection/></resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>
-<response><href>%[1]s/dav/%%E5%%89%%A7%%E9%%9B%%86/S01E02.mkv</href><propstat><prop><resourcetype/><getcontentlength>20</getcontentlength></prop><status>HTTP/1.1 200 OK</status></propstat></response>
-<response><href>%[1]s/dav/%%E5%%89%%A7%%E9%%9B%%86/S01E01.mkv</href><propstat><prop><resourcetype/><getcontentlength>10</getcontentlength></prop><status>HTTP/1.1 200 OK</status></propstat><propstat><prop><displayname/></prop><status>HTTP/1.1 404 Not Found</status></propstat></response>
-<response><href>/dav/%%E5%%89%%A7%%E9%%9B%%86/S01E01.zh.srt</href><propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat></response>
-</multistatus>`
-	wantAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("user:pass"))
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "PROPFIND" || r.Header.Get("Depth") != "1" || r.Header.Get("Authorization") != wantAuth {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-		switch r.URL.Path {
-		case "/dav/":
-			w.WriteHeader(http.StatusMultiStatus)
-			io.WriteString(w, root)
-		case "/dav/剧集/":
-			w.WriteHeader(http.StatusMultiStatus)
-			fmt.Fprintf(w, show, srv.URL)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	c := newTestClient()
-	ctx := context.Background()
-	lib := RemoteLibrary{ID: "dav", Name: "NAS", Kind: RemoteWebDAV, BaseURL: srv.URL + "/dav/", Username: "user", Password: "pass"}
-
-	got, err := c.BrowseRemote(ctx, lib, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0].Path != "/剧集" || !got[0].IsDir || got[1].Path != "/Movie One.mp4" || got[1].Size != 1234 ||
-		!got[1].Modified.Equal(time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)) || got[1].LibraryID != "dav" {
-		t.Fatalf("browse root = %+v", got)
-	}
-	got, err = c.BrowseRemote(ctx, lib, "/剧集")
-	if err != nil || len(got) != 2 || got[0].Name != "S01E01.mkv" || got[0].Size != 10 || got[1].Name != "S01E02.mkv" {
-		t.Fatalf("browse show: %v %+v", err, got)
-	}
-
-	got, err = c.SearchRemote(ctx, lib, "s01")
-	if err != nil || len(got) != 2 || got[0].Path != "/剧集/S01E01.mkv" || got[1].Path != "/剧集/S01E02.mkv" {
-		t.Fatalf("search: %v %+v", err, got)
-	}
-
-	play, err := c.PlayRemote(ctx, lib, "/剧集/S01E01.mkv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := &RemotePlayResult{
-		URL:     srv.URL + "/dav/%E5%89%A7%E9%9B%86/S01E01.mkv",
-		Headers: map[string]string{"Authorization": wantAuth},
-		Subs:    []SubtitleTrack{{URL: srv.URL + "/dav/%E5%89%A7%E9%9B%86/S01E01.zh.srt", Name: "S01E01.zh.srt", Lang: "zh", Format: "srt"}},
-	}
-	if !reflect.DeepEqual(play, want) {
-		t.Fatalf("play = %+v\nwant %+v", play, want)
-	}
-
-	lib.Password = "wrong"
-	var status *statusError
-	if _, err := c.BrowseRemote(ctx, lib, ""); !errors.As(err, &status) || status.Code != http.StatusUnauthorized {
-		t.Fatalf("bad credentials error = %v", err)
 	}
 }
 
@@ -651,11 +405,6 @@ func TestParseTextConfig(t *testing.T) {
 		t.Fatalf("Play parse rules = %d, want 1", parses)
 	}
 
-	cfg, err = c.ParseTextConfig(ctx, "#EXTM3U\n#EXTINF:-1 group-title=\"央视\",CCTV-1\nhttp://live.example/1.m3u8\n")
-	if err != nil || len(cfg.Lives) != 1 || len(cfg.Lives[0].Channels) != 1 || cfg.Lives[0].Channels[0].Name != "CCTV-1" {
-		t.Fatalf("m3u: %v %+v", err, cfg)
-	}
-
 	if _, err := c.ParseTextConfig(ctx, "  "); !errors.Is(err, ErrEmptySubscription) {
 		t.Fatalf("blank: %v", err)
 	}
@@ -679,55 +428,24 @@ func TestParseTextConfig(t *testing.T) {
 	}
 }
 
-func TestStoreLibrariesAndPrefs(t *testing.T) {
+func TestStorePrefs(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	s := NewStore(dir)
 	if !s.LoadState().AdsFiltered() {
 		t.Fatal("ad filtering should default on")
 	}
-	lib, st, err := s.AddLibrary(RemoteLibrary{Kind: RemoteWebDAV, BaseURL: " nas.local:5005/dav/ ", Username: "u", Password: "p", RootPath: `影视\`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lib.ID == "" || lib.AddedAt.IsZero() || lib.BaseURL != "http://nas.local:5005/dav" || lib.RootPath != "/影视" || lib.Name != "nas.local:5005" || len(st.Libraries) != 1 {
-		t.Fatalf("added = %+v", lib)
-	}
-	edit := lib
-	edit.Name, edit.AddedAt = "NAS", time.Time{}
-	if got, st, err := s.AddLibrary(edit); err != nil || got.ID != lib.ID || !got.AddedAt.Equal(lib.AddedAt) || len(st.Libraries) != 1 {
-		t.Fatalf("edit: %v %+v", err, got)
-	}
-	ol, _, err := s.AddLibrary(RemoteLibrary{Name: "OL", BaseURL: "https://ol.example"})
-	if err != nil || ol.Kind != RemoteOpenList || ol.RootPath != "/" {
-		t.Fatalf("openlist: %v %+v", err, ol)
-	}
-	if _, _, err := s.AddLibrary(RemoteLibrary{BaseURL: "  "}); err == nil {
-		t.Fatal("empty address should fail")
-	}
-	if _, err := s.SetTMDBKey("  key  "); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.SetFilterAds(false); err != nil {
 		t.Fatal(err)
 	}
 
-	st = NewStore(dir).LoadState()
-	if len(st.Libraries) != 2 || st.Libraries[0].Name != "NAS" || st.Libraries[0].Password != "p" || st.Libraries[1].ID != ol.ID ||
-		st.TMDBKey != "key" || st.AdsFiltered() {
+	st := NewStore(dir).LoadState()
+	if st.AdsFiltered() {
 		t.Fatalf("reloaded = %+v", st)
 	}
 	*st.FilterAds = true
-	st.Libraries[0].Name = "changed"
-	if cur := s.LoadState(); cur.AdsFiltered() || cur.Libraries[0].Name != "NAS" {
+	if cur := s.LoadState(); cur.AdsFiltered() {
 		t.Fatal("LoadState must return a copy")
-	}
-
-	if _, err := s.RemoveLibrary(lib.ID); err != nil {
-		t.Fatal(err)
-	}
-	if st = NewStore(dir).LoadState(); len(st.Libraries) != 1 || st.Libraries[0].ID != ol.ID {
-		t.Fatalf("after remove = %+v", st.Libraries)
 	}
 }
 
@@ -850,10 +568,6 @@ func TestPlayEncodesRawMediaPaths(t *testing.T) {
 			t.Errorf("safeMediaURL(%q) = %q, want %q", raw, got, want)
 		}
 	}
-	if chs := parseLiveTXT("央视,http://live/CCTV1 高清.m3u8$线路1#rtmp://r/央视", nil, true); len(chs) != 1 ||
-		!reflect.DeepEqual(chs[0].URLs, []string{"http://live/CCTV1%20%E9%AB%98%E6%B8%85.m3u8", "rtmp://r/央视"}) {
-		t.Fatalf("live txt = %+v", chs)
-	}
 }
 
 func TestRankDiscoverItems(t *testing.T) {
@@ -947,10 +661,6 @@ func TestUnwrapLocalProxyURL(t *testing.T) {
 			{"key":"bf","name":"暴風","type":1,"api":"http://127.0.0.1:10079/p/0/proxy/https://bfzyapi.com/api.php/provide/vod?"},
 			{"key":"lz","name":"量子","type":1,"api":"http://127.0.0.1:10079/p/0/proxy/http://cj.lziapi.com/api.php/provide/vod/?"},
 			{"key":"ok","name":"直连","type":1,"api":"https://360zy.com/api.php/seaxml/vod/"}
-		],
-		"lives": [
-			{"name":"公网代理","url":"http://127.0.0.1:10079/c/3600/proxy/https://fanmingming.com/txt?url=https://a/b.m3u"},
-			{"name":"本地服务","url":"http://127.0.0.1:10079/c/3600/null/http://127.0.0.1:35456/tv.m3u"}
 		]
 	}`)
 	if err != nil {
@@ -965,12 +675,6 @@ func TestUnwrapLocalProxyURL(t *testing.T) {
 		if cfg.Sites[i].API != want {
 			t.Errorf("site[%d].API = %q, want %q", i, cfg.Sites[i].API, want)
 		}
-	}
-	if cfg.Lives[0].URL != "https://fanmingming.com/txt?url=https://a/b.m3u" {
-		t.Errorf("live[0].URL = %q", cfg.Lives[0].URL)
-	}
-	if cfg.Lives[1].URL != "http://127.0.0.1:10079/c/3600/null/http://127.0.0.1:35456/tv.m3u" {
-		t.Errorf("loopback target should not be unwrapped: %q", cfg.Lives[1].URL)
 	}
 	// Both 10078 and 10079 wrap a base64-encoded inner URL (e.g. PG's quark proxy on 127.0.0.1:9978/9979).
 	inner9978 := "http://127.0.0.1:9978/proxy?do=quark&file_id=abc&file_name=ep1.mkv"

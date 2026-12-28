@@ -653,29 +653,3 @@ internal fun FilterChipBar(
         }
     }
 }
-
-/** The 2×2 live-room callout above a live grid: opens the first room, and the player steps through the rest. */
-@Composable
-internal fun MultiLiveCallout(rooms: List<MediaCard>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    if (rooms.isEmpty()) return
-    val tokens = MyDouyinColors.current
-    PhoneCard(modifier.fillMaxWidth().padding(horizontal = 16.dp), onClick = onOpen) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.size(width = 96.dp, height = 56.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                rooms.take(4).chunked(2).forEach { pair ->
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        pair.forEach { room ->
-                            MediaArtworkView(LocalCoverUrl.current(room), "${room.source.id}/${room.id}", Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(4.dp))
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                PhoneText("连看直播间", style = PhoneTypography.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
-                PhoneText("${rooms.size} 个直播间正在播，播放器里上下切换", style = PhoneTypography.meta, color = tokens.textSecondary, maxLines = 2)
-            }
-            PhoneIcon(PhoneIcons.ChevronRight, null, Modifier.size(16.dp), tint = tokens.textTertiary)
-        }
-    }
-}

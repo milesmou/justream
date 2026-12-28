@@ -993,8 +993,8 @@ func (a *app) biliResetAccountViews(b *biliApp) {
 	}
 
 	// Immediately upgrade/refresh active player stream, subtitles, video relations,
-	// and comments across the main player and any open child video windows.
-	for _, bp := range b.allPlayers() {
+	// and comments.
+	if bp := b.player; bp != nil {
 		cid := bp.currentCID()
 		if cid > 0 {
 			pos := bp.currentPos()
@@ -1054,7 +1054,7 @@ func (a *app) biliClearSignedOutViews(b *biliApp) {
 			l.reset()
 		}
 	}
-	for _, bp := range b.allPlayers() {
+	if bp := b.player; bp != nil {
 		bp.rel = bili.VideoRelation{}
 		bp.relLoaded = false
 		bp.following = false
@@ -1164,7 +1164,7 @@ func (a *app) biliRemoveAccount(mid string) {
 	a.toast = "已移除 B 站账号"
 	// If the currently playing stream was borrowed from the removed VIP account,
 	// re-resolve immediately so the player switches to another VIP or active account.
-	for _, bp := range b.allPlayers() {
+	if bp := b.player; bp != nil {
 		if removedMID > 0 && bp.pb.VIPProviderMID == removedMID {
 			if cid := bp.currentCID(); cid > 0 {
 				pos := bp.currentPos()

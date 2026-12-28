@@ -2,14 +2,12 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -18,79 +16,50 @@ import (
 // return all completed hits from fast sites instead of letting slow/hanging
 // sites trigger the outer searchTimeout and discard every hit (#1233).
 func TestTVBoxMultiSiteSearchPreservesFastHitsBeforeDeadline1233(t *testing.T) {
+	swap(t, &enableTVBoxBuiltinDefaults, false)
 	releaseHung := make(chan struct{})
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(releaseHung) }) }
 	defer release()
 
-	var healthCalls atomic.Int32
-	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/engine/health" {
-			healthCalls.Add(1)
-			io.WriteString(w, `{"status":"ok"}`)
-			return
-		}
-		var req struct {
-			SiteKey string `json:"siteKey"`
-			Method  string `json:"method"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.Method != "searchContent" {
-			io.WriteString(w, `{"code":0,"data":{"list":[]}}`)
-			return
-		}
-		if strings.HasPrefix(req.SiteKey, "hang") {
+		switch r.URL.Path {
+		case "/hang1", "/hang2":
 			select {
 			case <-r.Context().Done():
 			case <-releaseHung:
 			}
 			return
+		case "/fast1":
+			io.WriteString(w, `{"list":[{"vod_id":"v-fast1","vod_name":"三体甲"}],"page":1,"pagecount":1}`)
+		case "/fast2":
+			io.WriteString(w, `{"list":[{"vod_id":"v-fast2","vod_name":"三体乙"}],"page":1,"pagecount":1}`)
+		case "/cms1":
+			io.WriteString(w, `{"list":[{"vod_id":"cms-1","vod_name":"三体丙"}],"page":1,"pagecount":1}`)
+		default:
+			http.NotFound(w, r)
 		}
-		title := "三体"
-		switch req.SiteKey {
-		case "fast1":
-			title = "三体甲"
-		case "fast2":
-			title = "三体乙"
-		}
-		fmt.Fprintf(w, `{"code":0,"data":{"list":[{"vod_id":"v-%s","vod_name":%q}]}}`, req.SiteKey, title)
 	}))
 	defer func() {
 		release()
-		engine.Close()
+		srv.Close()
 	}()
-
-	cms := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"list":[{"vod_id":"cms-1","vod_name":"三体丙"}],"page":1,"pagecount":1}`)
-	}))
-	defer cms.Close()
 
 	lan := func(u string) string { return strings.Replace(u, "127.0.0.1", "localhost.", 1) }
 
 	sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"spider":"./fm.jar","sites":[
-			{"key":"hang1","name":"卡顿站1","type":3,"api":"csp_Hang1","searchable":1},
-			{"key":"fast1","name":"极速站1","type":3,"api":"csp_Fast1","searchable":1},
-			{"key":"hang2","name":"卡顿站2","type":3,"api":"csp_Hang2","searchable":1},
-			{"key":"fast2","name":"极速站2","type":3,"api":"csp_Fast2","searchable":1},
+		fmt.Fprintf(w, `{"sites":[
+			{"key":"hang1","name":"卡顿站1","type":1,"api":%q,"searchable":1},
+			{"key":"fast1","name":"极速站1","type":1,"api":%q,"searchable":1},
+			{"key":"hang2","name":"卡顿站2","type":1,"api":%q,"searchable":1},
+			{"key":"fast2","name":"极速站2","type":1,"api":%q,"searchable":1},
 			{"key":"cms1","name":"CMS快站","type":1,"api":%q,"searchable":1}
-		]}`, lan(cms.URL)+"/api.php/provide/vod/")
+		]}`, lan(srv.URL)+"/hang1", lan(srv.URL)+"/fast1", lan(srv.URL)+"/hang2", lan(srv.URL)+"/fast2", lan(srv.URL)+"/cms1")
 	}))
 	defer sub.Close()
 
 	c := startCore(t, Config{})
-	if c.env.settings.Get().TVBoxLocalT3 {
-		t.Fatal("expected TVBoxLocalT3=false by default")
-	}
-	a, err := c.mode(ModeTVBox)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.(*tvboxMode).SetExternalEngine(lan(engine.URL) + "/engine"); err != nil {
-		t.Fatal(err)
-	}
 	var added struct{ Error Error }
 	if st := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(sub.URL)}, &added); st != http.StatusOK {
 		t.Fatalf("add sub: HTTP %d %+v", st, added.Error)
@@ -116,8 +85,5 @@ func TestTVBoxMultiSiteSearchPreservesFastHitsBeforeDeadline1233(t *testing.T) {
 		if authors[want.id] != want.author {
 			t.Errorf("missing or wrong hit %s (author=%q, want %q); got items=%v", want.id, authors[want.id], want.author, gotIDs)
 		}
-	}
-	if n := healthCalls.Load(); n != 1 {
-		t.Errorf("expected /health probe coalesced to 1 call across concurrent spider sites, got %d", n)
 	}
 }

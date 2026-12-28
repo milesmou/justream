@@ -124,14 +124,6 @@ class MainActivity : ComponentActivity() {
                 if (reason == AppViewModel.ExitReason.SLEEP) finishAndRemoveTask() else finish()
             }
         }
-        lifecycleScope.launch {
-            vm.injectKeys.collect { name ->
-                val code = PHONE_KEYS[name] ?: return@collect
-                val t = SystemClock.uptimeMillis()
-                dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
-                dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
-            }
-        }
     }
 
     @Composable
@@ -393,18 +385,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** `remote.key` names from the phone remote page (contract §6). */
-        val PHONE_KEYS = mapOf(
-            "up" to KeyEvent.KEYCODE_DPAD_UP,
-            "down" to KeyEvent.KEYCODE_DPAD_DOWN,
-            "left" to KeyEvent.KEYCODE_DPAD_LEFT,
-            "right" to KeyEvent.KEYCODE_DPAD_RIGHT,
-            "ok" to KeyEvent.KEYCODE_DPAD_CENTER,
-            "back" to KeyEvent.KEYCODE_BACK,
-            "menu" to KeyEvent.KEYCODE_MENU,
-            "play_pause" to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-        )
-
         /** How soon after a release a second DOWN is this remote's duplicate of the same press. */
         private const val DUP_WINDOW_MS = 50L
         private const val REQ_POST_NOTIFICATIONS = 4630

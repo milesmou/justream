@@ -1468,7 +1468,7 @@ func TestBiliPhase3DynamicMineSpacePGCAndLive(t *testing.T) {
 		go func() {
 			time.Sleep(15 * time.Millisecond)
 			onEvent(bili.LiveEvent{Kind: bili.LiveEventDanmaku, User: "观众A", Text: "实时弹幕到达"})
-			onEvent(bili.LiveEvent{Kind: bili.LiveEventSuperChat, User: "老板B", Text: "给主播加鸡腿", PriceCNY: 30})
+			onEvent(bili.LiveEvent{Kind: bili.LiveEventGift, User: "老板B", GiftName: "鸡腿", GiftNum: 1})
 		}()
 		return func() {
 			mu.Lock()
@@ -1541,7 +1541,7 @@ func TestBiliPhase3DynamicMineSpacePGCAndLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, a, tt, "live stream + WS events arrived", func() bool {
-		return a.bili.live != nil && a.bili.live.pl.vp != nil && a.bili.live.wsOnline && tt.HasText("实时弹幕到达") && tt.HasText("给主播加鸡腿")
+		return a.bili.live != nil && a.bili.live.pl.vp != nil && a.bili.live.wsOnline && tt.HasText("实时弹幕到达") && tt.HasText("鸡腿")
 	})
 	lp := a.bili.live
 	n := len(lp.messages)

@@ -123,14 +123,12 @@ func TestBiliOwnReplyShowsInItsThread1527(t *testing.T) {
 	svc.mu.Lock()
 	svc.likeCommentFn = func(context.Context, int64, int64, bool) error { return errors.New("点赞太快了") }
 	svc.mu.Unlock()
-	bw := &biliWindow{app: a, speed: 1} // the same comments in a window of their own
 	panel := bp.commentPanel()
-	panel.player = &biliPlayer{owner: bw, comments: f}
 	a.biliToggleCommentLike(panel, 501)
 	if !f.threads[100].items[0].Liked || !f.items[0].PreviewReplies[0].Liked {
 		t.Fatal("the like does not show both in the open thread and folded")
 	}
-	waitUntil(t, a, tt, "refused", func() bool { return bw.toast == "点赞太快了" })
+	waitUntil(t, a, tt, "refused", func() bool { return tt.HasText("点赞太快了") })
 	if f.threads[100].items[0].Liked || f.items[0].PreviewReplies[0].Liked {
 		t.Fatal("still liked once refused")
 	}

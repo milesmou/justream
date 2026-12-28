@@ -47,11 +47,7 @@ func TestBiliAutoNext(t *testing.T) {
 					season := pgcTestSeason()
 					firstCID, nextCID = season.Episodes[0].CID, season.Episodes[1].CID
 					svc.pgcDetailFn = func(context.Context, int64, int64) (bili.PGCSeason, error) { return season, nil }
-					a.setBiliWindowMode(biliWindowModeMulti)
 					a.biliOpenPGC(season.SeasonID, season.Episodes[0].EPID, season.Title, "")
-					w := a.bili.windows[0]
-					tt = newBiliWinTester(w, 1180, 720)
-					player = func() *biliPlayer { return w.player }
 				}
 				waitPlaying := func(cid int64) {
 					t.Helper()

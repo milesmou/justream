@@ -15,7 +15,6 @@ func TestJuStreamPolicy(t *testing.T) {
 	checks := map[string][]string{
 		"mygo.json":                       {`"name": "JuStream"`, `"github": "` + repo + `"`},
 		"internal/core/update.go":         {"https://github.com/" + repo + "/releases/latest/download/"},
-		"scripts/publish-release.sh":      {"GH_REPO:-" + repo},
 		".github/workflows/release.yml":   {"-platform windows/amd64", "-platform darwin/arm64", "-arm64-v8a.apk"},
 		tv + "res/values/strings.xml":     {`name="app_name">聚合视频</string>`},
 		"tv/android/app/build.gradle.kts": {`applicationId = "com.tv.justream"`, `"arm64-v8a"`},

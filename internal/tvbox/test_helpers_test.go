@@ -1,21 +1,7 @@
 package tvbox
 
-import "testing"
+import "net/http"
 
-func resetEveryfilmCache(t *testing.T) {
-	t.Helper()
-	clear := func() {
-		everyfilmCache.Lock()
-		everyfilmCache.m = map[string]everyfilmEntry{}
-		everyfilmCache.Unlock()
-	}
-	clear()
-	t.Cleanup(clear)
-}
+type roundTripFunc func(*http.Request) (*http.Response, error)
 
-func setBase(t *testing.T, p *string, v string) {
-	t.Helper()
-	old := *p
-	*p = v
-	t.Cleanup(func() { *p = old })
-}
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

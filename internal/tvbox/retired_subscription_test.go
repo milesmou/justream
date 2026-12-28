@@ -13,7 +13,6 @@ func TestDropRetiredFamilySubscription(t *testing.T) {
 			{ID: "family", Name: "家庭影视源", URL: "http://127.0.0.1:5049/config.json"},
 			{ID: "keep", Name: "我的订阅", URL: "https://example.com/config.json"},
 		},
-		Libraries: []RemoteLibrary{{ID: "lib", Name: "本地网盘", Kind: RemoteWebDAV, BaseURL: "https://dav.example.com"}},
 	}
 	if err := store.SaveState(want); err != nil {
 		t.Fatal(err)
@@ -23,8 +22,7 @@ func TestDropRetiredFamilySubscription(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("DropRetiredSubscriptions() = (%+v, %v, %v), want changed", got, changed, err)
 	}
-	if len(got.Subscriptions) != 1 || got.Subscriptions[0].ID != "keep" ||
-		got.ActiveSubID != "keep" || len(got.Libraries) != 1 || got.Libraries[0].ID != "lib" {
+	if len(got.Subscriptions) != 1 || got.Subscriptions[0].ID != "keep" || got.ActiveSubID != "keep" {
 		t.Fatalf("cleaned state = %+v", got)
 	}
 	if again, changed, err := store.DropRetiredSubscriptions(); err != nil || changed || len(again.Subscriptions) != 1 {

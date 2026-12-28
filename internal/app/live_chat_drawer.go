@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-
-	livepkg "douyin/internal/live"
 )
 
 type liveChatKind uint8
@@ -15,7 +13,6 @@ type liveChatKind uint8
 const (
 	liveChatMessage liveChatKind = iota
 	liveChatGift
-	liveChatSuperChat
 	liveChatNotice
 )
 
@@ -28,10 +25,9 @@ type liveChatItem struct {
 	Badge      string // optional short pill before User (fan medal, platform, or role)
 	BadgeColor uint32 // optional 0xRRGGBB accent for Badge
 	Text       string
-	Color      uint32  // optional 0xRRGGBB accent for Text; 0 or 0xffffff uses pal.text
-	GiftName   string  // gift title for liveChatGift
-	GiftNum    int     // gift count for liveChatGift
-	Price      float64 // SuperChat amount in CNY (0 when omitted)
+	Color      uint32 // optional 0xRRGGBB accent for Text; 0 or 0xffffff uses pal.text
+	GiftName   string // gift title for liveChatGift
+	GiftNum    int    // gift count for liveChatGift
 }
 
 // liveChatDrawerSpec configures a reusable live interaction sidebar shared across
@@ -210,30 +206,8 @@ func (a *app) liveChatDrawer(c *ui.Context, spec liveChatDrawerSpec) {
 func liveChatRow(c *ui.Context, m liveChatItem) {
 	kind := m.Kind
 	body := m.Text
-	if kind == liveChatMessage && strings.HasPrefix(body, "[SC]") {
-		kind = liveChatSuperChat
-		if trimmed := strings.TrimSpace(strings.TrimPrefix(body, "[SC]")); trimmed != "" {
-			body = trimmed
-		}
-	}
 	ui.Box(c).Padding(4, 14).Children(func() {
 		switch kind {
-		case liveChatSuperChat:
-			scColor := ui.Hex("#ffb020")
-			tag := "[SC]"
-			switch {
-			case m.Price > 0:
-				tag = "SC " + livepkg.FormatSuperChatPrice(m.Price)
-			case m.Badge != "":
-				tag = m.Badge
-			}
-			ui.Column(c).Padding(8, 10).Gap(3).Radius(8).Background(scColor.Alpha(0.18)).Border(1, scColor.Alpha(0.5)).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, tl(m.User)).FontSize(12).FontWeight(700).TextColor(pal.strong).SingleLine().Grow(1)
-					ui.Text(c, tl(tag)).FontSize(11).FontWeight(700).TextColor(scColor).SingleLine()
-				})
-				ui.Text(c, tl(body)).FontSize(12.5).TextColor(pal.text).MaxLines(4)
-			})
 		case liveChatGift:
 			notice := body
 			if notice == "" {

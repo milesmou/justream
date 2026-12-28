@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"image/png"
 	"io"
 	"os"
@@ -576,7 +575,7 @@ func TestLiveHubDanmakuIgnoresVideoClear(t *testing.T) {
 }
 
 func TestMyLiveDanmakuSwitchesKeepChat(t *testing.T) {
-	for _, toggle := range []string{"本窗弹幕", "全部弹幕"} {
+	for _, toggle := range []string{"快捷键", "顶栏弹幕"} {
 		t.Run(toggle, func(t *testing.T) {
 			env := newMyLiveTestEnv(t)
 			a, tt := env.a, env.tt
@@ -591,9 +590,9 @@ func TestMyLiveDanmakuSwitchesKeepChat(t *testing.T) {
 			}
 			switchDM := func() {
 				t.Helper()
-				if toggle == "本窗弹幕" {
+				if toggle == "快捷键" {
 					tt.Key(0, ui.KeyB)
-				} else if err := tt.Click(toggle); err != nil {
+				} else if err := tt.Click(tl("弹幕")); err != nil {
 					t.Fatal(err)
 				}
 				env.settle()
@@ -603,9 +602,9 @@ func TestMyLiveDanmakuSwitchesKeepChat(t *testing.T) {
 				t.Fatalf("chat disconnected with overlay off, status=%q", cell.wsStatusTxt)
 			}
 			a.liveHandleCellDanmaku(0, livepkg.DanmakuMsg{User: "水友", Text: "精彩团战"})
-			a.liveHandleCellDanmaku(0, livepkg.DanmakuMsg{User: "舰长", Text: "[SC] 加油", SuperChat: true})
+			a.liveHandleCellDanmaku(0, livepkg.DanmakuMsg{User: "舰长", Text: "加油冲冲冲"})
 			env.advance(time.Second)
-			for _, text := range []string{"精彩团战", "[SC]", "加油"} {
+			for _, text := range []string{"精彩团战", "加油冲冲冲"} {
 				if !tt.HasText(text) {
 					t.Fatalf("chat missing %q in %q", text, tt.Texts())
 				}
@@ -624,51 +623,17 @@ func TestMyLiveDanmakuSwitchesKeepChat(t *testing.T) {
 	}
 }
 
-func TestMyLiveSuperChatOverlay(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	a := env.a
-	a.now = nil
-	a.switchMode(modeLive)
-	a.liveOpenRoomInSlot(0, livepkg.PlatformBili, "6", "", "", "", "")
-	a.liveChatFor(0)
-	env.settle()
-	cell := a.ml.cells[0]
-	for i, tc := range []struct {
-		msg   livepkg.DanmakuMsg
-		want  string
-		color uint32
-	}{
-		{livepkg.DanmakuMsg{SuperChat: true, User: "舰长", Price: 50, Text: "[SC ¥50] 干杯", Color: 0xffffff}, "[SC ¥50] 舰长：干杯", 0xffd43b},
-		{livepkg.DanmakuMsg{SuperChat: true, User: "水友", Text: "[SC] 漂亮", Color: 0xfbbf24}, "[SC] 水友：漂亮", 0xfbbf24},
-		{livepkg.DanmakuMsg{SuperChat: true, Text: "精彩"}, "[SC] 精彩", 0xffd43b},
-	} {
-		a.liveHandleCellDanmaku(0, tc.msg)
-		if len(cell.bullets) != i+1 || cell.bullets[i].Text != tc.want || cell.bullets[i].Color != tc.color {
-			t.Fatalf("want %q in #%06x, got %+v", tc.want, tc.color, cell.bullets)
-		}
-	}
-	env.tt.Advance(2500 * time.Millisecond)
-	env.settle()
-	if !env.tt.HasText("SC ¥50") || !env.tt.HasText("干杯") {
-		t.Fatalf("SC card missing amount or body in %q", env.tt.Texts())
-	}
-	shot(t, env.tt, "live-sc.png")
-}
-
 func TestMyLiveTopDanmakuSettings(t *testing.T) {
 	env := newMyLiveTestEnv(t)
 	env.tt.SetSize(minWinW, minWinH)
 	env.a.switchMode(modeLive)
-	env.a.liveSetLayout(liveLayout1x2)
-	env.a.ml.setSplitRatios(0.6, 0.5)
-	env.a.ml.soloSlot = 1
 	env.settle()
 	shot(t, env.tt, "live-narrow.png")
 	sidebar, found := env.tt.Find(tl("收起订阅栏"))
 	if !found || sidebar.X+sidebar.W > minWinW {
 		t.Fatalf("toolbar clipped: sidebar=%v", sidebar)
 	}
-	if err := env.tt.Click(tl("全部弹幕")); err != nil {
+	if err := env.tt.Click(tl("弹幕")); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.tt.Click("弹幕设置"); err != nil {
@@ -683,91 +648,7 @@ func TestMyLiveTopDanmakuSettings(t *testing.T) {
 	}
 }
 
-func TestLiveHubCloseCellCompactsPlayingGrid(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	env.backend.dmFeeds["huya:104"] = []livepkg.DanmakuMsg{{Text: "第四路"}}
-	a := env.a
-	a.switchMode(modeLive)
-	l := a.ml
-	var streams [4]*fakeLiveVideoPlayer
-	for i, id := range []string{"101", "102", "103", "104"} {
-		a.liveOpenRoomInSlot(i, livepkg.PlatformHuya, id, "", "", "", "")
-		env.settle()
-		streams[i] = env.lastPlayer()
-	}
-	a.liveSetCellVolume(l, 3, 0.45)
-	a.liveToggleSolo(3)
-	for _, step := range []struct {
-		close  int
-		layout liveGridLayout
-		keep   []int
-	}{
-		{1, liveLayout1Plus2, []int{0, 2, 3}},
-		{1, liveLayout1x2, []int{0, 3}},
-		{0, liveLayout1x1, []int{3}},
-	} {
-		closed := l.cells[step.close].pl.vp.(*fakeLiveVideoPlayer)
-		if step.layout == liveLayout1x1 {
-			if err := env.tt.Click("关闭画面"); err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			a.liveCloseCell(step.close)
-		}
-		env.settle()
-		last := len(step.keep) - 1
-		if !closed.isClosed() || l.layout != step.layout || l.focusedSlot != last || l.soloSlot != last {
-			t.Fatalf("want %s, got %s closed=%v focus=%d solo=%d", step.layout, l.layout, closed.isClosed(), l.focusedSlot, l.soloSlot)
-		}
-		for i, orig := range step.keep {
-			if l.cells[i].pl.vp != streams[orig] || !streams[orig].Playing() || streams[orig].isMuted() != (i != last) {
-				t.Fatalf("%s slot %d lost stream %d or solo audio", l.layout, i, orig)
-			}
-		}
-		if calls := env.backend.resolveCount(livepkg.PlatformHuya, "104"); l.cells[last].volume != 0.45 || calls != 1 {
-			t.Fatalf("last room volume=%v resolves=%d", l.cells[last].volume, calls)
-		}
-		if !l.cells[last].wsOnline || len(l.cells[last].bullets) != 1 {
-			t.Fatal("danmaku connection dropped or replayed the initial message")
-		}
-		shot(t, env.tt, string(l.layout)+".png")
-	}
-	if err := env.tt.Click("1x2"); err != nil {
-		t.Fatal(err)
-	}
-	env.settle()
-	if l.layout != liveLayout1x2 || l.cells[1].hasRoom() || l.targetPlaySlot() != 1 {
-		t.Fatal("manual expansion did not leave an empty slot for the next room")
-	}
-	a.liveOpenRoomInSlot(1, livepkg.PlatformHuya, "105", "", "", "", "")
-	env.settle()
-	a.liveToggleMaximize(1)
-	a.liveCloseCell(1)
-	if l.layout != liveLayout1x1 || l.maximizedSlot != -1 || l.focusedSlot != 0 || l.cells[0].pl.vp != streams[3] {
-		t.Fatal("closing the maximized second room did not restore the first room")
-	}
-}
-
-func TestLiveHubCloseWhileNextRoomConnects(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	env.backend.dmFeeds["huya:102"] = []livepkg.DanmakuMsg{{Text: "第二路"}}
-	a := env.a
-	a.switchMode(modeLive)
-	a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "101", "", "", "", "")
-	env.settle()
-	a.liveOpenRoomInSlot(1, livepkg.PlatformHuya, "102", "", "", "", "")
-	a.liveCloseCell(0)
-	env.settle()
-	cell := a.ml.cells[0]
-	if a.ml.layout != liveLayout1x1 || cell.roomID != "102" || cell.pl.vp == nil || !cell.pl.vp.Playing() || !cell.muted {
-		t.Fatal("pending stream did not follow the remaining room to slot 0")
-	}
-	if len(cell.bullets) != 1 || cell.bullets[0].Text != "第二路" || env.backend.resolveCount(livepkg.PlatformHuya, "102") != 1 {
-		t.Fatal("pending danmaku was lost or the room reconnected")
-	}
-}
-
-func TestMyLiveQuadGridSoloAudioFocusMaximizeAndChat(t *testing.T) {
+func TestMyLiveSingleRoomMuteAndBiliChatSend(t *testing.T) {
 	env := newMyLiveTestEnv(t)
 	env.backend.canSend[livepkg.PlatformBili] = true
 	env.backend.dmFeeds["bilibili:6"] = []livepkg.DanmakuMsg{
@@ -776,113 +657,32 @@ func TestMyLiveQuadGridSoloAudioFocusMaximizeAndChat(t *testing.T) {
 	}
 
 	env.a.switchMode(modeLive)
+	env.a.liveOpenRoomInSlot(0, livepkg.PlatformBili, "6", "", "", "", "")
 	env.settle()
 
-	// Switch 1x1 -> 2x2 via UI button.
-	if err := env.tt.Click("2x2"); err != nil {
-		t.Fatalf("click 2x2 layout: %v", err)
-	}
-	env.settle()
-	if env.a.ml.layout != liveLayout2x2 {
-		t.Fatalf("layout = %q, want 2x2", env.a.ml.layout)
+	biliCell := env.a.ml.cells[0]
+	vp, ok := biliCell.pl.vp.(*fakeLiveVideoPlayer)
+	if !ok || vp == nil || !vp.Playing() || vp.isMuted() {
+		t.Fatalf("single room player = %v muted=%v, want playing & unmuted", biliCell.pl.vp, vp != nil && vp.isMuted())
 	}
 
-	// Open 4 streams across Huya, Douyu, Bilibili, and Douyin.
-	rooms := []struct {
-		p  livepkg.Platform
-		id string
-	}{
-		{livepkg.PlatformHuya, "660000"},
-		{livepkg.PlatformDouyu, "9999"},
-		{livepkg.PlatformBili, "6"},
-		{livepkg.PlatformHuya, "88888"},
-	}
-	for i, rm := range rooms {
-		env.a.liveOpenRoomInSlot(i, rm.p, rm.id, "", "", "", "")
-	}
-	env.settle()
-
-	var players4 [4]*fakeLiveVideoPlayer
-	for i := range 4 {
-		vp, ok := env.a.ml.cells[i].pl.vp.(*fakeLiveVideoPlayer)
-		if !ok || vp == nil || !vp.Playing() {
-			t.Fatalf("slot %d player not playing: %v", i, env.a.ml.cells[i].pl.vp)
-		}
-		players4[i] = vp
-	}
-
-	// Default audio: slot 0 audible, slots 1..3 muted.
-	if players4[0].isMuted() || !players4[1].isMuted() || !players4[2].isMuted() || !players4[3].isMuted() {
-		t.Fatalf("initial mutes = [%v %v %v %v], want [false true true true]",
-			players4[0].isMuted(), players4[1].isMuted(), players4[2].isMuted(), players4[3].isMuted())
-	}
-
-	// Press '2' -> Solo Audio on slot 2 (index 1): slot 2 audible, slots 1/3/4 muted!
-	env.tt.Key(0, ui.Key2)
-	env.settle()
-	if env.a.ml.soloSlot != 1 {
-		t.Fatalf("soloSlot = %d, want 1", env.a.ml.soloSlot)
-	}
-	if !players4[0].isMuted() || players4[1].isMuted() || !players4[2].isMuted() || !players4[3].isMuted() {
-		t.Fatalf("solo #2 mutes = [%v %v %v %v], want [true false true true]",
-			players4[0].isMuted(), players4[1].isMuted(), players4[2].isMuted(), players4[3].isMuted())
-	}
-
-	// Press '2' again -> exits Solo Audio.
-	env.tt.Key(0, ui.Key2)
-	env.settle()
-	if env.a.ml.soloSlot != -1 {
-		t.Fatalf("soloSlot after toggle off = %d, want -1", env.a.ml.soloSlot)
-	}
-
-	// Tab cycles focused slot without pausing any player.
-	env.a.ml.focusedSlot = 0
-	env.tt.Key(0, ui.KeyTab)
-	env.tt.Frame()
-	if env.a.ml.focusedSlot != 1 || !players4[0].Playing() || !players4[1].Playing() {
-		t.Fatalf("Tab focus = %d, playing=[%v,%v]", env.a.ml.focusedSlot, players4[0].Playing(), players4[1].Playing())
-	}
-
-	// 'M' toggles mute on focused slot (slot 1) without switching away from modeLive.
+	// 'M' toggles mute without leaving modeLive.
 	env.tt.Key(0, ui.KeyM)
 	env.tt.Frame()
-	if env.a.mode != modeLive || players4[1].isMuted() {
-		t.Fatalf("M in modeLive: mode=%v slot1.muted=%v, want modeLive & unmuted", env.a.mode, players4[1].isMuted())
+	if env.a.mode != modeLive || !vp.isMuted() {
+		t.Fatalf("M in modeLive: mode=%v muted=%v, want modeLive & muted", env.a.mode, vp.isMuted())
+	}
+	env.tt.Key(0, ui.KeyM)
+	env.tt.Frame()
+	if vp.isMuted() {
+		t.Fatal("second M did not unmute")
 	}
 
-	// Split ratios clamp 0.2..0.8 and reset to 0.5 via "均分比例".
-	env.a.ml.setSplitRatios(0.10, 0.92)
-	if env.a.ml.colRatio() != 0.2 || env.a.ml.rowRatio() != 0.8 {
-		t.Fatalf("clamped ratios = (%v, %v), want (0.2, 0.8)", env.a.ml.colRatio(), env.a.ml.rowRatio())
-	}
-	env.tt.Frame()
-	if err := env.tt.Click("均分比例"); err != nil {
-		t.Fatalf("click 均分比例: %v", err)
-	}
-	env.tt.Frame()
-	if env.a.ml.colRatio() != 0.5 || env.a.ml.rowRatio() != 0.5 {
-		t.Fatalf("reset ratios = (%v, %v), want (0.5, 0.5)", env.a.ml.colRatio(), env.a.ml.rowRatio())
-	}
-
-	// Temporary maximize and Esc restore.
-	env.a.liveToggleMaximize(2)
-	env.tt.Frame()
-	if env.a.ml.maximizedSlot != 2 {
-		t.Fatalf("maximizedSlot = %d, want 2", env.a.ml.maximizedSlot)
-	}
-	env.tt.Key(0, ui.KeyEscape)
-	env.tt.Frame()
-	if env.a.ml.maximizedSlot != -1 {
-		t.Fatalf("Esc did not restore grid: maximizedSlot=%d", env.a.ml.maximizedSlot)
-	}
-
-	// Verify colored danmaku bullets with distinct monotonic Seq and direct danmaku sending on Bilibili (slot 2).
-	biliCell := env.a.ml.cells[2]
+	// Verify colored danmaku bullets with distinct monotonic Seq and direct danmaku sending on Bilibili.
 	if len(biliCell.bullets) != 2 || biliCell.bullets[0].Seq == biliCell.bullets[1].Seq ||
 		biliCell.bullets[0].Color != 0x00ff88 || biliCell.bullets[1].Mode != 5 {
 		t.Fatalf("unexpected danmaku bullets: %+v", biliCell.bullets)
 	}
-	env.a.ml.focusedSlot = 2
 	env.a.ml.chatOpen = true
 	biliCell.wsOnline = true
 	beforeSend := len(biliCell.messages)
@@ -1097,53 +897,17 @@ func TestMyLiveHEVCToH264AndHLSStreamFallback(t *testing.T) {
 	})
 }
 
-func TestMyLiveChatWhileOtherRoomMaximized(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	a, tt := env.a, env.tt
-	a.switchMode(modeLive)
-	a.liveSetAllDanmaku(false)
-	env.backend.dmFeeds["douyu:2"] = []livepkg.DanmakuMsg{{Text: "第二路互动"}}
-	a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "1", "", "", "", "")
-	a.liveOpenRoomInSlot(1, livepkg.PlatformDouyu, "2", "", "", "", "")
-	env.settle()
-	a.liveToggleMaximize(0)
-	a.liveChatFor(0)
-	env.settle()
-	cell := a.ml.cells[1]
-	if !cell.wsOnline || len(cell.messages) != 1 || len(cell.bullets) != 0 {
-		t.Fatal("opening a room with screen danmaku off should still receive chat")
-	}
-	env.advance(liveOccludeGrace + time.Second)
-	if cell.wsOnline || cell.pl.vp != nil {
-		t.Fatal("hidden, muted room did not suspend")
-	}
-	if err := tt.Click("互动切到画面 2"); err != nil {
-		t.Fatal(err)
-	}
-	env.settle()
-	if !cell.wsOnline || cell.pl.vp != nil || !tt.HasText("第二路互动") || len(cell.messages) != 2 {
-		t.Fatal("selecting a suspended room should resume only chat")
-	}
-	a.liveToggleMaximize(0)
-	env.settle()
-	if cell.pl.vp == nil || !cell.wsOnline || len(cell.messages) != 2 || len(cell.bullets) != 0 {
-		t.Fatal("restoring the grid should keep chat connected without replaying messages")
-	}
-}
-
-func TestMyLivePauseAndOcclusionBandwidthSuspend(t *testing.T) {
+func TestMyLivePauseAndModeSwitchBandwidthSuspend(t *testing.T) {
 	env := newMyLiveTestEnv(t)
 	env.a.switchMode(modeLive)
-	env.a.liveSetLayout(liveLayout1x2)
 	env.a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "1001", "", "", "", "")
-	env.a.liveOpenRoomInSlot(1, livepkg.PlatformDouyu, "2002", "", "", "", "")
 	env.settle()
 
 	cell0 := env.a.ml.cells[0]
 	vp0 := cell0.pl.vp.(*fakeLiveVideoPlayer)
 	resolvesBefore := env.backend.resolveCount(livepkg.PlatformHuya, "1001")
 
-	// 1. Pause slot 0: alive at 5s, stream released after >10s (11s).
+	// 1. Pause: alive at 5s, stream released after >10s (11s).
 	env.a.liveToggleCellPlay(0)
 	env.advance(5 * time.Second)
 	if vp0.isClosed() || cell0.pauseSuspended {
@@ -1177,29 +941,18 @@ func TestMyLivePauseAndOcclusionBandwidthSuspend(t *testing.T) {
 		t.Fatalf("resume >60s resolveCount = %d, want %d (fresh URL extraction)", got, resolvesBefore+1)
 	}
 
-	// 2. Occluded + muted cell >8s suspends stream AND danmaku WebSocket; unmuting via Solo wakes it immediately!
-	cell1 := env.a.ml.cells[1]
-	vp1 := cell1.pl.vp.(*fakeLiveVideoPlayer)
-	if !env.a.liveEffectiveCellMuted(env.a.ml, 1) || env.backend.activeDanmakuCount(livepkg.PlatformDouyu, "2002") != 1 {
-		t.Fatalf("pre-occlusion cell1 muted=%v dm=%d", env.a.liveEffectiveCellMuted(env.a.ml, 1), env.backend.activeDanmakuCount(livepkg.PlatformDouyu, "2002"))
-	}
-	env.a.liveToggleMaximize(0) // occludes slot 1
-	env.settle()                // render frame so liveTick observes occlusion start timestamp
-	env.advance(4 * time.Second)
-	if vp1.isClosed() || cell1.occludedSuspended {
-		t.Fatal("occluded cell suspended before 8s grace period")
-	}
-	env.advance(5 * time.Second) // 9s occluded + muted
-	if !vp1.isClosed() || !cell1.occludedSuspended || env.backend.activeDanmakuCount(livepkg.PlatformDouyu, "2002") != 0 {
-		t.Fatalf("occluded+muted cell did not suspend stream & danmaku at 9s: closed=%v occSusp=%v dm=%d",
-			vp1.isClosed(), cell1.occludedSuspended, env.backend.activeDanmakuCount(livepkg.PlatformDouyu, "2002"))
-	}
-
-	// Pressing '2' activates Solo Audio on occluded slot 1 -> wakes stream immediately for background listening!
-	env.tt.Key(0, ui.Key2)
+	// 2. Switching away from modeLive suspends stream & danmaku, and switching back resumes cleanly.
+	env.a.switchMode(modeBili)
 	env.settle()
-	if cell1.occludedSuspended || cell1.pl.vp == nil || !cell1.pl.vp.Playing() {
-		t.Fatalf("unmuting occluded cell via solo audio did not resume stream: occSusp=%v vp=%v", cell1.occludedSuspended, cell1.pl.vp)
+	if !env.a.ml.modeSuspended || cell0.pl.vp != nil || env.backend.activeDanmakuCount(livepkg.PlatformHuya, "1001") != 0 {
+		t.Fatalf("switchMode away did not suspend live: modeSusp=%v vp=%v dm=%d",
+			env.a.ml.modeSuspended, cell0.pl.vp, env.backend.activeDanmakuCount(livepkg.PlatformHuya, "1001"))
+	}
+	env.a.switchMode(modeLive)
+	env.settle()
+	if env.a.ml.modeSuspended || cell0.pl.vp == nil || !cell0.pl.vp.Playing() || env.backend.activeDanmakuCount(livepkg.PlatformHuya, "1001") != 1 {
+		t.Fatalf("switchMode back did not resume live: modeSusp=%v vp=%v dm=%d",
+			env.a.ml.modeSuspended, cell0.pl.vp, env.backend.activeDanmakuCount(livepkg.PlatformHuya, "1001"))
 	}
 }
 
@@ -1318,77 +1071,6 @@ func TestMyLiveCrossPlatformSearchAndSubscribe(t *testing.T) {
 	}
 }
 
-func TestMyLiveDragToZoneAutoPartitioning(t *testing.T) {
-	env := newMyLiveTestEnv(t)
-	env.a.switchMode(modeLive)
-	env.settle()
-
-	chHuya := livepkg.Channel{Platform: livepkg.PlatformHuya, RoomID: "441195", Name: "胖炸"}
-	dDouyu := liveChanDrag{Platform: livepkg.PlatformDouyu, RoomID: "6135669", Name: "甜星kitty"}
-	dBili := liveChanDrag{Platform: livepkg.PlatformBili, RoomID: "34348", Name: "棉花大哥哥"}
-	dDouyin := liveChanDrag{Platform: livepkg.PlatformHuya, RoomID: "208346497254", Name: "妖怪金手指"}
-
-	l := env.a.ml
-	env.a.livePlayChannelInSlot(0, chHuya)
-	env.settle()
-
-	// 1x1 -> drag right half -> auto-splits into 1x2 with Huya left, Douyu right.
-	env.a.liveApplyDrop(liveDropSplitRight, dDouyu)
-	env.settle()
-	if l.layout != liveLayout1x2 || l.cells[0].roomID != "441195" || l.cells[1].roomID != "6135669" {
-		t.Fatalf("after right split drop: layout=%s c0=%s c1=%s", l.layout, l.cells[0].roomID, l.cells[1].roomID)
-	}
-
-	// 1x2 -> drag 1+2 zone -> auto-expands into 1+2 with Bili in slot 2.
-	env.a.liveApplyDrop(liveDropSub1Plus2, dBili)
-	env.settle()
-	if l.layout != liveLayout1Plus2 || l.cells[2].roomID != "34348" {
-		t.Fatalf("after 1+2 drop: layout=%s c2=%s", l.layout, l.cells[2].roomID)
-	}
-
-	// 1+2 -> drag 4th quadrant -> auto-expands into 2x2 with Douyin in slot 3.
-	env.a.liveApplyDrop(liveDropSlot3, dDouyin)
-	env.settle()
-	if l.layout != liveLayout2x2 || l.cells[3].roomID != "208346497254" {
-		t.Fatalf("after 2x2 drop: layout=%s c3=%s", l.layout, l.cells[3].roomID)
-	}
-
-	// Reset to 1x1 with Huya, add Douyu to sidebar follows, and verify a REAL pointer drag from sidebar into the right split zone!
-	env.a.liveSetLayout(liveLayout1x1)
-	env.a.livePlayChannelInSlot(0, chHuya)
-	if _, _, err := l.follows.Add(livepkg.Channel{Platform: livepkg.PlatformDouyu, RoomID: "6135669", Name: "甜星kitty", RemarkLocked: true}); err != nil {
-		t.Fatal(err)
-	}
-	env.settle()
-
-	dragOver(t, env.tt, "甜星kitty", 920, 260)
-	if !l.drag.on {
-		t.Fatal("expected l.drag.on == true while dragging channel over stage")
-	}
-	rZone, ok := env.tt.Find("右半屏分屏")
-	if !ok {
-		t.Fatalf("expected 右半屏分屏 drop zone during drag; texts=%q", env.tt.Texts())
-	}
-	zx, zy := rZone.X+rZone.W/2, rZone.Y+rZone.H/2
-	env.tt.Move(zx, zy)
-	env.tt.Frame()
-	dropAt(env.tt, zx, zy)
-	env.settle()
-	if l.layout != liveLayout1x2 || l.cells[0].roomID != "441195" || l.cells[1].roomID != "6135669" {
-		t.Fatalf("after real pointer drag onto 右半屏分屏: layout=%s c0=%s c1=%s", l.layout, l.cells[0].roomID, l.cells[1].roomID)
-	}
-
-	// Also verify left-split shifts slot 0 to slot 1.
-	env.a.liveSetLayout(liveLayout1x1)
-	env.a.livePlayChannelInSlot(0, chHuya)
-	env.settle()
-	env.a.liveApplyDrop(liveDropSplitLeft, dDouyu)
-	env.settle()
-	if l.layout != liveLayout1x2 || l.cells[0].roomID != "6135669" || l.cells[1].roomID != "441195" {
-		t.Fatalf("after left split drop: layout=%s c0=%s c1=%s", l.layout, l.cells[0].roomID, l.cells[1].roomID)
-	}
-}
-
 func TestMyLiveTwoColumnQRFirstAuthDialog(t *testing.T) {
 	env := newMyLiveTestEnv(t)
 	env.a.switchMode(modeLive)
@@ -1475,328 +1157,14 @@ func TestMyLiveInlineEditBoundsUnifiedFilterAndBrandMenuKeepsVideo(t *testing.T)
 		t.Fatal("editingChanID should clear on 取消")
 	}
 
-	// 3. Opening top-left mode dropdown (brandMenuOpen) MUST NOT blank active video surfaces!
-	env.a.liveSetLayout(liveLayout1x2)
+	// 3. Opening top-left mode dropdown (brandMenuOpen) MUST NOT blank active video surface!
 	env.a.livePlayChannelInSlot(0, ch1)
-	env.a.livePlayChannelInSlot(1, ch2)
 	env.settle()
 
 	env.a.brandMenuOpen = true
 	env.tt.Frame()
-	if l.cells[0].surface.off || l.cells[1].surface.off {
-		t.Fatalf("brandMenuOpen blanked live video surfaces: c0.off=%v c1.off=%v", l.cells[0].surface.off, l.cells[1].surface.off)
-	}
-}
-
-func makeLiveStagePoster(hexBg1, hexBg2 string) ([]byte, error) {
-	parseHex := func(h string) (uint8, uint8, uint8) {
-		var r, g, b uint8
-		fmt.Sscanf(strings.TrimPrefix(h, "#"), "%02x%02x%02x", &r, &g, &b)
-		return r, g, b
-	}
-	r1, g1, b1 := parseHex(hexBg1)
-	r2, g2, b2 := parseHex(hexBg2)
-	const w, h = 640, 360
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		fy := float64(y) / float64(h)
-		for x := 0; x < w; x++ {
-			fx := float64(x) / float64(w)
-			t := fx*0.55 + fy*0.45
-			// Subtle broadcast stage spotlight & grid accent
-			dx, dy := fx-0.48, fy-0.42
-			spot := max(0.0, 1.0-(dx*dx+dy*dy)*2.8) * 0.28
-			grid := 1.0
-			if x%64 == 0 || y%64 == 0 {
-				grid = 1.12
-			}
-			cr := min(255.0, (float64(r1)*(1-t)+float64(r2)*t+spot*90)*grid)
-			cg := min(255.0, (float64(g1)*(1-t)+float64(g2)*t+spot*90)*grid)
-			cb := min(255.0, (float64(b1)*(1-t)+float64(b2)*t+spot*110)*grid)
-			img.SetRGBA(x, y, color.RGBA{R: uint8(cr), G: uint8(cg), B: uint8(cb), A: 255})
-		}
-	}
-	var buf bytes.Buffer
-	err := png.Encode(&buf, img)
-	return buf.Bytes(), err
-}
-
-func TestMyLiveQuadScreenshot(t *testing.T) {
-	outPath := os.Getenv("MYLIVE_SHOT")
-	if outPath == "" {
-		t.Skip("MYLIVE_SHOT not set")
-	}
-
-	env := newMyLiveTestEnv(t)
-	env.a.now = nil // use real ui.Tester clock so danmakuLayer's frame-late compensation aligns seamlessly
-	env.a.orbit.theme = "dark"
-	env.a.switchMode(modeLive)
-	env.a.liveSetLayout(liveLayout2x2)
-
-	pics := make(chan func(), 64)
-	env.a.ml.img = newImages(func(u string) ([]byte, error) {
-		c1, c2, ok := strings.Cut(strings.TrimPrefix(u, "stage:"), ":")
-		if !ok {
-			c1, c2 = "#1e293b", "#0f172a"
-		}
-		return makeLiveStagePoster(c1, c2)
-	}, func(fn func()) { pics <- fn })
-
-	seed := []struct {
-		plat     livepkg.Platform
-		roomID   string
-		name     string
-		title    string
-		category string
-		group    string
-		cover    string
-		state    livepkg.LiveState
-		pinned   bool
-	}{
-		{livepkg.PlatformHuya, "660000", "LPL英雄联盟赛事", "2026 LPL 夏季总决赛 BLG vs TES", "英雄联盟", "LOL", "stage:#2b1c10:#0f172a", livepkg.StateLive, true},
-		{livepkg.PlatformDouyu, "6657", "玩机器Machine", "CS2 Major 决赛二路解说 纯净原画", "CS2", "综合", "stage:#2a1520:#111827", livepkg.StateLive, true},
-		{livepkg.PlatformBili, "22637261", "A-SOUL官方直播", "周末3D演唱会 蓝光杜比直连", "虚拟主播", "娱乐", "stage:#261733:#0f172a", livepkg.StateLive, false},
-		{livepkg.PlatformHuya, "800188", "环球自驾探险", "冰岛极光环岛自驾 Day 14", "户外旅行", "户外", "stage:#0f292e:#0b1320", livepkg.StateLive, false},
-		{livepkg.PlatformHuya, "991111", "王者荣耀KPL", "KPL 春季赛重播精选", "王者荣耀", "王者", "stage:#1e293b:#0f172a", livepkg.StateReplay, false},
-		{livepkg.PlatformBili, "7734200", "独立游戏茶话会", "今晚八点黑神话连播", "单机游戏", "综合", "stage:#1e293b:#0f172a", livepkg.StateOffline, false},
-	}
-
-	var added []livepkg.Channel
-	for _, s := range seed {
-		k := string(s.plat) + ":" + s.roomID
-		env.backend.statuses[k] = livepkg.RoomStatus{
-			Platform:  s.plat,
-			RoomID:    s.roomID,
-			Title:     s.title,
-			Anchor:    s.name,
-			Category:  s.category,
-			Cover:     s.cover,
-			State:     s.state,
-			CheckedAt: env.clock,
-		}
-		env.backend.plans[k] = livepkg.StreamPlan{
-			Platform: s.plat,
-			RoomID:   s.roomID,
-			Title:    s.title,
-			Anchor:   s.name,
-			Category: s.category,
-			State:    s.state,
-			FlvURL:   fmt.Sprintf("https://cdn.example.com/%s/%s.flv", s.plat, s.roomID),
-			Qualities: []livepkg.Quality{
-				{ID: "0", Label: "原画 10M", Active: true},
-				{ID: "4000", Label: "蓝光 4M"},
-			},
-			Lines: []livepkg.Line{
-				{ID: "tx", Label: "主线 TX", Active: true},
-				{ID: "hw", Label: "备线 HW"},
-			},
-		}
-		ch, _, err := env.a.ml.follows.Add(livepkg.Channel{
-			Platform:     s.plat,
-			RoomID:       s.roomID,
-			Name:         s.name,
-			Group:        s.group,
-			Pinned:       s.pinned,
-			RemarkLocked: true,
-			GroupLocked:  true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		added = append(added, ch)
-	}
-
-	env.a.liveRefreshStatuses()
-	env.settle()
-
-	for i := range 4 {
-		env.a.livePlayChannelInSlot(i, added[i])
-	}
-	env.a.ml.soloSlot = 0
-	env.a.ml.focusedSlot = 2
-	env.a.ml.chatOpen = true
-	env.backend.canSend[livepkg.PlatformBili] = true
-	env.settle()
-
-	// Feed vivid colored flying danmaku bullets across all 4 live cells.
-	sampleDMs := [4][]livepkg.DanmakuMsg{
-		{
-			{User: "召唤师1号", Text: "这波团战拉满了！！", Color: 0xffffff, Mode: 1},
-			{User: "峡谷先锋", Text: "BLG 冲冲冲！纯净流零延迟", Color: 0xffb020, Mode: 1},
-		},
-		{
-			{User: "茄子", Text: "Nice shot! 666666", Color: 0x38bdf8, Mode: 1},
-			{User: "Major观众", Text: "四开看比赛太爽了", Color: 0xffffff, Mode: 1},
-		},
-		{
-			{User: "嘉心糖", Text: "舞台灯光效果绝美 ✨", Color: 0xfb7299, Mode: 1},
-			{User: "高能舰长", Text: "[SC ¥50] 全场欢呼！", Color: 0xfbbf24, Mode: 5, SuperChat: true, Price: 50},
-		},
-		{
-			{User: "旅行家", Text: "极光太震撼了！！", Color: 0x34d399, Mode: 1},
-		},
-	}
-	for slotIdx, list := range sampleDMs {
-		for _, m := range list {
-			env.a.liveHandleCellDanmaku(slotIdx, m)
-		}
-	}
-
-	// Drain cover image decodes and advance Tester clock 1.8s so scrolling colored danmaku fly across all 4 cells.
-	for range 12 {
-		env.tt.Advance(150 * time.Millisecond)
-		env.tt.Frame()
-	drainPics:
-		for {
-			select {
-			case fn := <-pics:
-				fn()
-			default:
-				break drainPics
-			}
-		}
-	}
-	env.tt.Frame()
-
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, env.tt.Image()); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(outPath, buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if editPath := os.Getenv("MYLIVE_EDIT_SHOT"); editPath != "" {
-		env.a.ml.editingChanID = added[0].ID
-		env.a.ml.editingChanName = added[0].Name
-		env.a.ml.editingChanGroup = added[0].Group
-		env.tt.Frame()
-		var ebuf bytes.Buffer
-		if err := png.Encode(&ebuf, env.tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(editPath, ebuf.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		env.a.ml.editingChanID = ""
-		env.tt.Frame()
-	}
-
-	if menuPath := os.Getenv("MYLIVE_MENU_SHOT"); menuPath != "" {
-		env.a.brandMenuOpen = true
-		env.tt.Frame()
-		var mbuf bytes.Buffer
-		if err := png.Encode(&mbuf, env.tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(menuPath, mbuf.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		env.a.brandMenuOpen = false
-		env.tt.Frame()
-	}
-
-	if loginPath := os.Getenv("MYLIVE_LOGIN_SHOT"); loginPath != "" {
-		env.a.ml.douyuLoggedIn = true
-		env.a.liveOpenAuthDialog(livepkg.PlatformHuya)
-		// Generate a crisp deterministic 21x21 QR-like bitmap so the QR card renders faithfully in headless mode.
-		const qrN = 180
-		qrImg := image.NewRGBA(image.Rect(0, 0, qrN, qrN))
-		for y := range qrN {
-			for x := range qrN {
-				qrImg.SetRGBA(x, y, color.RGBA{255, 255, 255, 255})
-			}
-		}
-		const mod = 6 // 25x25 modules * 6px = 150px centered in 180x180
-		const off = 15
-		isFinder := func(mx, my, ox, oy int) (bool, bool) {
-			dx, dy := mx-ox, my-oy
-			if dx < 0 || dx >= 7 || dy < 0 || dy >= 7 {
-				return false, false
-			}
-			on := dx == 0 || dx == 6 || dy == 0 || dy == 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4)
-			return true, on
-		}
-		for my := range 25 {
-			for mx := range 25 {
-				in1, on1 := isFinder(mx, my, 0, 0)
-				in2, on2 := isFinder(mx, my, 18, 0)
-				in3, on3 := isFinder(mx, my, 0, 18)
-				dark := false
-				switch {
-				case in1:
-					dark = on1
-				case in2:
-					dark = on2
-				case in3:
-					dark = on3
-				case (mx < 8 && my < 8) || (mx >= 17 && my < 8) || (mx < 8 && my >= 17):
-					dark = false
-				default:
-					dark = ((mx*17 + my*31 + (mx^my)*7) % 11) < 5
-				}
-				if dark {
-					for py := range mod {
-						for px := range mod {
-							qrImg.SetRGBA(off+mx*mod+px, off+my*mod+py, color.RGBA{17, 24, 39, 255})
-						}
-					}
-				}
-			}
-		}
-		var qrBuf bytes.Buffer
-		if err := png.Encode(&qrBuf, qrImg); err != nil {
-			t.Fatal(err)
-		}
-		bmp, err := ui.DecodeBitmap(qrBuf.Bytes())
-		if err != nil {
-			t.Fatal(err)
-		}
-		env.a.ml.auth.qrBmp = bmp
-		env.a.ml.auth.errMsg = ""
-		env.tt.Frame()
-		env.tt.Frame()
-
-		var lbuf bytes.Buffer
-		if err := png.Encode(&lbuf, env.tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(loginPath, lbuf.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		env.a.liveCloseAuthDialog()
-	}
-
-	if searchPath := os.Getenv("MYLIVE_SEARCH_SHOT"); searchPath != "" {
-		env.backend.searchResults = []livepkg.SearchRoom{
-			{Platform: livepkg.PlatformHuya, RoomID: "660000", Anchor: "LPL英雄联盟赛事", Title: "2026 LPL 夏季总决赛", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "182.4万"},
-			{Platform: livepkg.PlatformDouyu, RoomID: "6135669", Anchor: "甜星kitty", Title: "新人主播第7天 英雄联盟水友赛", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "14.8万"},
-			{Platform: livepkg.PlatformBili, RoomID: "34348", Anchor: "棉花大哥哥", Title: "英雄联盟深夜高分局教学 蓝光60帧", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "32.1万"},
-			{Platform: livepkg.PlatformHuya, RoomID: "208346497254", Anchor: "妖怪金手指-小平", Title: "英雄联盟冲刺国服第一 纯净流", Category: "英雄联盟", State: livepkg.StateLive, OnlineText: "8.6万"},
-		}
-		env.a.ml.rawInput = "英雄联盟"
-		env.a.liveSubmitInput()
-		env.settle()
-		env.a.ml.chatOpen = false
-		env.a.liveSetLayout(liveLayout1x1)
-		env.tt.Frame()
-		// Real pointer drag from "甜星kitty" search result onto the right-split spatial drop zone!
-		dragOver(t, env.tt, "甜星kitty", 1120, 260)
-		if rZone, ok := env.tt.Find("右半屏分屏"); ok {
-			env.tt.Move(rZone.X+rZone.W/2, rZone.Y+rZone.H/2)
-			env.tt.Frame()
-		}
-
-		var sbuf bytes.Buffer
-		if err := png.Encode(&sbuf, env.tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(searchPath, sbuf.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if l.cells[0].surface.off {
+		t.Fatalf("brandMenuOpen blanked live video surface: c0.off=%v", l.cells[0].surface.off)
 	}
 }
 
@@ -1927,191 +1295,125 @@ func TestMyLiveVolumeBoost300AndNoHeadroomCut(t *testing.T) {
 	}
 }
 
-func TestMyLiveFullscreenSingleAndMultiRoom(t *testing.T) {
-	t.Run("single_huya_room_1x1", func(t *testing.T) {
-		env := newMyLiveTestEnv(t)
-		env.a.switchMode(modeLive)
-		env.a.liveSetLayout(liveLayout1x1)
-		env.a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "660000", "", "虎牙单屏全屏测试", "虎牙主播", "")
-		env.settle()
+func TestMyLiveFullscreenSingleRoomAndPiP(t *testing.T) {
+	env := newMyLiveTestEnv(t)
+	env.a.switchMode(modeLive)
+	env.a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "660000", "", "虎牙单屏全屏测试", "虎牙主播", "")
+	env.settle()
 
-		// Outer chrome is visible before entering fullscreen.
-		if _, ok := env.tt.Find("收起订阅栏"); !ok {
-			t.Fatal("expected sidebar toggle in normal mode")
-		}
+	// Outer chrome is visible before entering fullscreen.
+	if _, ok := env.tt.Find("收起订阅栏"); !ok {
+		t.Fatal("expected sidebar toggle in normal mode")
+	}
 
-		// 1. Click cell header 全屏 button -> enters OS fullscreen and hides outer chrome.
-		if err := env.tt.Click("全屏"); err != nil {
-			t.Fatalf("click 全屏 button in 1x1: %v", err)
-		}
-		env.tt.Frame()
-		if !env.a.fullScreen() || !env.a.theater {
-			t.Fatalf("after clicking 全屏: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
-		}
-		if _, ok := env.tt.Find("收起订阅栏"); ok {
-			t.Fatal("sidebar toggle should be hidden in fullscreen")
-		}
-		if _, ok := env.tt.Find("全局静音"); ok {
-			t.Fatal("topbar should be hidden in fullscreen")
-		}
-		exitBtn, ok := env.tt.Find("退出全屏")
-		if !ok {
-			t.Fatal("expected floating 退出全屏 button on entering fullscreen")
-		}
-		if exitBtn.Y > 44 {
-			t.Fatalf("expected floating header 退出全屏 near top edge, got rect=%+v", exitBtn)
-		}
+	// 1. Click cell header 全屏 button -> enters OS fullscreen and hides outer chrome.
+	if err := env.tt.Click("全屏"); err != nil {
+		t.Fatalf("click 全屏 button: %v", err)
+	}
+	env.tt.Frame()
+	if !env.a.fullScreen() || !env.a.theater {
+		t.Fatalf("after clicking 全屏: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
+	}
+	if _, ok := env.tt.Find("收起订阅栏"); ok {
+		t.Fatal("sidebar toggle should be hidden in fullscreen")
+	}
+	if _, ok := env.tt.Find("账号"); ok {
+		t.Fatal("topbar should be hidden in fullscreen")
+	}
+	exitBtn, ok := env.tt.Find("退出全屏")
+	if !ok {
+		t.Fatal("expected floating 退出全屏 button on entering fullscreen")
+	}
+	if exitBtn.Y > 44 {
+		t.Fatalf("expected floating header 退出全屏 near top edge, got rect=%+v", exitBtn)
+	}
 
-		// Move pointer to middle of video and wait >2.5s so floating header auto-hides.
-		env.tt.Move(640, 360)
-		env.tt.Frame()
-		env.advance(3 * time.Second)
-		if _, ok := env.tt.Find("退出全屏"); ok {
-			t.Fatal("expected floating header to auto-hide after idle timeout in fullscreen")
-		}
+	// Move pointer to middle of video and wait >2.5s so floating header auto-hides.
+	env.tt.Move(640, 360)
+	env.tt.Frame()
+	env.advance(3 * time.Second)
+	if _, ok := env.tt.Find("退出全屏"); ok {
+		t.Fatal("expected floating header to auto-hide after idle timeout in fullscreen")
+	}
 
-		// Hover near top edge -> floating header reappears with 退出全屏 and clicking it exits.
-		env.tt.Move(640, 12)
-		env.tt.Frame()
-		env.advance(250 * time.Millisecond)
-		if err := env.tt.Click("退出全屏"); err != nil {
-			t.Fatalf("click floating 退出全屏: %v", err)
-		}
-		env.tt.Frame()
-		if env.a.fullScreen() || env.a.theater {
-			t.Fatalf("after clicking 退出全屏: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
-		}
-		if _, ok := env.tt.Find("收起订阅栏"); !ok {
-			t.Fatal("expected outer chrome restored after exiting fullscreen")
-		}
+	// Hover near top edge -> floating header reappears with 退出全屏 and clicking it exits.
+	env.tt.Move(640, 12)
+	env.tt.Frame()
+	env.advance(250 * time.Millisecond)
+	if err := env.tt.Click("退出全屏"); err != nil {
+		t.Fatalf("click floating 退出全屏: %v", err)
+	}
+	env.tt.Frame()
+	if env.a.fullScreen() || env.a.theater {
+		t.Fatalf("after clicking 退出全屏: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
+	}
+	if _, ok := env.tt.Find("收起订阅栏"); !ok {
+		t.Fatal("expected outer chrome restored after exiting fullscreen")
+	}
 
-		// 2. Double-click video stage in 1x1 toggles OS fullscreen on and off.
-		env.tt.ClickAt(760, 360)
-		env.tt.ClickAt(760, 360)
-		env.tt.Frame()
-		if !env.a.fullScreen() || !env.a.theater {
-			t.Fatalf("double-click stage enter: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
-		}
-		env.tt.ClickAt(640, 360)
-		env.tt.ClickAt(640, 360)
-		env.tt.Frame()
-		if env.a.fullScreen() || env.a.theater {
-			t.Fatalf("double-click stage exit: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
-		}
+	// 2. Double-click video stage toggles OS fullscreen on and off.
+	env.tt.ClickAt(760, 360)
+	env.tt.ClickAt(760, 360)
+	env.tt.Frame()
+	if !env.a.fullScreen() || !env.a.theater {
+		t.Fatalf("double-click stage enter: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
+	}
+	env.tt.ClickAt(640, 360)
+	env.tt.ClickAt(640, 360)
+	env.tt.Frame()
+	if env.a.fullScreen() || env.a.theater {
+		t.Fatalf("double-click stage exit: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
+	}
 
-		// 3. F shortcut enters fullscreen, Esc exits cleanly.
-		env.tt.Key(0, ui.KeyF)
-		env.tt.Frame()
-		if !env.a.fullScreen() || !env.a.theater {
-			t.Fatalf("KeyF enter: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
-		}
-		env.tt.Key(0, ui.KeyEscape)
-		env.tt.Frame()
-		if env.a.fullScreen() || env.a.theater {
-			t.Fatalf("Esc exit: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
-		}
+	// 3. F shortcut enters fullscreen, Esc exits cleanly.
+	env.tt.Key(0, ui.KeyF)
+	env.tt.Frame()
+	if !env.a.fullScreen() || !env.a.theater {
+		t.Fatalf("KeyF enter: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
+	}
+	env.tt.Key(0, ui.KeyEscape)
+	env.tt.Frame()
+	if env.a.fullScreen() || env.a.theater {
+		t.Fatalf("Esc exit: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
+	}
 
-		// 4. Right-click context menu toggles 全屏播放 / 退出全屏.
-		env.tt.RightClickAt(760, 360)
-		env.tt.Frame()
-		if err := env.tt.ChooseMenuItem("全屏播放"); err != nil {
-			t.Fatalf("context menu 全屏播放: %v", err)
-		}
-		env.tt.Frame()
-		if !env.a.fullScreen() || !env.a.theater {
-			t.Fatalf("menu 全屏播放: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
-		}
-		env.tt.RightClickAt(640, 360)
-		env.tt.Frame()
-		if err := env.tt.ChooseMenuItem("退出全屏"); err != nil {
-			t.Fatalf("context menu 退出全屏: %v", err)
-		}
-		env.tt.Frame()
-		if env.a.fullScreen() || env.a.theater {
-			t.Fatalf("menu 退出全屏: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
-		}
-	})
+	// 4. Right-click context menu toggles 全屏播放 / 退出全屏.
+	env.tt.RightClickAt(760, 360)
+	env.tt.Frame()
+	if err := env.tt.ChooseMenuItem("全屏播放"); err != nil {
+		t.Fatalf("context menu 全屏播放: %v", err)
+	}
+	env.tt.Frame()
+	if !env.a.fullScreen() || !env.a.theater {
+		t.Fatalf("menu 全屏播放: fullScreen=%v theater=%v, want true/true", env.a.fullScreen(), env.a.theater)
+	}
+	env.tt.RightClickAt(640, 360)
+	env.tt.Frame()
+	if err := env.tt.ChooseMenuItem("退出全屏"); err != nil {
+		t.Fatalf("context menu 退出全屏: %v", err)
+	}
+	env.tt.Frame()
+	if env.a.fullScreen() || env.a.theater {
+		t.Fatalf("menu 退出全屏: fullScreen=%v theater=%v, want false/false", env.a.fullScreen(), env.a.theater)
+	}
 
-	t.Run("multi_room_2x2_grid_and_pip", func(t *testing.T) {
-		env := newMyLiveTestEnv(t)
-		env.a.switchMode(modeLive)
-		env.a.liveSetLayout(liveLayout2x2)
-		env.a.liveOpenRoomInSlot(0, livepkg.PlatformHuya, "660000", "", "虎牙主屏", "虎牙主播", "")
-		env.a.liveOpenRoomInSlot(1, livepkg.PlatformDouyu, "9999", "", "斗鱼副屏", "斗鱼主播", "")
-		env.a.liveOpenRoomInSlot(2, livepkg.PlatformBili, "6", "", "B站三屏", "B站主播", "")
-		env.settle()
-
-		// Find all cell header 全屏 buttons and pick slot 1 (top-right cell: largest X on top row).
-		var fsNodes []ui.AccessInfo
-		for _, n := range env.tt.AccessAll() {
-			if n.Name == "全屏" {
-				fsNodes = append(fsNodes, n)
-			}
-		}
-		if len(fsNodes) < 2 {
-			t.Fatalf("expected at least 2 全屏 header buttons in 2x2, got %d", len(fsNodes))
-		}
-		slot1Btn := fsNodes[0]
-		for _, n := range fsNodes[1:] {
-			if n.Bounds.Y < 160 && n.Bounds.X > slot1Btn.Bounds.X {
-				slot1Btn = n
-			}
-		}
-		env.tt.ClickAt(slot1Btn.Bounds.X+slot1Btn.Bounds.W/2, slot1Btn.Bounds.Y+slot1Btn.Bounds.H/2)
-		env.tt.Frame()
-
-		l := env.a.ml
-		if !env.a.fullScreen() || !env.a.theater || l.focusedSlot != 1 || l.maximizedSlot != 1 {
-			t.Fatalf("after slot 1 全屏: fs=%v theater=%v focused=%d max=%d",
-				env.a.fullScreen(), env.a.theater, l.focusedSlot, l.maximizedSlot)
-		}
-
-		// Esc exits fullscreen AND restores 2x2 grid (maximizedSlot == -1).
-		env.tt.Key(0, ui.KeyEscape)
-		env.tt.Frame()
-		if env.a.fullScreen() || env.a.theater || l.maximizedSlot != -1 {
-			t.Fatalf("after Esc from 2x2 fullscreen: fs=%v theater=%v max=%d, want false/false/-1",
-				env.a.fullScreen(), env.a.theater, l.maximizedSlot)
-		}
-
-		// Manually maximize slot 2 first, enter fullscreen via F, then Esc keeps slot 2 maximized;
-		// a second Esc restores the 2x2 grid.
-		env.a.liveToggleMaximize(2)
-		env.tt.Frame()
-		env.tt.Key(0, ui.KeyF)
-		env.tt.Frame()
-		if !env.a.fullScreen() || l.maximizedSlot != 2 {
-			t.Fatalf("fullscreen from manually maximized slot 2: fs=%v max=%d", env.a.fullScreen(), l.maximizedSlot)
-		}
-		env.tt.Key(0, ui.KeyEscape)
-		env.tt.Frame()
-		if env.a.fullScreen() || l.maximizedSlot != 2 {
-			t.Fatalf("Esc from fullscreen after manual maximize: fs=%v max=%d, want false/2", env.a.fullScreen(), l.maximizedSlot)
-		}
-		env.tt.Key(0, ui.KeyEscape)
-		env.tt.Frame()
-		if l.maximizedSlot != -1 {
-			t.Fatalf("second Esc should restore grid: max=%d, want -1", l.maximizedSlot)
-		}
-
-		// Entering fullscreen on a cell currently playing in PiP closes PiP and plays fullscreen.
-		env.a.liveTogglePip(0)
-		env.tt.Frame()
-		if !env.a.pipOn || l.pipSlot != 0 {
-			t.Fatalf("expected PiP on slot 0: pipOn=%v pipSlot=%d", env.a.pipOn, l.pipSlot)
-		}
-		env.a.liveToggleFullScreen(0)
-		env.tt.Frame()
-		if env.a.pipOn || l.pipSlot != -1 || !env.a.fullScreen() || l.maximizedSlot != 0 {
-			t.Fatalf("fullscreen from PiP: pipOn=%v pipSlot=%d fs=%v max=%d",
-				env.a.pipOn, l.pipSlot, env.a.fullScreen(), l.maximizedSlot)
-		}
-		env.tt.Key(0, ui.KeyEscape)
-		env.tt.Frame()
-		if env.a.fullScreen() || l.maximizedSlot != -1 {
-			t.Fatalf("Esc after PiP fullscreen: fs=%v max=%d", env.a.fullScreen(), l.maximizedSlot)
-		}
-	})
+	// 5. Entering fullscreen while playing in PiP closes PiP and plays fullscreen.
+	l := env.a.ml
+	env.a.liveTogglePip(0)
+	env.tt.Frame()
+	if !env.a.pipOn || l.pipSlot != 0 {
+		t.Fatalf("expected PiP on slot 0: pipOn=%v pipSlot=%d", env.a.pipOn, l.pipSlot)
+	}
+	env.a.liveToggleFullScreen(0)
+	env.tt.Frame()
+	if env.a.pipOn || l.pipSlot != -1 || !env.a.fullScreen() {
+		t.Fatalf("fullscreen from PiP: pipOn=%v pipSlot=%d fs=%v", env.a.pipOn, l.pipSlot, env.a.fullScreen())
+	}
+	env.tt.Key(0, ui.KeyEscape)
+	env.tt.Frame()
+	if env.a.fullScreen() {
+		t.Fatal("Esc after PiP fullscreen did not exit fullscreen")
+	}
 }
 
 // #1092: the stream MyLive opens can ask for a fresh address of the same
@@ -2151,29 +1453,5 @@ func TestMyLiveStreamRefreshesRefusedAddress(t *testing.T) {
 	req := env.backend.lastRequest
 	if fresh == opened || !strings.HasSuffix(fresh, "/main-2.flv") || req.QualityID != "0" {
 		t.Fatalf("refreshed %q from %q with quality %q, want the main FLV of a second resolve at quality 0", fresh, opened, req.QualityID)
-	}
-}
-
-// #1508: with every pane taken, a channel picked in the list replaces the
-// pane in focus and leaves the rest playing.
-func TestLiveHubListReplacesTheFocusedPane(t *testing.T) {
-	t.Parallel()
-	env := newMyLiveTestEnv(t)
-	a := env.a
-	a.switchMode(modeLive)
-	for i, room := range []string{"101", "102", "103"} {
-		a.liveOpenRoomInSlot(i, livepkg.PlatformHuya, room, "", "", "", "")
-		env.settle()
-	}
-	l := a.ml
-	kept := []any{l.cells[0].pl.vp, l.cells[1].pl.vp}
-	l.focusCell(l.cells[2])
-	a.livePlayChannelInSlot(l.targetPlaySlot(), livepkg.Channel{Platform: livepkg.PlatformHuya, RoomID: "104"})
-	env.settle()
-	if l.layout != liveLayout1Plus2 || l.cells[2].roomID != "104" || l.focusedSlot != 2 {
-		t.Fatalf("layout %s, pane 2 plays %s, focus %d", l.layout, l.cells[2].roomID, l.focusedSlot)
-	}
-	if any(l.cells[0].pl.vp) != kept[0] || any(l.cells[1].pl.vp) != kept[1] {
-		t.Fatal("the other panes should play on")
 	}
 }

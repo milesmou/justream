@@ -50,7 +50,6 @@ func (c *Core) routes() http.Handler {
 	}
 	mode := func(pattern string, fn endpoint) { h(pattern, c.usingModes(fn)) }
 	h("GET /api/v1/health", c.health)
-	h("POST /api/v1/diagnostics/snapshot", c.putDiagnosticsSnapshot)
 	h("GET /api/v1/update", c.checkUpdate)
 	h("GET /api/v1/update/download", c.downloadStatus)
 	h("POST /api/v1/update/download", c.startDownload)
@@ -75,13 +74,6 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/seek-preview", c.seekPreview)
 	mux.HandleFunc("GET /api/v1/subtitle", c.subtitle)
 	mux.HandleFunc("GET /api/v1/danmaku/ws", c.liveDanmaku)
-	h("GET /api/v1/downloads", c.listDownloads)
-	h("POST /api/v1/downloads", c.addDownload)
-	h("POST /api/v1/downloads/{jobId}/cancel", c.cancelDownloadJob)
-	h("POST /api/v1/downloads/{jobId}/retry", c.retryDownload)
-	h("DELETE /api/v1/downloads/{jobId}", c.deleteDownload)
-	mux.HandleFunc("GET /api/v1/downloads/{jobId}/file", c.downloadFile)
-	mux.HandleFunc("GET /api/v1/downloads/{jobId}/hls/{path...}", c.downloadHLS)
 	mode("GET /api/v1/hub/history", c.history)
 	mode("DELETE /api/v1/hub/history", c.deleteHistory)
 	mode("GET /api/v1/tvbox/sources", c.tvSources)
@@ -89,8 +81,6 @@ func (c *Core) routes() http.Handler {
 	mode("DELETE /api/v1/tvbox/sources/{id}", c.tvRemoveSource)
 	mode("POST /api/v1/tvbox/sources/{id}/activate", c.tvActivate)
 	mode("POST /api/v1/tvbox/skip", c.tvSetSkip)
-	mode("GET /api/v1/tvbox/disk/list", c.tvDiskList)
-	mode("GET /api/v1/tvbox/live/groups", c.tvLiveGroups)
 	mode("DELETE /api/v1/hongguo/reservations", c.hgDeleteReservation)
 	mode("POST /api/v1/hongguo/sync", c.hgSync)
 	mode("GET /api/v1/auth/status", c.authStatus)
@@ -101,7 +91,6 @@ func (c *Core) routes() http.Handler {
 	h("GET /api/v1/settings", c.getSettings)
 	mode("PUT /api/v1/settings", c.putSettings)
 	mux.HandleFunc("GET /api/v1/events", c.ws(c.env.events.serve))
-	mux.HandleFunc("GET /api/v1/native/bridge", c.ws(c.env.bridge.serve))
 	return c.auth(mux)
 }
 
@@ -171,7 +160,7 @@ func (c *Core) pathMode(r *http.Request) (Mode, adapter, error) {
 
 func (c *Core) health(*http.Request) (any, error) {
 	return map[string]any{
-		"ok": true, "version": version, "remoteWebUrl": c.remoteWebURL(),
+		"ok": true, "version": version,
 	}, nil
 }
 
@@ -475,7 +464,6 @@ func (c *Core) searchMode(ctx context.Context, m Mode, q, cursor string) SearchS
 			return sec
 		}
 		sec.Items, sec.NextCursor = ans.s.Items, ans.s.NextCursor
-		sec.LocalType3, sec.SkippedType3 = ans.s.LocalType3, ans.s.SkippedType3
 	case <-ctx.Done():
 		sec.Error = hub.ErrTimeout
 	}
@@ -565,7 +553,7 @@ func (c *Core) play(r *http.Request) (any, error) {
 	if s.Headers == nil {
 		s.Headers = map[string]string{}
 	}
-	c.addSession(scope, req.KeepLive)
+	c.addSession(scope)
 	return s, nil
 }
 
@@ -618,7 +606,6 @@ func (c *Core) progress(r *http.Request) (any, error) {
 	if _, ok := c.parseMode(string(p.Source)); !ok || p.ID == "" {
 		return nil, errBadRequest("缺少 source 或 id")
 	}
-	c.downloads.watched(p)
 	it := hub.Item{
 		Source: hubSource(p.Source), ID: p.ID, Episode: p.EpisodeIndex + 1, Ref: p.Ref,
 		Title: p.Card.Title, Author: p.Card.Author, UID: p.Card.AuthorID, Cover: rawCover(p.Card.Cover),
@@ -1074,16 +1061,6 @@ func (c *Core) putSettings(r *http.Request) (any, error) {
 
 // applySettings patches the settings.
 func (c *Core) applySettings(patch []byte) (Settings, error) {
-	old, cur, err := c.env.settings.Patch(patch)
-	if err != nil {
-		return cur, err
-	}
-	if old.TVBoxLocalT3 != cur.TVBoxLocalT3 {
-		if l := c.lazyModeOf(ModeTVBox); l != nil {
-			if tv, ok := l.loaded().(*tvboxMode); ok {
-				tv.applyLocalT3()
-			}
-		}
-	}
-	return cur, nil
+	_, cur, err := c.env.settings.Patch(patch)
+	return cur, err
 }

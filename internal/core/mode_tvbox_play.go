@@ -2,10 +2,8 @@ package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/url"
 	"path"
 	"strconv"
@@ -23,12 +21,7 @@ func (t *tvboxMode) Detail(ctx context.Context, q DetailQuery) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	switch {
-	case strings.HasPrefix(siteKey, tvboxLivePrefix):
-		return t.liveDetail(ctx, siteKey, vodID)
-	case strings.HasPrefix(siteKey, tvboxRemotePrefix):
-		return t.diskDetail(strings.TrimPrefix(siteKey, tvboxRemotePrefix), vodID)
-	case strings.HasPrefix(siteKey, tvboxSearchPrefix):
+	if strings.HasPrefix(siteKey, tvboxSearchPrefix) {
 		v, err := t.find(ctx, vodID)
 		if err != nil {
 			return Detail{}, err
@@ -92,7 +85,7 @@ func (t *tvboxMode) vodDetail(ctx context.Context, site tvbox.Site, vodID string
 	if ok && c.allowAds == allowAds && time.Since(c.at) < tvboxCacheTTL {
 		return c.d, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, siteTimeout(site))
+	ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
 	defer cancel()
 	var d *tvbox.VodDetail
 	var err error
@@ -111,13 +104,10 @@ func (t *tvboxMode) vodDetail(ctx context.Context, site tvbox.Site, vodID string
 		err = tvbox.ErrNoPlayableURL
 	}
 	if err != nil {
-		return nil, t.siteErr(site, err)
+		return nil, tvboxErr(err)
 	}
 	tvbox.OrganizeIssues(d)
 	if len(d.Routes) == 0 || len(d.Routes[tvbox.PickDefaultRoute(d.Routes, "")].Episodes) == 0 {
-		if site.Type == tvbox.SiteSpider {
-			return nil, ErrUnsupported("片源未返回剧集。若是网盘资源，请在配置中心登录对应网盘后重试。")
-		}
 		return nil, ErrUnsupported("这部影片没有可播放的剧集")
 	}
 	t.mu.Lock()
@@ -136,9 +126,9 @@ func (t *tvboxMode) vodDetail(ctx context.Context, site tvbox.Site, vodID string
 }
 
 // find is the title on the subscription's sites: the first hit named so,
-// else the first hit. Douban's and TMDB's cards open this way.
+// else the first hit. Douban's cards open this way.
 func (t *tvboxMode) find(ctx context.Context, title string) (tvbox.Vod, error) {
-	cfg, err := t.vodConfig(ctx)
+	cfg, err := t.config(ctx)
 	if err != nil {
 		return tvbox.Vod{}, err
 	}
@@ -165,8 +155,8 @@ func (t *tvboxMode) find(ctx context.Context, title string) (tvbox.Vod, error) {
 		}
 	})
 	if best.ID == "" {
-		if _, skipped := t.searchDiagnostics(cfg); len(skipped) > 0 && len(t.searchSites(cfg)) == 0 {
-			return tvbox.Vod{}, t.engineError(cfg.Sites, cfg.Diag.SkippedDex, true)
+		if cfg.Diag.SkippedType3 > 0 && len(t.searchSites(cfg)) == 0 {
+			return tvbox.Vod{}, ErrUnsupported(tvboxUnsupportedT3)
 		}
 		return tvbox.Vod{}, errNotFound("片源里没有找到「" + title + "」")
 	}
@@ -207,45 +197,6 @@ func tvboxRoutes(routes []tvbox.PlayRoute) []Route {
 	return out
 }
 
-func (t *tvboxMode) diskDetail(libID, filePath string) (Detail, error) {
-	lib, ok := t.library(libID)
-	if !ok {
-		return Detail{}, errNotFound("网盘已被移除")
-	}
-	card := t.diskCard(lib, filePath)
-	out := Detail{
-		Card: card, Tags: []string{}, Actors: []string{}, Related: []MediaCard{},
-		Routes:        []Route{{ID: "route-0", Name: lib.Kind.Label(), Episodes: []Episode{{Index: 0, ID: "0", Title: path.Base(filePath), Extra: map[string]any{}}}}},
-		ResumeRouteID: "route-0", CanCollect: true, Collected: t.store.IsFavorite(tvboxRemotePrefix+lib.ID, filePath),
-	}
-	if h, ok := t.store.LookupHistory(tvboxRemotePrefix+lib.ID, filePath); ok {
-		out.ResumePositionSec = int(h.Position.Seconds())
-	}
-	return out, nil
-}
-
-func (t *tvboxMode) diskCard(lib tvbox.RemoteLibrary, filePath string) MediaCard {
-	name := path.Base(filePath)
-	return MediaCard{
-		Source: ModeTVBox, ID: tvboxID(tvboxRemotePrefix+lib.ID, filePath), Title: strings.TrimSuffix(name, path.Ext(name)),
-		Subtitle: lib.Name, Author: lib.Name, AuthorID: tvboxRemotePrefix + lib.ID, CoverFormat: "auto", Aspect: Aspect16x9,
-		Extra: map[string]any{"sourceId": lib.ID, "path": filePath},
-	}
-}
-
-func (t *tvboxMode) library(id string) (tvbox.RemoteLibrary, bool) {
-	libs := t.store.LoadState().Libraries
-	for _, l := range libs {
-		if l.ID == id {
-			return l, true
-		}
-	}
-	if id == "" && len(libs) > 0 {
-		return libs[0], true
-	}
-	return tvbox.RemoteLibrary{}, false
-}
-
 // --- play ---
 
 func (t *tvboxMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest) (PlaySession, error) {
@@ -253,12 +204,7 @@ func (t *tvboxMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest)
 	if err != nil {
 		return PlaySession{}, err
 	}
-	switch {
-	case strings.HasPrefix(siteKey, tvboxLivePrefix):
-		return t.playLive(ctx, scope, req, siteKey, vodID)
-	case strings.HasPrefix(siteKey, tvboxRemotePrefix):
-		return t.playDisk(ctx, scope, strings.TrimPrefix(siteKey, tvboxRemotePrefix), vodID)
-	case strings.HasPrefix(siteKey, tvboxSearchPrefix):
+	if strings.HasPrefix(siteKey, tvboxSearchPrefix) {
 		v, err := t.find(ctx, vodID)
 		if err != nil {
 			return PlaySession{}, err
@@ -344,34 +290,31 @@ func (t *tvboxMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest)
 	return s, nil
 }
 
-// streamErr is why src, the stream a site handed out, did not open. A
-// loopback address names a service on the machine whose Android source engine
-// ran the site, such as a netdisk spider's proxy on 6677 (#312): with no
-// engine here nothing serves it, and with a paired desktop's engine the
-// desktop relays it, so its failure is the desktop's.
-func (t *tvboxMode) streamErr(src string, err error) error {
-	port, loopback := tvbox.LoopbackPort(src)
-	engine := t.svc.CompanionStatus().BaseURL
-	_, localEngine := tvbox.LoopbackPort(engine)
-	var dial *net.OpError
-	switch {
-	case !loopback || localEngine:
-		return ErrUpstream(fmt.Errorf("视频流打不开：%w", err))
-	case t.localOnly():
-		return ErrUpstream(fmt.Errorf("本机 T3 片源的视频代理（端口 %s）没有取到视频，请重试或换一条线路：%w", port, err))
-	case engine == "":
-		return &Error{
-			Status:  http.StatusServiceUnavailable,
-			Code:    "need_engine",
-			Message: "这条线路的视频要由安卓源引擎在本机 127.0.0.1:" + port + " 提供，这台设备上没有可用的安卓源引擎，请开启本机解析 T3 或换一条线路",
-			Action:  ActionNone,
-		}
-	case errors.As(err, &dial):
-		return &Error{Status: http.StatusBadGateway, Code: "upstream", Action: ActionRetry,
-			Message: "连不上外部安卓源引擎：请确认外部引擎地址可访问后重试"}
+func loopbackPort(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "http" {
+		return "", false
 	}
-	return &Error{Status: http.StatusBadGateway, Code: "upstream", Action: ActionRetry,
-		Message: "外部安卓源引擎没有送来这条线路的视频（端口 " + port + "），请重试或换一条线路"}
+	h := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if h != "localhost" {
+		ip := net.ParseIP(h)
+		if ip == nil || !ip.IsLoopback() {
+			return "", false
+		}
+	}
+	if p := u.Port(); p != "" {
+		return p, true
+	}
+	return "80", true
+}
+
+// streamErr is why src, the stream a site handed out, did not open.
+func (t *tvboxMode) streamErr(src string, err error) error {
+	port, loopback := loopbackPort(src)
+	if !loopback {
+		return ErrUpstream(fmt.Errorf("视频流打不开：%w", err))
+	}
+	return ErrUnsupported("这条线路依赖本机 127.0.0.1:" + port + " 代理，当前不支持，请换一条线路")
 }
 
 // tvboxRouteIndex is the route asked for (route-N, or its flag), else the
@@ -426,14 +369,14 @@ func (t *tvboxMode) resolve(ctx context.Context, site tvbox.Site, routes []tvbox
 
 func (t *tvboxMode) play(ctx context.Context, site tvbox.Site, route tvbox.PlayRoute, ei int) (*tvbox.PlayResult, error) {
 	site, flag := route.EpisodeSource(site, ei)
-	ctx, cancel := context.WithTimeout(ctx, siteTimeout(site))
+	ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
 	defer cancel()
 	res, err := t.svc.Play(ctx, site, flag, route.Episodes[ei].URL)
 	if err == nil && res == nil {
 		err = tvbox.ErrNoPlayableURL
 	}
 	if err != nil {
-		return nil, t.siteErr(site, err)
+		return nil, tvboxErr(err)
 	}
 	return res, nil
 }
@@ -506,41 +449,6 @@ func tvboxVTTTime(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
 }
 
-func (t *tvboxMode) playDisk(ctx context.Context, scope *PlayScope, libID, filePath string) (PlaySession, error) {
-	lib, ok := t.library(libID)
-	if !ok {
-		return PlaySession{}, errNotFound("网盘已被移除")
-	}
-	rctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
-	r, err := t.svc.PlayRemote(rctx, lib, filePath)
-	cancel()
-	if err != nil {
-		return PlaySession{}, tvboxErr(err)
-	}
-	res := &tvbox.PlayResult{URL: r.URL, Headers: r.Headers, Subs: r.Subs}
-	opts := media.StreamOptions{Headers: r.Headers, Client: t.svc.MediaClient(), FilterAds: t.store.LoadState().AdsFiltered()}
-	u, err := scope.Stream(ctx, r.URL, opts, true)
-	if err != nil {
-		return PlaySession{}, ErrUpstream(fmt.Errorf("视频流打不开：%w", err))
-	}
-	card := t.diskCard(lib, filePath)
-	key := tvboxRemotePrefix + lib.ID
-	s := PlaySession{
-		ID: card.ID, Title: card.Title, Subtitle: lib.Name, Author: lib.Name, AspectRatio: 16.0 / 9,
-		StreamURL: u, StreamType: tvboxStreamType(u), Headers: map[string]string{}, Qualities: []Quality{},
-		Routes: []RouteRef{{ID: "route-0", Name: lib.Kind.Label(), Active: true}}, Episodes: []Episode{},
-		Subtitles: t.subtitles(scope, res), Danmaku: DanmakuInfo{Mode: "vod"},
-		Actions: PlayActions{CanCollect: true, Collected: t.store.IsFavorite(key, filePath)},
-	}
-	if h, ok := t.store.LookupHistory(key, filePath); ok {
-		s.ResumePositionSec = int(h.Position.Seconds())
-	}
-	rule := t.store.GetSkipRule(key, filePath)
-	s.SkipIntroSec, s.SkipOutroSec = rule.IntroSec, rule.OutroSec
-	t.remember(scope, tvboxSession{siteName: lib.Name, flag: lib.Kind.Label(), epName: path.Base(filePath), title: card.Title})
-	return s, nil
-}
-
 // SetSkip keeps the intro and outro to skip in a film's episodes.
 func (t *tvboxMode) SetSkip(in TVSkipRule) error {
 	siteKey, vodID, err := splitTVBoxID(in.ID, "")
@@ -566,7 +474,7 @@ func (t *tvboxMode) remember(scope *PlayScope, s tvboxSession) {
 // resumes from too.
 func (t *tvboxMode) Report(_ context.Context, r ProgressReport) error {
 	siteKey, vodID, err := splitTVBoxID(r.ID, "")
-	if err != nil || strings.HasPrefix(siteKey, tvboxLivePrefix) || strings.HasPrefix(siteKey, tvboxSearchPrefix) {
+	if err != nil || strings.HasPrefix(siteKey, tvboxSearchPrefix) {
 		return nil
 	}
 	t.mu.Lock()

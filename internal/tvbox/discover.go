@@ -19,27 +19,25 @@ const (
 	doubanPageSize = 24
 )
 
-// shelf is one Discover category with its Douban and TMDB queries.
+// shelf is one Discover category with its Douban query.
 type shelf struct {
 	DiscoverCategory
 	tv         bool
 	doubanTag  string
 	doubanSort string // "recommend" or "rank"
-	tmdbPath   string
-	tmdbQuery  string
 }
 
 var shelves = []shelf{
-	{DiscoverCategory{"movie_hot", "热门电影"}, false, "热门", "recommend", "/trending/movie/week", ""},
-	{DiscoverCategory{"tv_hot", "热门剧集"}, true, "热门", "recommend", "/trending/tv/week", ""},
-	{DiscoverCategory{"movie_top", "高分电影"}, false, "豆瓣高分", "rank", "/discover/movie", "sort_by=vote_average.desc&vote_count.gte=1000"},
-	{DiscoverCategory{"tv_cn", "华语剧"}, true, "国产剧", "recommend", "/discover/tv", "sort_by=popularity.desc&with_original_language=zh"},
-	{DiscoverCategory{"tv_us", "美剧"}, true, "美剧", "recommend", "/discover/tv", "sort_by=popularity.desc&with_origin_country=US"},
-	{DiscoverCategory{"tv_jp", "日剧"}, true, "日剧", "recommend", "/discover/tv", "sort_by=popularity.desc&with_origin_country=JP"},
-	{DiscoverCategory{"tv_kr", "韩剧"}, true, "韩剧", "recommend", "/discover/tv", "sort_by=popularity.desc&with_origin_country=KR"},
-	{DiscoverCategory{"anime", "动漫"}, true, "日本动画", "recommend", "/discover/tv", "sort_by=popularity.desc&with_genres=16"},
-	{DiscoverCategory{"doc", "纪录片"}, true, "纪录片", "recommend", "/discover/tv", "sort_by=popularity.desc&with_genres=99"},
-	{DiscoverCategory{"variety", "综艺"}, true, "综艺", "recommend", "/discover/tv", "sort_by=popularity.desc&with_genres=10764|10767"},
+	{DiscoverCategory{"movie_hot", "热门电影"}, false, "热门", "recommend"},
+	{DiscoverCategory{"tv_hot", "热门剧集"}, true, "热门", "recommend"},
+	{DiscoverCategory{"movie_top", "高分电影"}, false, "豆瓣高分", "rank"},
+	{DiscoverCategory{"tv_cn", "华语剧"}, true, "国产剧", "recommend"},
+	{DiscoverCategory{"tv_us", "美剧"}, true, "美剧", "recommend"},
+	{DiscoverCategory{"tv_jp", "日剧"}, true, "日剧", "recommend"},
+	{DiscoverCategory{"tv_kr", "韩剧"}, true, "韩剧", "recommend"},
+	{DiscoverCategory{"anime", "动漫"}, true, "日本动画", "recommend"},
+	{DiscoverCategory{"doc", "纪录片"}, true, "纪录片", "recommend"},
+	{DiscoverCategory{"variety", "综艺"}, true, "综艺", "recommend"},
 }
 
 // mood is a MoodPreset plus the Douban shelf tag it browses.
@@ -109,9 +107,8 @@ func matchMoods(q string) []mood {
 	return out
 }
 
-// Discover returns one page (from 1) of a shelf and whether more pages exist.
-// With a TMDB key it asks TMDB and falls back to Douban on any TMDB error.
-func (c *Client) Discover(ctx context.Context, catID string, page int, tmdbKey string) ([]DiscoverItem, bool, error) {
+// Discover returns one page (from 1) of a Douban shelf and whether more pages exist.
+func (c *Client) Discover(ctx context.Context, catID string, page int) ([]DiscoverItem, bool, error) {
 	var sh *shelf
 	for i := range shelves {
 		if shelves[i].ID == catID {
@@ -122,14 +119,6 @@ func (c *Client) Discover(ctx context.Context, catID string, page int, tmdbKey s
 		return nil, false, fmt.Errorf("tvbox: unknown discover category %q", catID)
 	}
 	page = max(page, 1)
-	if key := strings.TrimSpace(tmdbKey); key != "" {
-		q, _ := url.ParseQuery(sh.tmdbQuery)
-		q.Set("page", strconv.Itoa(page))
-		var p tmdbPage
-		if err := c.tmdbGet(ctx, key, sh.tmdbPath, q, &p); err == nil {
-			return c.tmdbItems(p.Results, sh.tv), p.Page < p.TotalPages, nil
-		}
-	}
 	items, err := c.doubanShelf(ctx, sh.tv, sh.doubanTag, sh.doubanSort, page)
 	if err != nil {
 		return nil, false, err
@@ -137,22 +126,12 @@ func (c *Client) Discover(ctx context.Context, catID string, page int, tmdbKey s
 	return items, len(items) >= doubanPageSize, nil
 }
 
-// SearchDiscover searches titles for query and the keywords of any mood it
-// names. Without a TMDB key, or when TMDB fails, it uses Douban suggestions
-// plus the Douban shelf of each named mood.
-func (c *Client) SearchDiscover(ctx context.Context, query string, tmdbKey string) ([]DiscoverItem, error) {
+// SearchDiscover searches titles via Douban suggestions plus the Douban shelf
+// of each mood named in query.
+func (c *Client) SearchDiscover(ctx context.Context, query string) ([]DiscoverItem, error) {
 	queries := ExpandMoodQuery(query)
 	if len(queries) == 0 {
 		return nil, nil
-	}
-	if key := strings.TrimSpace(tmdbKey); key != "" {
-		jobs := make([]discoverJob, len(queries))
-		for i, q := range queries {
-			jobs[i] = func(ctx context.Context) ([]DiscoverItem, error) { return c.tmdbSearch(ctx, key, q) }
-		}
-		if items, err := runDiscoverJobs(ctx, jobs); err == nil {
-			return items, nil
-		}
 	}
 	var jobs []discoverJob
 	for _, m := range matchMoods(query) {
@@ -274,104 +253,6 @@ func (c *Client) doubanSuggest(ctx context.Context, q string) ([]DiscoverItem, e
 		})
 	}
 	return items, nil
-}
-
-// ---------------------------------------------------------------- TMDB
-
-type tmdbPage struct {
-	Page       int        `json:"page"`
-	TotalPages int        `json:"total_pages"`
-	Results    []tmdbItem `json:"results"`
-}
-
-type tmdbItem struct {
-	ID            int64    `json:"id"`
-	MediaType     string   `json:"media_type"`
-	Title         string   `json:"title"`
-	Name          string   `json:"name"`
-	OriginalTitle string   `json:"original_title"`
-	OriginalName  string   `json:"original_name"`
-	PosterPath    string   `json:"poster_path"`
-	VoteAverage   float64  `json:"vote_average"`
-	ReleaseDate   string   `json:"release_date"`
-	FirstAirDate  string   `json:"first_air_date"`
-	Overview      string   `json:"overview"`
-	GenreIDs      []int    `json:"genre_ids"`
-	OriginCountry []string `json:"origin_country"`
-}
-
-var tmdbGenres = map[int]string{
-	28: "动作", 12: "冒险", 16: "动画", 35: "喜剧", 80: "犯罪", 99: "纪录", 18: "剧情", 10751: "家庭",
-	14: "奇幻", 36: "历史", 27: "恐怖", 10402: "音乐", 9648: "悬疑", 10749: "爱情", 878: "科幻",
-	53: "惊悚", 10752: "战争", 37: "西部", 10759: "动作冒险", 10762: "儿童", 10764: "真人秀",
-	10765: "科幻奇幻", 10766: "肥皂剧", 10767: "脱口秀", 10768: "战争政治",
-}
-
-// tmdbGet sends a v4 read access token (a JWT) as a Bearer header and a v3
-// API key as the api_key parameter.
-func (c *Client) tmdbGet(ctx context.Context, key, p string, q url.Values, out any) error {
-	q.Set("language", "zh-CN")
-	headers := map[string]string{"Accept": "application/json"}
-	if strings.HasPrefix(key, "eyJ") || strings.Count(key, ".") >= 2 {
-		headers["Authorization"] = "Bearer " + key
-	} else {
-		q.Set("api_key", key)
-	}
-	data, _, err := c.do(ctx, http.MethodGet, c.tmdbBase+p, q, headers, DefaultUserAgent, maxAPIBytes)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, out)
-}
-
-func (c *Client) tmdbSearch(ctx context.Context, key, query string) ([]DiscoverItem, error) {
-	var p tmdbPage
-	if err := c.tmdbGet(ctx, key, "/search/multi", url.Values{"query": {query}}, &p); err != nil {
-		return nil, err
-	}
-	results := p.Results[:0:0]
-	for _, r := range p.Results {
-		if r.MediaType == "movie" || r.MediaType == "tv" {
-			results = append(results, r)
-		}
-	}
-	return c.tmdbItems(results, false), nil
-}
-
-func (c *Client) tmdbItems(results []tmdbItem, shelfTV bool) []DiscoverItem {
-	items := make([]DiscoverItem, 0, len(results))
-	for _, r := range results {
-		it := DiscoverItem{
-			Source: "tmdb", ID: strconv.FormatInt(r.ID, 10),
-			Title:    firstNonEmpty(r.Title, r.Name),
-			Year:     yearOf(firstNonEmpty(r.ReleaseDate, r.FirstAirDate)),
-			Overview: strings.TrimSpace(r.Overview),
-			IsTV:     r.MediaType == "tv" || r.MediaType == "" && shelfTV,
-		}
-		if r.PosterPath != "" {
-			it.CoverURL = c.tmdbImageBase + r.PosterPath
-		}
-		if r.VoteAverage > 0 {
-			it.Score = strconv.FormatFloat(r.VoteAverage, 'f', 1, 64)
-		}
-		if len(r.OriginCountry) > 0 {
-			it.Area = r.OriginCountry[0]
-		}
-		for _, g := range r.GenreIDs {
-			if name := tmdbGenres[g]; name != "" {
-				it.Genres = append(it.Genres, name)
-			}
-		}
-		items = append(items, it)
-	}
-	return items
-}
-
-func yearOf(date string) string {
-	if len(date) >= 4 {
-		return date[:4]
-	}
-	return ""
 }
 
 // RankDiscoverItems returns a copy of items softly re-ranked using local

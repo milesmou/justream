@@ -78,7 +78,7 @@ func (a *app) rotationVideo() (rotationTarget, videoPlayer) {
 	case a.rrPlaying() && a.rr.player != nil:
 		p := a.rr.player
 		return rotationTarget{p, p.epIdx}, p.pl.vp
-	case (a.tvPlaying() || a.tvLivePlaying()) && a.tv.player != nil:
+	case a.tvPlaying() && a.tv.player != nil:
 		p := a.tv.player
 		return rotationTarget{p, p.epIdx}, p.pl.vp
 	}

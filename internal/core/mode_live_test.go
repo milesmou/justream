@@ -512,7 +512,7 @@ func TestLiveDanmakuWSColorFrames(t *testing.T) {
 		},
 		onConnect: func(onEvent func(bili.LiveEvent)) {
 			onEvent(bili.LiveEvent{Kind: bili.LiveEventDanmaku, User: "观众A", Text: "彩色弹幕来了", Color: 0x38BDF8})
-			onEvent(bili.LiveEvent{Kind: bili.LiveEventSuperChat, User: "舰长B", Text: "冲冲冲", PriceCNY: 30})
+			onEvent(bili.LiveEvent{Kind: bili.LiveEventDanmaku, User: "观众B", Text: "冲冲冲", Color: 0xFBBF24})
 		},
 	}
 	swap(t, &newBiliService, func(bili.Config) tvBiliService { return fb })
@@ -538,8 +538,8 @@ func TestLiveDanmakuWSColorFrames(t *testing.T) {
 	if first.Text != "彩色弹幕来了" || first.Color != "#38BDF8" {
 		t.Fatalf("first danmaku = %+v, want #38BDF8", first)
 	}
-	if !strings.Contains(second.Text, "[SC ¥30]") || second.Color != "#FBBF24" {
-		t.Fatalf("second SC danmaku = %+v, want [SC ¥30] #FBBF24", second)
+	if second.Text != "冲冲冲" || second.Color != "#FBBF24" {
+		t.Fatalf("second danmaku = %+v, want 冲冲冲 #FBBF24", second)
 	}
 
 }
@@ -548,74 +548,3 @@ type fakeCompanionOffloader struct {
 }
 
 func (f fakeCompanionOffloader) Online() bool { return true }
-
-func TestPhoneRemoteLiveFollowAndPlayAndCookieImport(t *testing.T) {
-	swap(t, &newLiveHTTPClient, func() *http.Client {
-		return &http.Client{
-			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				u := req.URL.String()
-				if strings.HasPrefix(u, "https://mp.huya.com/cache.php?") && strings.Contains(u, "id=660000") {
-					return huyaMobileRoomJSON("ON", "TheShy", "上单教学", "英雄联盟", "https://huyaimg.msstatic.com/theshy.jpg"), nil
-				}
-				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(""))}, nil
-			}),
-		}
-	})
-
-	c := startCore(t, Config{EnableRemoteWeb: true, DeviceName: "客厅电视"})
-	base, key, _ := strings.Cut(c.Info().RemoteWebURL, "/remote?k=")
-	events := dialWS(t, c, "/api/v1/events")
-
-	postRemote := func(path string, body any) (int, map[string]any) {
-		t.Helper()
-		b, _ := json.Marshal(body)
-		req, _ := http.NewRequest("POST", base+"/remote/api/"+path, bytes.NewReader(b))
-		req.Header.Set("X-Remote-Key", key)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		var out map[string]any
-		_ = json.NewDecoder(resp.Body).Decode(&out)
-		return resp.StatusCode, out
-	}
-
-	// 1. Add to Live Follows via /remote/api/live (auto-matches group "LOL").
-	code, followRes := postRemote("live", map[string]any{"text": "hy:660000", "action": "follow"})
-	if code != http.StatusOK || followRes["id"] != "huya:660000" || followRes["added"] != true || followRes["group"] != "LOL" {
-		t.Fatalf("remote live follow: HTTP %d %+v", code, followRes)
-	}
-	if toast := readEvent(t, events, EvToast); !strings.Contains(fmt.Sprint(toast["message"]), "TheShy") {
-		t.Fatalf("expected follow toast, got %v", toast)
-	}
-
-	a, err := c.mode(ModeLive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved := a.(*liveMode).hub.Follows().List()
-	if len(saved) != 1 || saved[0].Platform != live.PlatformHuya || saved[0].RoomID != "660000" || saved[0].Group != "LOL" {
-		t.Fatalf("FollowStore after remote follow = %+v", saved)
-	}
-
-	// 2. Play Now on TV via /remote/api/live emits EvHandoff to ModeLive!
-	code, playRes := postRemote("live", map[string]any{"text": "https://www.huya.com/660000", "action": "play"})
-	if code != http.StatusOK || playRes["playing"] != true {
-		t.Fatalf("remote live play: HTTP %d %+v", code, playRes)
-	}
-	handoff := readEvent(t, events, EvHandoff)
-	card, _ := handoff["card"].(map[string]any)
-	if card["source"] != string(ModeLive) || card["id"] != "huya:660000" || card["isLive"] != true {
-		t.Fatalf("handoff event card = %+v", card)
-	}
-
-	// 3. Import Huya login cookie via /remote/api/cookie (live:huya).
-	code, ckRes := postRemote("cookie", map[string]any{"mode": "live:huya", "data": "yyuid=12345; udb_biztoken=secret"})
-	if code != http.StatusOK || ckRes["signedIn"] != true {
-		t.Fatalf("remote live:huya cookie import: HTTP %d %+v", code, ckRes)
-	}
-	if got := readLiveCookieHeader(filepath.Join(c.env.profileDir, "huya-cookies.json")); !strings.Contains(got, "yyuid=12345") {
-		t.Fatalf("saved huya-cookies.json header = %q", got)
-	}
-}

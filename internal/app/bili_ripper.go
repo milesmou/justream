@@ -24,17 +24,14 @@ import (
 const biliAccelFile = "bili-accel.json"
 
 type biliAccelPrefs struct {
-	On      bool          `json:"on"`      // 多线程加速
-	Mirrors bool          `json:"mirrors"` // 大陆 CDN 节点扩展
-	CDN     *biliCDNCache `json:"cdn,omitempty"`
+	On      bool `json:"on"`      // 多线程加速
+	Mirrors bool `json:"mirrors"` // 大陆 CDN 节点扩展
 }
 
 // All players share preferences on the UI thread.
 type biliAccel struct {
-	record     func([]media.DASHNodeStat)
-	nextRecord time.Time
-	handle     *media.DASHAccel // nil while off or between streams
-	menuOpen   bool
+	handle   *media.DASHAccel // nil while off or between streams
+	menuOpen bool
 }
 
 // loadBiliAccelPrefs reads dir's bili-accel.json: 多线程加速 on and no
@@ -62,28 +59,25 @@ func saveBiliAccelPrefs(dir string, p biliAccelPrefs) error {
 }
 
 func (a *app) biliAccelPrefs() biliAccelPrefs {
-	if a.biliCDN.prefs == nil {
+	if a.biliAccel == nil {
 		p := loadBiliAccelPrefs(a.dir)
-		a.biliCDN.prefs = &p
+		a.biliAccel = &p
 	}
-	return *a.biliCDN.prefs
+	return *a.biliAccel
 }
 
 func (a *app) saveBiliAccel(p biliAccelPrefs) {
-	a.biliCDN.prefs = &p
+	a.biliAccel = &p
 	if err := saveBiliAccelPrefs(a.dir, p); err != nil {
 		log.Printf("bilibili: save %s: %v", biliAccelFile, err)
-		a.toast = "无法保存 CDN 设置"
+		a.toast = "无法保存加速设置"
 	}
 }
 
 func (x *biliAccel) stop() {
 	if x.handle != nil {
 		x.handle.Close()
-		if x.record != nil {
-			x.record(x.handle.Stats().Nodes)
-		}
-		x.handle, x.record = nil, nil
+		x.handle = nil
 	}
 }
 
@@ -95,16 +89,15 @@ func (a *app) biliAccelStart(bp *biliPlayer) func(*media.DASHSource) {
 	if !p.On {
 		return func(*media.DASHSource) {}
 	}
-	// Snapshot before handing the source builder to the opener goroutine.
-	cfg := p.CDN.config(time.Now())
-	h := media.NewDASHAccel(cfg)
-	bp.accel.handle, bp.accel.record = h, a.recordBiliCDN
-	bp.accel.nextRecord = time.Now().Add(10 * time.Second)
+	h := media.NewDASHAccel(media.DASHAccelConfig{})
+	bp.accel.handle = h
 	return func(src *media.DASHSource) {
 		src.Accel = h
-		src.Video.URLs = biliRankURLs(src.Video.URLs, p.Mirrors, cfg)
-		if src.Audio != nil {
-			src.Audio.URLs = biliRankURLs(src.Audio.URLs, p.Mirrors, cfg)
+		if p.Mirrors {
+			src.Video.URLs = biliMirrorURLs(src.Video.URLs)
+			if src.Audio != nil {
+				src.Audio.URLs = biliMirrorURLs(src.Audio.URLs)
+			}
 		}
 	}
 }
@@ -205,7 +198,6 @@ func (a *app) biliAccelMenu(c *ui.Context, bp *biliPlayer) {
 		x.menuOpen = !x.menuOpen
 		if x.menuOpen {
 			bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.coinOpen = false, false, false, false, false, false
-			bp.sponsor.menuOpen = false
 		}
 	}
 	barMenu(c, "bili-accel-menu", btn, &x.menuOpen, 260, func() {

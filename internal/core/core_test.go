@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,7 +20,6 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"douyin/internal/hub"
-	"douyin/internal/netproxy"
 )
 
 func startCore(t *testing.T, cfg Config) *Core {
@@ -185,219 +182,6 @@ func TestSettingsDanmakuLines(t *testing.T) {
 	}
 }
 
-func TestPickLANIP(t *testing.T) {
-	type lanIface = netproxy.LANInterface
-	const up = net.FlagUp | net.FlagBroadcast
-	iface := func(name string, flags net.Flags, ips ...string) lanIface {
-		i := lanIface{Interface: net.Interface{Name: name, Flags: flags}}
-		for _, ip := range ips {
-			i.IPv4 = append(i.IPv4, &net.IPNet{IP: net.ParseIP(ip)})
-		}
-		return i
-	}
-	for _, tc := range []struct {
-		name   string
-		route  string
-		ifaces []lanIface
-		want   string
-	}{
-		{"benchmark tunnel route", "198.18.0.1", []lanIface{
-			iface("tun0", net.FlagUp|net.FlagPointToPoint, "198.18.0.1"),
-			iface("wlan0", up, "192.168.1.50"),
-		}, "192.168.1.50"},
-		{"private tunnel route", "172.19.0.1", []lanIface{
-			iface("utun4", net.FlagUp|net.FlagPointToPoint, "172.19.0.1"),
-			iface("en0", up, "192.168.3.10"),
-		}, "192.168.3.10"},
-		{"private route on second LAN", "10.0.0.5", []lanIface{
-			iface("en0", up, "192.168.1.10"),
-			iface("en1", up, "10.0.0.5"),
-		}, "10.0.0.5"},
-		{"unassigned route", "10.0.0.99", []lanIface{
-			iface("enp2s0", up, "10.0.0.5"),
-			iface("wlp3s0", up, "192.168.1.10"),
-		}, "192.168.1.10"},
-		{"private before CGNAT route", "100.64.0.5", []lanIface{
-			iface("eth0", up, "100.64.0.5", "172.16.2.3"),
-		}, "172.16.2.3"},
-		{"CGNAT before public route", "203.0.113.5", []lanIface{
-			iface("eth0", up, "203.0.113.5", "100.127.255.254"),
-		}, "100.127.255.254"},
-		{"other unicast without a route", "", []lanIface{
-			iface("Local Area Connection", up, "203.0.113.5"),
-		}, "203.0.113.5"},
-		{"only link-local and benchmark addresses", "198.18.0.1", []lanIface{
-			iface("eth0", up, "169.254.3.4", "198.18.0.1", "198.19.255.254"),
-		}, "127.0.0.1"},
-		{"no unicast IPv4", "", []lanIface{
-			iface("eth0", up, "0.0.0.0", "127.0.0.2", "224.0.0.1", "255.255.255.255", "fd00::1"),
-		}, "127.0.0.1"},
-		{"real bridge is the only LAN", "192.168.2.20", []lanIface{
-			iface("bridge0", up, "192.168.2.20"),
-			iface("utun3", net.FlagUp|net.FlagPointToPoint, "172.19.0.1"),
-		}, "192.168.2.20"},
-		{"real LAN before routed bridge", "10.1.0.2", []lanIface{
-			iface("bridge100", up, "10.1.0.2"),
-			iface("en0", up, "192.168.1.8"),
-		}, "192.168.1.8"},
-		{"no eligible interface", "", []lanIface{
-			iface("eth0", net.FlagBroadcast, "10.0.0.1"),
-			iface("vpn0", net.FlagUp|net.FlagPointToPoint, "10.0.0.2"),
-			iface("pseudo0", net.FlagUp|net.FlagLoopback, "10.0.0.3"),
-			iface("TAP-Windows", up, "10.0.0.4"),
-		}, "127.0.0.1"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := pickLANIP(net.ParseIP(tc.route), tc.ifaces); got != tc.want {
-				t.Errorf("pickLANIP(%q) = %s, want %s", tc.route, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestPhoneRemotePushesEventsToTheTV(t *testing.T) {
-	if addr := remoteListenAddr(0); addr != "127.0.0.1:0" {
-		t.Fatalf("test remote must bind loopback, got %q", addr)
-	}
-	c := startCore(t, Config{EnableRemoteWeb: true, DeviceName: "客厅电视"})
-	remote := c.Info().RemoteWebURL
-	if !strings.HasPrefix(remote, "http://127.0.0.1:") || !strings.Contains(remote, "/remote?k=") {
-		t.Fatalf("remoteWebUrl = %q", remote)
-	}
-	var health struct{ RemoteWebURL string }
-	if call(t, c, "GET", "/api/v1/health", nil, &health); health.RemoteWebURL != remote {
-		t.Fatalf("health remoteWebUrl = %q, want %q", health.RemoteWebURL, remote)
-	}
-	// A touch device opens the same page through loopback, even with Wi-Fi off.
-	local, err := url.Parse(remote)
-	if err != nil {
-		t.Fatal(err)
-	}
-	local.Host = net.JoinHostPort("127.0.0.1", local.Port())
-	localResp, err := http.Get(local.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	localResp.Body.Close()
-	if localResp.StatusCode != http.StatusOK {
-		t.Fatalf("loopback remote: %d", localResp.StatusCode)
-	}
-	events := dialWS(t, c, "/api/v1/events")
-	// The QR code's URL serves the page, and the TV hears a phone opened it; a guess does not.
-	resp, err := http.Get(remote)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || !bytes.Contains(page, []byte("JuStream 手机助手")) || len(page) > 30<<10 {
-		t.Fatalf("page: %d, %d bytes", resp.StatusCode, len(page))
-	}
-	if p := readEvent(t, events, EvToast); p["message"] != "手机已连接扫码助手" {
-		t.Fatalf("toast on scan = %v", p)
-	}
-	base, key, _ := strings.Cut(remote, "/remote?k=")
-	if resp, _ := http.Get(base + "/remote?k=wrong"); resp.StatusCode != 403 {
-		t.Fatalf("wrong key = %d", resp.StatusCode)
-	}
-	send := func(path, key string, body any) *http.Response {
-		b, _ := json.Marshal(body)
-		req, _ := http.NewRequest("POST", base+"/remote/api/"+path, bytes.NewReader(b))
-		req.Header.Set("X-Remote-Key", key)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp
-	}
-	push := func(path string, body any) int {
-		resp := send(path, key, body)
-		resp.Body.Close()
-		return resp.StatusCode
-	}
-	// The page's connection line: the TV's name, or 403 for an old QR code.
-	ping := send("ping", key, struct{}{})
-	var pong struct{ Name string }
-	json.NewDecoder(ping.Body).Decode(&pong)
-	ping.Body.Close()
-	if ping.StatusCode != 200 || pong.Name != "客厅电视" {
-		t.Fatalf("ping = %d %+v", ping.StatusCode, pong)
-	}
-	if stale := send("ping", "old", struct{}{}); stale.StatusCode != 403 {
-		t.Fatalf("ping with an old key = %d", stale.StatusCode)
-	}
-	push("search", map[string]string{"query": "三体", "mode": "bili"})
-	if p := readEvent(t, events, EvRemoteSearch); p["query"] != "三体" || p["mode"] != "bili" {
-		t.Fatalf("search event = %v", p)
-	}
-	push("open", map[string]string{"text": "【标题】 https://www.bilibili.com/video/BV1xx411c7mD?share=1"})
-	if p := readEvent(t, events, EvRemoteOpen); p["source"] != "bili" || p["id"] != "BV1xx411c7mD" {
-		t.Fatalf("open event = %v", p)
-	}
-	push("key", map[string]string{"key": "ok"})
-	if p := readEvent(t, events, EvRemoteKey); p["key"] != "ok" {
-		t.Fatalf("key event = %v", p)
-	}
-	if st := push("key", map[string]string{"key": "power"}); st != 400 {
-		t.Fatalf("unknown key = %d", st)
-	}
-}
-
-func TestParseOpen(t *testing.T) {
-	for in, want := range map[string]openTarget{
-		"av170001":                      {Source: ModeBili, ID: "av170001"},
-		"http://192.168.1.5/movie.m3u8": {Source: ModeTVBox, URL: "http://192.168.1.5/movie.m3u8"},
-	} {
-		if got, ok := parseOpen(in); !ok || got != want {
-			t.Errorf("parseOpen(%q) = %+v %v, want %+v", in, got, ok, want)
-		}
-	}
-	if _, ok := parseOpen("流浪地球"); ok {
-		t.Error("a plain search word parsed as a link")
-	}
-	for _, retired := range []string{
-		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-		"https://youtu.be/dQw4w9WgXcQ",
-		"https://www.tiktok.com/@user/video/1234567890",
-		"https://vm.tiktok.com/ZM123456/",
-		"https://www.douyin.com/video/1234567890",
-		"https://v.douyin.com/abc123/",
-		"https://www.iesdouyin.com/share/video/1234567890/",
-		"https://webcast.amemv.com/douyin/livestream/123",
-		"https://fanqienovel.com/page/123", "https://www.ximalaya.com/album/123", "https://xmly.com/123",
-	} {
-		if got, ok := parseOpen(retired); ok {
-			t.Errorf("parseOpen(%q) = %+v, want retired platform rejected", retired, got)
-		}
-	}
-}
-
-func TestNativeBridgeRoundTrip(t *testing.T) {
-	c := startCore(t, Config{})
-	conn := dialWS(t, c, "/api/v1/native/bridge")
-	go func() { // the Android app's side
-		ctx := context.Background()
-		for {
-			var req bridgeRequest
-			if err := wsjson.Read(ctx, conn, &req); err != nil {
-				return
-			}
-			p := req.Params.(map[string]any)
-			_ = wsjson.Write(ctx, conn, map[string]any{"id": req.ID, "result": map[string]any{
-				"echo": p["url"],
-			}})
-		}
-	}()
-	deadline := time.Now().Add(3 * time.Second)
-	for !c.env.bridge.Connected() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	v, err := c.env.bridge.Call(context.Background(), "echo", map[string]any{"url": "https://example.com/"})
-	if err != nil || !strings.Contains(string(v), "https://example.com/") {
-		t.Fatalf("bridge = %s, %v", v, err)
-	}
-}
-
 func TestProgressGoesToHistoryAndDeleteHidesIt(t *testing.T) {
 	c := startCore(t, Config{})
 	card := MediaCard{Source: ModeBili, ID: "BV1xx411c7mD", Title: "标题", Cover: c.env.ImageURL(ModeBili, "https://i0.hdslb.com/a.jpg")}
@@ -472,45 +256,32 @@ func BenchmarkMergedHistory(b *testing.B) {
 	}
 }
 
-// A live play releases every older live session; a KeepLive play keeps a
-// live grid of up to maxMultiLiveSessions and releases the oldest beyond it.
-func TestLivePlayKeepsAGridOnlyWithKeepLive(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		keepLive bool
-		rooms    int
-		released []string
-	}{
-		{"default", false, 3, []string{"room-1", "room-2"}},
-		{"keepLive grid of 4 with one switching", true, 5, nil},
-		{"keepLive 6th", true, 6, []string{"room-1"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := startCore(t, Config{})
-			var mu sync.Mutex
-			var released []string
-			c.modes[ModeLive] = &lazyMode{a: &stubLiveAdapter{
-				playFn: func(ctx context.Context, scope *PlayScope, req PlayRequest) (PlaySession, error) {
-					scope.OnRelease(func() {
-						mu.Lock()
-						released = append(released, req.ID)
-						mu.Unlock()
-					})
-					return PlaySession{ID: req.ID, IsLive: true, StreamURL: "http://127.0.0.1/" + req.ID}, nil
-				},
-			}}
-			for i := 1; i <= tc.rooms; i++ {
-				req := PlayRequest{Source: ModeLive, ID: fmt.Sprintf("room-%d", i), KeepLive: tc.keepLive}
-				if code := call(t, c, "POST", "/api/v1/play", req, nil); code != http.StatusOK {
-					t.Fatalf("play %s: HTTP %d", req.ID, code)
-				}
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if !slices.Equal(released, tc.released) {
-				t.Fatalf("released %v, want %v", released, tc.released)
-			}
-		})
+// A live play releases every older live session so pullers never stack up.
+func TestLivePlayReleasesOlderLiveSessions(t *testing.T) {
+	c := startCore(t, Config{})
+	var mu sync.Mutex
+	var released []string
+	c.modes[ModeLive] = &lazyMode{a: &stubLiveAdapter{
+		playFn: func(ctx context.Context, scope *PlayScope, req PlayRequest) (PlaySession, error) {
+			scope.OnRelease(func() {
+				mu.Lock()
+				released = append(released, req.ID)
+				mu.Unlock()
+			})
+			return PlaySession{ID: req.ID, IsLive: true, StreamURL: "http://127.0.0.1/" + req.ID}, nil
+		},
+	}}
+	for i := 1; i <= 3; i++ {
+		req := PlayRequest{Source: ModeLive, ID: fmt.Sprintf("room-%d", i)}
+		if code := call(t, c, "POST", "/api/v1/play", req, nil); code != http.StatusOK {
+			t.Fatalf("play %s: HTTP %d", req.ID, code)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"room-1", "room-2"}
+	if !slices.Equal(released, want) {
+		t.Fatalf("released %v, want %v", released, want)
 	}
 }
 

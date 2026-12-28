@@ -110,7 +110,7 @@ internal fun settingsDiagnosticsReport(
         平台可见: $visible/${all.size} | 新增默认隐藏: ${if (settings.newModesDisabled) "是" else "否"}
         播放偏好: ${playbackSpeedLabel(settings.defaultSpeed)} | 连播:${onOff(settings.autoplayNext)} | 跳片头:${onOff(settings.skipIntroOutro)} | 响度均衡:${onOff(settings.loudnessNorm)}
         弹幕字幕: 弹幕${onOff(settings.danmakuEnabled)}(密度${formatPct(settings.danmakuDensity)}/字号${formatPct(settings.danmakuFontScale)}/透明${formatPct(settings.danmakuOpacity)}/区域${formatPct(settings.danmakuArea)}/屏蔽${settings.danmakuBlock.size}) | 字幕${onOff(settings.subtitlesEnabled)}(双语:${onOff(settings.subtitlesBilingual)})
-        网络: 直连 | T3 DEX:${onOff(settings.tvboxLocalT3)}
+        网络: 直连
         已登录平台: $signedIn
     """.trimIndent()
 }

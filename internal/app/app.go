@@ -17,6 +17,7 @@ import (
 	"slices"
 
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -106,16 +107,9 @@ type app struct {
 	swipeAt             time.Time // the last trackpad scroll of the swipe on the stage
 	picViewer           picViewer
 
-	searchBox      ui.Handle
-	portableSwitch portableSwitch
-	toast          string    // a message to show once
-	indicator      indicator // the speed or volume a key set, in the stage's middle (#26)
-	// saveToasts are a download's progress and outcome, each changing the
-	// toast of its ID in place, for the view to flush (#57, #1246).
-	saveToasts []ui.Toast
-	// saveProgress holds active in-flight download progress pills (Timeout < 0)
-	// updated in place without restarting mygo's AddToast fade-in (#1246).
-	saveProgress []saveProgressToast
+	searchBox ui.Handle
+	toast     string    // a message to show once
+	indicator indicator // the speed or volume a key set, in the stage's middle (#26)
 
 	orbit       orbitState // 引力场 state (orbit.go)
 	winBg       string     // the window's background color, as last set (view)
@@ -203,9 +197,8 @@ type app struct {
 	pipUnpinned     bool      // false keeps 小窗 pinned over other windows by default (#531)
 	pipRatio        float64   // the width/height 小窗 was last shaped to (fitPip), 0 for none yet
 	pipShape        string    // 小窗方向, a pipShapes value: "" follows the picture (#371)
-	pipNavAt        time.Time // 小窗's last wheel or ↑/↓ step (pipStep)
-	stealth         stealth   // 隐身模式 (#370)
-	alwaysOnTop     bool      // 窗口置顶: session-only, resets to false on restart
+	pipNavAt    time.Time // 小窗's last wheel or ↑/↓ step (pipStep)
+	alwaysOnTop bool      // 窗口置顶: session-only, resets to false on restart
 	seeThrough      float64   // how see-through the pinned window and 小窗 are, 0 (opaque) to maxSeeThrough (#15)
 	// minimizeToTray hides the window in the tray as it is minimized, and
 	// trayKeepsPlaying keeps what plays playing there (#362).
@@ -233,14 +226,8 @@ type app struct {
 	heapTrimBusy atomic.Bool
 	heapTrimFn   func() // nil uses debug.FreeOSMemory when a.win != nil
 
-	screenLocked bool
-	screenLocks  uint64
-	// 老板键 (#48): bossHidden while it hid the window, bossResume plays
-	// on what it paused; bossAcc is the key it took system wide, bossErr
-	// why it could not.
-	bossHidden                   bool
-	bossResume                   func()
-	bossAcc, bossErr             string
+	screenLocked                 bool
+	screenLocks                  uint64
 	globalPlayAcc, globalPlayErr string
 	globalKeys                   globalShortcutHost // nil uses mygo.GlobalShortcut when a.win != nil
 	nowPlaying                   nowPlayingShown    // what the system's media controls show (#786)
@@ -291,11 +278,7 @@ type app struct {
 	settingsKeyQuery      string          // live search query on 快捷键
 	settingsKeyBox        ui.Handle       // focus handle for 快捷键 search input
 	settingsKeyScope      string          // active scope filter pill on 快捷键 ("", "all", "window", "player", "short", "hongguo", "bili")
-	settingsTVAdvOpen     bool            // collapsible MyTV 高级 · TMDB 与安卓源引擎 panel
-	settingsSponsorOpen   bool            // collapsible B 站空降助手 panel (#278)
-	sponsor               sponsorSettings
 	settingsFile          string      // where the settings are kept, "" not to keep them
-	dl                    dyDownloads // shared download list for 红果 and Bilibili
 	saved                 settings    // latest settings queued for disk
 	settingsSave          settingsWriter
 	backup                backupState // the settings' 备份 page (#189)
@@ -315,7 +298,7 @@ type app struct {
 	modes            modeLayout // their order and the ones hidden from the lists (#197)
 	hg               *hgApp
 	bili             *biliApp
-	biliCDN          biliCDNSettings
+	biliAccel        *biliAccelPrefs
 	biliAudioQuality string
 	pgcQuery         bili.PGCIndexQuery
 	pgcFilterOpen    bool
@@ -368,9 +351,8 @@ type app struct {
 	uiFontCacheChoice string
 	uiFontCacheLoaded bool
 	uiFontCacheRes    uiFontResolution
-	modeGroupsKey     modeGroupsCacheKey
-	modeGroupsCache   []modeGroup
-	cli               cliState // CLI dispatch state (cli.go)
+	modeGroupsKey   modeGroupsCacheKey
+	modeGroupsCache []modeGroup
 }
 
 func nameMatches(query string, names ...string) bool {
@@ -613,15 +595,11 @@ func (a *app) mainWindowOpacity() float64 {
 func (a *app) syncAlwaysOnTop() {
 	if a.win != nil {
 		a.win.SetAlwaysOnTop(a.alwaysOnTop)
-		if !a.stealth.hides(a.win) { // 隐身模式 gives it back as it shows
-			a.win.SetOpacity(a.mainWindowOpacity())
-		}
+		a.win.SetOpacity(a.mainWindowOpacity())
 	}
 	if a.pip != nil {
 		a.pip.SetAlwaysOnTop(!a.pipUnpinned)
-		if !a.stealth.hides(a.pip) {
-			a.pip.SetOpacity(1 - a.seeThrough)
-		}
+		a.pip.SetOpacity(1 - a.seeThrough)
 	}
 }
 
@@ -904,8 +882,6 @@ func (a *app) post(fn func()) {
 		if a.pip != nil {
 			a.pip.Invalidate()
 		}
-		a.biliInvalidateWindows()
-		a.liveInvalidateWindows()
 	})
 }
 
@@ -936,13 +912,10 @@ func (a *app) syncAwake() {
 	case a.rrPlaying() && a.rr.player != nil:
 		vp := a.rr.player.pl.vp
 		on, display = vp != nil && vp.Playing(), true
-	case (a.tvPlaying() || a.tvLivePlaying()) && a.tv.player != nil:
+	case a.tvPlaying() && a.tv.player != nil:
 		vp := a.tv.player.pl.vp
 		on, display = vp != nil && vp.Playing(), true
 	case a.mode == modeLive && a.liveAnyCellPlaying():
-		on, display = true, true
-	}
-	if (!on || !display) && (a.biliAnyWindowPlaying() || a.liveAnyWindowPlaying()) {
 		on, display = true, true
 	}
 	if on == (a.awake != nil) && (!on || display == a.awakeDisplay) {
@@ -1028,7 +1001,7 @@ func (a *app) windowAway() bool {
 	if a.win != nil && a.win.IsMinimized() {
 		return true
 	}
-	return a.biliAnyWindowAway() || a.liveAnyWindowAway()
+	return false
 }
 
 // awayPlaybackActive reports whether any player is actively playing (or
@@ -1036,9 +1009,6 @@ func (a *app) windowAway() bool {
 func (a *app) awayPlaybackActive() bool {
 	if a.quitting {
 		return false
-	}
-	if a.biliAnyWindowPlaybackActive() || a.liveAnyWindowPlaybackActive() {
-		return true
 	}
 	switch {
 	case a.hgPlaying():
@@ -1049,7 +1019,7 @@ func (a *app) awayPlaybackActive() bool {
 		return a.bili.live != nil && !a.bili.live.paused
 	case a.rrPlaying():
 		return a.rr.player != nil && !a.rr.player.paused && !a.rr.player.finished
-	case a.tvPlaying() || a.tvLivePlaying():
+	case a.tvPlaying():
 		return a.tv.player != nil && !a.tv.player.paused && !a.tv.player.finished
 	}
 	return false
@@ -1100,8 +1070,6 @@ func (a *app) followVideo() {
 			s.update()
 		}
 	}
-	a.biliFollowWindows(follow)
-	a.liveFollowWindows(follow)
 	switch {
 	case a.hgPlaying():
 		if hp := a.hg.player; hp != nil && !hp.paused {
@@ -1122,7 +1090,7 @@ func (a *app) followVideo() {
 			follow(rp.pl.vp)
 			a.rrTick(rp, rp.at(), rp.duration())
 		}
-	case a.tvPlaying() || a.tvLivePlaying():
+	case a.tvPlaying():
 		if tp := a.tv.player; tp != nil && !tp.paused {
 			follow(tp.pl.vp)
 		}
@@ -1202,7 +1170,6 @@ func (a *app) shutdownBeforeDestroy() {
 	a.rrClose()
 	a.tvClose()
 	a.liveClose()
-	cctvH5E.close()
 	if a.win != nil && shutdownPlayback != nil {
 		shutdownPlayback()
 	}
@@ -1224,18 +1191,51 @@ func (a *app) restoreLaunchWindow(goos string) {
 	}
 }
 
+// bringMainToFront restores and focuses the main window when a second instance starts.
+func (a *app) bringMainToFront() {
+	if a.win == nil {
+		return
+	}
+	if a.inTray {
+		a.showFromTray()
+		mygo.App.Focus()
+		a.win.Invalidate()
+		return
+	}
+	if a.win.IsMinimized() {
+		a.win.Restore()
+	}
+	a.win.Show()
+	mygo.App.Focus()
+	a.win.Focus()
+	a.win.Invalidate()
+}
+
 // Run opens the window and blocks until it closes.
 func Run() error {
-	initRuntimePaths()
 	if !mygo.App.RequestSingleInstanceLock() {
 		log.Println("douyin: already running")
 		return nil
 	}
-	var cliQueue cliInbox
-	mygo.App.OnSecondInstance(func(args []string, _ string) { cliQueue.push(args) })
+	var secondInst struct {
+		mu      sync.Mutex
+		app     *app
+		pending bool
+	}
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		secondInst.mu.Lock()
+		target := secondInst.app
+		if target == nil {
+			secondInst.pending = true
+			secondInst.mu.Unlock()
+			return
+		}
+		secondInst.mu.Unlock()
+		target.post(target.bringMainToFront)
+	})
 	startLog(logDir()) // after the lock: a second instance would rotate the first's log
 	media.SyncLoopbackProxy()
-	cache, err := appUserCacheDir()
+	cache, err := os.UserCacheDir()
 	if err != nil {
 		return err
 	}
@@ -1245,11 +1245,10 @@ func Run() error {
 		cacheDir:    filepath.Join(cache, "Douyin"),
 	}
 	a.loadSettings(settingsFile())
-	log.Printf("settings: mode=%s path=%s", runtimeProfileMode(), a.settingsFile)
+	log.Printf("settings: path=%s", a.settingsFile)
 	if applySoftwareRenderEnv(runtime.GOOS, a.softwareRender) {
 		log.Print("douyin: software UI rendering enabled (MYGO_GPU=0)")
 	}
-	a.loadDyDownloads()
 	a.openHubLog()
 	os.RemoveAll(a.dir) // leftovers of a crashed run
 	a.installZoomMenu()
@@ -1269,7 +1268,6 @@ func Run() error {
 		// mygo.App.Run points SetCrashOutput at PathLogs/crash.log (MyDouyin/logs);
 		// restore Douyin/logs/crash.log so crashes and diagnostics stay together.
 		setCrashLog(logDir())
-		syncLinuxWindowButtons()
 		if f := stallFile(); f != "" {
 			go watchMainThread(context.Background(), func(fn func()) { go mygo.RunOnMain(fn) }, f, mainStallAfter)
 		}
@@ -1298,9 +1296,6 @@ func Run() error {
 		// Restore local account state after a.win exists so Bilibili's image
 		// cache initializes with releasePixels enabled.
 		a.restoreLocalAccounts()
-		// Install the CCTV H5E decryptor; its hidden WebView is created on
-		// the first encrypted CCTV segment, never unless one is played.
-		a.installCCTVH5E()
 		// loadSettings ran before the window, when applyThemeSource could not
 		// reach the native parts: without this, Windows' caption buttons are
 		// drawn for the system's appearance, black on a dark page (#57, #59).
@@ -1308,8 +1303,7 @@ func Run() error {
 		a.stopReleases = a.hgWatchReleases()
 		mygo.App.OnBeforeQuit(a.beforeQuit)
 		a.quit = mygo.App.Quit
-		a.applyBossKey()
-		a.applyStealthKey()
+		a.applyGlobalPlayKey()
 		a.syncTray()
 		if runtime.GOOS == "windows" {
 			offLock := mygo.Power.OnLockScreen(a.pauseOnScreenLock)
@@ -1362,8 +1356,14 @@ func Run() error {
 			a.hgOpenReleaseNotice(launchNotice)
 		}
 		a.resumeLaunch(os.Args[1:])
-		a.applyLaunchCLI(os.Args[1:])
-		cliQueue.attach(a)
+		secondInst.mu.Lock()
+		secondInst.app = a
+		focusNow := secondInst.pending
+		secondInst.pending = false
+		secondInst.mu.Unlock()
+		if focusNow {
+			a.bringMainToFront()
+		}
 		a.watchUpdates()
 		mygo.Theme.OnUpdated(func() { a.post(func() {}) })
 	})

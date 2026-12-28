@@ -76,7 +76,6 @@ import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.CommentPage
 import dev.margbug.mydouyin.tv.core.CoreException
 import dev.margbug.mydouyin.tv.core.Detail
-import dev.margbug.mydouyin.tv.core.DownloadRequest
 import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -382,7 +381,6 @@ internal fun PhoneDetailScreen(
     val studio = baseCard.author.ifEmpty { vm.modeInfo(source).label }
     val yearArea = listOf(baseDet?.year.orEmpty(), baseDet?.area.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · ")
     val commentLabel = "剧评"
-    val canDownload = !activeCard.isLive && source != Mode.LIVE
 
     val theme = detailMoodTheme(ArtworkMood.of("${source.id}/${activeCard.id}"))
     val canvas by animateColorAsState(theme.canvas, tween(340), label = "detailCanvas")
@@ -448,31 +446,6 @@ internal fun PhoneDetailScreen(
         val arc = activeSeason?.let { seasonArcHeadline(it, baseCard.title, "") }.orEmpty()
         val title = if (arc.isEmpty()) baseCard.title else "${baseCard.title}（$arc）"
         sharePlainText(context, "$title · $studio")
-    }
-
-    fun download() {
-        val client = vm.client ?: return vm.showToast("下载失败：核心尚未就绪", ToastLevel.ERROR)
-        val ep = resumeEp ?: episodes.firstOrNull()
-        val request = DownloadRequest(
-            source = activeCard.source,
-            id = activeCard.id,
-            title = activeCard.title.ifBlank { ui.card.title },
-            subtitle = ep?.title.orEmpty(),
-            author = activeCard.author,
-            cover = activeCard.cover,
-            aspect = aspectWire(activeCard.aspect),
-            routeId = route?.id.orEmpty(),
-            episodeIndex = ep?.index ?: 0,
-            episodeId = ep?.id.orEmpty(),
-        )
-        scope.launch {
-            runCatching { client.enqueueDownload(request) }
-                .onSuccess { vm.showToast("已加入离线下载") }
-                .onFailure { e ->
-                    if (e is CancellationException) throw e
-                    vm.showToast("下载失败：${(e as? CoreException)?.detail?.message ?: e.message.orEmpty()}", ToastLevel.ERROR)
-                }
-        }
     }
 
     val collectLabel = when {
@@ -543,7 +516,6 @@ internal fun PhoneDetailScreen(
                         if (baseDet?.canCollect == true) {
                             add(HeroCircle(if (baseDet.collected) PhoneIcons.StarFilled else PhoneIcons.Star, collectLabel, if (baseDet.collected) StarGold else Color.White, toggleCollect))
                         }
-                        if (canDownload && activeDet != null) add(HeroCircle(PhoneIcons.Download, "离线下载", Color.White, ::download))
                     }
                     DetailHeroStage(
                         coverUrl = LocalCoverUrl.current(activeSeason?.takeIf { !it.current }?.card ?: activeCard),
@@ -742,7 +714,6 @@ internal fun PhoneDetailScreen(
                     if (baseDet?.canCollect == true) add(MoreRow(if (baseDet.collected) PhoneIcons.StarFilled else PhoneIcons.Star, collectLabel, toggleCollect))
                     if (followLabel != null) add(MoreRow(if (baseDet?.followed == true) PhoneIcons.HeartFilled else PhoneIcons.Heart, "$followLabel · $studio", toggleFollow))
                     add(MoreRow(PhoneIcons.Comment, "查看$commentLabel", ::openComments))
-                    if (canDownload && activeDet != null) add(MoreRow(PhoneIcons.Download, "离线下载", ::download))
                     if (activeCard.cover.isNotBlank()) add(MoreRow(PhoneIcons.Grid, "保存封面") { vm.downloadCover(vm.coverUrl(activeCard)) })
                     add(MoreRow(PhoneIcons.Share, "分享给好友", ::share))
                 }

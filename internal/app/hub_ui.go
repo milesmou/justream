@@ -614,9 +614,7 @@ func (a *app) liveHubOpen(it hub.Item) {
 	if !ok {
 		return
 	}
-	l := a.ensureLive()
-	slotIdx := l.targetPlaySlot()
-	a.liveOpenRoomInSlot(slotIdx, plat, roomID, it.Title, it.Author, it.Cover, "")
+	a.liveOpenRoomInSlot(0, plat, roomID, it.Title, it.Author, it.Cover, "")
 }
 
 func (a *app) liveHubSearchNative(q string) {

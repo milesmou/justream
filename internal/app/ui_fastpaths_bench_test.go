@@ -9,24 +9,10 @@ import (
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	"douyin/internal/rr"
-	"douyin/internal/tvbox"
 	"github.com/egoist/mygo/ui"
 )
 
 func BenchmarkUIFastpaths(b *testing.B) {
-	b.Run("LiveFilter5000", func(b *testing.B) {
-		channels := make([]tvbox.LiveChannel, 5000)
-		for i := range channels {
-			channels[i].Name = fmt.Sprintf("Channel %04d", i)
-		}
-		t := tvApp{liveGroups: []tvbox.LiveGroup{{Channels: channels}}, liveFilter: "CHANNEL 49"}
-		b.ReportAllocs()
-		for b.Loop() {
-			if got := t.liveChannels(); len(got) != 100 || got[0].Name != "Channel 4900" {
-				b.Fatal("wrong filtered channels")
-			}
-		}
-	})
 	b.Run("HubHistory2000", func(b *testing.B) {
 		a := &app{}
 		for i := range 2000 {

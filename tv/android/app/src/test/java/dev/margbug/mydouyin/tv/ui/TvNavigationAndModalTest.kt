@@ -108,15 +108,10 @@ class TvNavigationAndModalTest {
         val endpoint = CoreEndpoint(
             apiBaseUrl = server.url("/").toString(),
             token = "test-token",
-            remoteWebUrl = "http://192.168.1.50:43218/",
         )
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true
             set(vm, CoreClient(endpoint))
-        }
-        AppViewModel::class.java.declaredMethods.first { it.name == "setRemoteWebUrl" }.apply {
-            isAccessible = true
-            invoke(vm, endpoint.remoteWebUrl)
         }
         AppViewModel::class.java.declaredMethods.first { it.name == "setCore" }.apply {
             isAccessible = true
@@ -225,7 +220,7 @@ class TvNavigationAndModalTest {
     }
 
     @Test
-    fun phoneRemoteModalAndModePickerTrapFocusAndCloseOnBackKey() {
+    fun sleepTimerModalAndModePickerTrapFocusAndCloseOnBackKey() {
         val vm = createReadyVm()
         composeRule.setContent {
             CompositionLocalProvider(LocalIsTv provides true) {
@@ -236,11 +231,10 @@ class TvNavigationAndModalTest {
         }
         pumpFrames()
 
-        // 1. Open PhoneRemoteModal from the rail state.
-        composeRule.runMain { vm.openPhoneRemote() }
+        // 1. Open SleepTimerModal from the rail state.
+        composeRule.runMain { vm.openSleepTimerModal() }
         pumpFrames()
-        assertEquals(ModalKind.PHONE_REMOTE, (vm.remote as? RemoteState.Modal)?.kind)
-        composeRule.onNode(hasText("关闭") and hasClickAction()).assertIsFocused()
+        assertEquals(ModalKind.SLEEP_TIMER, (vm.remote as? RemoteState.Modal)?.kind)
 
         // D-pad Left/Up/Down/Right must not escape to the rail behind the scrim.
         for (dir in listOf(Key.DirectionLeft, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)) {
@@ -248,16 +242,10 @@ class TvNavigationAndModalTest {
                 composeRule.onRoot().performKeyInput { pressKey(dir) }
                 composeRule.idleMain()
             }
-            assertEquals(ModalKind.PHONE_REMOTE, (vm.remote as? RemoteState.Modal)?.kind)
+            assertEquals(ModalKind.SLEEP_TIMER, (vm.remote as? RemoteState.Modal)?.kind)
         }
-        // Focused node is still inside the modal (either "关闭" or "重新获取地址").
-        val modalButtonFocused = runCatching {
-            composeRule.onNode((hasText("关闭") or hasText("重新获取地址")) and isFocused()).assertExists()
-            true
-        }.getOrDefault(false)
-        assertTrue("focus must stay inside PhoneRemoteModal", modalButtonFocused)
 
-        // Direct Key.Back closes PhoneRemoteModal and returns to rail without finishing activity.
+        // Direct Key.Back closes SleepTimerModal and returns to rail without finishing activity.
         composeRule.onRoot().performKeyInput { pressKey(Key.Back) }
         pumpFrames()
         assertEquals(RemoteState.BrowseRail, vm.remote)

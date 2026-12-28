@@ -259,7 +259,6 @@ func biliInsertOwn(items []bili.Comment, seen map[int64]bool, i int, cm bili.Com
 // biliPlayer manages active 16:9 video playback, multi-P / UGC season
 // switching, protobuf danmaku, read-only comments, and related videos.
 type biliPlayer struct {
-	owner     *biliWindow // non-nil when hosted in an independent multi-window video window (#541)
 	video     bili.Video
 	frames    *media.Frames // the seek preview's frames of part framesCID (videoshot), nil until they came
 	framesCID int64         // the part frames are for, or are being asked for
@@ -295,7 +294,6 @@ type biliPlayer struct {
 	reload      midplayReload
 	wantQN      int // 0 = auto (highest available durl in Phase 1)
 	wantAudioQN int
-	audioOnly   bool
 	pl          players
 	loading     bool
 	cancel      context.CancelFunc
@@ -400,8 +398,7 @@ type biliPlayer struct {
 	lastReportWall time.Time
 	lastReportSec  int64
 
-	sponsor biliSponsor // 空降助手 (#278)
-	accel   biliAccel   // 加速 (#453)
+	accel biliAccel // 加速 (#453)
 
 	// fastRates is whether the stream was opened to play above 2×, which on
 	// macOS waits for each DASH track to be read whole (#303).
@@ -617,7 +614,7 @@ func (bp *biliPlayer) applyVolume(gain float64, muted bool) {
 	if bp == nil {
 		return
 	}
-	bp.pl.applyVolume(gain, muted || bp.sponsor.muted) // a jumpscare's, never the user's own
+	bp.pl.applyVolume(gain, muted)
 }
 
 func (bp *biliPlayer) applySpeed(speed float64) {
@@ -631,7 +628,7 @@ func (bp *biliPlayer) playMedia(gain float64, muted bool) {
 	if bp == nil {
 		return
 	}
-	bp.pl.playMedia(gain, muted || bp.sponsor.muted)
+	bp.pl.playMedia(gain, muted)
 }
 
 func (bp *biliPlayer) pauseMedia() {
@@ -677,11 +674,6 @@ func (a *app) biliApplyVolume(gain float64, muted bool) {
 	if pv := a.bili.preview; pv != nil {
 		pv.player.applyVolume(gain, muted || !pv.sound)
 	}
-	for _, w := range a.bili.windows {
-		if w != nil && w.player != nil {
-			w.player.applyVolume(w.sound())
-		}
-	}
 	if a.bili.live != nil {
 		a.bili.live.applyVolume(gain, muted)
 	}
@@ -694,7 +686,7 @@ func (a *app) biliApplySpeed(speed float64) {
 	bp := a.bili.player
 	bp.applySpeed(speed)
 	// Above 2× a DASH stream opened as HLS opens again, where it is.
-	if hlsRateCap && speed > 2 && !bp.audioOnly && !bp.fastRates && bp.pb.DASH != nil && bp.pl.vp != nil && !bp.loading {
+	if hlsRateCap && speed > 2 && !bp.fastRates && bp.pb.DASH != nil && bp.pl.vp != nil && !bp.loading {
 		pos := bp.currentPos()
 		bp.releasePlayer()
 		a.biliLoadStream(bp, bp.currentCID(), pos)
@@ -747,7 +739,7 @@ func (a *app) biliOpenVideoAt(v bili.Video, resume time.Duration) {
 	a.biliOpenVideoWithPlaylist(v, resume, nil, false)
 }
 
-func (a *app) biliNewVideoPlayer(b *biliApp, owner *biliWindow, v bili.Video, resume time.Duration, pl *biliPlaylist, keepDrawerFrom *biliPlayer) *biliPlayer {
+func (a *app) biliNewVideoPlayer(b *biliApp, v bili.Video, resume time.Duration, pl *biliPlaylist, keepDrawerFrom *biliPlayer) *biliPlayer {
 	var hint biliResumeHint
 	if resume <= 0 {
 		if it, ok := a.hub.Get(hub.Bili, v.BVID); ok {
@@ -759,7 +751,6 @@ func (a *app) biliNewVideoPlayer(b *biliApp, owner *biliWindow, v bili.Video, re
 	}
 
 	bp := &biliPlayer{
-		owner:        owner,
 		video:        v,
 		detail:       bili.VideoDetail{Video: v},
 		playlist:     pl,
@@ -801,10 +792,6 @@ func (a *app) biliOpenVideoWithPlaylist(v bili.Video, resume time.Duration, pl *
 	if strings.TrimSpace(v.BVID) == "" {
 		return
 	}
-	if a.biliShouldOpenInWindow() {
-		a.biliOpenVideoInWindow(nil, v, resume, pl, initialPlaylist)
-		return
-	}
 	a.biliOpenVideoInMain(v, resume, pl, initialPlaylist)
 }
 
@@ -817,12 +804,10 @@ func (a *app) biliOpenVideoInMain(v bili.Video, resume time.Duration, pl *biliPl
 	if !initialPlaylist && pl != nil && b.player != nil && b.player.playlist == pl {
 		keepDrawerFrom = b.player
 	}
-	audioOnly := b.player.continuesAudio(v, pl)
 	a.biliReleasePlayer() // records where the video playing stopped, which may be v
 	a.biliReleaseLive()
 
-	bp := a.biliNewVideoPlayer(b, nil, v, resume, pl, keepDrawerFrom)
-	bp.audioOnly = audioOnly
+	bp := a.biliNewVideoPlayer(b, v, resume, pl, keepDrawerFrom)
 	p := &biliPage{
 		kind:  biliPagePlayer,
 		title: biliFirstNonEmpty(bp.video.Title, bp.video.BVID),
@@ -901,14 +886,9 @@ func (a *app) biliLoadDetail(bp *biliPlayer) {
 			}
 			if detail.Title != "" {
 				bp.video.Title = detail.Title
-				if bp.owner == nil {
-					if top := b.top(); top != nil && top.kind == biliPagePlayer {
-						top.title = detail.Title
-					}
+				if top := b.top(); top != nil && top.kind == biliPagePlayer {
+					top.title = detail.Title
 				}
-			}
-			if bp.owner != nil {
-				bp.owner.syncTitle()
 			}
 			if detail.Cover != "" {
 				bp.video.Cover = detail.Cover
@@ -965,9 +945,6 @@ func (a *app) biliPlayPartFor(bp *biliPlayer, idx int) {
 	a.biliReportProgress(bp, bp.currentPos(), true)
 	bp.releasePlayer()
 	bp.partIdx = idx
-	if bp.owner != nil {
-		bp.owner.syncTitle()
-	}
 	bp.errMsg = ""
 	bp.finished = false
 	bp.paused = false
@@ -1042,10 +1019,6 @@ func (a *app) biliPlaySeasonEpisodeFor(bp *biliPlayer, ep bili.SeasonEpisode) {
 		Duration: ep.Duration,
 		Owner:    bp.video.Owner,
 	}
-	if bp.owner != nil {
-		a.biliOpenVideoInWindow(bp.owner, v, 0, nil, false)
-		return
-	}
 	a.biliOpenVideoInMain(v, 0, nil, false)
 }
 
@@ -1087,14 +1060,8 @@ func (a *app) biliStepPartFor(bp *biliPlayer, delta int) {
 }
 
 func (a *app) biliLoadStream(bp *biliPlayer, cid int64, resume time.Duration) {
-	if bp != nil {
-		a.biliLoadStreamMode(bp, cid, resume, bp.audioOnly)
-	}
-}
-
-func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration, audioOnly bool) {
 	b := a.bili
-	if b == nil || b.svc == nil || cid <= 0 {
+	if b == nil || b.svc == nil || bp == nil || cid <= 0 {
 		return
 	}
 	var pgcEPID int64
@@ -1103,7 +1070,6 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 	} else if bp.video.BVID == "" {
 		return
 	}
-	a.biliLoadSponsor(bp)
 	if bp.cancel != nil {
 		bp.cancel()
 		bp.cancel = nil
@@ -1116,8 +1082,7 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 
 	gen := bp.loadGen
 	pauseOnOpen := a.pauseOnOpen()
-	switching := bp.pl.vp != nil && bp.audioOnly != audioOnly
-	bp.fastRates = !audioOnly && hlsRateCap && a.biliRateFor(bp) > 2
+	bp.fastRates = hlsRateCap && a.rateOf(modeBili) > 2
 	fastRates := bp.fastRates
 	bvid := bp.video.BVID
 	if bp.wantQN == 0 {
@@ -1132,12 +1097,7 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 	svc := b.svc
 	native := a.win != nil && media.NativeAvailable
 	openFn := a.biliStreamOpener(bvid)
-	var accelize func(*media.DASHSource)
-	if audioOnly {
-		openFn = a.biliAudioOpener(false)
-	} else {
-		accelize = a.biliAccelStart(bp)
-	}
+	accelize := a.biliAccelStart(bp)
 
 	fetchPlayURL := biliPlayURL(func(ctx context.Context, reqQN int) (bili.Playback, error) {
 		rctx, rcancel := context.WithTimeout(ctx, biliRequestTimeout)
@@ -1166,24 +1126,7 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 		pb, err := fetchPlayURL(ctx, qn)
 
 		var pl players
-		if err == nil && audioOnly {
-			err = errors.New("此视频没有独立音轨")
-			if pb.DASH != nil && pb.DASH.Audio != nil {
-				opts := media.StreamOptions{Headers: pb.MediaHeaders, Client: svc.MediaClient(), Loudness: pb.Loudness}
-				for _, u := range pb.DASH.Audio.URLs {
-					if u == "" || ctx.Err() != nil {
-						continue
-					}
-					attempt, stop := context.WithTimeout(ctx, biliDASHAttemptTimeout)
-					pl, err = openFn(attempt, u, opts, false)
-					stop()
-					if err == nil {
-						pb.URL = u
-						break
-					}
-				}
-			}
-		} else if err == nil {
+		if err == nil {
 			if pb.DASH != nil {
 				tryDASH := func(cur *bili.Playback, allowLowerRetry bool) (players, error, int) {
 					dashCandidates := make([]*bili.DASHStream, 0, 1+len(cur.FallbackDASH))
@@ -1357,18 +1300,6 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 			bp.loading = false
 			bp.cancel = nil
 			cancel()
-			if switching && err != nil {
-				pl.close()
-				a.biliNotify(bp, onOff(audioOnly, "无法播放独立音轨，继续播放视频", "无法恢复视频，继续播放音频"))
-				return
-			}
-			if switching {
-				resume = bp.currentPos()
-				bp.pl.close()
-				if audioOnly {
-					bp.accel.stop()
-				}
-			}
 			// Always preserve resolved Playback metadata (AcceptQualities, Quality)
 			// even if stream opening fails, so the user can manually switch quality.
 			if pb.Quality > 0 || len(pb.AcceptQualities) > 0 {
@@ -1380,9 +1311,6 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 				return
 			}
 			bp.pb = pb
-			if pb.DASH != nil {
-				a.biliCDN.remember(pb.DASH.Video.URLs)
-			}
 			if curCID := bp.currentCID(); curCID > 0 && !a.dmHidden(modeBili) {
 				a.biliEnsureDanmakuSegments(bp, curCID, bp.duration())
 			}
@@ -1390,12 +1318,11 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 			bp.errMsg = ""
 			bp.finished = false
 
-			bp.audioOnly = audioOnly
 			startPos := resume
-			if dur := bp.duration(); !switching && dur > 2*time.Second && startPos >= dur-time.Second {
+			if dur := bp.duration(); dur > 2*time.Second && startPos >= dur-time.Second {
 				startPos = 0
 			}
-			speed := a.biliRateFor(bp)
+			speed := a.rateOf(modeBili)
 			if speed <= 0 {
 				speed = 1
 			}
@@ -1406,14 +1333,12 @@ func (a *app) biliLoadStreamMode(bp *biliPlayer, cid int64, resume time.Duration
 				bp.lastAt = 0
 				bp.resume = 0
 			}
-			if bp.owner == nil {
-				volumeNow.Store(a.loudness())
-			}
-			bp.paused = pauseOnOpen() || (switching && bp.paused)
+			volumeNow.Store(a.loudness())
+			bp.paused = pauseOnOpen()
 			if bp.paused {
 				bp.pauseMedia()
 			} else {
-				bp.playMedia(a.biliSoundFor(bp))
+				bp.playMedia(a.sound(modeBili))
 			}
 		})
 	}()
@@ -1520,7 +1445,7 @@ func (a *app) biliTogglePlayFor(bp *biliPlayer) {
 		bp.finished = false
 		a.biliSeek(bp, 0)
 		bp.paused = false
-		bp.playMedia(a.biliSoundFor(bp))
+		bp.playMedia(a.sound(modeBili))
 		return
 	}
 	bp.paused = !bp.paused
@@ -1528,10 +1453,8 @@ func (a *app) biliTogglePlayFor(bp *biliPlayer) {
 		a.biliReportProgress(bp, bp.currentPos(), true)
 		bp.pauseMedia()
 	} else {
-		if bp.owner == nil {
-			volumeNow.Store(a.loudness())
-		}
-		bp.playMedia(a.biliSoundFor(bp))
+		volumeNow.Store(a.loudness())
+		bp.playMedia(a.sound(modeBili))
 	}
 }
 
@@ -1553,7 +1476,6 @@ func (a *app) biliSeek(bp *biliPlayer, target time.Duration) {
 	}
 	bp.jump(target)
 	bp.dm.seek(target)
-	bp.sponsor.seekedTo(target)
 	if !a.dmHidden(modeBili) {
 		if cid := bp.currentCID(); cid > 0 {
 			needDur := max(bp.duration(), target+time.Second)
@@ -1664,7 +1586,7 @@ func (a *app) biliLoadDanmaku(bp *biliPlayer, cid int64, dur time.Duration) {
 			}
 			bp.dmLoading = false
 			log.Printf("bilibili: danmaku bvid=%s cid=%d segments=%d items=%d hidden=%t clear=%t blockedWords=%d error=%v",
-				bp.video.BVID, cid, wantSegs, len(items), a.dmHidden(modeBili), a.biliClear(bp.owner), len(a.dmBlock), err)
+				bp.video.BVID, cid, wantSegs, len(items), a.dmHidden(modeBili), a.clear, len(a.dmBlock), err)
 			if err != nil {
 				bp.dmErr = err.Error()
 				return
@@ -1815,22 +1737,17 @@ func (a *app) biliTick(bp *biliPlayer, at, dur time.Duration) {
 	if b == nil || bp == nil || bp.pl.vp == nil {
 		return
 	}
-	// Share measurements with other windows during long playbacks.
-	if x := &bp.accel; x.handle != nil && x.record != nil && time.Now().After(x.nextRecord) {
-		x.record(x.handle.Stats().Nodes)
-		x.nextRecord = time.Now().Add(time.Minute)
-	}
 	if !bp.loading && !bp.paused && !bp.finished && bp.currentCID() > 0 && bp.reload.take(bp.pl.vp) {
 		log.Printf("bilibili: reopen %s at %v: %s", bp.video.BVID, bp.resume.Round(time.Second), midplayCause(bp.pl.vp))
-		pos, audioOnly := bp.resume, bp.audioOnly
+		pos := bp.resume
 		bp.releasePlayer()
-		a.biliLoadStreamMode(bp, bp.currentCID(), pos, audioOnly)
+		a.biliLoadStream(bp, bp.currentCID(), pos)
 		return
 	}
 	// Automatic mid-stream fallback if AVPlayer/Media Foundation rejects the
 	// active DASH track (e.g. CoreMedia -12927 after WaitReady) while a safer
 	// fallback track or durl remains available.
-	if verr := bp.pl.vp.Err(); verr != nil && !errors.Is(verr, io.EOF) && !bp.loading && !bp.audioOnly {
+	if verr := bp.pl.vp.Err(); verr != nil && !errors.Is(verr, io.EOF) && !bp.loading {
 		if len(bp.pb.FallbackDASH) > 0 || (bp.pb.DASH != nil && bp.pb.DurlURL != "") {
 			a.biliTryFallbackDASH(bp)
 			return
@@ -1845,9 +1762,6 @@ func (a *app) biliTick(bp *biliPlayer, at, dur time.Duration) {
 		return
 	}
 	if bp.paused || bp.finished {
-		return
-	}
-	if a.biliSponsorTick(bp, at, dur) {
 		return
 	}
 	if bp.ended(at, dur) {
@@ -1997,7 +1911,7 @@ func (a *app) biliTryFallbackDASH(bp *biliPlayer) {
 			bp.pl = pl
 			bp.errMsg = ""
 			bp.finished = false
-			speed := a.biliRateFor(bp)
+			speed := a.rateOf(modeBili)
 			if speed <= 0 {
 				speed = 1
 			}
@@ -2005,14 +1919,12 @@ func (a *app) biliTryFallbackDASH(bp *biliPlayer) {
 			if resume > 0 {
 				bp.seekMedia(resume)
 			}
-			if bp.owner == nil {
-				volumeNow.Store(a.loudness())
-			}
+			volumeNow.Store(a.loudness())
 			bp.paused = pauseOnOpen()
 			if bp.paused {
 				bp.pauseMedia()
 			} else {
-				bp.playMedia(a.biliSoundFor(bp))
+				bp.playMedia(a.sound(modeBili))
 			}
 		})
 	}()
@@ -2035,8 +1947,8 @@ func (a *app) biliImmersiveWatch() bool {
 // immersive layout: stage reaching window y=0 under an auto-hiding full-width
 // floating top bar, left dock hidden, and right drawer kept clear below
 // topBarHeight / Windows caption buttons (#516, #530, #540, #564).
-func (a *app) biliImmersiveStage(bw *biliWindow) bool {
-	return bw == nil && !a.theater && a.biliPlaying() && a.biliImmersiveWatch() && !a.commentsBelow
+func (a *app) biliImmersiveStage() bool {
+	return !a.theater && a.biliPlaying() && a.biliImmersiveWatch() && !a.commentsBelow
 }
 
 // biliWatchLayoutToggle renders the compact segmented pill next to the back
@@ -2088,9 +2000,8 @@ func (a *app) biliRenderPlayer(c *ui.Context, b *biliApp, bp *biliPlayer) {
 	if bp == nil {
 		return
 	}
-	bw := bp.owner
-	theater := a.biliTheater(bw)
-	winW, winH := a.biliRoomSize(c, bw)
+	theater := a.theater
+	winW, winH := a.roomSize(c)
 	if !bp.drawerInit {
 		bp.drawerOpen = bp.drawerFull.start(theater, winW >= biliDrawerDefaultMinW)
 		bp.drawerInit = true
@@ -2099,7 +2010,7 @@ func (a *app) biliRenderPlayer(c *ui.Context, b *biliApp, bp *biliPlayer) {
 
 	below := a.commentsBelow && bp.drawerOpen // 互动面板位置 下方: the panel under the video (#207)
 	if theater && below {
-		a.biliTheaterBelow(c, bw, "bili-theater-below", func() { a.biliStage(c, b, bp, false) }, func() { a.biliDrawer(c, b, bp, winW-32, false) })
+		a.theaterBelow(c, "bili-theater-below", func() { a.biliStage(c, b, bp, false) }, func() { a.biliDrawer(c, b, bp, winW-32, false) })
 		return
 	}
 	if theater {
@@ -2107,14 +2018,14 @@ func (a *app) biliRenderPlayer(c *ui.Context, b *biliApp, bp *biliPlayer) {
 		row.Children(func() {
 			a.biliStage(c, b, bp, false)
 			if bp.drawerOpen {
-				a.biliTheaterSide(c, bw, "bili-theater-drawer", a.biliDrawerSideW(winW), func() { a.biliDrawer(c, b, bp, a.biliDrawerSideW(winW), false) })
+				a.theaterSide(c, "bili-theater-drawer", a.biliDrawerSideW(winW), func() { a.biliDrawer(c, b, bp, a.biliDrawerSideW(winW), false) })
 			}
 		})
 		return
 	}
 
 	if !below && a.biliImmersiveWatch() {
-		topPad := onOff(a.biliImmersiveStage(bw), float32(0), 4)
+		topPad := onOff(a.biliImmersiveStage(), float32(0), 4)
 		ui.Row(c.Key("bili-player-row")).Grow(1).MinHeight(0).Padding(topPad, 14, 12, 14).Gap(14).AlignItems(ui.Stretch).Children(func() {
 			// Full-height stage with rounded corners; danmaku composer lives in the auto-hiding bottom bar (#547).
 			ui.Column(c.Key("bili-watch-main")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
@@ -2128,7 +2039,7 @@ func (a *app) biliRenderPlayer(c *ui.Context, b *biliApp, bp *biliPlayer) {
 		return
 	}
 
-	inset := a.biliWatchInset(winW, bw)
+	inset := biliFeedInset(winW)
 	// Main Watch Column: Title+Stats -> 16:9 Stage -> Danmaku Bar -> Action Bar + Synopsis
 	watchMain := func() {
 		ui.Column(c.Key("bili-watch-main")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
@@ -2140,7 +2051,7 @@ func (a *app) biliRenderPlayer(c *ui.Context, b *biliApp, bp *biliPlayer) {
 	}
 	if below {
 		ui.Column(c.Key("bili-player-below")).Grow(1).MinHeight(0).Padding(6, inset, 16, inset).Children(func() {
-			a.biliBelowSplit(c, bw, "bili-below", 360, watchMain, func() { a.biliDrawer(c, b, bp, winW-2*inset, false) })
+			a.belowSplit(c, "bili-below", 360, watchMain, func() { a.biliDrawer(c, b, bp, winW-2*inset, false) })
 		})
 		return
 	}
@@ -2192,10 +2103,8 @@ func biliPreviewCut(bp *biliPlayer, at, dur time.Duration) bool {
 func (a *app) biliWatchHeader(c *ui.Context, bp *biliPlayer) {
 	ui.Column(c.Key("bili-watch-head")).Padding(0, 2, 10, 2).Gap(5).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if bp.owner == nil {
-				ui.Text(c, tl(biliFirstNonEmpty(bp.video.Title, bp.video.BVID))).FontSize(18.5).FontWeight(700).
-					TextColor(pal.strong).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			}
+			ui.Text(c, tl(biliFirstNonEmpty(bp.video.Title, bp.video.BVID))).FontSize(18.5).FontWeight(700).
+				TextColor(pal.strong).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if ep, ok := bp.currentPGCEpisode(); ok {
 				ui.Row(c).Height(22).PaddingX(8).Radius(6).AlignItems(ui.Center).Background(pal.accent.Alpha(0.14)).Children(func() {
 					ui.Text(c, tl(pgcEpisodeLabel(ep))).FontSize(11.5).FontWeight(600).TextColor(pal.accent).SingleLine().MaxWidth(240)
@@ -2205,7 +2114,6 @@ func (a *app) biliWatchHeader(c *ui.Context, bp *biliPlayer) {
 					ui.Text(c, fmt.Sprintf("P%d %s", pg.Index, pg.Part)).FontSize(11.5).FontWeight(500).TextColor(pal.muted).SingleLine().MaxWidth(220)
 				})
 			}
-			a.biliSponsorBadges(c, bp)
 			biliPayBadge(c, bp.detail.PayBadge)
 		})
 		if note := biliPaywallNotice(bp.detail); note != "" {
@@ -2381,12 +2289,11 @@ func openSideButton(c *ui.Context, key string) bool {
 }
 
 func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter bool) {
-	bw := bp.owner
-	theater := a.biliTheater(bw)
-	full := a.biliFullScreen(bw)
-	clear := a.biliClear(bw)
-	pipActive := bw == nil && a.pipOn
-	surface := a.biliSurface(bw)
+	theater := a.theater
+	full := a.fullScreen()
+	clear := a.clear
+	pipActive := a.pipOn
+	surface := &a.mainVideo
 
 	radius := onOff(theater, float32(0), 8)
 	box := ui.Box(c.Key("bili-stage")).Grow(1).MinHeight(240).Clip().Background(ui.RGB(0, 0, 0))
@@ -2423,14 +2330,12 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 			bp.audioOpen || bp.qualityOpen || bp.speedOpen || bp.volumeOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.chaptersOpen || bp.coinOpen || bp.favOpen ||
 			(inlineDM && (c.Focused(bp.dmInputBox) || bp.dmSending)) ||
 			overBar || overOverlay ||
-			bp.sponsor.menuOpen || bp.sponsor.hovered || bp.accel.menuOpen
-		if (theater || full) && (bw == nil && a.indicator.fresh || bw != nil && bw.indicator.fresh) {
+			bp.accel.menuOpen
+		if (theater || full) && a.indicator.fresh {
 			bp.hud.activeAt = c.Now()
 		}
 		wantControls, hideIn := bp.hud.want(now, px, py, over, pinned)
-		if bw == nil {
-			a.clearStage = true
-		}
+		a.clearStage = true
 		if hideIn > 0 {
 			c.After(hideIn)
 		}
@@ -2447,10 +2352,6 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 					cover = b.img.get(bili.ResizeImageURL(bp.video.Cover, 960, 540))
 				}
 				a.inPip(c, cover)
-				return
-			}
-			if bp.audioOnly {
-				biliListeningStage(c, b, bp.video.Cover, biliPipTitle(bp), bp.video.Owner.Name, bp.paused, bounds)
 				return
 			}
 			if bp.pl.vp != nil {
@@ -2482,7 +2383,7 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 		if !clear && !pipActive && !a.dmHidden(modeBili) { // 小窗 flies them meanwhile
 			top, height := a.danmakuBand(bp.pl.vp, bounds)
 			ui.Box(c.Key("bili-danmaku-band")).Absolute().Top(top).Left(0).Right(0).Height(height).PassThrough().Children(func() {
-				a.danmakuLayer(c, a.biliDanmakuLayerKey(bw), !bp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
+				a.danmakuLayer(c, "bili-danmaku-layer", !bp.paused, func(w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
 					if overBar || bp.hud.overlayHovered || !wantControls { // a hidden cursor holds none (#889)
 						pt = dmPointer{}
 					}
@@ -2495,14 +2396,8 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 		}
 
 		a.biliStageStatusOverlay(c, bp)
-		if bw != nil {
-			bw.drawBoostBadge(c)
-			bw.drawStageIndicator(c)
-		} else {
-			a.boostBadge(c)
-			a.stageIndicator(c)
-		}
-		a.biliSponsorOverlay(c, bp, at, wantControls)
+		a.boostBadge(c)
+		a.stageIndicator(c)
 		a.biliResumeHintOverlay(c, bp, wantControls)
 		a.biliSubtitleOverlay(c, bp, at, wantControls, bounds.H)
 
@@ -2587,16 +2482,9 @@ func (a *app) biliStageTopOverlay(c *ui.Context, bp *biliPlayer, alpha float32, 
 	if alpha <= 0.01 && !active {
 		return false
 	}
-	bw := bp.owner
-	theater := a.biliTheater(bw)
-	full := a.biliFullScreen(bw)
-	padL, padR := float32(16), float32(16)
-	if bw == nil {
-		padL, padR = a.windowButtonsInset(c, 16)
-	} else if theater { // else the window's own top row holds its buttons
-		bar := c.TitleBar()
-		padL, padR = padL+bar.Left, padR+bar.Right
-	}
+	theater := a.theater
+	full := a.fullScreen()
+	padL, padR := a.windowButtonsInset(c, 16)
 	padR = stageClock(c, padR, alpha)
 	row := ui.Row(c.Key("bili-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
 		AlignItems(ui.Center).Opacity(alpha).
@@ -2614,7 +2502,7 @@ func (a *app) biliStageTopOverlay(c *ui.Context, bp *biliPlayer, alpha float32, 
 				hovered = true
 			}
 			if back.Clicked() {
-				a.biliSetFullScreen(bw, false)
+				a.setFullScreen(false)
 			}
 		}
 		ui.Text(c, tl(biliFirstNonEmpty(bp.video.Title, bp.video.BVID))).FontSize(15).FontWeight(700).TextColor(white).SingleLine().Shrink(1).MinWidth(0)
@@ -2700,24 +2588,17 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 	if alpha <= 0.01 && !active {
 		return
 	}
-	bw := bp.owner
-	theater := a.biliTheater(bw)
-	full := theater && a.biliFullScreen(bw)
-	clear := a.biliClear(bw)
-	inMain := bw == nil
+	theater := a.theater
+	full := theater && a.fullScreen()
+	clear := a.clear
 
 	hasPrev, hasNext, hasMulti := bp.episodeNav()
 	hasChapters := len(bp.chapters) > 0
-	winW, _ := a.biliRoomSize(c, bw)
-	// A short clock omits both hour fields. Tighten the gaps on narrow
-	// stages so listening fits alongside acceleration and external playback.
+	winW, _ := a.roomSize(c)
 	gap := onOff(w < 720, float32(2), 4)
 	clockW := onOff(dur < time.Hour && at < time.Hour, float32(86), 110)
-	base := 20 + 32 + clockW + 32 + 33 + 32 + 32 + 6*gap + 8
-	var fit *fitAction
-	if inMain {
-		fit = a.fitFor(c, bp.pl.vp, w, base, a.drawerPanel(&bp.drawerOpen, a.biliDrawerSideW(winW)))
-	}
+	base := 20 + 32 + clockW + 33 + 32 + 32 + 5*gap + 8
+	fit := a.fitFor(c, bp.pl.vp, w, base, a.drawerPanel(&bp.drawerOpen, a.biliDrawerSideW(winW)))
 	// 收起栏 / 展开栏 in 网页全屏 and 全屏 (#296); without a footer below the
 	// stage (#547), show 展开侧栏 once the right panel is closed.
 	var drawerW float32
@@ -2731,13 +2612,12 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 	show, dmInputW := biliBarFit(w-fit.width(), base, [biliBarItems]float32{
 		biliBarNav: onOff(hasMulti, float32(70), 0), biliBarDrawer: drawerW,
 		biliBarChapters: onOff(hasChapters, chapterBarNeed(w), 0),
-		biliBarDanmaku:  36, biliBarQuality: onOff(bp.audioOnly, float32(0), 82), biliBarAudio: onOff(hasAudio, float32(116), 0),
-		biliBarPip: onOff(inMain && !bp.audioOnly, float32(36), 0), biliBarDownload: 36, biliBarStealth: onOff(inMain, float32(36), 0), biliBarSpeed: 49, biliBarSubtitle: 49, biliBarDanmakuSet: 34,
+		biliBarDanmaku:  36, biliBarQuality: 82, biliBarAudio: onOff(hasAudio, float32(116), 0),
+		biliBarPip: 36, biliBarSpeed: 49, biliBarSubtitle: 49, biliBarDanmakuSet: 34,
 		biliBarDanmakuInput: onOff(inlineDM, float32(biliDMInputMinW+4), 0),
 		biliBarClear:        73,
-		biliBarSponsor:      onOff(strings.TrimSpace(a.sponsor.server) != "", float32(49), 0),
-		biliBarAccel:        onOff(!bp.audioOnly && bp.pb.DASH != nil, float32(49), 0),
-		biliBarRotate:       onOff(inMain && a.canShowRotateButton(), float32(rotationButtonSize+4), 0),
+		biliBarAccel:        onOff(bp.pb.DASH != nil, float32(49), 0),
+		biliBarRotate:       onOff(a.canShowRotateButton(), float32(rotationButtonSize+4), 0),
 	}, inlineDM)
 	if !hasAudio || !show[biliBarAudio] {
 		bp.audioOpen = false
@@ -2802,15 +2682,8 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 			ui.Box(c).Grow(1)
 
 			if show[biliBarClear] && toggleChip(c.Key("bili-clear"), "清屏", clear).Clicked() {
-				a.biliSetClear(bw, !clear)
-				if a.biliClear(bw) {
-					bp.chaptersOpen = false
-				}
-			}
-			if show[biliBarSponsor] && strings.TrimSpace(a.sponsor.server) != "" {
-				spWas := bp.sponsor.menuOpen
-				a.biliSponsorMenu(c, bp)
-				if !spWas && bp.sponsor.menuOpen {
+				a.setClear(!clear)
+				if a.clear {
 					bp.chaptersOpen = false
 				}
 			}
@@ -2821,21 +2694,14 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 					bp.chaptersOpen = false
 				}
 			}
-			if !bp.audioOnly && show[biliBarAccel] && bp.pb.DASH != nil {
+			if show[biliBarAccel] && bp.pb.DASH != nil {
 				accWas := bp.accel.menuOpen
 				a.biliAccelMenu(c, bp)
 				if !accWas && bp.accel.menuOpen {
 					bp.chaptersOpen = false
 				}
 			}
-			if bp.currentCID() > 0 && biliListenButton(c, "bili-listen", "听视频", bp.audioOnly, bp.loading) {
-				if inMain && a.pipOn {
-					a.leavePip()
-				}
-				bp.qualityOpen, bp.audioOpen, bp.accel.menuOpen = false, false, false
-				a.biliLoadStreamMode(bp, bp.currentCID(), bp.currentPos(), !bp.audioOnly)
-			}
-			if !bp.audioOnly && show[biliBarQuality] {
+			if show[biliBarQuality] {
 				a.biliQualityMenu(c, bp)
 			}
 			if hasAudio && show[biliBarAudio] {
@@ -2849,24 +2715,18 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 				bp.audioOpen = false
 			}
 			a.fitButton(c, "bili-fit", fit)
-			if inMain && !bp.audioOnly && show[biliBarPip] && iconButton(c.Key("bili-pip"), iconPip, 16, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
+			if show[biliBarPip] && iconButton(c.Key("bili-pip"), iconPip, 16, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
 				a.setPip(!a.pipOn)
-			}
-			if show[biliBarDownload] {
-				a.biliControlDownloadButton(c, bp)
-			}
-			if inMain && show[biliBarStealth] && iconButton(c.Key("bili-stealth"), iconEyeOff, 16, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
-				a.toggleStealth()
 			}
 
 			if iconButton(c.Key("bili-theater"), onOff(theater && !full, iconUnfill, iconFillWindow), 16, white, onOff(theater && !full, "退出网页全屏", "网页全屏")).Clicked() {
-				a.biliToggleTheater(bw)
+				a.toggleTheater()
 			}
-			if inMain && show[biliBarRotate] {
+			if show[biliBarRotate] {
 				a.rotateVideoButton(c)
 			}
 			if iconButton(c.Key("bili-full"), onOff(full, iconShrink, iconExpand), 16, white, onOff(full, "退出全屏", "全屏")).Clicked() {
-				a.biliToggleFullScreen(bw)
+				a.toggleFullScreen()
 			}
 			if theater && show[biliBarDrawer] && chip(c.Key("bili-drawer-toggle"), onOff(bp.drawerOpen, "收起栏", "展开栏"), bp.drawerOpen).Label(tl("切换侧栏")).Clicked() {
 				bp.drawerOpen = !bp.drawerOpen
@@ -2920,8 +2780,7 @@ const (
 	biliBarChapters        // 章节要点 (#513)
 	biliBarQuality
 	biliBarAudio
-	biliBarPip      // 小窗 (#297)
-	biliBarDownload // 下载 (#349)
+	biliBarPip // 小窗 (#297)
 	biliBarDanmaku
 	biliBarAccel // 加速 (#453), for a DASH stream
 	biliBarSpeed
@@ -2929,8 +2788,6 @@ const (
 	biliBarDanmakuSet
 	biliBarDanmakuInput // inline danmaku composer when no footer sits below the stage (#547)
 	biliBarClear
-	biliBarSponsor // 空降 (#278), once a server is set
-	biliBarStealth // 隐身模式 (#370)
 	biliBarRotate
 	biliBarItems
 )
@@ -2970,7 +2827,6 @@ func biliBarFit(w, base float32, widths [biliBarItems]float32, inlineDM bool) (s
 }
 
 func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration) {
-	marks := a.biliSponsorMarks(bp, dur)
 	playerProgressBar(c, playerProgressConfig{
 		key:      "bili-progress",
 		at:       at,
@@ -2982,7 +2838,6 @@ func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration)
 		liveAt:   bp.at,
 		onSeek:   func(t time.Duration) { a.biliSeek(bp, t) },
 		drawOver: func(p *ui.Painter, r ui.Rect, y, h float32) {
-			drawSponsorMarks(p, r, y, h, marks)
 			if dur > 0 && len(bp.chapters) > 0 {
 				for _, ch := range bp.chapters {
 					if ch.From <= 0 || ch.From >= dur {
@@ -2999,11 +2854,8 @@ func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration)
 			if ch, ok := bili.ActiveChapter(bp.chapters, hoverAt); ok && ch.Title != "" {
 				tipText = tipText + " · " + ch.Title
 			}
-			if name := sponsorMarkAt(marks, pointer, w); name != "" {
-				tipText = tipText + " · " + tl(name)
-			}
 			var fr *media.Frames
-			if bp.framesCID == bp.currentCID() && (bp.owner != nil || !a.pipOn) {
+			if bp.framesCID == bp.currentCID() && !a.pipOn {
 				fr = bp.frames
 			}
 			seekTip(c, a.bili.img, fr, w, pointer, hoverAt, tipText)
@@ -3035,7 +2887,7 @@ func biliDanmakuToBullet(d bili.Danmaku) dmBullet {
 // biliFly is the bullet comments flying over bp's picture, w×h, for a
 // frame late as danmakuLayer gives it.
 func (a *app) biliFly(bp *biliPlayer, w, h float32, late time.Duration, pt dmPointer) ([]dmFlying, time.Duration) {
-	rate := a.biliRateFor(bp)
+	rate := a.rateOf(modeBili)
 	if rate <= 0 {
 		rate = 1
 	}
@@ -3097,7 +2949,6 @@ func (a *app) biliPickQuality(opt bili.QualityOption) {
 func (a *app) biliPickQualityFor(bp *biliPlayer, opt bili.QualityOption) {
 	if opt.NeedLogin && (a.bili == nil || !a.bili.signedIn) {
 		a.biliNotify(bp, "扫码登录后解锁 1080P 高清画质")
-		a.biliFocusMainForBrowse()
 		a.biliOpenLogin()
 		return
 	}
@@ -3141,7 +2992,7 @@ func (a *app) biliQualityMenu(c *ui.Context, bp *biliPlayer) {
 }
 
 func (a *app) biliAudioMenu(c *ui.Context, bp *biliPlayer) {
-	if bp.qualityOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.chaptersOpen || bp.coinOpen || bp.favOpen || bp.sponsor.menuOpen || bp.accel.menuOpen {
+	if bp.qualityOpen || bp.dmSettingsOpen || bp.subtitleOpen || bp.chaptersOpen || bp.coinOpen || bp.favOpen || bp.accel.menuOpen {
 		bp.audioOpen = false
 	}
 	btn := chip(c.Key("bili-audio"), bp.pb.AudioQualityLabel, true)
@@ -3151,7 +3002,7 @@ func (a *app) biliAudioMenu(c *ui.Context, bp *biliPlayer) {
 		if bp.audioOpen {
 			bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen = false, false, false, false
 			bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen, bp.favOpen = false, false, false, false
-			bp.sponsor.menuOpen, bp.accel.menuOpen = false, false
+			bp.accel.menuOpen = false
 		}
 	}
 	barMenu(c, "bili-audio-menu", btn, &bp.audioOpen, 154, func() {
@@ -3173,35 +3024,30 @@ func (a *app) biliSpeedMenu(c *ui.Context, bp *biliPlayer) {
 	playerSpeedMenu(c, playerSpeedConfig{
 		key:     "bili-speed",
 		menuKey: "bili-speed-menu",
-		current: a.biliSpeedFor(bp),
+		current: a.speedOf(modeBili),
 		options: speeds,
 		open:    &bp.speedOpen,
 		onOpen: func() {
 			bp.qualityOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen = false, false, false, false, false, false
 		},
-		onSelect: func(sp float64) { a.biliSetSpeedFor(bp, sp) },
+		onSelect: func(sp float64) { a.setSpeed(modeBili, sp) },
 	})
 }
 
 func (a *app) biliVolumeButton(c *ui.Context, bp *biliPlayer) {
-	vol, muted := a.biliVolumeFor(bp)
-	nudge := a.nudgeVolume
-	if bp.owner != nil {
-		nudge = bp.owner.nudgeVolume
-	}
 	playerVolumeButton(c, playerVolumeConfig{
 		key:       "bili-volume",
 		menuKey:   "bili-volume-menu",
 		sliderKey: "bili-volume-slider",
 		muteKey:   "bili-mute",
-		volume:    vol,
-		muted:     muted,
+		volume:    a.volume,
+		muted:     a.muted,
 		open:      &bp.volumeOpen,
 		onOpen: func() {
 			bp.qualityOpen, bp.speedOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen = false, false, false, false, false, false
 		},
-		onNudge:     nudge,
-		onSetVolume: func(v float64, m bool) { a.biliSetVolumeFor(bp, v, m) },
+		onNudge:     a.nudgeVolume,
+		onSetVolume: func(v float64, m bool) { a.setVolume(v, m) },
 	})
 }
 
@@ -3369,7 +3215,7 @@ func (a *app) biliDetailDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer, ow
 // 网页全屏 and full screen hide the info under the video, so the classic
 // panel there has 详情 too (#775).
 func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float32, immersive bool) {
-	detail := immersive || a.biliTheater(bp.owner)
+	detail := immersive || a.theater
 	bp.drawerW = sideW
 	// Detail and comments can arrive in either order. Only a confirmed empty feed defaults to episodes.
 	if f := bp.comments; bp.autoTab && bp.detailLoaded && f != nil && (f.loaded || f.err != "") {
@@ -3383,7 +3229,7 @@ func (a *app) biliDrawer(c *ui.Context, b *biliApp, bp *biliPlayer, sideW float3
 		bp.drawerTab = biliDrawerTabComments
 	}
 	var drawerTop float32
-	if immersive && a.biliImmersiveStage(bp.owner) {
+	if immersive && a.biliImmersiveStage() {
 		drawerTop = topBarHeight + 4
 		if tb := c.TitleBar(); tb.Right > 0 {
 			drawerTop = max(drawerTop, max(tb.Bottom, tb.Height, 36)+4)
@@ -3530,7 +3376,6 @@ func (a *app) biliPartsDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 		}
 		ui.Row(c.Key("bili-pgc-parts-head")).Padding(10, 14, 6, 14).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, tl(fmt.Sprintf("正片选集（%d/%d）", bp.pgcEpIdx+1, len(eps)))).FontSize(12).FontWeight(600).TextColor(pal.faint).Grow(1).SingleLine().MinWidth(0)
-			a.biliDrawerDownloadPills(c, bp, biliDLSourcePGC)
 			if bp.pgcEpIdx > 0 {
 				loc := ui.ButtonBase(c.Key("bili-pgc-locate")).Height(22).PaddingX(7).Radius(5).Center().FocusRing(false).Label(tl("定位当前集"))
 				loc.Background(onOff(loc.Hovered(), pal.pillHoverBg, pal.pillBg)).Children(func() {
@@ -3627,20 +3472,19 @@ func (a *app) biliPartsDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 	type partRow struct {
 		isHeader  bool
 		header    string
-		dlSource  biliDownloadSourceKind
 		pageIdx   int
 		seasonIdx int
 		seasonEp  *bili.SeasonEpisode
 	}
 	var rows []partRow
 	if len(bp.detail.Pages) > 1 {
-		rows = append(rows, partRow{isHeader: true, header: fmt.Sprintf("视频选集（%d/%d）", bp.partIdx+1, len(bp.detail.Pages)), dlSource: biliDLSourcePages})
+		rows = append(rows, partRow{isHeader: true, header: fmt.Sprintf("视频选集（%d/%d）", bp.partIdx+1, len(bp.detail.Pages))})
 		for i := range bp.detail.Pages {
 			rows = append(rows, partRow{pageIdx: i})
 		}
 	}
 	if sn := bp.detail.Season; sn != nil && len(sn.Episodes) > 1 {
-		rows = append(rows, partRow{isHeader: true, header: "合集 · " + biliFirstNonEmpty(sn.Title, "视频合集"), dlSource: biliDLSourceSeason})
+		rows = append(rows, partRow{isHeader: true, header: "合集 · " + biliFirstNonEmpty(sn.Title, "视频合集")})
 		for i := range sn.Episodes {
 			ep := sn.Episodes[i]
 			rows = append(rows, partRow{pageIdx: -1, seasonIdx: i, seasonEp: &ep})
@@ -3666,7 +3510,6 @@ func (a *app) biliPartsDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 		if r.isHeader {
 			ui.Row(c).Padding(8, 10, 4, 12).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, tl(r.header)).FontSize(12).FontWeight(600).TextColor(pal.faint).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-				a.biliDrawerDownloadPills(c, bp, r.dlSource)
 			})
 			return
 		}
@@ -3887,11 +3730,7 @@ func (a *app) biliRelatedDrawerBody(c *ui.Context, b *biliApp, bp *biliPlayer) {
 				}
 			})
 		}) {
-			if bp.owner != nil {
-				a.biliOpenVideoInWindow(bp.owner, v, 0, nil, false)
-			} else {
-				a.biliOpenVideo(v)
-			}
+			a.biliOpenVideo(v)
 		}
 	}).Grow(1).Padding(4, 8, 12, 8)
 }
@@ -3936,9 +3775,6 @@ const biliRightDoubleWait = 500 * time.Millisecond
 // right click acts at once; with none at all the picture leaves it alone.
 func (a *app) biliPictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 	left := a.videoInput(func() { a.biliTogglePlayFor(bp) })
-	if bw := bp.owner; bw != nil {
-		left = bw.pictureInput(bp)
-	}
 	return func(ev ui.InputEvent) bool {
 		if ev.Button != 1 || ev.Kind != ui.InputPointerDown && ev.Kind != ui.InputPointerUp {
 			return left(ev)
@@ -3973,19 +3809,6 @@ func (a *app) biliPictureInput(bp *biliPlayer) func(ui.InputEvent) bool {
 // biliRightDo does act over bp, if bp still plays.
 func (a *app) biliRightDo(bp *biliPlayer, act biliRightAction) {
 	if a.bili == nil || !a.bili.ownsPlayer(bp) {
-		return
-	}
-	if bw := bp.owner; bw != nil {
-		switch act {
-		case biliRightComments:
-			bp.toggleComments()
-		case biliRightBack, biliRightHome:
-			if bw.enlarged() {
-				bw.setFullScreen(false)
-				return
-			}
-			bw.close()
-		}
 		return
 	}
 	if !a.biliPlaying() || a.bili.player != bp {

@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
-import dev.margbug.mydouyin.tv.core.DownloadRequest
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
@@ -810,36 +809,11 @@ private fun moreActions(vm: AppViewModel, session: PlaySession, card: MediaCard?
     onToggleClean = toggleClean,
     progressHidden = vm.hongguoProgressHidden.takeIf { session.source == Mode.HONGGUO },
     onProgressHidden = vm::updateHongguoProgressHidden,
-    onDownload = if (session.isLive) null else ({ enqueueDownload(vm, session, card) }),
     onDownloadCover = vm.sessionCoverUrl(session).takeIf { it.isNotBlank() }?.let { url -> { vm.downloadCover(url) } },
     onShare = { share(context, session, card) },
     onSleepTimer = vm::openSleepTimerModal,
     sleepLabel = sleepTimerButtonLabel(vm.sleepTimer.state),
 )
-
-private fun enqueueDownload(vm: AppViewModel, session: PlaySession, card: MediaCard?) {
-    val core = vm.client ?: return vm.showToast("离线下载暂不可用")
-    val request = DownloadRequest(
-        source = session.source,
-        id = card?.id ?: session.id,
-        title = session.title.ifBlank { card?.title.orEmpty() },
-        author = session.author.ifBlank { card?.author.orEmpty() },
-        cover = session.cover.ifBlank { card?.cover.orEmpty() },
-        aspect = if (session.isVertical) "9:16" else "16:9",
-        episodeIndex = session.currentEpisodeIndex,
-        episodeId = session.episodes.firstOrNull { it.index == session.currentEpisodeIndex }?.id.orEmpty(),
-    )
-    vm.viewModelScope.launch {
-        try {
-            withContext(Dispatchers.IO) { core.enqueueDownload(request) }
-            vm.showToast("已加入离线下载")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            vm.showToast("加入离线下载失败，请稍后重试")
-        }
-    }
-}
 
 private fun share(context: Context, session: PlaySession, card: MediaCard?) {
     val title = session.title.ifBlank { card?.title.orEmpty() }

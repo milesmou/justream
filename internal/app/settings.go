@@ -74,10 +74,6 @@ type settings struct {
 	HGOneEngine           *bool               `json:"hgOneEngine,omitempty"`           // 单解码引擎 as chosen here; nil, as the GPU needs (#1561)
 	HGDenseGrid           bool                `json:"hgDenseGrid,omitempty"`           // 红果's series grids show smaller cards, more to a screen (#199)
 	HGTrackWaterfall      bool                `json:"hgTrackWaterfall,omitempty"`      // 红果追剧/最近观看/预约瀑布流视图 (#509)
-	DownloadDir           string              `json:"downloadDir,omitempty"`           // 下载位置, "" for the system's Downloads (#366)
-	DownloadCover         bool                `json:"downloadCover,omitempty"`         // 下载时保存封面 (#473)
-	DownloadDanmakuSub    bool                `json:"downloadDanmakuSub,omitempty"`    // 下载时保存字幕与弹幕 (#473)
-	DownloadDanmakuFormat string              `json:"downloadDanmakuFormat,omitempty"` // 弹幕保存格式: "", "both", "ass", or "xml" (#473)
 	Subtitles             *bool               `json:"subtitles,omitempty"`             // nil or true shows subtitles for local videos
 	SubtitleSize          float32             `json:"subtitleSize,omitempty"`          // 字幕大小, a scale of subSizes; 0 for 标准
 	SeeThrough            float64             `json:"seeThrough,omitempty"`            // the pinned window's and 小窗's 透明度, 0 to maxSeeThrough
@@ -110,21 +106,11 @@ type settings struct {
 	BiliGridDensity        string `json:"biliGridDensity,omitempty"`        // default large
 	BiliDynamicGridDensity string `json:"biliDynamicGridDensity,omitempty"` // default medium
 
-	BiliWatchLayout       string         `json:"biliWatchLayout,omitempty"` // MyBili watch page layout: "" (classic wide) or "immersive"
-	BiliWindowMode        string         `json:"biliWindowMode,omitempty"`  // MyBili window mode: "" (single window) or "multi" (independent video windows, #541)
-	BiliFocusMainOnReturn bool           `json:"biliFocusMainOnReturn,omitempty"`
-	BiliNoHoverPreview    bool           `json:"biliNoHoverPreview,omitempty"`
-	LiveWindowSize        [2]int         `json:"liveWindowSize,omitzero"`
-	LiveRoomDelays        map[string]int `json:"liveRoomDelays,omitempty"`  // MyLive per-room playback delay in seconds (1..30)
-	BiliWindowSize        [2]int         `json:"biliWindowSize,omitzero"`   // last normal video window size in DIPs
-	BiliRightClick        string         `json:"biliRightClick,omitempty"`  // a right click on the picture: a biliRightAction, "" for none (#361)
-	BiliRightDouble       string         `json:"biliRightDouble,omitempty"` // a right double click on it
-
-	// 空降助手 (#278): off with no server until the user fills one in, and
-	// each category's policy where not its default.
-	BiliSponsor       bool              `json:"biliSponsor,omitempty"`
-	BiliSponsorServer string            `json:"biliSponsorServer,omitempty"`
-	BiliSponsorPolicy map[string]string `json:"biliSponsorPolicy,omitempty"`
+	BiliWatchLayout    string         `json:"biliWatchLayout,omitempty"` // MyBili watch page layout: "" (classic wide) or "immersive"
+	BiliNoHoverPreview bool           `json:"biliNoHoverPreview,omitempty"`
+	LiveRoomDelays     map[string]int `json:"liveRoomDelays,omitempty"`  // MyLive per-room playback delay in seconds (1..30)
+	BiliRightClick     string         `json:"biliRightClick,omitempty"`  // a right click on the picture: a biliRightAction, "" for none (#361)
+	BiliRightDouble    string         `json:"biliRightDouble,omitempty"` // a right double click on it
 
 	// KeyBindings are the shortcuts bound to other keys than their defaults,
 	// by keyAction id, as "speedUp": "Shift+Period"; "" for none.
@@ -192,10 +178,6 @@ func (s settings) equal(other settings) bool {
 		(s.HGOneEngine == nil) == (other.HGOneEngine == nil) && eqBoolPtr(s.HGOneEngine, other.HGOneEngine, false) &&
 		s.HGDenseGrid == other.HGDenseGrid &&
 		s.HGTrackWaterfall == other.HGTrackWaterfall &&
-		s.DownloadDir == other.DownloadDir &&
-		s.DownloadCover == other.DownloadCover &&
-		s.DownloadDanmakuSub == other.DownloadDanmakuSub &&
-		normalizeDanmakuFormat(s.DownloadDanmakuFormat) == normalizeDanmakuFormat(other.DownloadDanmakuFormat) &&
 		eqBoolPtr(s.Subtitles, other.Subtitles, true) &&
 		s.SubtitleSize == other.SubtitleSize &&
 		s.SeeThrough == other.SeeThrough &&
@@ -224,15 +206,8 @@ func (s settings) equal(other settings) bool {
 		s.BiliGridDensity == other.BiliGridDensity &&
 		s.BiliDynamicGridDensity == other.BiliDynamicGridDensity &&
 		s.BiliWatchLayout == other.BiliWatchLayout &&
-		normalizeBiliWindowMode(s.BiliWindowMode) == normalizeBiliWindowMode(other.BiliWindowMode) &&
-		s.BiliFocusMainOnReturn == other.BiliFocusMainOnReturn &&
 		s.BiliNoHoverPreview == other.BiliNoHoverPreview &&
-		s.LiveWindowSize == other.LiveWindowSize &&
 		liveRoomDelaysEqual(s.LiveRoomDelays, other.LiveRoomDelays) &&
-		s.BiliWindowSize == other.BiliWindowSize &&
-		s.BiliSponsor == other.BiliSponsor &&
-		s.BiliSponsorServer == other.BiliSponsorServer &&
-		maps.Equal(s.BiliSponsorPolicy, other.BiliSponsorPolicy) &&
 		maps.Equal(s.KeyBindings, other.KeyBindings)
 }
 
@@ -255,7 +230,7 @@ func negated(m map[string]bool) map[string]bool {
 // settingsFile is where they are kept; "" without a configuration
 // directory, as in a test.
 func settingsFile() string {
-	dir, err := appUserConfigDir()
+	dir, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
@@ -287,19 +262,30 @@ var knownSettingsJSONKeys = sync.OnceValue(func() map[string]struct{} {
 })
 
 var retiredSettingsJSONKeys = map[string]struct{}{
-	"aiSub":           {},
-	"aiSubAuto":       {},
-	"companion":       {},
-	"companionMode":   {},
-	"hgOrbitSource":   {},
-	"keepIdleCaption": {},
-	"keepOverlays":    {},
-	"liveQuality":     {},
-	"revealOnSwitch":  {},
-	"subTranslate":    {},
-	"tiktokRegion":    {},
-	"ytQuality":       {},
-	"ytTheater":       {},
+	"aiSub":                 {},
+	"aiSubAuto":             {},
+	"biliFocusMainOnReturn": {},
+	"biliSponsor":           {},
+	"biliSponsorPolicy":     {},
+	"biliSponsorServer":     {},
+	"biliWindowMode":        {},
+	"biliWindowSize":        {},
+	"companion":             {},
+	"companionMode":         {},
+	"downloadCover":         {},
+	"downloadDanmakuFormat": {},
+	"downloadDanmakuSub":    {},
+	"downloadDir":           {},
+	"hgOrbitSource":         {},
+	"keepIdleCaption":       {},
+	"keepOverlays":          {},
+	"liveQuality":           {},
+	"liveWindowSize":        {},
+	"revealOnSwitch":        {},
+	"subTranslate":          {},
+	"tiktokRegion":          {},
+	"ytQuality":             {},
+	"ytTheater":             {},
 }
 
 func extractUnknownSettingsFields(raw []byte) map[string]json.RawMessage {
@@ -557,14 +543,6 @@ func (a *app) loadSettings(file string) {
 	if a.hg != nil {
 		a.hg.trackWaterfall = s.HGTrackWaterfall
 	}
-	setDownloadDir(s.DownloadDir)
-	a.dl.saveCover = s.DownloadCover
-	a.dl.saveDanmakuSub = s.DownloadDanmakuSub
-	if strings.TrimSpace(s.DownloadDanmakuFormat) != "" {
-		a.dl.danmakuFormat = normalizeDanmakuFormat(s.DownloadDanmakuFormat)
-	} else {
-		a.dl.danmakuFormat = ""
-	}
 	a.applyThemeSource()
 	a.loudnessNorm = s.LoudnessNorm
 	loudnessNormNow.Store(a.loudnessNorm)
@@ -618,13 +596,8 @@ func (a *app) loadSettings(file string) {
 	a.biliGridDensity = normalizeBiliGridDensity(s.BiliGridDensity)
 	a.biliDynamicGridDensity = normalizeBiliDynamicGridDensity(s.BiliDynamicGridDensity)
 	a.biliWatchLayout = normalizeBiliWatchLayout(s.BiliWatchLayout)
-	a.settingsSave.biliWindowMode = normalizeBiliWindowMode(s.BiliWindowMode)
-	a.settingsSave.biliFocusMainOnReturn = s.BiliFocusMainOnReturn
 	a.settingsSave.biliNoHoverPreview = s.BiliNoHoverPreview
-	a.settingsSave.liveWindowSize = s.LiveWindowSize
 	a.settingsSave.liveRoomDelays = normalizeLiveRoomDelays(s.LiveRoomDelays)
-	a.settingsSave.biliWindowSize = s.BiliWindowSize
-	a.sponsor.on, a.sponsor.server, a.sponsor.policy = s.BiliSponsor, s.BiliSponsorServer, loadSponsorPolicy(s.BiliSponsorPolicy)
 	a.settingsSave.setUnknown(unknown)
 	a.settingsSave.setLoadBlocked(loadBlocked, file)
 	a.settingsFile, a.saved = file, a.current()
@@ -702,10 +675,6 @@ func (a *app) current() settings {
 		HGOneEngine:           a.hgOneEngineSet,
 		HGDenseGrid:           a.hgDenseGrid,
 		HGTrackWaterfall:      a.hgTrackWaterfallValue(),
-		DownloadDir:           customDownloadDir(),
-		DownloadCover:         a.dl.saveCover,
-		DownloadDanmakuSub:    a.dl.saveDanmakuSub,
-		DownloadDanmakuFormat: a.dl.danmakuFormat,
 		Subtitles:             subs,
 		SubtitleSize:          a.subSize,
 		SeeThrough:            a.seeThrough,
@@ -736,17 +705,9 @@ func (a *app) current() settings {
 		BiliGridDensity:        normalizeBiliGridDensity(a.biliGridDensity),
 		BiliDynamicGridDensity: onOff(dynamicDensity == "medium", "", dynamicDensity),
 
-		BiliWatchLayout:       normalizeBiliWatchLayout(a.biliWatchLayout),
-		BiliWindowMode:        a.biliWindowModeValue(),
-		BiliFocusMainOnReturn: a.settingsSave.biliFocusMainOnReturn,
-		BiliNoHoverPreview:    a.settingsSave.biliNoHoverPreview,
-		LiveWindowSize:        a.settingsSave.liveWindowSize,
-		LiveRoomDelays:        normalizeLiveRoomDelays(a.settingsSave.liveRoomDelays),
-		BiliWindowSize:        a.settingsSave.biliWindowSize,
-
-		BiliSponsor:       a.sponsor.on,
-		BiliSponsorServer: strings.TrimSpace(a.sponsor.server),
-		BiliSponsorPolicy: cloneSponsorPolicy(a.sponsor.policy),
+		BiliWatchLayout:    normalizeBiliWatchLayout(a.biliWatchLayout),
+		BiliNoHoverPreview: a.settingsSave.biliNoHoverPreview,
+		LiveRoomDelays:     normalizeLiveRoomDelays(a.settingsSave.liveRoomDelays),
 	}
 }
 
@@ -769,13 +730,8 @@ type settingsWriter struct {
 	// Hold-forward temporary playback speed persisted across restarts (#518).
 	boostRate float64
 
-	// Bilibili video window mode persisted across restarts (#541).
-	biliWindowMode        string
-	biliFocusMainOnReturn bool
-	biliNoHoverPreview    bool
-	liveWindowSize        [2]int
-	liveRoomDelays        map[string]int
-	biliWindowSize        [2]int
+	biliNoHoverPreview bool
+	liveRoomDelays     map[string]int
 }
 
 func (w *settingsWriter) setUnknown(fields map[string]json.RawMessage) {
@@ -927,10 +883,6 @@ func (a *app) settingsMatchSaved(saved *settings) bool {
 		(a.hgOneEngineSet == nil || *a.hgOneEngineSet == *saved.HGOneEngine) &&
 		a.hgDenseGrid == saved.HGDenseGrid &&
 		a.hgTrackWaterfallValue() == saved.HGTrackWaterfall &&
-		customDownloadDir() == saved.DownloadDir &&
-		a.dl.saveCover == saved.DownloadCover &&
-		a.dl.saveDanmakuSub == saved.DownloadDanmakuSub &&
-		normalizeDanmakuFormat(a.dl.danmakuFormat) == normalizeDanmakuFormat(saved.DownloadDanmakuFormat) &&
 		eqBool(!a.subtitlesOff, saved.Subtitles, true) &&
 		a.subSize == saved.SubtitleSize &&
 		a.seeThrough == saved.SeeThrough &&
@@ -959,15 +911,8 @@ func (a *app) settingsMatchSaved(saved *settings) bool {
 		normalizeBiliGridDensity(a.biliGridDensity) == saved.BiliGridDensity &&
 		onOff(dynamicDensity == "medium", "", dynamicDensity) == saved.BiliDynamicGridDensity &&
 		normalizeBiliWatchLayout(a.biliWatchLayout) == saved.BiliWatchLayout &&
-		a.biliWindowModeValue() == normalizeBiliWindowMode(saved.BiliWindowMode) &&
-		a.settingsSave.biliFocusMainOnReturn == saved.BiliFocusMainOnReturn &&
 		a.settingsSave.biliNoHoverPreview == saved.BiliNoHoverPreview &&
-		a.settingsSave.liveWindowSize == saved.LiveWindowSize &&
 		liveRoomDelaysEqual(a.settingsSave.liveRoomDelays, saved.LiveRoomDelays) &&
-		a.settingsSave.biliWindowSize == saved.BiliWindowSize &&
-		a.sponsor.on == saved.BiliSponsor &&
-		strings.TrimSpace(a.sponsor.server) == saved.BiliSponsorServer &&
-		maps.Equal(a.sponsor.policy, saved.BiliSponsorPolicy) &&
 		maps.Equal(a.keyOverrides, saved.KeyBindings)
 }
 
@@ -1219,12 +1164,6 @@ func (a *app) openSettings(p settingsPage) {
 func (a *app) openModeSettings(m appMode) {
 	a.settingsModeGroup = a.modeGroupOf(m)
 	a.openSettings(settingsModes)
-}
-
-// openTVEngineSettings opens 各模式专属 → 影视剧集 with MyTV's TMDB & Android engine panel expanded.
-func (a *app) openTVEngineSettings() {
-	a.settingsTVAdvOpen = true
-	a.openModeSettings(modeTVBox)
 }
 
 // settingsDialog is the settings overlay: 7 pages under 2 quiet nav sections
@@ -1879,20 +1818,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 	case modeBili:
 		a.settingsModeCard(s, modeBili, "哔哩哔哩（MyBili）", isCurrent, collapsible, func() {
 			a.biliAccountRow(c, s.row)
-			s.row("窗口模式", "多窗口模式下，点击 B 站视频会独立弹出播放窗口，可同时观看多个视频", func() {
-				cur := onOff(a.biliMultiWindow(), "多窗口", "单窗口")
-				s.seg("biliWindowMode", "窗口模式选择", cur, []string{"单窗口", "多窗口"}, func(v string) {
-					a.setBiliWindowMode(onOff(v == "多窗口", biliWindowModeMulti, biliWindowModeSingle))
-				})
-			})
-			if a.biliMultiWindow() {
-				s.row("自动聚焦播放窗口", "多窗口模式下，切回 B 站时聚焦最近活跃的播放窗口，关闭后聚焦主窗口", func() {
-					cur := onOff(a.settingsSave.biliFocusMainOnReturn, "关", "开")
-					s.seg("biliFocusPlayerOnReturn", "自动聚焦播放窗口", cur, []string{"关", "开"}, func(v string) {
-						a.settingsSave.biliFocusMainOnReturn = v == "关"
-					})
-				})
-			}
 			a.defaultSpeedRow(s, modeBili, "biliDefaultSpeed", "B 站全局倍速选择", "每条视频、分 P 与剧集起播时的默认倍速，临时调速仅对当前视频生效，直播保持原速")
 			s.row("默认最高音质", "不支持杜比解码的设备可选「无损」或「192K」，也可在每个视频播放栏单独切换音质", func() {
 				labels := []string{"最高（含杜比）", "无损", "192K", "132K", "64K"}
@@ -1928,7 +1853,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 			s.row("动态卡片密度", "控制 B 站关注动态页每行卡片列数（默认 4 列）", func() {
 				density("dynamic", "biliDynamicGridDensity", "动态卡片密度选择")
 			})
-			a.biliCDNSection(s)
 			s.row("视频卡片悬停预览", "鼠标停在封面上时静音播放视频片段", func() {
 				on := !a.settingsSave.biliNoHoverPreview
 				if ui.Switch(c.Key("biliHoverPreview"), &on).Label(tl("视频卡片悬停预览开关")).Changed() {
@@ -1955,10 +1879,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 					})
 				})
 			}
-			sponsorPill := onOff(a.sponsor.ready(), "已开启", "未开启")
-			s.disclosure("sponsor", "B 站空降助手", "按社区标注跳过广告、片头片尾，兼容 SponsorBlock 协议", sponsorPill, a.sponsor.ready(), &a.settingsSponsorOpen, func() {
-				a.sponsorRows(c, s.row, s.seg)
-			})
 		})
 
 		if s.searching() || !(collapsible && a.isModeCollapsed(modeBili)) {
@@ -1971,20 +1891,8 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 		})
 
 	case modeTVBox:
-		a.settingsModeCard(s, modeTVBox, "MyTV 影视（TVBox 订阅与网盘）", isCurrent, collapsible, func() {
+		a.settingsModeCard(s, modeTVBox, "MyTV 影视（TVBox 订阅）", isCurrent, collapsible, func() {
 			a.tvChannelRows(c, s.row)
-			s.disclosure("tv-adv", "MyTV 高级 · TMDB 与安卓源引擎", "TMDB 密钥与本地安卓源引擎（T3 / Jar）", "", false, &a.settingsTVAdvOpen, func() {
-				if a.tv == nil && a.mode != modeTVBox {
-					s.row("MyTV 尚未启动", "切换到 MyTV 后可配置 TMDB 密钥与安卓源引擎", func() {
-						if ui.Button(c.Key("tv-adv-enter"), tl("进入 MyTV")).Clicked() {
-							a.switchMode(modeTVBox)
-							a.openTVEngineSettings()
-						}
-					})
-					return
-				}
-				a.tvAdvancedSettings(c, &s.rows)
-			})
 		})
 
 	case modeLive:
@@ -2131,43 +2039,6 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 		})
 	})
 
-	s.group("下载与媒体库", func() {
-		a.downloadDirRow(c, s.row)
-		a.portableModeRow(c, s.row)
-		s.row("下载时保存封面", "剧集与合集目录保存 poster.jpg，单视频保存同名 .jpg，适配 Emby / Jellyfin / Plex 媒体库", func() {
-			ui.Switch(c.Key("downloadCover"), &a.dl.saveCover).Label(tl("下载时保存封面开关"))
-		})
-		s.row("下载时保存字幕与弹幕", "同时保存可用的 .srt 字幕与 .ass / .xml 弹幕到视频同目录，获取失败不影响视频下载", func() {
-			ui.Switch(c.Key("downloadDanmakuSub"), &a.dl.saveDanmakuSub).Label(tl("下载时保存字幕与弹幕开关"))
-		})
-		s.row("弹幕保存格式", "ASS 可被 MPV / VLC / Jellyfin / Emby 自动加载，XML 供内置离线播放与归档工具使用", func() {
-			cur := "ASS + XML"
-			switch normalizeDanmakuFormat(a.dl.danmakuFormat) {
-			case danmakuFormatASS:
-				cur = "仅 ASS"
-			case danmakuFormatXML:
-				cur = "仅 XML"
-			}
-			s.seg("downloadDanmakuFormat", "弹幕保存格式选择", cur, []string{"ASS + XML", "仅 ASS", "仅 XML"}, func(v string) {
-				switch v {
-				case "仅 ASS":
-					a.dl.danmakuFormat = danmakuFormatASS
-				case "仅 XML":
-					a.dl.danmakuFormat = danmakuFormatXML
-				default:
-					a.dl.danmakuFormat = danmakuFormatBoth
-				}
-			})
-		})
-		s.row("批量转换已有弹幕", "将当前下载目录中已有的 .xml 弹幕批量转换为 .ass，已存在同名 .ass 时自动跳过", func() {
-			b := ui.Button(c.Key("dl-convert-xml-ass"), tl(onOff(a.dl.convertingASS, "转换中…", "转换 XML 为 ASS")))
-			if a.dl.convertingASS {
-				b.Disabled(true)
-			} else if b.Clicked() {
-				a.startBatchConvertDanmakuASS()
-			}
-		})
-	})
 	if !s.searching() {
 		ui.Text(c, tl("倍速、清晰度、清屏与弹幕样式请在播放栏实时调整")).FontSize(12).TextColor(pal.muted).Margin(10, 4, 0, 4)
 	}
@@ -2341,7 +2212,7 @@ func (a *app) settingsKeysBody(s *settingsUI) {
 	ui.Row(c.Key("keys-search-wrap")).Height(34).PaddingX(12).Gap(8).Radius(9).Margin(0, 0, 10, 0).AlignItems(ui.Center).
 		Background(pal.searchTint).Border(1, onOff(c.Focused(a.settingsKeyBox), pal.focusBorder, pal.searchBorder)).Children(func() {
 		ui.TextInputBase(c.Key("keys-search"), &a.settingsKeyQuery).Bind(&a.settingsKeyBox).Grow(1).
-			Placeholder(tl("搜索快捷键，如「老板键」「清屏」「点赞」")).FontSize(12.5).Label(tl("搜索快捷键"))
+			Placeholder(tl("搜索快捷键，如「全局播放」「清屏」「点赞」")).FontSize(12.5).Label(tl("搜索快捷键"))
 		if a.settingsKeyQuery != "" {
 			if iconButton(c.Key("keys-search-clear"), iconClose, 12, pal.muted, "清空搜索").Clicked() {
 				a.settingsKeyQuery = ""
@@ -2398,12 +2269,6 @@ func (a *app) settingsKeysBody(s *settingsUI) {
 		for _, id := range g.acts {
 			act := keyActions[id]
 			desc := ""
-			if id == actBoss {
-				desc = onOff(a.bossErr != "", a.bossErr, "暂停并藏起窗口，再按一次回来；在别的程序里也能按")
-			}
-			if id == actStealth {
-				desc = onOff(a.stealth.keyErr != "", a.stealth.keyErr, stealthKeyNote)
-			}
 			if id == actGlobalPlay {
 				desc = onOff(a.globalPlayErr != "", a.globalPlayErr, globalPlayKeyNote)
 			}
@@ -2424,12 +2289,6 @@ func (a *app) settingsKeysBody(s *settingsUI) {
 				r := a.keyRec
 				if r == nil || r.id != id {
 					desc := ""
-					if id == actBoss {
-						desc = onOff(a.bossErr != "", a.bossErr, "暂停并藏起窗口，再按一次回来；在别的程序里也能按")
-					}
-					if id == actStealth {
-						desc = onOff(a.stealth.keyErr != "", a.stealth.keyErr, stealthKeyNote)
-					}
 					if id == actGlobalPlay {
 						desc = onOff(a.globalPlayErr != "", a.globalPlayErr, globalPlayKeyNote)
 					}

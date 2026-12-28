@@ -309,94 +309,6 @@ func isRetiredFamilySubscription(sub Subscription) bool {
 		u.Port() == "5049" && strings.TrimRight(u.Path, "/") == "/config.json"
 }
 
-// AddLibrary saves lib with a normalized BaseURL and RootPath: it replaces the
-// library with the same ID, or appends a new one with a fresh ID.
-func (s *Store) AddLibrary(lib RemoteLibrary) (RemoteLibrary, State, error) {
-	base, err := normalizeBaseURL(lib.BaseURL)
-	if err != nil {
-		return lib, s.LoadState(), err
-	}
-	lib.BaseURL = base
-	if lib.Kind != RemoteWebDAV {
-		lib.Kind = RemoteOpenList
-	}
-	lib.Name = firstNonEmpty(lib.Name, subscriptionName(base))
-	lib.Username, lib.Token = strings.TrimSpace(lib.Username), strings.TrimSpace(lib.Token)
-	lib.RootPath = cleanRemotePath(lib.RootPath)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i, l := range s.state.Libraries {
-		if lib.ID != "" && l.ID == lib.ID {
-			lib.AddedAt = l.AddedAt
-			s.state.Libraries[i] = lib
-			return lib, cloneState(s.state), s.write(stateFile, s.state)
-		}
-	}
-	if lib.ID == "" {
-		lib.ID = newID()
-	}
-	if lib.AddedAt.IsZero() {
-		lib.AddedAt = time.Now()
-	}
-	s.state.Libraries = append(s.state.Libraries, lib)
-	return lib, cloneState(s.state), s.write(stateFile, s.state)
-}
-
-func (s *Store) RemoveLibrary(id string) (State, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	libs := s.state.Libraries[:0:0]
-	for _, l := range s.state.Libraries {
-		if l.ID != id {
-			libs = append(libs, l)
-		}
-	}
-	s.state.Libraries = libs
-	return cloneState(s.state), s.write(stateFile, s.state)
-}
-
-// MergeLibraries is the library list a device keeps when a sync brings over
-// synced, another device's list: synced's libraries in order, then those only
-// local has. A local library matches a synced one by ID or by address; the
-// synced copy wins but keeps the local ID, which this device's history and
-// play IDs name. A sync never removes a library: one deleted on the other
-// device stays here until it is deleted here too.
-func MergeLibraries(local, synced []RemoteLibrary) []RemoteLibrary {
-	out := slices.Clone(synced)
-	for _, l := range local {
-		i := slices.IndexFunc(out, func(s RemoteLibrary) bool {
-			return l.ID != "" && s.ID == l.ID || libraryAddress(s) == libraryAddress(l)
-		})
-		if i < 0 {
-			out = append(out, l)
-		} else if l.ID != "" {
-			out[i].ID = l.ID
-		}
-	}
-	return out
-}
-
-// libraryAddress names the folder and account a library opens.
-func libraryAddress(l RemoteLibrary) string {
-	kind := l.Kind
-	if kind != RemoteWebDAV {
-		kind = RemoteOpenList
-	}
-	base, err := normalizeBaseURL(l.BaseURL)
-	if err != nil {
-		base = strings.TrimSpace(l.BaseURL)
-	}
-	return string(kind) + "\n" + base + "\n" + strings.TrimSpace(l.Username) + "\n" + cleanRemotePath(l.RootPath)
-}
-
-// SetTMDBKey stores a TMDB v3 API key or v4 read access token (empty clears it).
-func (s *Store) SetTMDBKey(key string) (State, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.state.TMDBKey = strings.TrimSpace(key)
-	return cloneState(s.state), s.write(stateFile, s.state)
-}
-
 func (s *Store) SetDanmakuSource(raw string) (State, error) {
 	source := strings.TrimSpace(raw)
 	if source != "" && !ValidDanmakuSource(source) {
@@ -411,27 +323,6 @@ func (s *Store) SetDanmakuSource(raw string) (State, error) {
 	}
 	s.state = next
 	return cloneState(next), nil
-}
-
-// SetPanCookie persists (or deletes when empty) a unified netdisk cookie so
-// switching between T3 subscriptions automatically syncs the user's login.
-func (s *Store) SetPanCookie(provider, cookie string) (State, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	provider = strings.ToLower(strings.TrimSpace(provider))
-	cookie = strings.TrimSpace(cookie)
-	if provider == "" {
-		return cloneState(s.state), nil
-	}
-	if cookie == "" {
-		delete(s.state.PanCookies, provider)
-	} else {
-		if s.state.PanCookies == nil {
-			s.state.PanCookies = map[string]string{}
-		}
-		s.state.PanCookies[provider] = cookie
-	}
-	return cloneState(s.state), s.write(stateFile, s.state)
 }
 
 // SetFilterAds stores whether VOD HLS ad segments are filtered.
@@ -480,17 +371,6 @@ func (s *Store) SetProbePrefs(onStart, hideFailed bool) (State, error) {
 	defer s.mu.Unlock()
 	s.state.ProbeOnStart = &onStart
 	s.state.ProbeHideFailed = &hideFailed
-	return cloneState(s.state), s.write(stateFile, s.state)
-}
-
-// SetCompanionConfig persists the optional custom engine directory, Java
-// executable path, and external companion HTTP URL.
-func (s *Store) SetCompanionConfig(engineDir, javaPath, externalURL string) (State, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.state.CompanionDir = strings.TrimSpace(engineDir)
-	s.state.CompanionJavaPath = strings.TrimSpace(javaPath)
-	s.state.CompanionURL = strings.TrimSpace(externalURL)
 	return cloneState(s.state), s.write(stateFile, s.state)
 }
 
@@ -740,7 +620,6 @@ func readJSON(path string, v any) {
 
 func cloneState(st State) State {
 	st.Subscriptions = append([]Subscription(nil), st.Subscriptions...)
-	st.Libraries = append([]RemoteLibrary(nil), st.Libraries...)
 	st.SearchHistory = append([]string(nil), st.SearchHistory...)
 	st.HiddenSiteKeys = append([]string(nil), st.HiddenSiteKeys...)
 	if st.SiteProbes != nil {
@@ -764,13 +643,6 @@ func cloneState(st State) State {
 			m[k] = v
 		}
 		st.SkipRules = m
-	}
-	if st.PanCookies != nil {
-		m := make(map[string]string, len(st.PanCookies))
-		for k, v := range st.PanCookies {
-			m[k] = v
-		}
-		st.PanCookies = m
 	}
 	if st.FilterAds != nil {
 		on := *st.FilterAds

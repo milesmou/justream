@@ -52,21 +52,16 @@ func contractFixtures() map[string]any {
 	settings.KnownModes = append([]Mode(nil), AllModes...)
 	settings.TapToPause = TapToPauseSingle
 	settings.BackgroundPlayback = true
-	settings.BiliSponsor = true
-	settings.BiliSponsorServer = "https://bsb.example.com"
 	return map[string]any{
 		"startCoreConfig": Config{
-			DeviceID:        "android-tv-uuid",
-			DeviceName:      "客厅电视",
-			AppVersion:      "0.2.87-tv",
-			EnableRemoteWeb: true,
-			APIPort:         0,
-			RemotePort:      0,
+			DeviceID:   "android-tv-uuid",
+			DeviceName: "客厅电视",
+			AppVersion: "0.2.87-tv",
+			APIPort:    0,
 		},
 		"startCoreResult": Info{
 			APIBaseURL:   "http://127.0.0.1:43210",
 			MediaBaseURL: "http://127.0.0.1:43211",
-			RemoteWebURL: "http://192.168.1.100:43212/remote",
 			Token:        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 			Error:        "",
 		},
@@ -323,24 +318,9 @@ func contractFixtures() map[string]any {
 			Message:  "等待扫码",
 		},
 		"settings": settings,
-		"eventRemoteSearch": Event{
-			Type:    EvRemoteSearch,
-			Payload: map[string]any{"query": "三体", "mode": "all"},
-		},
-		"bridgeRequest": bridgeRequest{
-			ID:     "req-1",
-			Method: "spider.init",
-			Params: map[string]any{},
-		},
-		"bridgeReply": bridgeReply{
-			ID:     "req-1",
-			Result: json.RawMessage(`{"value":"2","cookies":[]}`),
-			Error:  "",
-		},
 		"health": map[string]any{
-			"ok":           true,
-			"version":      version,
-			"remoteWebUrl": "http://192.168.1.100:43212/remote",
+			"ok":      true,
+			"version": version,
 		},
 		"tvUpdate": TVUpdate{
 			Current: "0.2.90",
@@ -365,67 +345,21 @@ func contractFixtures() map[string]any {
 		"historyResponse": map[string]any{
 			"items": []MediaCard{card},
 		},
-		"tvboxSearch": SearchSection{Source: ModeTVBox, Label: "影视", Items: []MediaCard{}, LocalType3: []string{"本机站"}, SkippedType3: []string{"伴侣站"}},
+		"tvboxSearch": SearchSection{Source: ModeTVBox, Label: "影视", Items: []MediaCard{}},
 		"tvboxSources": map[string]any{
 			"subscriptions": []tvboxSubView{{ID: "sub-1", Name: "主源", URL: "https://example.com/sub.json", Active: true}},
-			"disks":         []tvboxDiskView{{ID: "d1", Name: "家里 NAS", Kind: "webdav", URL: "http://192.168.1.20:5005", Username: "admin", RootPath: "/影视"}},
-			"lives":         []tvboxLiveView{},
 			"activeSubId":   "sub-1",
-			"tmdbKey":       "",
-			"sites":         []tvboxSiteView{{Key: "csp_Douban", Name: "豆瓣", Type: "3", Searchable: true, Active: true}},
+			"sites":         []tvboxSiteView{{Key: "cms", Name: "测试站", Type: "CMS", Searchable: true, Active: true}},
 			"skippedType3":  []string{},
-			"localType3":    []string{"本机站"},
-			"engineUrl":     "http://192.168.1.10:43221",
 			"filterAds":     true,
 		},
 		"tvSkipRule":       TVSkipRule{ID: "site::42", IntroSec: 90, OutroSec: 60},
-		"addSourceRequest": TVSourceInput{Kind: "disk", Name: "家里 NAS", URL: "http://192.168.1.20:5005", Type: "webdav", Username: "admin", Password: "secret", Token: ""},
-		"downloadRequest": DownloadRequest{
-			Source: ModeBili, ID: "BV1xx411c7mD", Title: "标题", Subtitle: "第1集", Author: "UP主",
-			Cover: "https://example.com/cover.jpg", Aspect: "16:9", RouteID: "route-0", EpisodeIndex: 0,
-			EpisodeID: "ep1", Quality: "80", AudioQuality: "30280",
-		},
-		"downloadsResponse": DownloadList{Items: []DownloadItem{{
-			JobID: "dl-1", Source: ModeBili, ID: "BV1xx411c7mD", Title: "标题", Subtitle: "第1集", Author: "UP主",
-			Cover: "https://example.com/cover.jpg", Aspect: "16:9", EpisodeIndex: 0, EpisodeID: "ep1", Quality: "80",
-			MediaType: "video", StreamType: "progressive", Status: DownloadCompleted, Progress: 1,
-			BytesDone: 52428800, BytesTotal: 52428800,
-			FilePath:      "/data/user/0/dev.margbug.mydouyin.tv/files/core/downloads/dl-1.mp4",
-			FileURL:       "http://127.0.0.1:43210/api/v1/downloads/dl-1/file?token=abc",
-			TotalEpisodes: 12, PositionSec: 145, DurationSec: 620, Watched: true, SkipIntroSec: 90, SkipOutroSec: 60,
-			CreatedAt: "2026-12-03T18:00:00Z", UpdatedAt: "2026-12-03T18:05:00Z",
-		}}},
-		"eventDownloadUpdated": Event{
-			Type: EvDownloadUpdated,
-			Payload: DownloadItem{
-				JobID: "dl-2", Source: ModeHongguo, ID: "7300000000000000001", Title: "短视频", MediaType: "video",
-				StreamType: "hls", Status: DownloadDownloading, Progress: 0.42, BytesDone: 4200, BytesTotal: 10000,
-				CreatedAt: "2026-12-03T18:00:00Z", UpdatedAt: "2026-12-03T18:01:00Z",
-			},
-		},
-		"diskListing": map[string]any{
-			"entries": []map[string]any{
-				{"id": "remote:d1:/a.mp4", "cover": "", "name": "a.mp4", "path": "/a.mp4", "isDir": false, "size": 1024, "isVideo": true, "url": ""},
-			},
-		},
-		"liveGroups": map[string]any{
-			"groups": []map[string]any{
-				{"name": "央视", "channels": []map[string]any{{"id": "c1", "name": "CCTV1", "logo": "", "urls": []string{"http://example.com/1.m3u8"}, "group": "央视"}}},
-			},
-		},
+		"addSourceRequest": TVSourceInput{Kind: "sub", Name: "主源", URL: "https://example.com/sub.json", UserAgent: "AptvPlayer/1.4.10"},
 		"authStatus": map[string]any{
 			"modes": map[Mode]AuthState{
 				ModeBili: {SignedIn: true, Account: "user1", CanQR: true, CanImport: false},
 				ModeLive: {SignedIn: false, Account: "", CanQR: false, CanImport: true},
 			},
-		},
-		"diagnosticsSnapshot": DiagnosticsSnapshot{
-			Report:    "MyDouyin 0.3.12-tv (312)\n设备  Dangbei B3\nAndroid 9  SDK=28",
-			Version:   "0.3.12",
-			Platform:  "Android TV",
-			OSDetail:  "Dangbei B3，Android 9",
-			Mode:      "红果短剧（MyHongguo）",
-			UpdatedAt: 1797177600000,
 		},
 	}
 }

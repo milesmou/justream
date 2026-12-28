@@ -6,7 +6,6 @@ import (
 	"math"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -437,7 +436,7 @@ func (a *app) view(c *ui.Context) {
 	case modeRenren:
 		a.mainVideo.off = !a.rrPlaying() || a.settingsOpen || a.upd.dialogOpen || a.rrModalOpen() || a.picViewer.open
 	case modeTVBox:
-		a.mainVideo.off = !(a.tvPlaying() || a.tvLivePlaying()) || a.settingsOpen || a.upd.dialogOpen || a.tvModalOpen() || a.picViewer.open
+		a.mainVideo.off = !a.tvPlaying() || a.settingsOpen || a.upd.dialogOpen || a.tvModalOpen() || a.picViewer.open
 	case modeLive:
 		a.mainVideo.off = true
 	}
@@ -461,7 +460,7 @@ func (a *app) view(c *ui.Context) {
 		(c.Focused(a.rr.searchBox) || c.Focused(a.rr.mobileBox) || c.Focused(a.rr.smsCodeBox))
 	tvInputFocused := a.mode == modeTVBox && a.tv != nil && a.tv.inputFocused(c)
 	mlInputFocused := a.mode == modeLive && a.ml != nil && a.ml.inputFocused(c)
-	modalOpen := a.quitConfirmOpen || a.settingsOpen || a.upd.dialogOpen || a.picViewer.open || a.hgModalOpen() || a.biliModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.liveModalOpen() || a.hubUI.open || a.dl.open
+	modalOpen := a.quitConfirmOpen || a.settingsOpen || a.upd.dialogOpen || a.picViewer.open || a.hgModalOpen() || a.biliModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.liveModalOpen() || a.hubUI.open
 	pageSearch := c.Focused(a.searchBox) || hgSearchFocused || biliSearchFocused ||
 		rrInputFocused && c.Focused(a.rr.searchBox) || tvInputFocused && c.Focused(a.tv.searchBox) ||
 		mlInputFocused && c.Focused(a.ml.searchBox)
@@ -609,7 +608,6 @@ func (a *app) view(c *ui.Context) {
 	a.settingsDialog(c)
 	a.updateDialog(c)
 	a.picViewerDialog(c) // comment pictures, of whichever mode
-	a.downloadsDialog(c)
 	if a.mode == modeHongguo {
 		a.hgLoginDialog(c)
 		a.hgAccountDialog(c)
@@ -639,115 +637,11 @@ func (a *app) view(c *ui.Context) {
 		c.Toast(tl(a.toast))
 		a.toast = ""
 	}
-	a.flushSaveToasts(c)
 	if a.mode == modeHongguo && a.pip != nil { // 小窗 follows what this window plays
 		a.pip.Invalidate()
 	}
-	a.biliInvalidateWindows()
-	a.liveInvalidateWindows()
 }
 
-type saveProgressToast struct {
-	id    string
-	title string
-}
-
-// flushSaveToasts drains queued download progress and outcome toasts.
-// In-flight updates (Timeout < 0) mutate saveProgress in place instead of
-// calling c.AddToast on every progress tick, which resets mygo's toast age and
-// restarts its fade-in animation (causing strobing on fast downloads, #1246).
-// Final outcomes (Timeout >= 0) clear the active progress pill and show via
-// mygo's standard timed toast.
-func (a *app) flushSaveToasts(c *ui.Context) {
-	if len(a.saveToasts) > 0 {
-		queued := a.saveToasts
-		a.saveToasts = nil
-		for _, t := range queued {
-			if t.Timeout < 0 && t.ID != "" {
-				if i := slices.IndexFunc(a.saveProgress, func(p saveProgressToast) bool { return p.id == t.ID }); i >= 0 {
-					a.saveProgress[i].title = t.Title
-				} else {
-					a.saveProgress = append(a.saveProgress, saveProgressToast{id: t.ID, title: t.Title})
-					c.CloseToast(t.ID)
-				}
-				continue
-			}
-			if t.ID != "" {
-				a.saveProgress = slices.DeleteFunc(a.saveProgress, func(p saveProgressToast) bool { return p.id == t.ID })
-			}
-			c.AddToast(t)
-		}
-	}
-	if len(a.saveProgress) == 0 {
-		return
-	}
-	a.renderSaveProgressViewport(c)
-}
-
-// renderSaveProgressViewport shares the bottom toast viewport between any
-// timed mygo toasts and steady in-flight download progress pills so they stack
-// cleanly without overlapping or re-triggering entrance animations.
-func (a *app) renderSaveProgressViewport(c *ui.Context) {
-	t := c.Theme()
-	fill, text := t.Inverse, t.InverseText
-	if fill == ui.Transparent {
-		fill = t.Text
-	}
-	if text == ui.Transparent {
-		text = t.Background
-	}
-	w, _ := c.Size()
-	maxW := max(0, w-t.Space(12))
-	const fade = 200 * time.Millisecond
-	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Bottom(t.Space(6)).AlignItems(ui.Center).Gap(t.Space(2))
-		for _, ts := range toasts {
-			p := ui.ToastBase(c, ts)
-			box := p.Root.Row().AlignItems(ui.Center).Gap(t.Space(4)).
-				Padding(t.Space(2.5), t.Space(4)).Radius(t.Space(2)).MaxWidth(maxW).
-				Background(fill).TextColor(text).
-				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.25))
-			if left := p.Left(); left > 0 {
-				if left < fade {
-					box.Opacity(float32(left) / float32(fade))
-					c.AnimationFrame()
-				} else {
-					c.After(left - fade)
-				}
-			}
-			box.Children(func() {
-				if ts.Description == "" {
-					rawText(c, ts.Title)
-				} else {
-					ui.Column(c).Shrink(1).Gap(t.Space(0.5)).Children(func() {
-						rawText(c, ts.Title).FontWeight(600)
-						rawText(c, ts.Description).TextColor(text.Alpha(0.75))
-					})
-				}
-				if ts.Action == "" {
-					return
-				}
-				b := p.ActionButton().Padding(t.Space(1), t.Space(2.5)).Radius(t.Radius).
-					TextColor(t.Accent.Mix(text, 0.35)).FontWeight(600)
-				if b.Hovered() {
-					b.Background(text.Alpha(0.12))
-				}
-				b.Children(func() { rawText(c, ts.Action) })
-			})
-		}
-		start := max(0, len(a.saveProgress)-3)
-		for _, sp := range a.saveProgress[start:] {
-			ui.Row(c.Key("save-progress:"+sp.id)).Role(ui.RoleStatus).
-				AlignItems(ui.Center).Gap(t.Space(4)).
-				Padding(t.Space(2.5), t.Space(4)).Radius(t.Space(2)).MaxWidth(maxW).
-				Background(fill).TextColor(text).
-				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.25)).
-				Children(func() {
-					rawText(c, sp.title).FontFeatures(digitFeatures(c))
-				})
-		}
-	})
-}
 // The search field's room in the top bar, between what is at its left (back
 // and the title, or the brand) and the buttons at the right, each as laid out
 // the frame before: the buttons are as many and as wide as the mode, the
@@ -1110,8 +1004,6 @@ func (a *app) pipView(c *ui.Context) {
 			switch {
 			case lcell != nil:
 				a.liveNudgeCellVolume(ls, delta)
-			case bp != nil && bp.owner != nil:
-				bp.owner.nudgeVolume(delta)
 			case hp != nil || bp != nil || lp != nil:
 				a.nudgeVolume(delta)
 			default:
@@ -1210,18 +1102,13 @@ func (a *app) pipView(c *ui.Context) {
 			}
 		case lcell != nil:
 			a.liveTick(nil) // as the stage does, which the minimized window builds none of
-			paused, title = lcell.paused, fmt.Sprintf("#%d %s", ls+1, lcell.displayTitle())
+			paused, title = lcell.paused, lcell.displayTitle()
 			if lcell.pl.vp != nil {
 				a.pipVideo.video(c, lcell.pl.vp, false, ui.Element{}, 0).Fill().Fit(ui.Contain)
 				a.fitPip(lcell.pl.vp.Size())
 			}
 			if !videoPictureReady(lcell.pl.vp) {
 				waiting = onOff(lcell.paused, "已暂停", "正在连接直播流…")
-			}
-			if len(a.ml.visibleRoomSlots()) > 1 {
-				step = a.liveStepPip
-				canPrev, canNext = true, true
-				prevLabel, nextLabel = "上一格", "下一格"
 			}
 			if a.ml.showsDanmaku(lcell) {
 				fly = func(w, h float32, late time.Duration) ([]dmFlying, time.Duration) {
@@ -1301,10 +1188,6 @@ func (a *app) pipView(c *ui.Context) {
 					if iconButton(c.Key("pip-pin"), onOff(a.pipPinned(), iconPinFilled, iconPin), 16, onOff(a.pipPinned(), vid.accent, white), pipPinLabel).
 						Tooltip(tl(pipPinLabel)).Clicked() {
 						a.togglePipAlwaysOnTop()
-					}
-					if iconButton(c.Key("pip-stealth"), iconEyeOff, 16, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
-						a.toggleStealth()
-						a.redraw()
 					}
 					if iconButton(c.Key("pip-back"), iconPipBack, 16, white, "回到主窗口").Clicked() {
 						a.leavePip()
@@ -1393,7 +1276,7 @@ func (a *app) pipShapeButton(c *ui.Context) {
 func (a *app) pipSpeedButton(c *ui.Context, bp *biliPlayer, open *bool) {
 	base := a.playSpeed()
 	if bp != nil {
-		base = a.biliSpeedFor(bp)
+		base = a.speedOf(modeBili)
 	}
 	label := strings.TrimSuffix(fmt.Sprintf("%.2f", base), "0") + "x"
 	if a.fwd.boosted {
@@ -1419,7 +1302,7 @@ func (a *app) pipSpeedButton(c *ui.Context, bp *biliPlayer, open *bool) {
 				}
 				*open = false
 				if bp != nil {
-					a.biliSetSpeedFor(bp, rate)
+					a.setSpeed(modeBili, rate)
 				} else {
 					a.setSpeed(a.mode, rate)
 				}
@@ -1448,8 +1331,6 @@ func (a *app) redraw() {
 	if a.pip != nil {
 		a.pip.Invalidate()
 	}
-	a.biliInvalidateWindows()
-	a.liveInvalidateWindows()
 }
 
 // The window's least size: what the dock, bars and rails need, or while a
@@ -1737,7 +1618,7 @@ func (a *app) showsPlayer() bool {
 	case modeRenren:
 		return a.rrPlaying()
 	case modeTVBox:
-		return a.tvPlaying() || a.tvLivePlaying()
+		return a.tvPlaying()
 	case modeLive:
 		return a.livePlaying()
 	}

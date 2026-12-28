@@ -495,10 +495,6 @@ class PlaybackController(
             speedOverride = null
             boosted = false
         }
-        if (!sameItem) {
-            sponsorDone.clear()
-            sponsorSkip = null
-        }
         // A series keeps the way it was turned from episode to episode (#673, #1542). MyTV may open the next one
         // on another site, under that site's id. B 站's parts are videos of their own.
         val sameSeries = previous?.source == session.source && session.source != Mode.BILI &&
@@ -1435,36 +1431,6 @@ class PlaybackController(
         }
     }
 
-    /** The skip just made by 空降助手, offering 撤销 for [SPONSOR_UNDO_MS]; null when none is (#1140). */
-    var sponsorSkip: SponsorSkip? by mutableStateOf(null)
-        private set
-
-    /** The segments of this video skipped already, or gone back into by 撤销: each skips once. */
-    private val sponsorDone = mutableSetOf<String>()
-
-    /**
-     * Skips the SponsorBlock segment [positionMs] has played into, when 空降助手 is on, and lets the
-     * 撤销 offer lapse; the position it seeks to, or null (#1140).
-     */
-    internal fun sponsorTick(positionMs: Long): Long? {
-        sponsorSkip?.let { if (clockMs() - it.atMs > SPONSOR_UNDO_MS) sponsorSkip = null }
-        val s = session ?: return null
-        if (s.isLive || switching || !skipsSponsors(s, settings())) return null
-        val seg = s.skipSegments.skipAt(positionMs, sponsorDone) ?: return null
-        sponsorDone += seg.id
-        val to = (seg.endSec * 1000).toLong()
-        sponsorSkip = SponsorSkip(SponsorCategory.of(seg.category)?.label ?: seg.category, positionMs, clockMs())
-        seekTo(to)
-        return to
-    }
-
-    /** 撤销: back to where the last skip left, which stays done (#1140). */
-    fun undoSponsorSkip() {
-        val skip = sponsorSkip ?: return
-        sponsorSkip = null
-        seekTo(skip.backMs)
-    }
-
     fun setPlaybackSpeed(value: Float) {
         if (session?.isLive == true) return
         speedOverride = value
@@ -1791,7 +1757,6 @@ class PlaybackController(
                         continue
                     }
                 }
-                sponsorTick(p.currentPosition)
                 // Skip the outro: treat reaching it like the end.
                 val dur = durationMs()
                 val pos = p.currentPosition

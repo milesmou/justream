@@ -33,7 +33,6 @@ class ContractJsonTest {
     fun startCoreConfigAndResult() {
         val cfg = fixture("startCoreConfig", CoreStartConfig.serializer())
         assertEquals("android-tv-uuid", cfg.deviceId)
-        assertTrue(cfg.enableRemoteWeb)
         val reencoded = CoreJson.parseToJsonElement(CoreJson.encodeToString(CoreStartConfig.serializer(), cfg)) as JsonObject
         assertEquals(fixtures["startCoreConfig"]!!.jsonObject.keys, reencoded.keys)
 
@@ -159,19 +158,12 @@ class ContractJsonTest {
         assertTrue(panel.packages[1].text)
         assertEquals("", panel.packages[1].emotes.single().url)
 
-        val playReq = CoreJson.parseToJsonElement(CoreJson.encodeToString(PlayRequest.serializer(), req)).jsonObject
-        assertFalse("keepLive is omitted unless set", "keepLive" in playReq)
-        val liveReq = CoreJson.parseToJsonElement(CoreJson.encodeToString(PlayRequest.serializer(), req.copy(keepLive = true))).jsonObject
-        assertEquals("true", liveReq["keepLive"]!!.jsonPrimitive.content)
-
         val search = fixture("searchResponse", SearchResponse.serializer())
         assertEquals(Mode.BILI, search.sections.single().source)
         assertEquals("video", search.sections.single().kind)
         assertEquals("2", search.sections.single().nextCursor)
-        assertTrue(search.sections.single().localType3.isEmpty())
         val tvboxSearch = fixture("tvboxSearch", SearchSection.serializer())
-        assertEquals(listOf("本机站"), tvboxSearch.localType3)
-        assertEquals(listOf("伴侣站"), tvboxSearch.skippedType3)
+        assertEquals(Mode.TVBOX, tvboxSearch.source)
 
         val danmaku: DanmakuItem = fixture("danmakuPage", DanmakuPage.serializer()).items.single()
         assertEquals("前方高能", danmaku.text)
@@ -189,7 +181,6 @@ class ContractJsonTest {
     fun healthHistorySourcesAndAuthModels() {
         val health = fixture("health", Health.serializer())
         assertTrue(health.ok)
-        assertEquals("http://192.168.1.100:43212/remote", health.remoteWebUrl)
 
         val update = fixture("tvUpdate", TvUpdate.serializer())
         assertTrue(update.newer)
@@ -207,28 +198,15 @@ class ContractJsonTest {
         assertEquals("BV1xx411c7mD", history.items.single().id)
 
         val sources = fixture("tvboxSources", TvboxSources.serializer())
-        assertEquals(listOf("本机站"), sources.localType3)
-        assertTrue(CoreJson.decodeFromString(TvboxSources.serializer(), "{}").localType3.isEmpty())
         assertEquals("sub-1", sources.activeSubId)
         assertEquals("sub-1", sources.subscriptions.single().id)
-        assertEquals("admin" to "/影视", sources.disks.single().let { it.username to it.rootPath })
         val site: TvboxSiteSummary = sources.sites.single()
-        assertEquals(TvboxSiteSummary("csp_Douban", "豆瓣", "3", searchable = true, active = true), site)
-        assertEquals("http://192.168.1.10:43221", sources.engineUrl)
+        assertEquals(TvboxSiteSummary("cms", "测试站", "CMS", searchable = true, active = true), site)
         assertTrue(sources.filterAds)
-        val addDisk = fixture("addSourceRequest", AddSourceRequest.serializer())
-        assertEquals(listOf("webdav", "admin", "secret"), listOf(addDisk.type, addDisk.username, addDisk.password))
-        val sentDisk = CoreJson.parseToJsonElement(CoreJson.encodeToString(AddSourceRequest.serializer(), addDisk)).jsonObject
-        fixtures["addSourceRequest"]!!.jsonObject.forEach { (k, v) -> assertEquals(k, v, sentDisk[k]) }
-
-        val disk = fixture("diskListing", DiskListing.serializer())
-        val entry: DiskEntry = disk.entries.single()
-        assertEquals("remote:d1:/a.mp4", entry.id)
-        assertTrue(entry.isVideo)
-
-        val lives = fixture("liveGroups", LiveGroups.serializer())
-        val group: LiveGroup = lives.groups.single()
-        assertEquals("CCTV1", group.channels.single().name)
+        val addSub = fixture("addSourceRequest", AddSourceRequest.serializer())
+        assertEquals(listOf("sub", "主源", "AptvPlayer/1.4.10"), listOf(addSub.kind, addSub.name, addSub.userAgent))
+        val sentSub = CoreJson.parseToJsonElement(CoreJson.encodeToString(AddSourceRequest.serializer(), addSub)).jsonObject
+        fixtures["addSourceRequest"]!!.jsonObject.forEach { (k, v) -> assertEquals(k, v, sentSub[k]) }
 
         val auth = fixture("authStatus", AuthStatus.serializer())
         val biliAuth: AuthModeStatus = auth.modes["bili"]!!
@@ -239,46 +217,14 @@ class ContractJsonTest {
     }
 
     @Test
-    fun downloads() {
-        val dlReq = fixture("downloadRequest", DownloadRequest.serializer())
-        assertEquals(Mode.BILI, dlReq.source)
-        assertEquals(fixtures["downloadRequest"], CoreJson.parseToJsonElement(CoreJson.encodeToString(DownloadRequest.serializer(), dlReq)))
-        val item: DownloadItem = fixture("downloadsResponse", DownloadsResponse.serializer()).items.single()
-        assertEquals("dl-1", item.jobId)
-        assertEquals("completed" to "progressive", item.status to item.streamType)
-        assertEquals(1.0, item.progress, 0.0)
-        assertEquals(52428800L, item.bytesTotal)
-        assertTrue(item.fileUrl.endsWith("/api/v1/downloads/dl-1/file?token=abc"))
-        assertEquals(listOf(12, 145, 620, 90, 60), listOf(item.totalEpisodes, item.positionSec, item.durationSec, item.skipIntroSec, item.skipOutroSec))
-        assertTrue(item.watched)
+    fun tvSkipRule() {
         val skip = fixture("tvSkipRule", TvSkipRule.serializer())
         assertEquals(fixtures["tvSkipRule"], CoreJson.parseToJsonElement(CoreJson.encodeToString(TvSkipRule.serializer(), skip)))
-
-        val event = CoreEvent.parse(raw("eventDownloadUpdated"))
-        val updated = (event as CoreEvent.DownloadUpdated).download
-        assertEquals(Mode.HONGGUO, updated.source)
-        assertEquals("downloading", updated.status)
-        assertEquals(0.42, updated.progress, 1e-9)
-    }
-
-    @Test
-    fun eventsAndBridgeFrames() {
-        assertEquals(CoreEvent.RemoteSearch("三体", "all"), CoreEvent.parse(raw("eventRemoteSearch")))
-        val req = fixture("bridgeRequest", BridgeRequest.serializer())
-        assertEquals("spider.init", req.method)
-        val resp = fixture("bridgeReply", BridgeResponse.serializer())
-        assertEquals("req-1", resp.id)
-        assertEquals("2", (resp.result as JsonObject)["value"]!!.jsonPrimitive.content)
     }
 
     @Test
     fun everyEventTypeParses() {
         val frames = mapOf(
-            """{"type":"remote.open","payload":{"source":"renren","id":"abc"}}""" to CoreEvent.RemoteOpen(Mode.RENREN, "abc"),
-            """{"type":"remote.open","payload":{"source":"live","id":"huya:660000"}}""" to CoreEvent.RemoteOpen(Mode.LIVE, "huya:660000"),
-            """{"type":"remote.open","payload":{"source":"ximalaya","id":"12580785:98765432"}}""" to CoreEvent.RemoteOpen(Mode.of("ximalaya"), "12580785:98765432"),
-            """{"type":"remote.source_added","payload":{"kind":"sub","name":"饭太硬"}}""" to CoreEvent.SourceAdded("sub", "饭太硬"),
-            """{"type":"remote.key","payload":{"key":"play_pause"}}""" to CoreEvent.RemoteKeyPressed("play_pause"),
             """{"type":"auth.updated","payload":{"mode":"bili","signedIn":true,"account":"u"}}""" to CoreEvent.AuthUpdated(Mode.BILI, true, "u"),
             """{"type":"auth.updated","payload":{"mode":"ximalaya","signedIn":true,"account":"客厅听友"}}""" to CoreEvent.AuthUpdated(Mode.of("ximalaya"), true, "客厅听友"),
             """{"type":"toast","payload":{"message":"已添加","level":"warn"}}""" to CoreEvent.Toast("已添加", ToastLevel.WARN),
@@ -286,10 +232,7 @@ class ContractJsonTest {
         )
         frames.forEach { (frame, expected) -> assertEquals(frame, expected, CoreEvent.parse(frame)) }
 
-        val handoff = CoreEvent.parse("""{"type":"companion.handoff","payload":{"card":{"source":"tvbox","id":"m1","title":"三体"},"positionSec":600,"episode":3}}""")
-        assertEquals(600, (handoff as CoreEvent.Handoff).positionSec)
-        assertEquals(Mode.TVBOX, handoff.card.source)
-        assertTrue(CoreEvent.parse("""{"type":"remote.open","payload":{"id":1}}""") is CoreEvent.Unknown)
+        assertTrue(CoreEvent.parse("""{"type":"auth.updated","payload":{}}""") is CoreEvent.Unknown)
         assertTrue(CoreEvent.parse("not json") is CoreEvent.Unknown)
     }
 
@@ -331,8 +274,6 @@ class ContractJsonTest {
         assertEquals(VideoScaleMode.FIT_CENTER, s.shortVideoScale)
         assertEquals(Mode.HONGGUO, s.defaultMode)
         assertTrue(s.allowAdSources)
-        assertFalse(s.tvboxLocalT3)
-        assertFalse(CoreJson.decodeFromString(TvSettings.serializer(), "{}").tvboxLocalT3)
         // Settings saved before #748 keep filling the danmaku area.
         assertEquals(0, CoreJson.decodeFromString(TvSettings.serializer(), "{}").danmakuLines)
         assertEquals("flac", s.biliAudioQuality)
@@ -342,8 +283,6 @@ class ContractJsonTest {
         assertEquals(Mode.available, s.knownModes)
         assertEquals(TapToPause.SINGLE, s.tapToPause)
         assertTrue(s.backgroundPlayback)
-        assertTrue(s.biliSponsor)
-        assertEquals("https://bsb.example.com", s.biliSponsorServer)
         val back = CoreJson.parseToJsonElement(CoreJson.encodeToString(TvSettings.serializer(), s)) as JsonObject
         assertEquals(core.keys, back.keys)
         core.forEach { (k, v) ->
@@ -369,8 +308,6 @@ class ContractJsonTest {
         assertTrue(legacy.knownModes.isEmpty())
         assertEquals(TapToPause.DOUBLE, legacy.tapToPause)
         assertFalse(legacy.backgroundPlayback)
-        assertFalse("B站空降助手 stays off for settings saved before #1140", legacy.biliSponsor)
-        assertEquals("", legacy.biliSponsorServer)
 
         // Unknown or blank shortVideoScale values coerce safely to FIT_CENTER.
         val unknownScale = CoreJson.decodeFromString(TvSettings.serializer(), """{"shortVideoScale":"future_mode"}""")
@@ -432,8 +369,11 @@ class ContractJsonTest {
         assertEquals("dongpian", legacyDongpian.id)
         assertEquals(0, legacyDongpian.icon)
         assertFalse(legacyDongpian in Mode.entries)
-        val legacyOpen = CoreEvent.parse("""{"type":"remote.open","payload":{"source":"dongpian","id":"av1"}}""")
-        assertEquals(legacyDongpian, (legacyOpen as CoreEvent.RemoteOpen).source)
+        val legacyCard = CoreJson.decodeFromString(
+            MediaCard.serializer(),
+            """{"source":"dongpian","id":"av1","title":"旧条目"}""",
+        )
+        assertEquals(legacyDongpian, legacyCard.source)
 
         val info = CoreJson.decodeFromString(
             ModeInfo.serializer(),
@@ -446,41 +386,30 @@ class ContractJsonTest {
     @Test
     fun tvboxAddSourceAndCustomUserAgentRoundTrip() {
         val req = AddSourceRequest(
-            kind = "live",
-            name = "家用直播",
-            url = "https://iptv.example/live.m3u",
+            kind = "sub",
+            name = "家用订阅",
+            url = "https://box.example/tv.json",
             userAgent = "AptvPlayer/1.4.10",
         )
         val encoded = CoreJson.encodeToString(AddSourceRequest.serializer(), req)
         val reqObj = CoreJson.parseToJsonElement(encoded).jsonObject
-        assertEquals("live", reqObj["kind"]!!.jsonPrimitive.content)
+        assertEquals("sub", reqObj["kind"]!!.jsonPrimitive.content)
         assertEquals("AptvPlayer/1.4.10", reqObj["userAgent"]!!.jsonPrimitive.content)
         assertEquals(req, CoreJson.decodeFromString(AddSourceRequest.serializer(), encoded))
 
         val res = CoreJson.decodeFromString(
             AddSourceResult.serializer(),
-            """{"id":"live-1","kind":"live","name":"家用直播"}""",
+            """{"id":"sub-1","kind":"sub","name":"家用订阅"}""",
         )
-        assertEquals("live-1", res.id)
-        assertEquals("live", res.kind)
-        assertEquals("家用直播", res.name)
+        assertEquals("sub-1", res.id)
+        assertEquals("sub", res.kind)
+        assertEquals("家用订阅", res.name)
 
         val sources = CoreJson.decodeFromString(
             TvboxSources.serializer(),
-            """{"subscriptions":[{"id":"sub-1","name":"订阅","url":"https://box.example/tv.json","userAgent":"SubUA/1.0","active":true}],"disks":[],"lives":[{"id":"live-1","name":"家用直播","url":"https://iptv.example/live.m3u","userAgent":"AptvPlayer/1.4.10","fromSub":false}],"activeSubId":"sub-1","tmdbKey":""}""",
+            """{"subscriptions":[{"id":"sub-1","name":"订阅","url":"https://box.example/tv.json","userAgent":"SubUA/1.0","active":true}],"activeSubId":"sub-1","tmdbKey":""}""",
         )
         assertEquals("SubUA/1.0", sources.subscriptions.single().userAgent)
-        assertEquals("AptvPlayer/1.4.10", sources.lives.single().userAgent)
-    }
-
-    @Test
-    fun diagnosticsSnapshotRoundTrip() {
-        val snap = fixture("diagnosticsSnapshot", DiagnosticsSnapshot.serializer())
-        assertEquals("0.3.12", snap.version)
-        assertEquals("Android TV", snap.platform)
-        assertEquals("红果短剧（MyHongguo）", snap.mode)
-        assertTrue(snap.report.contains("SDK=28"))
-        assertEquals(snap, CoreJson.decodeFromString(DiagnosticsSnapshot.serializer(), CoreJson.encodeToString(DiagnosticsSnapshot.serializer(), snap)))
     }
 
 }

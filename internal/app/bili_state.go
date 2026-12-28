@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -242,7 +244,6 @@ type biliApp struct {
 	img *images
 
 	preview *biliPreview
-	sponsor *bili.SponsorClient // 空降助手's, made when first asked (#278)
 
 	root  biliRootKind
 	stack []*biliPage
@@ -254,17 +255,9 @@ type biliApp struct {
 	homeBatch        int // monotonic fresh_idx across "换一换" clicks for 推荐
 	channelsExpanded bool
 
-	// Personalized feed source & dislike/block filter (#429, #428)
+	// Recommendation feed source ("app" or "web")
 	prefsLoaded bool
 	recSrc      string
-	filter      *biliDislikeFilter
-	filterOpen  bool
-	cardMenuKey string
-
-	// Multi-P / collection / PGC download picker state (#349)
-	dlPickerOpen     bool
-	dlPickerSource   biliDownloadSourceKind
-	dlPickerSelected map[string]bool
 
 	// Dynamic feed (followed uploaders)
 	dynamic *biliDynamicState
@@ -304,12 +297,8 @@ type biliApp struct {
 	hotLoading    bool
 	hotFailed     bool // waits for a root re-click, not the next frame
 
-	// Active 16:9 video / PGC player controller in the main window, plus
-	// independent video player windows opened in multi-window mode (#541).
-	player    *biliPlayer
-	windows   []*biliWindow
-	nextWinID uint64
-	focusSeq  uint64
+	// Active 16:9 video / PGC player controller in the main window.
+	player *biliPlayer
 
 	// Authentication & QR login state
 	authChecked    bool
@@ -631,72 +620,33 @@ func (a *app) biliLoadHome(tid int, reset bool) {
 	reqPage := max(1, l.page)
 	svc := b.svc
 	recSrc := a.biliRecSource(b)
-	filterSnap := b.filter.cloneSnapshot()
 	alreadyHave := len(l.items)
-	existingSeen := make(map[string]bool, len(l.seen))
-	for k, v := range l.seen {
-		existingSeen[k] = v
-	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
 		var (
-			items    []bili.Video
-			hasMore  bool
-			err      error
-			nextPage = reqPage
+			raw     []bili.Video
+			hasMore bool
+			err     error
 		)
-		const maxAutoPages = 3
-		for tries := 0; tries < maxAutoPages; tries++ {
-			var (
-				raw      []bili.Video
-				pageMore bool
-				pageErr  error
-			)
-			if tid == 0 {
-				pull := alreadyHave == 0 && tries == 0
-				if recSrc == biliRecSourceApp {
-					raw, pageErr = svc.AppRecommend(ctx, 0, pull)
-					if pageErr != nil || len(raw) == 0 {
-						log.Printf("bili: app recommend fallback to web (err=%v, items=%d)", pageErr, len(raw))
-						webRaw, webErr := svc.Recommend(ctx, nextPage)
-						if webErr == nil && len(webRaw) > 0 {
-							raw, pageErr = webRaw, nil
-						} else if pageErr == nil {
-							raw, pageErr = webRaw, webErr
-						}
+		if tid == 0 {
+			if recSrc == biliRecSourceApp {
+				raw, err = svc.AppRecommend(ctx, 0, alreadyHave == 0)
+				if err != nil || len(raw) == 0 {
+					log.Printf("bili: app recommend fallback to web (err=%v, items=%d)", err, len(raw))
+					webRaw, webErr := svc.Recommend(ctx, reqPage)
+					if webErr == nil && len(webRaw) > 0 {
+						raw, err = webRaw, nil
+					} else if err == nil {
+						raw, err = webRaw, webErr
 					}
-				} else {
-					raw, pageErr = svc.Recommend(ctx, nextPage)
 				}
-				pageMore = len(raw) > 0
 			} else {
-				raw, pageMore, pageErr = svc.RegionFeed(ctx, tid, nextPage)
+				raw, err = svc.Recommend(ctx, reqPage)
 			}
-			if pageErr != nil {
-				if len(items) == 0 {
-					err = pageErr
-				}
-				break
-			}
-			nextPage++
-			hasMore = pageMore
-			if len(raw) == 0 {
-				break
-			}
-			kept, removed := filterSnap.filterItems(raw)
-			for _, v := range kept {
-				if v.BVID != "" {
-					if existingSeen[v.BVID] {
-						continue
-					}
-					existingSeen[v.BVID] = true
-				}
-				items = append(items, v)
-			}
-			if !hasMore || removed == 0 || alreadyHave+len(items) >= biliSparseMinCards {
-				break
-			}
+			hasMore = len(raw) > 0
+		} else {
+			raw, hasMore, err = svc.RegionFeed(ctx, tid, reqPage)
 		}
 		cancel()
 		a.post(func() {
@@ -710,13 +660,10 @@ func (a *app) biliLoadHome(tid int, reset bool) {
 			}
 			l.loaded = true
 			l.err = ""
-			if b.filter != nil {
-				items, _ = b.filter.filterItems(items)
-			}
-			l.appendUnique(items)
-			l.page = nextPage
-			if tid == 0 && b.homeBatch < nextPage-1 {
-				b.homeBatch = nextPage - 1
+			l.appendUnique(raw)
+			l.page = reqPage + 1
+			if tid == 0 && b.homeBatch < reqPage {
+				b.homeBatch = reqPage
 			}
 			l.hasMore = hasMore
 		})
@@ -728,7 +675,6 @@ func (a *app) biliLoadPopular(reset bool) {
 	if b == nil || b.svc == nil {
 		return
 	}
-	a.biliEnsurePrefsLoaded(b)
 	l := b.popular
 	if reset {
 		l.reset()
@@ -741,49 +687,10 @@ func (a *app) biliLoadPopular(reset bool) {
 	gen := l.gen
 	reqPage := max(1, l.page)
 	svc := b.svc
-	filterSnap := b.filter.cloneSnapshot()
-	alreadyHave := len(l.items)
-	existingSeen := make(map[string]bool, len(l.seen))
-	for k, v := range l.seen {
-		existingSeen[k] = v
-	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), biliRequestTimeout)
-		var (
-			items    []bili.Video
-			hasMore  bool
-			err      error
-			nextPage = reqPage
-		)
-		const maxAutoPages = 3
-		for tries := 0; tries < maxAutoPages; tries++ {
-			raw, pageMore, pageErr := svc.Popular(ctx, nextPage)
-			if pageErr != nil {
-				if len(items) == 0 {
-					err = pageErr
-				}
-				break
-			}
-			nextPage++
-			hasMore = pageMore
-			if len(raw) == 0 {
-				break
-			}
-			kept, removed := filterSnap.filterItems(raw)
-			for _, v := range kept {
-				if v.BVID != "" {
-					if existingSeen[v.BVID] {
-						continue
-					}
-					existingSeen[v.BVID] = true
-				}
-				items = append(items, v)
-			}
-			if !hasMore || removed == 0 || alreadyHave+len(items) >= biliSparseMinCards {
-				break
-			}
-		}
+		raw, hasMore, err := svc.Popular(ctx, reqPage)
 		cancel()
 		a.post(func() {
 			if a.bili != b || l.gen != gen {
@@ -796,11 +703,8 @@ func (a *app) biliLoadPopular(reset bool) {
 			}
 			l.loaded = true
 			l.err = ""
-			if b.filter != nil {
-				items, _ = b.filter.filterItems(items)
-			}
-			l.appendUnique(items)
-			l.page = nextPage
+			l.appendUnique(raw)
+			l.page = reqPage + 1
 			l.hasMore = hasMore
 		})
 	}()
@@ -1041,10 +945,23 @@ func (a *app) biliSearchWord(q string) {
 	if b == nil || strings.TrimSpace(q) == "" {
 		return
 	}
-	a.biliFocusMainForBrowse()
 	a.biliHidePlayer()
 	a.biliStopLive()
 	a.biliPushSearch(b, strings.TrimSpace(q))
+}
+
+func (b *biliApp) ownsPlayer(bp *biliPlayer) bool {
+	return b != nil && bp != nil && b.player == bp
+}
+
+func (a *app) biliNotify(_ *biliPlayer, msg string) {
+	a.toast = msg
+}
+
+func (a *app) biliResetSpeedToDefault(_ *biliPlayer) {
+	if def := a.defaultSpeedOf(modeBili); def > 0 {
+		a.setSpeed(modeBili, def)
+	}
 }
 
 // biliPushSearch opens the results for q on a page of their own.
@@ -1250,4 +1167,85 @@ func biliFirstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+const (
+	biliRecSourceApp = "app"
+	biliRecSourceWeb = "web"
+)
+
+type biliLocalPrefs struct {
+	RecommendSource string `json:"recommend_source,omitempty"`
+}
+
+func normalizeBiliRecSource(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), biliRecSourceWeb) {
+		return biliRecSourceWeb
+	}
+	return biliRecSourceApp
+}
+
+func (a *app) biliProfileDir(b *biliApp) string {
+	if b != nil && strings.TrimSpace(b.cfg.ProfileDir) != "" {
+		return strings.TrimSpace(b.cfg.ProfileDir)
+	}
+	if cfg := a.biliConfig(); strings.TrimSpace(cfg.ProfileDir) != "" {
+		return strings.TrimSpace(cfg.ProfileDir)
+	}
+	if strings.TrimSpace(a.settingsFile) != "" {
+		return filepath.Join(filepath.Dir(a.settingsFile), "bilibili")
+	}
+	return ""
+}
+
+func (a *app) biliPrefsPath(b *biliApp) string {
+	dir := a.biliProfileDir(b)
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "bili-config.json")
+}
+
+func (a *app) biliEnsurePrefsLoaded(b *biliApp) {
+	if b == nil || b.prefsLoaded {
+		return
+	}
+	b.prefsLoaded = true
+	b.recSrc = biliRecSourceApp
+	if p := a.biliPrefsPath(b); p != "" {
+		if raw, err := os.ReadFile(p); err == nil {
+			var prefs biliLocalPrefs
+			if json.Unmarshal(raw, &prefs) == nil {
+				b.recSrc = normalizeBiliRecSource(prefs.RecommendSource)
+			}
+		}
+	}
+}
+
+func (a *app) biliRecSource(b *biliApp) string {
+	a.biliEnsurePrefsLoaded(b)
+	if b == nil {
+		return biliRecSourceApp
+	}
+	return normalizeBiliRecSource(b.recSrc)
+}
+
+func (a *app) biliSetRecSource(src string) {
+	b := a.ensureBili()
+	if b == nil {
+		return
+	}
+	a.biliEnsurePrefsLoaded(b)
+	norm := normalizeBiliRecSource(src)
+	if b.recSrc == norm {
+		return
+	}
+	b.recSrc = norm
+	if p := a.biliPrefsPath(b); p != "" {
+		if raw, err := json.MarshalIndent(biliLocalPrefs{RecommendSource: norm}, "", "  "); err == nil {
+			_ = os.MkdirAll(filepath.Dir(p), 0o755)
+			_ = writeFileAtomic(filepath.Dir(p), p, raw)
+		}
+	}
+	a.biliRefreshHome(0)
 }

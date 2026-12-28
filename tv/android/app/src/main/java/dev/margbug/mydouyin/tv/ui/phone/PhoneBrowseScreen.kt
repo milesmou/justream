@@ -99,7 +99,6 @@ internal sealed interface PhoneBrowseSection {
     data object Resume : PhoneBrowseSection
     data class Top10(val title: String, val items: List<MediaCard>) : PhoneBrowseSection
     data class Rail(val shelf: Shelf) : PhoneBrowseSection
-    data class MultiLive(val rooms: List<MediaCard>) : PhoneBrowseSection
     data class Grid(val title: String?, val style: PhoneCardStyle, val items: List<MediaCard>) : PhoneBrowseSection
 }
 
@@ -159,7 +158,6 @@ internal fun phoneBrowseSections(
     }
     if (tab.kind == ChannelKind.LIVE || mode == Mode.LIVE) {
         hero(if (tab.kind == ChannelKind.LIVE) 3 else 4)
-        if (items.isNotEmpty()) result += PhoneBrowseSection.MultiLive(items)
         shelves()
         grid("全部直播间", PhoneCardStyle.LIVE_ROOM)
         return result
@@ -380,9 +378,6 @@ private fun EditorialFeed(vm: AppViewModel, tab: ChannelTab) {
                     }
                     is PhoneBrowseSection.Rail -> item(key = "rail:${section.shelf.id}:$index", contentType = "rail") {
                         ShelfRail(vm, section.shelf, open, longPress)
-                    }
-                    is PhoneBrowseSection.MultiLive -> item(key = "multilive", contentType = "multilive") {
-                        MultiLiveCallout(section.rooms, onOpen = { open(section.rooms.first()) })
                     }
                     is PhoneBrowseSection.Grid -> {
                         item(key = "grid-head:$index", contentType = "grid-head") { GridHeader(vm, section) }

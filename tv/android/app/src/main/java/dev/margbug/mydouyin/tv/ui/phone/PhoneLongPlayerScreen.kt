@@ -98,25 +98,16 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.AspectRatioFrameLayout
 import dev.margbug.mydouyin.tv.LocalPipController
 import dev.margbug.mydouyin.tv.core.DanmakuItem
 import dev.margbug.mydouyin.tv.core.Detail
-import dev.margbug.mydouyin.tv.core.DownloadRequest
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
-import dev.margbug.mydouyin.tv.core.SkipSegment
 import dev.margbug.mydouyin.tv.core.SeekPreview
 import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.image.downloadCover
 import dev.margbug.mydouyin.tv.player.DanmakuLayer
-import dev.margbug.mydouyin.tv.player.LiveGridMode
-import dev.margbug.mydouyin.tv.player.LiveTile
-import dev.margbug.mydouyin.tv.player.MultiLivePlayerPool
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.player.SpeedBoostBadge
 import dev.margbug.mydouyin.tv.player.StageTap
@@ -125,14 +116,11 @@ import dev.margbug.mydouyin.tv.player.TouchLock
 import dev.margbug.mydouyin.tv.player.TouchLockLayer
 import dev.margbug.mydouyin.tv.player.TouchPlayerOrientation
 import dev.margbug.mydouyin.tv.player.TouchPlayerSurface
-import dev.margbug.mydouyin.tv.player.VideoSurfaceFrame
 import dev.margbug.mydouyin.tv.player.activeChapterIndex
 import dev.margbug.mydouyin.tv.player.drawChapterMarks
 import dev.margbug.mydouyin.tv.player.longStageTap
 import dev.margbug.mydouyin.tv.player.playerWheel
 import dev.margbug.mydouyin.tv.player.SeekPreviewThumb
-import dev.margbug.mydouyin.tv.player.SponsorSkip
-import dev.margbug.mydouyin.tv.player.drawSkipSegments
 import dev.margbug.mydouyin.tv.player.seekBarInput
 import dev.margbug.mydouyin.tv.player.touchSeekPosition
 import dev.margbug.mydouyin.tv.remote.KeyInput
@@ -161,7 +149,6 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.rememberPhoneHaptics
 import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -189,17 +176,13 @@ internal fun phoneLongTabs(s: PlaySession?): List<LongPanelTab> = buildList {
 
 /**
  * Portrait stage height: an exact 16:9 for landscape video, growing for square or vertical video up
- * to 56% of the screen, and the grid's 16:9 plus a strip for its tiles' labels.
+ * to 56% of the screen.
  */
-internal fun phoneLongStageHeight(width: Dp, screenHeight: Dp, videoAspect: Float, grid: Boolean): Dp {
-    val height = if (grid) {
-        width * (9f / 16f) + 96.dp
-    } else {
-        val aspect = videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
-        val ratio = 1f / aspect
-        if (ratio > 0.72f) minOf(screenHeight * 0.56f, maxOf(280.dp, width * minOf(ratio, 1.25f)))
-        else maxOf(210.dp, width * (9f / 16f))
-    }
+internal fun phoneLongStageHeight(width: Dp, screenHeight: Dp, videoAspect: Float): Dp {
+    val aspect = videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
+    val ratio = 1f / aspect
+    val height = if (ratio > 0.72f) minOf(screenHeight * 0.56f, maxOf(280.dp, width * minOf(ratio, 1.25f)))
+    else maxOf(210.dp, width * (9f / 16f))
     return height.coerceAtMost(screenHeight * 0.62f)
 }
 
@@ -208,8 +191,7 @@ internal fun phoneLongUsesSidePanel(
     maxWidth: Dp,
     landscape: Boolean,
     fullscreen: Boolean,
-    grid: Boolean,
-): Boolean = !fullscreen && landscape && !grid && maxWidth >= 960.dp
+): Boolean = !fullscreen && landscape && maxWidth >= 960.dp
 
 internal fun phoneLongSidePanelWidth(maxWidth: Dp): Dp =
     (maxWidth * 0.34f).coerceIn(360.dp, 440.dp)
@@ -275,7 +257,7 @@ private sealed interface LongSheet {
     data object More : LongSheet
     data class Picker(val tab: LongPickerTab) : LongSheet
     data class Settings(val section: SettingsSection) : LongSheet
-    data class Channels(val addToGrid: Boolean) : LongSheet
+    data object Channels : LongSheet
     data object Comments : LongSheet
 }
 
@@ -352,34 +334,6 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
         hudTick++
     }
 
-    // Several live rooms at once (iOS LiveGridLayout).
-    val gridSupported = state.live && remember(context) { MultiLivePlayerPool.isSupported(context, isTv = false) }
-    val pool = remember {
-        MultiLivePlayerPool(
-            scope = vm.viewModelScope,
-            core = { vm.client },
-            requestFor = vm::liveRequestFor,
-            playerFor = MultiLivePlayerPool.exoPlayerFor(context.applicationContext),
-            mainPlayer = { pb.player },
-        )
-    }
-    DisposableEffect(pool) { onDispose { pool.release() } }
-    LaunchedEffect(state.live) { if (!state.live) pool.release() }
-    LaunchedEffect(pb.player, pool.activeIndex) { pool.applyVolumes() }
-    val grid = pool.mode != LiveGridMode.SINGLE
-    DisposableEffect(pip, grid) {
-        pip?.blocked = grid
-        onDispose { pip?.blocked = false }
-    }
-    fun gridCandidates(): List<MediaCard> {
-        val main = session?.id ?: vm.playOrigin?.id
-        return vm.liveList?.flat.orEmpty().filter { it.id != main }
-    }
-    fun setGrid(mode: LiveGridMode) {
-        pool.setMode(mode, gridCandidates())
-        vm.showToast("直播布局：${mode.label}")
-    }
-
     // The detail carries what the play session does not: description, tags, related, the author's profile.
     val card = vm.currentPlayerCard()
     val detailState = remember(session?.source, session?.id) { mutableStateOf<Detail?>(null) }
@@ -410,7 +364,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     }
     fun enterFullscreen() {
         haptics.tap()
-        if (turns && phoneLongFullscreenRotates(pb.videoAspect, config.smallestScreenWidthDp) && !grid) pb.manualLandscape = true
+        if (turns && phoneLongFullscreenRotates(pb.videoAspect, config.smallestScreenWidthDp)) pb.manualLandscape = true
         else inPlaceFullscreen = true
     }
     fun exitFullscreen() {
@@ -434,92 +388,80 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
         openPicker = { sheet = LongSheet.Picker(it) },
         openSubtitles = { sheet = LongSheet.Settings(SettingsSection.SUBTITLES) },
         openSkip = { sheet = LongSheet.Settings(SettingsSection.SKIP) },
-        openChannels = if (vm.liveList != null) ({ sheet = LongSheet.Channels(addToGrid = false) }) else null,
-        gridMode = pool.mode,
-        setGridMode = if (gridSupported) ::setGrid else null,
+        openChannels = if (vm.liveList != null) ({ sheet = LongSheet.Channels }) else null,
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val sidePanel = phoneLongUsesSidePanel(maxWidth, landscape, fullscreen, grid)
+        val sidePanel = phoneLongUsesSidePanel(maxWidth, landscape, fullscreen)
         val panelWidth = phoneLongSidePanelWidth(maxWidth)
         val stageAspect = pb.videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
-        val stageHeight by animateDpAsState(phoneLongStageHeight(maxWidth, maxHeight, pb.videoAspect, grid), label = "stageHeight")
+        val stageHeight by animateDpAsState(phoneLongStageHeight(maxWidth, maxHeight, pb.videoAspect), label = "stageHeight")
         // A mouse wheel steps episodes or the queue, as on every player, unless something holds the stage.
         val stageInteraction = Modifier.clipToBounds().testTag(LONG_STAGE_TAG)
-            .playerWheel(vm) { lock.locked || scrub != null || barPreviewMs != null || sheet != null || grid }
+            .playerWheel(vm) { lock.locked || scrub != null || barPreviewMs != null || sheet != null }
         val stageContent: @Composable BoxScope.() -> Unit = {
-            if (grid) {
-                LiveGrid(vm, pool, onAdd = { sheet = LongSheet.Channels(addToGrid = true) }, onActiveTap = { if (hud) hud = false else pokeHud() })
-            } else {
-                TouchPlayerSurface(pb, Modifier.fillMaxSize())
-                StageCover(vm, session, card)
-                DanmakuLayer(
-                    pb, vm.settings, state.live,
-                    Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 12.dp else 4.dp),
-                    paused = !pb.isPlaying,
-                )
-                SubtitleLayer(
-                    pb, vm.settings,
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = if (hud) (if (fullscreen) 104.dp else 52.dp) else 12.dp, start = 16.dp, end = 16.dp),
-                    primarySp = 13f, secondarySp = 11f, pillBackdrop = true,
-                )
-                if (session != null && !lock.locked) {
-                    StageGestureLayer(
-                        pb = pb,
-                        live = state.live,
-                        fullscreen = fullscreen,
-                        tapToPause = vm.settings.tapToPause,
-                        onTap = { action ->
-                            when (action) {
-                                // iOS: pausing brings the controls up, playing hides them.
-                                StageTap.PLAY_PAUSE -> {
-                                    pb.togglePlayPause()
-                                    hud = pb.player?.playWhenReady != true
-                                    if (hud) hudTick++
-                                }
-                                StageTap.TOGGLE_CONTROLS -> if (hud) hud = false else pokeHud()
-                                else -> Unit
+            TouchPlayerSurface(pb, Modifier.fillMaxSize())
+            StageCover(vm, session, card)
+            DanmakuLayer(
+                pb, vm.settings, state.live,
+                Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 12.dp else 4.dp),
+                paused = !pb.isPlaying,
+            )
+            SubtitleLayer(
+                pb, vm.settings,
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = if (hud) (if (fullscreen) 104.dp else 52.dp) else 12.dp, start = 16.dp, end = 16.dp),
+                primarySp = 13f, secondarySp = 11f, pillBackdrop = true,
+            )
+            if (session != null && !lock.locked) {
+                StageGestureLayer(
+                    pb = pb,
+                    live = state.live,
+                    fullscreen = fullscreen,
+                    tapToPause = vm.settings.tapToPause,
+                    onTap = { action ->
+                        when (action) {
+                            // iOS: pausing brings the controls up, playing hides them.
+                            StageTap.PLAY_PAUSE -> {
+                                pb.togglePlayPause()
+                                hud = pb.player?.playWhenReady != true
+                                if (hud) hudTick++
                             }
-                        },
-                        onSwipe = { swipe ->
-                            when (swipe) {
-                                StageSwipe.ENTER_FULLSCREEN -> enterFullscreen()
-                                StageSwipe.EXIT_FULLSCREEN -> exitFullscreen()
-                                StageSwipe.DISMISS -> { haptics.tap(); close() }
-                                StageSwipe.NONE -> Unit
-                            }
-                        },
-                        onScrub = { scrub = it },
-                        onTick = haptics::tick,
-                        onLongPress = haptics::longPress,
-                    )
-                }
-                StageStatus(vm, pb, state.live, Modifier.align(Alignment.Center))
-                if (pb.boosted) {
-                    SpeedBoostBadge(Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 44.dp))
-                }
-                pb.sponsorSkip?.let { skip ->
-                    SponsorSkipPill(skip, pb::undoSponsorSkip, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (fullscreen) 96.dp else 52.dp))
-                }
-                (scrub ?: barPreviewMs?.let { ms -> ScrubState(position.value, ms, pb.durationMs(), session?.chapters?.let { ch -> ch.getOrNull(ch.activeChapterIndex(ms))?.title }) })?.let {
-                    ScrubPill(it, seekPreview, if (fullscreen) 176.dp else 120.dp, Modifier.align(Alignment.Center))
-                }
+                            StageTap.TOGGLE_CONTROLS -> if (hud) hud = false else pokeHud()
+                            else -> Unit
+                        }
+                    },
+                    onSwipe = { swipe ->
+                        when (swipe) {
+                            StageSwipe.ENTER_FULLSCREEN -> enterFullscreen()
+                            StageSwipe.EXIT_FULLSCREEN -> exitFullscreen()
+                            StageSwipe.DISMISS -> { haptics.tap(); close() }
+                            StageSwipe.NONE -> Unit
+                        }
+                    },
+                    onScrub = { scrub = it },
+                    onTick = haptics::tick,
+                    onLongPress = haptics::longPress,
+                )
+            }
+            StageStatus(vm, pb, state.live, Modifier.align(Alignment.Center))
+            if (pb.boosted) {
+                SpeedBoostBadge(Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 56.dp else 44.dp))
+            }
+            (scrub ?: barPreviewMs?.let { ms -> ScrubState(position.value, ms, pb.durationMs(), session?.chapters?.let { ch -> ch.getOrNull(ch.activeChapterIndex(ms))?.title }) })?.let {
+                ScrubPill(it, seekPreview, if (fullscreen) 176.dp else 120.dp, Modifier.align(Alignment.Center))
             }
             HudFade(hud && !lock.locked) {
                 Box(Modifier.fillMaxSize()) {
                     StageTopBar(
                         vm, session, card, state.live, fullscreen,
-                        showGridToggle = gridSupported,
-                        grid = pool.mode,
-                        showPip = pip?.supported == true && !grid && session != null,
+                        showPip = pip?.supported == true && session != null,
                         onBack = ::close,
-                        onGrid = { setGrid(LiveGridMode.entries[(pool.mode.ordinal + 1) % LiveGridMode.entries.size]) },
                         onPip = { if (pip?.enter() != true) vm.showToast("当前设备暂不支持画中画") },
                         onMore = { sheet = LongSheet.More },
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
-                    if (session != null && !(grid && !fullscreen)) {
+                    if (session != null) {
                         StageBottomBar(
                             vm, session, position, fullscreen,
                             onPreview = { barPreviewMs = it },
@@ -533,7 +475,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 }
             }
             if (fullscreen) {
-                TouchLockLayer(lock, controlsShown = hud && session != null && !grid) { next ->
+                TouchLockLayer(lock, controlsShown = hud && session != null) { next ->
                     if (next.locked != lock.locked) {
                         haptics.tap()
                         hud = !next.locked
@@ -590,7 +532,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
             LongSheet.More -> session?.let { MoreSheet(vm, it, card, onOpen = { next -> sheet = next }) { sheet = null } }
             is LongSheet.Picker -> session?.let { PhoneLongPickerSheet(vm, it, open.tab) { sheet = null } }
             is LongSheet.Settings -> session?.let { SettingsSheet(vm, it, open.section) { sheet = null } }
-            is LongSheet.Channels -> ChannelsSheet(vm, pool, open.addToGrid) { sheet = null }
+            LongSheet.Channels -> ChannelsSheet(vm) { sheet = null }
             LongSheet.Comments -> comments?.let { PhoneCommentsSheet(it, core) { sheet = null } }
         }
     }
@@ -874,11 +816,8 @@ private fun StageTopBar(
     card: MediaCard?,
     live: Boolean,
     fullscreen: Boolean,
-    showGridToggle: Boolean,
-    grid: LiveGridMode,
     showPip: Boolean,
     onBack: () -> Unit,
-    onGrid: () -> Unit,
     onPip: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier,
@@ -912,7 +851,6 @@ private fun StageTopBar(
                 )
             }
         }
-        if (showGridToggle) StageIconButton(PhoneIcons.Grid, "多屏直播：${grid.label}", onGrid)
         if (showPip) PipButton(onPip)
         StageIconButton(PhoneIcons.More, "更多", onMore)
     }
@@ -940,8 +878,7 @@ private fun StageBottomBar(
     val playIcon = if (pb.isPlaying) PhoneIcons.Pause else PhoneIcons.Play
     val play = { pb.togglePlayPause(); onPoke() }
     val scrubber: @Composable (Modifier) -> Unit = { mod ->
-        val segments = if (vm.skipsSponsors(s)) s.skipSegments else emptyList()
-        if (s.isLive) Spacer(mod) else StageScrubber(shown, duration, s, segments, { preview = it; onPreview(it) }, { pb.seekTo(it); onPoke() }, mod)
+        if (s.isLive) Spacer(mod) else StageScrubber(shown, duration, s, { preview = it; onPreview(it) }, { pb.seekTo(it); onPoke() }, mod)
     }
     Column(
         modifier.fillMaxWidth()
@@ -979,22 +916,10 @@ private fun StageBottomBar(
     }
 }
 
-/** 空降助手's skip just made, with 撤销 to go back (#1140). */
-@Composable
-private fun SponsorSkipPill(skip: SponsorSkip, onUndo: () -> Unit, modifier: Modifier) {
-    Row(
-        modifier.background(Color(0xB3000000), CircleShape).padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PhoneText("已跳过「${skip.label}」", style = PhoneTypography.label, color = Color.White, maxLines = 1)
-        StageTextButton("撤销", onUndo, active = true)
-    }
-}
-
 /** The HUD's seek bar with chapter ticks: a press jumps, a drag previews, lifting seeks. */
 @Composable
 private fun StageScrubber(
-    positionMs: Long, durationMs: Long, s: PlaySession, segments: List<SkipSegment>,
+    positionMs: Long, durationMs: Long, s: PlaySession,
     onPreview: (Long?) -> Unit, onSeek: (Long) -> Unit, modifier: Modifier,
 ) {
     val accent = LocalAccent.current
@@ -1017,7 +942,6 @@ private fun StageScrubber(
         val track = size.width - inset * 2
         drawRoundRect(Color(0x55FFFFFF), Offset(inset, top), Size(track, thick), CornerRadius(thick / 2))
         drawRoundRect(accent, Offset(inset, top), Size(track * fraction, thick), CornerRadius(thick / 2))
-        drawSkipSegments(segments, durationMs, thick, inset)
         drawChapterMarks(s.chapters, durationMs, inset)
         drawCircle(accent, 6.dp.toPx(), Offset(inset + track * fraction, center.y))
     }
@@ -1028,90 +952,6 @@ private fun playNextEpisode(vm: AppViewModel, s: PlaySession) {
     val next = s.episodes.getOrNull(pos + 1) ?: return vm.showToast("已是最后一集")
     vm.playEpisode(next.index)
     vm.showToast("已切换至 ${next.title.ifBlank { "第${pos + 2}集" }}")
-}
-
-// ---------------------------------------------------------------- live grid
-
-@Composable
-private fun LiveGrid(vm: AppViewModel, pool: MultiLivePlayerPool, onAdd: () -> Unit, onActiveTap: () -> Unit) {
-    val pb = vm.playback
-    val main = pb.session
-    val slots = pool.mode.rooms
-    @Composable
-    fun cell(index: Int, modifier: Modifier) {
-        val active = pool.activeIndex == index
-        val accent = LocalAccent.current
-        val tile = pool.tiles.getOrNull(index - 1)
-        Box(
-            modifier.fillMaxSize().background(Color.Black)
-                .border(if (active) 2.dp else 0.dp, if (active) accent else Color.Transparent)
-                .clickable {
-                    when {
-                        index == 0 || tile != null -> if (active) onActiveTap() else {
-                            pool.focus(index)
-                            val name = if (index == 0) main?.author?.ifBlank { main.title } else tile?.card?.let { it.author.ifBlank { it.title } }
-                            vm.showToast("主声道已切换：${name.orEmpty()}")
-                        }
-                        else -> onAdd()
-                    }
-                }
-                .semantics { selected = active },
-        ) {
-            when {
-                index == 0 -> TouchPlayerSurface(pb, Modifier.fillMaxSize())
-                tile != null -> TileContent(pool, tile)
-                else -> PhoneText("+ 添加直播间", Modifier.align(Alignment.Center), style = PhoneTypography.caption, color = Color(0xCCFFFFFF))
-            }
-            val label = if (index == 0) main?.let { it.author.ifBlank { it.title } } else tile?.card?.let { it.author.ifBlank { it.title } }
-            label?.takeIf { it.isNotBlank() }?.let {
-                PhoneText(
-                    it, style = PhoneTypography.badge, color = Color.White, maxLines = 1,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-        }
-    }
-    if (pool.mode == LiveGridMode.QUAD_2X2) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (r in 0 until 2) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (c in 0 until 2) cell(r * 2 + c, Modifier.weight(1f))
-            }
-        }
-    } else {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            cell(0, Modifier.weight(0.65f))
-            Column(Modifier.weight(0.35f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (i in 1 until slots) cell(i, Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.TileContent(pool: MultiLivePlayerPool, tile: LiveTile) {
-    TilePlayerSurface(tile.player, Modifier.fillMaxSize())
-    when {
-        tile.error != null -> PhoneText(
-            tile.error.orEmpty(), style = PhoneTypography.meta, color = Color.White,
-            modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(Color(0x99000000)).clickable { pool.retry(tile) }.padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-        tile.player == null -> PhoneText("连接中…", Modifier.align(Alignment.Center), style = PhoneTypography.meta, color = Color(0xCCFFFFFF))
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun TilePlayerSurface(player: Player?, modifier: Modifier) {
-    AndroidView(
-        factory = { ctx ->
-            VideoSurfaceFrame(ctx).apply {
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-            }
-        },
-        modifier = modifier,
-        onRelease = { it.player = null },
-        update = { if (it.player !== player) it.player = player },
-    )
 }
 
 // ---------------------------------------------------------------- lower panel
@@ -1335,7 +1175,6 @@ private fun MoreSheet(vm: AppViewModel, s: PlaySession, card: MediaCard?, onOpen
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!s.isLive) PhoneSecondaryButton("离线下载", { enqueueLongDownload(vm, s, card); close() }, leadingIcon = PhoneIcons.Download)
                 PhoneSecondaryButton("分享", { shareSession(context, s, card); close() }, leadingIcon = PhoneIcons.Share)
                 if (s.cover.isNotBlank()) PhoneSecondaryButton("下载封面", { vm.downloadCover(vm.sessionCoverUrl(s)); close() }, leadingIcon = PhoneIcons.Download)
             }
@@ -1454,24 +1293,19 @@ private fun DanmakuSection(vm: AppViewModel) {
     row("不透明度", listOf(0.5f to "50%", 0.85f to "85%", 1f to "100%"), settings.danmakuOpacity) { o -> vm.updateSettings { it.copy(danmakuOpacity = o) } }
 }
 
-/** Live channels: switches the room that is heard (#1508), or with [addToGrid] adds one beside the rest. */
+/** Live channels sheet for switching rooms. */
 @Composable
-private fun ChannelsSheet(vm: AppViewModel, pool: MultiLivePlayerPool, addToGrid: Boolean, onDismiss: () -> Unit) {
+private fun ChannelsSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val tokens = MyDouyinColors.current
     val live = vm.liveList
     PhoneBottomSheet(onDismiss = onDismiss, detent = 0.65f) {
         val close: () -> Unit = { dismiss() }
-        PhoneText(if (addToGrid) "添加直播间" else "频道列表", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = PhoneTypography.sheetTitle)
+        PhoneText("频道列表", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = PhoneTypography.sheetTitle)
         if (live == null || live.flat.isEmpty()) {
             PhoneText("没有可切换的直播间", Modifier.padding(16.dp), style = PhoneTypography.caption, color = tokens.textSecondary)
             return@PhoneBottomSheet
         }
         val main = vm.currentPlayerCard()
-        val grid = pool.mode != LiveGridMode.SINGLE
-        if (grid && !addToGrid) PhoneText(
-            "选中的频道会放进红框窗格（第 ${pool.activeIndex + 1} 格）", Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-            style = PhoneTypography.meta, color = tokens.textTertiary,
-        )
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
             var flat = 0
             live.groups.forEach { (group, cards) ->
@@ -1482,15 +1316,10 @@ private fun ChannelsSheet(vm: AppViewModel, pool: MultiLivePlayerPool, addToGrid
                 }
                 itemsIndexed(cards, key = { i, c -> "c:${offset + i}:${c.id}" }) { i, ch ->
                     val index = offset + i
-                    val inMain = main != null && ch.source == main.source && ch.id == main.id
-                    val current = inMain || pool.shows(ch)
+                    val current = main != null && ch.source == main.source && ch.id == main.id
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = !(addToGrid && current)) {
-                            if (addToGrid) {
-                                if (!pool.addRoom(ch)) vm.showToast("这个直播间已在屏上或没有空位")
-                            } else pool.pick(ch, main)?.let { next ->
-                                vm.playLiveChannel(live.flat.indexOfFirst { it.source == next.source && it.id == next.id }, keepLive = grid)
-                            }
+                        Modifier.fillMaxWidth().clickable {
+                            vm.playLiveChannel(index)
                             close()
                         }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1521,35 +1350,4 @@ private fun shareSession(context: Context, s: PlaySession?, card: MediaCard?) {
         else -> ""
     }
     sharePlainText(context, listOf(title, link).filter { it.isNotBlank() }.joinToString("\n"))
-}
-
-private fun enqueueLongDownload(vm: AppViewModel, s: PlaySession, card: MediaCard?) {
-    val core = vm.client ?: return vm.showToast("离线下载暂不可用")
-    val r = vm.playback.request
-    val episode = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex }
-    val request = DownloadRequest(
-        source = s.source,
-        // MyTV may have been asked for a title and opened a site's film: its record and its other downloads go by that.
-        id = if (s.source == Mode.TVBOX) s.id else r?.id ?: s.id,
-        // Some MyTV sites leave the name out of a film's detail (#1542).
-        title = s.title.ifBlank { card?.title.orEmpty() }.ifBlank { vm.playOrigin?.title.orEmpty() },
-        subtitle = if (s.source == Mode.TVBOX) episode?.title.orEmpty() else "",
-        author = s.author.ifBlank { card?.author.orEmpty() },
-        cover = s.cover.ifBlank { card?.cover.orEmpty() },
-        aspect = if (s.isVertical) "9:16" else "16:9",
-        routeId = r?.routeId.orEmpty(),
-        episodeIndex = s.currentEpisodeIndex,
-        episodeId = episode?.id.orEmpty(),
-        quality = s.qualities.firstOrNull { it.active }?.id.orEmpty(),
-    )
-    vm.viewModelScope.launch {
-        try {
-            withContext(Dispatchers.IO) { core.enqueueDownload(request) }
-            vm.showToast("已加入离线下载")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            vm.showToast("加入离线下载失败，请稍后重试")
-        }
-    }
 }

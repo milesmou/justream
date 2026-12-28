@@ -43,7 +43,6 @@ import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.ModeIcon
 import dev.margbug.mydouyin.tv.ui.Page
-import dev.margbug.mydouyin.tv.ui.PhoneRemoteContent
 import dev.margbug.mydouyin.tv.ui.QrCode
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
@@ -115,27 +114,6 @@ internal fun PhoneAccountSheet(vm: AppViewModel) {
         val sheet = this
         Column(Modifier.verticalScroll(rememberScrollState())) {
             LoginMethodsContent(vm, mode, close = { then -> sheet.dismiss { vm.closeModal(); then() } })
-        }
-    }
-}
-
-/** The phone helper modal on touch: a platform without in-app login gets its methods, then the LAN helper. */
-@Composable
-internal fun PhoneRemoteSheet(vm: AppViewModel) {
-    val loginMode = vm.phoneRemoteLoginMode
-    PhoneBottomSheet(onDismiss = vm::closeModal) {
-        val sheet = this
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            if (loginMode != null) {
-                LoginMethodsContent(vm, loginMode, close = { then -> sheet.dismiss { vm.closeModal(); then() } })
-                PhoneText("或用手机助手导入", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = PhoneTypography.label, color = MyDouyinColors.current.textSecondary)
-            } else {
-                PhoneText("手机扫码助手", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = PhoneTypography.sheetTitle)
-            }
-            Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PhoneRemoteContent(vm.remoteWebUrl, loginMode?.let { vm.modeInfo(it).label }) { vm.showToast(it) }
-                if (vm.remoteWebUrl.isNotEmpty()) PhoneSecondaryButton("重新获取地址", vm::refreshRemoteUrl)
-            }
         }
     }
 }

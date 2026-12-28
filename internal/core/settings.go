@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
 	"douyin/internal/atomicfile"
@@ -46,7 +45,6 @@ const maxDanmakuLines = 12
 // Settings are the TV's own (GET/PUT /api/v1/settings).
 type Settings struct {
 	Theme             string   `json:"theme"` // dark oled
-	TVBoxLocalT3      bool     `json:"tvboxLocalT3"`
 	AllowAdSources    bool     `json:"allowAdSources,omitempty"`
 	AutoNext          bool     `json:"autoNext"`
 	Danmaku           bool     `json:"danmaku"`
@@ -80,12 +78,6 @@ type Settings struct {
 	// BackgroundPlayback keeps a phone video's sound playing after the app
 	// leaves the screen, with a media notification.
 	BackgroundPlayback bool `json:"backgroundPlayback"`
-	// BiliSponsor is B站空降助手 (#1140): Play asks BiliSponsorServer, a
-	// SponsorBlock-compatible server for Bilibili, for the segments to skip,
-	// as the desktop's fields of the same names do. bsbsb.top stopped in
-	// 2026-12 (#1108), so there is no default server.
-	BiliSponsor       bool   `json:"biliSponsor"`
-	BiliSponsorServer string `json:"biliSponsorServer"`
 }
 
 var defaultSettings = Settings{
@@ -238,12 +230,6 @@ func (st *settingsStore) Patch(patch []byte) (old, cur Settings, err error) {
 	}
 	if !bili.ValidAudioTier(next.BiliAudioQuality) {
 		return old, old, errBadRequest("未知 B 站音质：" + next.BiliAudioQuality)
-	}
-	next.BiliSponsorServer = strings.TrimSpace(next.BiliSponsorServer)
-	if next.BiliSponsorServer != "" {
-		if err := bili.CheckSponsorServer(next.BiliSponsorServer); err != nil {
-			return old, old, errBadRequest(err.Error())
-		}
 	}
 	if next.DefaultSpeed == 0 {
 		next.DefaultSpeed = defaultSettings.DefaultSpeed

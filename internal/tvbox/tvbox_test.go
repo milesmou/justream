@@ -120,12 +120,8 @@ func TestLoadConfigDecoding(t *testing.T) {
 			t.Fatalf("relative: xml api %q logo %q", cfg.Sites[2].API, cfg.Logo)
 		}
 		d := cfg.Diag
-		if d.TotalSites != 6 || d.SupportedSites != 3 || d.SkippedType3 != 2 || !reflect.DeepEqual(d.SkippedNames, []string{"豆瓣JAR", "玩偶"}) || d.HasAlistPG || d.Hint == "" {
+		if d.TotalSites != 6 || d.SupportedSites != 3 || d.SkippedType3 != 2 || !reflect.DeepEqual(d.SkippedNames, []string{"豆瓣JAR", "玩偶"}) || d.Hint == "" {
 			t.Fatalf("diag = %+v", d)
-		}
-		if len(cfg.Lives) != 2 || cfg.Lives[0].URL != srv.URL+"/cfg/live.txt" || cfg.Lives[0].Headers["User-Agent"] != "okhttp" ||
-			cfg.Lives[1].URL != "https://old.example/live.txt" {
-			t.Fatalf("lives = %+v", cfg.Lives)
 		}
 		if len(cfg.Parses) != 1 || cfg.Parses[0].Flags[0] != "qq" || cfg.Parses[0].Headers["User-Agent"] != "jx" || len(cfg.Flags) != 2 {
 			t.Fatalf("parses = %+v flags = %v", cfg.Parses, cfg.Flags)
@@ -164,19 +160,12 @@ func TestLoadConfigDecoding(t *testing.T) {
 		}
 	})
 
-	t.Run("standalone m3u, PG diagnostics, bare T4 endpoint", func(t *testing.T) {
-		cfg, err := c.LoadConfig(ctx, srv.URL+"/tv.m3u", "")
+	t.Run("type3 skipped diagnostics and bare T4 endpoint", func(t *testing.T) {
+		cfg, err := c.LoadConfig(ctx, srv.URL+"/sub/pg/abc", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(cfg.Lives) != 1 || len(cfg.Lives[0].Channels) != 1 || cfg.Lives[0].Channels[0].Group != "央视" {
-			t.Fatalf("m3u lives = %+v", cfg.Lives)
-		}
-		cfg, err = c.LoadConfig(ctx, srv.URL+"/sub/pg/abc", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !cfg.Diag.HasAlistPG || !strings.Contains(cfg.Diag.Hint, "/t4/") || cfg.Diag.SkippedType3 != 1 || len(cfg.Sites) != 0 {
+		if cfg.Diag.Hint == "" || cfg.Diag.SkippedType3 != 1 || len(cfg.Sites) != 0 {
 			t.Fatalf("pg diag = %+v", cfg.Diag)
 		}
 		cfg, err = c.LoadConfig(ctx, srv.URL+"/t4/tok", "")
@@ -453,87 +442,6 @@ func TestSearchSitesMixed(t *testing.T) {
 	}
 }
 
-func TestLoadLive(t *testing.T) {
-	t.Parallel()
-	m3u := "#EXTM3U x-tvg-url=\"https://epg\"\n" +
-		"#EXTINF:-1 tvg-name=\"CCTV1\" tvg-logo=\"https://l/1.png\" group-title=\"央视\",CCTV-1 综合\n" +
-		"#EXTVLCOPT:http-user-agent=AptvPlayer\n#EXTVLCOPT:http-referrer=https://ref/\nhttp://a/1.m3u8\n" +
-		"#EXTINF:-1 group-title=\"央视\",CCTV-1 综合\nhttp://b/1.m3u8\n" +
-		"#EXTINF:-1 group-title=\"央视\",CCTV-1 综合\nhttp://a/1.m3u8\n" +
-		"#EXTINF:-1,无分组台\nhttp://c/1.m3u8\n"
-	txt := "央视,#genre#\r\nCCTV1,http://t/1#http://t/2$备用\r\nCCTV1,http://t/3\r\n卫视,#genre#\r\n湖南卫视,http://t/hn\r\n"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/a.m3u" {
-			fmt.Fprint(w, m3u)
-		} else {
-			fmt.Fprint(w, txt)
-		}
-	}))
-	defer srv.Close()
-	c := newTestClient()
-	ctx := context.Background()
-
-	groups, err := c.LoadLive(ctx, LiveSource{URL: srv.URL + "/a.m3u"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(groups) != 2 || groups[0].Name != "央视" || groups[1].Name != "未分组" {
-		t.Fatalf("m3u groups = %+v", groups)
-	}
-	ch := groups[0].Channels[0]
-	if len(groups[0].Channels) != 1 || ch.Name != "CCTV-1 综合" || ch.Logo != "https://l/1.png" ||
-		!reflect.DeepEqual(ch.URLs, []string{"http://a/1.m3u8", "http://b/1.m3u8"}) ||
-		ch.Headers["User-Agent"] != "AptvPlayer" || ch.Headers["Referer"] != "https://ref/" {
-		t.Fatalf("m3u channel = %+v", ch)
-	}
-
-	groups, err = c.LoadLive(ctx, LiveSource{URL: srv.URL + "/b.txt", Headers: map[string]string{"User-Agent": "tv"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(groups) != 2 || !reflect.DeepEqual(groups[0].Channels[0].URLs, []string{"http://t/1", "http://t/2", "http://t/3"}) ||
-		groups[1].Channels[0].Name != "湖南卫视" || groups[1].Channels[0].Headers["User-Agent"] != "tv" {
-		t.Fatalf("txt groups = %+v", groups)
-	}
-
-	p := filepath.Join(t.TempDir(), "local.txt")
-	if err := os.WriteFile(p, []byte(txt), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if groups, err = c.LoadLive(ctx, LiveSource{URL: p}); err != nil || len(groups) != 2 {
-		t.Fatalf("local txt = %+v %v", groups, err)
-	}
-	groups, err = c.LoadLive(ctx, LiveSource{Channels: []LiveChannel{{Name: "A", Group: "G", URLs: []string{"u1"}}, {Name: "A", Group: "G", URLs: []string{"u2", "u1"}}}})
-	if err != nil || !reflect.DeepEqual(groups[0].Channels[0].URLs, []string{"u1", "u2"}) {
-		t.Fatalf("inline = %+v %v", groups, err)
-	}
-}
-
-// A published list (issue #30) starts with "&#EXTM3U"; it must still parse as
-// M3U, both as a live source URL and as pasted subscription text.
-func TestLoadLiveStrayM3UHeader(t *testing.T) {
-	t.Parallel()
-	m3u := "&#EXTM3U  url-tvg=\"https://epg/a.xml.gz,https://epg/b.xml.gz\"\r\n" +
-		"#EXTINF:-1 group-title=\"PRIVADO\" tvg-id=\"456832\" tvg-logo=\"https://l/1.png\",Canal 1\r\nhttp://live/1.m3u8\r\n"
-	want := LiveChannel{Name: "Canal 1", Group: "PRIVADO", Logo: "https://l/1.png", URLs: []string{"http://live/1.m3u8"}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, m3u) }))
-	defer srv.Close()
-	c := newTestClient()
-
-	groups, err := c.LoadLive(context.Background(), LiveSource{URL: srv.URL + "/adult.m3u"})
-	if err != nil || len(groups) != 1 || len(groups[0].Channels) != 1 {
-		t.Fatalf("live url = %+v %v", groups, err)
-	}
-	if ch := groups[0].Channels[0]; ch.Name != want.Name || ch.Group != want.Group || ch.Logo != want.Logo || !reflect.DeepEqual(ch.URLs, want.URLs) {
-		t.Fatalf("live url channel = %+v", ch)
-	}
-
-	cfg, err := c.ParseTextConfig(context.Background(), m3u)
-	if err != nil || len(cfg.Lives) != 1 || len(cfg.Lives[0].Channels) != 1 || cfg.Lives[0].Channels[0].Name != want.Name {
-		t.Fatalf("pasted = %+v %v", cfg, err)
-	}
-}
-
 func TestSubtitles(t *testing.T) {
 	t.Parallel()
 	srt := "\ufeff1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Hello</i> <font color=\"red\">world</font>\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n第二行\r\n"
@@ -762,42 +670,10 @@ func TestRemoteConfigRejectsLocalAndUNCReads(t *testing.T) {
 		}
 	})
 
-	t.Run("remote config ignores non-HTTP lives and filters channel URLs", func(t *testing.T) {
-		cfg, err := c.LoadConfig(ctx, srv.URL+"/lives-evil.json", "")
-		if err != nil {
-			t.Fatalf("LoadConfig(/lives-evil.json): %v", err)
-		}
-		if len(cfg.Lives) != 2 || cfg.Lives[0].Name != "remote-ok" || cfg.Lives[0].URL != srv.URL+"/live.txt" {
-			t.Fatalf("lives = %+v, want remote-ok + inline", cfg.Lives)
-		}
-		inlineGroups, err := c.LoadLive(ctx, cfg.Lives[1])
-		if err != nil || len(inlineGroups) != 1 || len(inlineGroups[0].Channels) != 1 {
-			t.Fatalf("inline LoadLive = %+v, %v", inlineGroups, err)
-		}
-		if got := inlineGroups[0].Channels[0].URLs; len(got) != 1 || got[0] != "rtmp://live.example/app/ch1" {
-			t.Fatalf("inline channel URLs = %v, want only rtmp://live.example/app/ch1", got)
-		}
-		remoteGroups, err := c.LoadLive(ctx, cfg.Lives[0])
-		if err != nil || len(remoteGroups) != 1 || len(remoteGroups[0].Channels) != 1 {
-			t.Fatalf("remote LoadLive = %+v, %v", remoteGroups, err)
-		}
-		if got := remoteGroups[0].Channels[0].URLs; len(got) != 1 || got[0] != "https://cdn.example/cctv1.m3u8" {
-			t.Fatalf("remote channel URLs = %v, want only https://cdn.example/cctv1.m3u8", got)
-		}
-	})
-
 	t.Run("FetchSubtitle rejects local and UNC paths", func(t *testing.T) {
 		for _, bad := range []string{secretSubURI, secretSub, `\\attacker\share\sub.srt`, `//attacker/share/sub.srt`} {
 			if cues, err := c.FetchSubtitle(ctx, SubtitleTrack{URL: bad}, nil); err == nil {
 				t.Fatalf("FetchSubtitle(%q) succeeded unexpectedly: %+v", bad, cues)
-			}
-		}
-	})
-
-	t.Run("LoadLive rejects UNC paths", func(t *testing.T) {
-		for _, bad := range []string{`\\attacker\share\live.txt`, `//attacker/share/live.txt`, `file://attacker/share/live.txt`, `file:////attacker/share/live.txt`} {
-			if groups, err := c.LoadLive(ctx, LiveSource{Name: "unc", URL: bad}); err == nil {
-				t.Fatalf("LoadLive(%q) succeeded unexpectedly: %+v", bad, groups)
 			}
 		}
 	})
@@ -907,6 +783,6 @@ func TestLoadConfigLiveMoyuY456Y(t *testing.T) {
 	if cfg.Diag.TotalSites == 0 {
 		t.Fatalf("expected non-zero sites from y456y.com, got diag=%+v", cfg.Diag)
 	}
-	t.Logf("y456y.com parsed: totalSites=%d supported=%d skippedType3=%d lives=%d parses=%d",
-		cfg.Diag.TotalSites, cfg.Diag.SupportedSites, cfg.Diag.SkippedType3, len(cfg.Lives), len(cfg.Parses))
+	t.Logf("y456y.com parsed: totalSites=%d supported=%d skippedType3=%d parses=%d",
+		cfg.Diag.TotalSites, cfg.Diag.SupportedSites, cfg.Diag.SkippedType3, len(cfg.Parses))
 }

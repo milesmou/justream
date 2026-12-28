@@ -178,7 +178,6 @@ class BiliDynamicPostUiTest {
         val endpoint = CoreEndpoint(
             apiBaseUrl = server.url("/").toString(),
             token = "test-token",
-            remoteWebUrl = "http://192.168.1.50:43218/",
         )
         AppViewModel::class.java.getDeclaredField("client").apply {
             isAccessible = true

@@ -805,7 +805,7 @@ func TestResolveStreamPromotesCommercialCDNOverSCDN(t *testing.T) {
 	}
 }
 
-func TestSTTCodecConcatenatedColorsSuperChatUnescapeAndCap(t *testing.T) {
+func TestSTTCodecConcatenatedColorsUnescapeAndCap(t *testing.T) {
 	rawCmd := "type@=loginreq/roomid@=288016/"
 	pkt := EncodeSTT(rawCmd)
 	wantTotal := 12 + len(rawCmd) + 1
@@ -837,7 +837,6 @@ func TestSTTCodecConcatenatedColorsSuperChatUnescapeAndCap(t *testing.T) {
 		"type@=chatmsg/cid@=c5/nn@=User5/txt@=紫字/col@=5/",
 		"type@=chatmsg/cid@=c6/nn@=User6/txt@=粉字/col@=6/",
 		"type@=chatmsg/cid@=c7/nn@=UserWhite/txt@=  多空格\t\n换行  测试  /",
-		"type@=comm_chatmsg/cid@=sc1/nn@=老板@AVIP/content@=全军出击@S冲/",
 		"type@=chatmsg/cid@=c8/nn@=长文本/txt@=" + longCJK + "/",
 	}
 	for _, f := range frames {
@@ -845,11 +844,11 @@ func TestSTTCodecConcatenatedColorsSuperChatUnescapeAndCap(t *testing.T) {
 	}
 
 	msgs := DecodeSTTFrames(stream.Bytes())
-	if len(msgs) != 9 {
-		t.Fatalf("DecodeSTTFrames count = %d, want 9: %+v", len(msgs), msgs)
+	if len(msgs) != 8 {
+		t.Fatalf("DecodeSTTFrames count = %d, want 8: %+v", len(msgs), msgs)
 	}
 
-	if msgs[0].ID != "c1" || msgs[0].User != "Uzi@01" || msgs[0].Text != "666/777 @S @/" || msgs[0].Color != 0xff4d4f || msgs[0].SuperChat {
+	if msgs[0].ID != "c1" || msgs[0].User != "Uzi@01" || msgs[0].Text != "666/777 @S @/" || msgs[0].Color != 0xff4d4f {
 		t.Fatalf("msg[0] mismatch: %+v", msgs[0])
 	}
 	wantColors := []uint32{0xff4d4f, 0x38bdf8, 0x4ade80, 0xfb923c, 0xc084fc, 0xf472b6, 0}
@@ -861,11 +860,8 @@ func TestSTTCodecConcatenatedColorsSuperChatUnescapeAndCap(t *testing.T) {
 	if msgs[6].Text != "多空格 换行 测试" {
 		t.Fatalf("whitespace collapse failed: got %q", msgs[6].Text)
 	}
-	if !msgs[7].SuperChat || msgs[7].User != "老板@VIP" || msgs[7].Text != "[SC] 全军出击/冲" || msgs[7].Color != 0xfbbf24 {
-		t.Fatalf("SuperChat msg[7] mismatch: %+v", msgs[7])
-	}
-	if rc := utf8.RuneCountInString(msgs[8].Text); rc != 80 {
-		t.Fatalf("expected 80-rune truncation, got %d runes (%q)", rc, msgs[8].Text)
+	if rc := utf8.RuneCountInString(msgs[7].Text); rc != 80 {
+		t.Fatalf("expected 80-rune truncation, got %d runes (%q)", rc, msgs[7].Text)
 	}
 
 	var burst bytes.Buffer
@@ -957,7 +953,6 @@ func TestConnectDanmakuHandshakeHeartbeatAndReconnectBackoff(t *testing.T) {
 			var batch bytes.Buffer
 			batch.Write(EncodeSTT("type@=loginres/userid@=0/"))
 			batch.Write(EncodeSTT("type@=chatmsg/nn@=鹌鹑蛋/txt@=终于连上了@S666/col@=2/"))
-			batch.Write(EncodeSTT("type@=comm_chatmsg/nn@=榜一大哥/txt@=老板大气/"))
 			_ = conn.Write(rctx, websocket.MessageBinary, batch.Bytes())
 			_ = conn.Close(websocket.StatusGoingAway, "rotate node")
 			return
@@ -1014,7 +1009,7 @@ func TestConnectDanmakuHandshakeHeartbeatAndReconnectBackoff(t *testing.T) {
 		received = append(received, m)
 		count := len(received)
 		recvMu.Unlock()
-		if count >= 3 {
+		if count >= 2 {
 			cancel()
 		}
 	})
@@ -1032,17 +1027,14 @@ func TestConnectDanmakuHandshakeHeartbeatAndReconnectBackoff(t *testing.T) {
 
 	recvMu.Lock()
 	defer recvMu.Unlock()
-	if len(received) != 3 {
-		t.Fatalf("received %d messages, want 3: %+v", len(received), received)
+	if len(received) != 2 {
+		t.Fatalf("received %d messages, want 2: %+v", len(received), received)
 	}
 	if received[0].User != "鹌鹑蛋" || received[0].Text != "终于连上了/666" || received[0].Color != 0x38bdf8 {
 		t.Fatalf("received[0] = %+v", received[0])
 	}
-	if !received[1].SuperChat || received[1].Text != "[SC] 老板大气" || received[1].Color != 0xfbbf24 {
+	if received[1].User != "重连水友" || received[1].Text != "重连成功" || received[1].Color != 0x4ade80 {
 		t.Fatalf("received[1] = %+v", received[1])
-	}
-	if received[2].User != "重连水友" || received[2].Text != "重连成功" || received[2].Color != 0x4ade80 {
-		t.Fatalf("received[2] = %+v", received[2])
 	}
 
 	sleepMu.Lock()

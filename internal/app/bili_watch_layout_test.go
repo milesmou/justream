@@ -958,12 +958,12 @@ func TestBiliFullScreenPanelHasDetail(t *testing.T) {
 		t.Fatal("classic panel beside the info shows 详情")
 	}
 
-	a.biliToggleFullScreen(nil)
+	a.toggleFullScreen()
 	tt.Frame()
 	tt.Frame()
 	assertFullScreenDetail(t, tt, a.bili.player)
 
-	a.biliSetFullScreen(nil, false)
+	a.setFullScreen(false)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Access("详情"); ok {
@@ -975,26 +975,4 @@ func TestBiliFullScreenPanelHasDetail(t *testing.T) {
 	if !tt.HasText("全屏也要看得到的简介") {
 		t.Fatal("synopsis did not come back under the video")
 	}
-}
-
-// #775: a B 站 window in full screen has 详情 in its panel too.
-func TestBiliWindowFullScreenPanelHasDetail(t *testing.T) {
-	t.Parallel()
-	svc := &stubBiliService{detailFn: fullScreenDetail}
-	a, main, _ := newBiliTestApp(t, svc)
-	a.switchMode(modeBili)
-	a.setBiliWindowMode(biliWindowModeMulti)
-	a.biliOpenVideo(bili.Video{AID: 300, BVID: "BV1fs0000001", CID: 3001, Title: "评论区测试片"})
-	bw := a.bili.windows[0]
-	child := newBiliWinTester(bw, 1400, 860)
-	waitMultiWin(t, a, []*ui.Tester{main, child}, "detail in the window", func() bool {
-		return bw.player != nil && bw.player.detailLoaded && child.HasText("全屏也要看得到的简介")
-	})
-	bw.toggleFullScreen()
-	child.Frame()
-	child.Frame()
-	if !bw.theater {
-		t.Fatal("window full screen is not theater")
-	}
-	assertFullScreenDetail(t, child, bw.player)
 }

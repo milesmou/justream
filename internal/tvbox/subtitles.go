@@ -40,6 +40,13 @@ func ParseSubtitle(data []byte, nameOrURL string) []SubtitleCue {
 	return cues
 }
 
+var subtitleExts = map[string]bool{
+	".srt": true,
+	".vtt": true,
+	".ass": true,
+	".ssa": true,
+}
+
 // unzipSubtitle returns the subtitle file inside a ZIP archive: the first
 // one, unless a later one is more Chinese (简体 over 中文 over 繁體) by name.
 func unzipSubtitle(data []byte) ([]byte, string, bool) {

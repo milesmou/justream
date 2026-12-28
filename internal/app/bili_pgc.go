@@ -352,14 +352,13 @@ func (a *app) biliOpenPGC(seasonID, epID int64, title, cover string) {
 	a.biliOpenPGCAt(seasonID, epID, title, cover, 0)
 }
 
-func (a *app) biliNewPGCPlayer(owner *biliWindow, seasonID, epID int64, title, cover string, resume time.Duration) *biliPlayer {
+func (a *app) biliNewPGCPlayer(seasonID, epID int64, title, cover string, resume time.Duration) *biliPlayer {
 	v := bili.Video{
 		BVID:  fmt.Sprintf("ss%d", seasonID),
 		Title: biliFirstNonEmpty(title, fmt.Sprintf("番剧 ss%d", seasonID)),
 		Cover: cover,
 	}
 	return &biliPlayer{
-		owner:         owner,
 		video:         v,
 		detail:        bili.VideoDetail{Video: v},
 		drawerTab:     biliDrawerTabComments,
@@ -378,10 +377,6 @@ func (a *app) biliOpenPGCAt(seasonID, epID int64, title, cover string, resume ti
 	if seasonID <= 0 && epID <= 0 {
 		return
 	}
-	if a.biliShouldOpenInWindow() {
-		a.biliOpenPGCInWindow(nil, seasonID, epID, title, cover, resume)
-		return
-	}
 	a.biliOpenPGCInMain(seasonID, epID, title, cover, resume)
 }
 
@@ -390,7 +385,7 @@ func (a *app) biliOpenPGCInMain(seasonID, epID int64, title, cover string, resum
 	a.biliReleasePlayer()
 	a.biliReleaseLive()
 
-	bp := a.biliNewPGCPlayer(nil, seasonID, epID, title, cover, resume)
+	bp := a.biliNewPGCPlayer(seasonID, epID, title, cover, resume)
 	p := &biliPage{
 		kind:  biliPagePlayer,
 		title: bp.video.Title,
@@ -440,9 +435,7 @@ func (a *app) biliLoadPGCDetail(bp *biliPlayer) {
 			bp.video.Title = biliFirstNonEmpty(season.Title, bp.video.Title)
 			bp.video.Cover = biliFirstNonEmpty(season.Cover, bp.video.Cover)
 			bp.video.Desc = season.Evaluate
-			if bp.owner != nil {
-				bp.owner.syncTitle()
-			} else if top := b.top(); top != nil && top.kind == biliPagePlayer {
+			if top := b.top(); top != nil && top.kind == biliPagePlayer {
 				top.title = bp.video.Title
 			}
 			if len(season.Episodes) == 0 {
@@ -597,7 +590,7 @@ const biliResumeHintFor = 6 * time.Second
 func (a *app) biliResumeHintOverlay(c *ui.Context, bp *biliPlayer, controls bool) {
 	h := &bp.resumeHint
 	text := bp.resumeHintText()
-	if text == "" || (!h.pending && h.until.IsZero()) || (bp.owner == nil && a.pipOn) {
+	if text == "" || (!h.pending && h.until.IsZero()) || a.pipOn {
 		return
 	}
 	now := time.Now()
@@ -619,6 +612,15 @@ func (a *app) biliResumeHintOverlay(c *ui.Context, bp *biliPlayer, controls bool
 			a.biliResumeFromStart(bp)
 		}
 	})
+}
+
+func biliStagePill(c *ui.Context, key, label string, accent bool) bool {
+	b := ui.ButtonBase(c.Key(key)).Row().Height(32).PaddingX(12).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl(label))
+	b.Background(onOff(b.Hovered(), ui.RGBA(0, 0, 0, 0.86), ui.RGBA(0, 0, 0, 0.7))).Border(1, onOff(accent, pal.accent.Alpha(0.7), ui.RGBA(255, 255, 255, 0.16)))
+	b.Children(func() {
+		ui.Text(c, tl(label)).FontSize(12.5).FontWeight(600).TextColor(onOff(accent && b.Hovered(), pal.accent, white)).SingleLine()
+	})
+	return b.Clicked()
 }
 
 // resumeHintText is the hint's words while what it is about plays, "" else.
@@ -704,9 +706,6 @@ func (a *app) biliPlayPGCEpisodeFor(bp *biliPlayer, idx int, resume time.Duratio
 	}
 	if ep.Duration > 0 {
 		bp.video.Duration = ep.Duration
-	}
-	if bp.owner != nil {
-		bp.owner.syncTitle()
 	}
 	bp.pb = bili.Playback{}
 	bp.errMsg = ""

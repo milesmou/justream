@@ -29,8 +29,8 @@ type mygoConfig struct {
 	} `json:"updates"`
 }
 
-// TestReleaseConfigInvariants enforces release packaging, R2 mirror config,
-// delta count, and release retention defaults in code instead of prose.
+// TestReleaseConfigInvariants enforces release packaging, delta count, and
+// release retention defaults in code instead of prose.
 func TestReleaseConfigInvariants(t *testing.T) {
 	raw, err := os.ReadFile("mygo.json")
 	if err != nil {
@@ -53,16 +53,6 @@ func TestReleaseConfigInvariants(t *testing.T) {
 	}
 	if cfg.Updates.GitHub == "" {
 		t.Fatalf("mygo.json missing updates.github: %+v", cfg.Updates)
-	}
-
-	pubRaw, err := os.ReadFile(filepath.Join("scripts", "publish-release.sh"))
-	if err != nil {
-		t.Fatalf("read scripts/publish-release.sh: %v", err)
-	}
-	pub := string(pubRaw)
-	wantAssign := "${GH_REPO:-" + cfg.Updates.GitHub + "}"
-	if !strings.Contains(pub, wantAssign) {
-		t.Errorf("scripts/publish-release.sh default for GH_REPO drifted from mygo.json (want %q)", wantAssign)
 	}
 
 	buildSh, err := os.ReadFile(filepath.Join("scripts", "build-release.sh"))
@@ -290,7 +280,7 @@ func TestUnitTestsNeverOpenWildcardNetworkListeners(t *testing.T) {
 		want []string
 	}{
 		{"internal/core/core.go", []string{
-			`listener.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))`,
+			`listener.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(c.cfg.APIPort)))`,
 		}},
 	}
 	for _, guard := range guards {

@@ -483,7 +483,6 @@ internal class ShortMoreActions(
     /** 隐藏进度条 (#1500), null where the setting does not apply. */
     val progressHidden: Boolean? = null,
     val onProgressHidden: (Boolean) -> Unit = {},
-    val onDownload: (() -> Unit)?,
     val onDownloadCover: (() -> Unit)?,
     val onShare: () -> Unit,
     val onSleepTimer: () -> Unit,
@@ -513,7 +512,6 @@ internal fun PhoneShortMoreSheet(
         val sheet = this
         val items = listOfNotNull(
             SheetActionItem(PhoneIcons.Share, "分享", actions.onShare),
-            actions.onDownload?.let { SheetActionItem(PhoneIcons.Download, "离线下载", it) },
             actions.onDownloadCover?.let { SheetActionItem(PhoneIcons.Download, "下载封面", it) },
             SheetActionItem(PhoneIcons.EyeOff, if (clean) "退出清屏" else "清屏", actions.onToggleClean),
             SheetActionItem(PhoneIcons.Timer, if (actions.sleepLabel == "定时") "定时关闭" else actions.sleepLabel, actions.onSleepTimer),

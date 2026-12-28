@@ -57,7 +57,6 @@ const (
 	actSpeedDown
 	actSpeedReset
 	actHGComments
-	actBoss
 	actRotateVideo
 	actResetRotation
 	actHGNextDrama
@@ -65,7 +64,6 @@ const (
 	actHGEpisodes
 	actHGSeason
 	actCycleMode
-	actHGDownload
 	actBiliDrawer
 	actBiliFullscreen
 	actBiliTheater
@@ -80,7 +78,6 @@ const (
 	actBiliPrev
 	actBiliNext
 	actBiliBack
-	actStealth
 	actGlobalPlay
 	actFocusSearch
 	actCount
@@ -89,7 +86,7 @@ const (
 
 // keyAction is what a key does, and the keys that do it by default. run is
 // nil for the keys playerKeys and view handle themselves: play/pause, the
-// seeks and 循环切换模式; and for 老板键, which the system takes (applyBossKey).
+// seeks and 循环切换模式; and for 全局播放 / 暂停, which the system takes (applyGlobalPlayKey).
 type keyAction struct {
 	id    string // as settings.KeyBindings saves it
 	scope keyScope
@@ -138,7 +135,6 @@ var keyActions = [actCount]keyAction{
 	}},
 	actHGEpisodes: {"hgEpisodes", scopeHG, "选集：方向键挑、回车播放、Esc 关闭", key1(ui.KeyE), func(a *app) { a.hg.player.togglePicker() }},
 	actHGSeason:   {"hgSeason", scopeHG, "选季：换到下一季", []keyCombo{{ui.Shift, ui.KeyE}}, func(a *app) { a.hgNextSeason(a.hg.player) }},
-	actHGDownload: {"hgDownload", scopeHG, "下载这一集到「下载」", key1(ui.KeyV), func(a *app) { a.hgDownload(a.hg.player, a.hg.player.epIdx) }},
 
 	actBiliDrawer:     {"biliDrawer", scopeBili, "打开/收起侧栏（评论、选集等）", key1(ui.KeyX), func(a *app) { a.biliToggleDrawer() }},
 	actBiliFullscreen: {"biliFullscreen", scopeBili, "全屏（B 站）", key1(ui.KeyF), func(a *app) { a.toggleFullScreen() }},
@@ -159,8 +155,6 @@ var keyActions = [actCount]keyAction{
 	actCycleMode:   {"cycleMode", scopeWindow, "循环切换模式", key1(ui.KeyM), nil},
 
 	// None by default: a key taken system wide is taken from every app.
-	actBoss:       {"boss", scopeGlobal, "老板键", nil, nil},
-	actStealth:    {"stealth", scopeGlobal, "隐身模式", nil, nil},         // #370
 	actGlobalPlay: {"globalPlay", scopeGlobal, "全局播放 / 暂停", nil, nil}, // #531
 }
 
@@ -223,8 +217,8 @@ var keyGroups = []struct {
 		{pinKeyName, "窗口置顶"},
 		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
 		{zoomKeyName, "放大 / 缩小 / 还原界面"},
-	}, []keyActionID{actCycleMode, actFocusSearch, actBoss, actStealth, actGlobalPlay}},
-	{"红果短剧", nil, []keyActionID{actHGComments, actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason, actHGDownload}},
+	}, []keyActionID{actCycleMode, actFocusSearch, actGlobalPlay}},
+	{"红果短剧", nil, []keyActionID{actHGComments, actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason}},
 	{"哔哩哔哩", []fixedKey{{"F5", "刷新首页、动态等当前列表或搜索结果"}}, []keyActionID{
 		actBiliDrawer, actBiliFullscreen, actBiliTheater,
 		actBiliLike, actBiliTriple, actBiliCoin, actBiliFav,
@@ -232,18 +226,10 @@ var keyGroups = []struct {
 		actBiliPrev, actBiliNext, actBiliBack,
 	}},
 	{"聚合直播", []fixedKey{
-		{"1 / 2 / 3 / 4", "独听对应画面（其他画面静音，再按恢复）"},
-		{"M", "当前选中画面静音 / 恢复声音"},
-		{"R", "重新连接当前选中画面直播流"},
-		{"Tab", "依次切换当前选中的多屏画面"},
+		{"M", "静音 / 恢复声音"},
+		{"R", "重新连接当前直播流"},
 		{"F5", "立即刷新全部关注主播开播状态"},
 	}, nil},
-	{"窗口", []fixedKey{
-		{onOff(runtime.GOOS == "darwin", "⌘1 – ⌘4", "Ctrl + 1 – 4"), "切换红果短剧 / 哔哩哔哩 / 影视剧集 / 聚合直播"},
-		{pinKeyName, "窗口置顶"},
-		{seeThroughKeyName, "置顶窗口和小窗更不透明 / 更透明（会先置顶）"},
-		{zoomKeyName, "放大 / 缩小 / 还原界面"},
-	}, []keyActionID{actCycleMode, actBoss, actStealth}},
 }
 
 // globalKeyOK reports whether k can be taken system wide: with Ctrl, Alt
@@ -416,7 +402,7 @@ func resolveKeys(overrides map[string]string) (b keyBindings) {
 	for _, id := range []keyActionID{
 		actSeekStart, actRotateVideo, actResetRotation,
 		actHGNextDrama, actHGFavorite, actHGEpisodes, actHGSeason,
-		actFocusSearch, actCycleMode, actHGDownload,
+		actFocusSearch, actCycleMode,
 		actBiliFullscreen, actBiliTheater, actBiliLike, actBiliTriple,
 		actBiliCoin, actBiliFav, actBiliDanmaku, actBiliMute,
 		actBiliLater, actBiliFollow, actBiliPrev, actBiliNext, actBiliBack,
@@ -457,8 +443,7 @@ func (a *app) setKeyBindings(b keyBindings) {
 		overrides = nil
 	}
 	a.keys, a.keyOverrides = b, overrides
-	a.applyBossKey()
-	a.applyStealthKey()
+	a.applyGlobalPlayKey()
 }
 
 // keyOwners returns every action other than id (and skip) that k triggers
@@ -537,13 +522,7 @@ func (a *app) recordKey(ev ui.InputEvent) {
 		return
 	}
 	if keyActions[r.id].scope == scopeGlobal && !globalKeyOK(k) {
-		r.note = "老板键在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F12"
-		switch r.id {
-		case actStealth:
-			r.note = "隐身模式在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F12"
-		case actGlobalPlay:
-			r.note = "全局播放 / 暂停在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F12"
-		}
+		r.note = "全局播放 / 暂停在别的程序里也生效，要带 " + modNames[0].label + "、" + modNames[1].label + " 或 " + modNames[3].label + "，或者用 F1～F12"
 		return
 	}
 	b := a.snapshotBindings()
@@ -607,7 +586,7 @@ func (a *app) focusSearch(c *ui.Context, mode appMode) {
 			a.setFullScreen(false)
 		}
 	}
-	if mode == modeBili && a.biliImmersiveStage(nil) {
+	if mode == modeBili && a.biliImmersiveStage() {
 		a.bili.revealSearch = true
 	}
 	box.SelectAll(c)
@@ -782,7 +761,7 @@ func (a *app) seekStart(c *ui.Context, pip bool) {
 		}
 		a.rrSeek(a.rr.player, 0)
 	case modeTVBox:
-		if a.tv.player.live || a.tv.player.pl.vp == nil {
+		if a.tv.player == nil || a.tv.player.pl.vp == nil {
 			return
 		}
 		a.tvSeek(a.tv.player, 0)
@@ -880,7 +859,7 @@ func (a *app) playerKeys(c *ui.Context, blocked, pip bool) {
 	case a.hgPlaying() && a.hg.player != nil:
 		scope = scopeHG
 	case a.rrPlaying() && a.rr.player != nil:
-	case (a.tvPlaying() || a.tvLivePlaying()) && a.tv.player != nil:
+	case a.tvPlaying() && a.tv.player != nil:
 	case a.biliPlaying() || a.biliLivePlaying():
 		scope = scopeBili
 	case a.mode == modeLive && a.livePlaying():
@@ -951,7 +930,7 @@ func (a *app) playPause(blocked, shortVideoBlocked bool) func() {
 		return a.biliToggleLivePlay
 	case a.rrPlaying():
 		return a.rrTogglePlay
-	case a.tvPlaying() || a.tvLivePlaying():
+	case a.tvPlaying():
 		return a.tvTogglePlay
 	case a.mode == modeLive && a.livePlaying():
 		return a.liveToggleFocusedPlay
@@ -990,7 +969,7 @@ func (a *app) playSpeedStep() float64 {
 // liveShowing reports whether the player showing plays a live stream, which
 // keeps to 1x whatever the speed.
 func (a *app) liveShowing() bool {
-	return a.biliLivePlaying() || a.tvLivePlaying() || (a.mode == modeLive && a.livePlaying())
+	return a.biliLivePlaying() || (a.mode == modeLive && a.livePlaying())
 }
 
 // noSpeed says why the speed keys do nothing here, if they do nothing.
