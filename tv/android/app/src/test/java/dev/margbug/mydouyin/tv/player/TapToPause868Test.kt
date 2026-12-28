@@ -1,8 +1,6 @@
 package dev.margbug.mydouyin.tv.player
 
-import androidx.compose.runtime.MutableState
 import dev.margbug.mydouyin.tv.core.TapToPause
-import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.phone.doubleTapSeekDelta
 import org.junit.Assert.assertEquals
@@ -10,10 +8,7 @@ import org.junit.Test
 
 /** Sets 暂停手势 the way a saved setting would, without a round trip through the core. */
 internal fun AppViewModel.pinTapToPause(mode: TapToPause) {
-    @Suppress("UNCHECKED_CAST")
-    val state = AppViewModel::class.java.getDeclaredField("settings\$delegate")
-        .apply { isAccessible = true }.get(this) as MutableState<TvSettings>
-    state.value = state.value.copy(tapToPause = mode)
+    accountStore.setLoadedSettings(settings.copy(tapToPause = mode))
 }
 
 /** #868: the phone players' taps follow 设置 › 暂停手势. */

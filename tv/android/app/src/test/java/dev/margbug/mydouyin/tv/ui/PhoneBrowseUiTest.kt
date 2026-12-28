@@ -103,8 +103,20 @@ internal class PhoneTestCore(private val compose: AndroidComposeTestRule<Activit
     /** Sets a view-model state property whose setter is private (`auth`, `modes`), as a core reply would. */
     @Suppress("UNCHECKED_CAST")
     fun <T> setState(vm: AppViewModel, property: String, value: T) {
-        val field = AppViewModel::class.java.getDeclaredField("$property\$delegate").apply { isAccessible = true }
-        compose.runMain { (field.get(vm) as androidx.compose.runtime.MutableState<T>).value = value }
+        val fieldName = "$property\$delegate"
+        val targets = listOf(
+            vm to fieldName,
+            vm.browseStore to fieldName,
+            vm.accountStore to fieldName,
+            vm.libraryStore to fieldName,
+            vm.detailStore to fieldName,
+            vm.updateStore to if (property == "update") "state\$delegate" else fieldName,
+        )
+        val (owner, field) = targets.firstNotNullOfOrNull { (obj, name) ->
+            runCatching { obj::class.java.getDeclaredField(name).apply { isAccessible = true } }
+                .getOrNull()?.let { obj to it }
+        } ?: error("State property '$property' not found on AppViewModel or its domain stores")
+        compose.runMain { (field.get(owner) as androidx.compose.runtime.MutableState<T>).value = value }
     }
 
     fun readyVm(mode: Mode): AppViewModel {

@@ -107,6 +107,7 @@ import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.SeekPreview
 import dev.margbug.mydouyin.tv.core.TapToPause
 import dev.margbug.mydouyin.tv.image.downloadCover
+import dev.margbug.mydouyin.tv.player.DANMAKU_DENSITY_OPTIONS
 import dev.margbug.mydouyin.tv.player.DanmakuLayer
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.player.SpeedBoostBadge
@@ -118,8 +119,10 @@ import dev.margbug.mydouyin.tv.player.TouchPlayerOrientation
 import dev.margbug.mydouyin.tv.player.TouchPlayerSurface
 import dev.margbug.mydouyin.tv.player.activeChapterIndex
 import dev.margbug.mydouyin.tv.player.drawChapterMarks
+import dev.margbug.mydouyin.tv.player.formatPlaybackTimePair
 import dev.margbug.mydouyin.tv.player.longStageTap
 import dev.margbug.mydouyin.tv.player.playerWheel
+import dev.margbug.mydouyin.tv.player.rememberPlayerHudModel
 import dev.margbug.mydouyin.tv.player.SeekPreviewThumb
 import dev.margbug.mydouyin.tv.player.seekBarInput
 import dev.margbug.mydouyin.tv.player.touchSeekPosition
@@ -822,6 +825,7 @@ private fun StageTopBar(
     onMore: () -> Unit,
     modifier: Modifier,
 ) {
+    val hud = rememberPlayerHudModel(vm, card)
     val insets = if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)) else Modifier
     Row(
         modifier.fillMaxWidth()
@@ -831,20 +835,13 @@ private fun StageTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StageIconButton(PhoneIcons.ArrowLeft, "返回", onBack)
-        val title = session?.title ?: card?.title.orEmpty()
         PhoneText(
-            title, Modifier.weight(1f).padding(horizontal = 4.dp),
+            hud.title, Modifier.weight(1f).padding(horizontal = 4.dp),
             style = PhoneTypography.label.copy(fontWeight = FontWeight.SemiBold, fontSize = if (fullscreen) 15.sp else 13.sp),
             color = Color.White, maxLines = 1,
         )
         if (fullscreen && session != null) {
-            val pill = when {
-                live -> "LIVE"
-                session.episodes.size > 1 -> session.episodes.firstOrNull { it.index == session.currentEpisodeIndex }?.title?.ifBlank { null }
-                    ?: "第${session.currentEpisodeIndex + 1}集"
-                else -> null
-            }
-            pill?.let {
+            hud.episodePill?.let {
                 PhoneText(
                     it, style = PhoneTypography.badge, color = Color.White, maxLines = 1,
                     modifier = Modifier.padding(end = 6.dp).background(if (live) Color(0xFF30D158) else Color(0x2EFFFFFF), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
@@ -870,15 +867,17 @@ private fun StageBottomBar(
     modifier: Modifier,
 ) {
     val pb = vm.playback
+    val actions = vm.playerActions
+    val hud = rememberPlayerHudModel(vm)
     val insets = if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) else Modifier
     var preview by remember { mutableStateOf<Long?>(null) }
     val shown = preview ?: position.value
     val duration = pb.durationMs()
-    val time = if (s.isLive) "LIVE · 实时直连" else "${formatTime(shown / 1000)}/${formatTime(duration / 1000)}"
-    val playIcon = if (pb.isPlaying) PhoneIcons.Pause else PhoneIcons.Play
-    val play = { pb.togglePlayPause(); onPoke() }
+    val time = formatPlaybackTimePair(shown, duration, s.isLive, compact = true)
+    val playIcon = if (hud.isPlaying) PhoneIcons.Pause else PhoneIcons.Play
+    val play = { actions.togglePlayPause(); onPoke() }
     val scrubber: @Composable (Modifier) -> Unit = { mod ->
-        if (s.isLive) Spacer(mod) else StageScrubber(shown, duration, s, { preview = it; onPreview(it) }, { pb.seekTo(it); onPoke() }, mod)
+        if (s.isLive) Spacer(mod) else StageScrubber(shown, duration, s, { preview = it; onPreview(it) }, { actions.seekTo(it); onPoke() }, mod)
     }
     Column(
         modifier.fillMaxWidth()
@@ -888,7 +887,7 @@ private fun StageBottomBar(
     ) {
         if (!fullscreen) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StageIconButton(playIcon, if (pb.isPlaying) "暂停" else "播放", play)
+                StageIconButton(playIcon, if (hud.isPlaying) "暂停" else "播放", play)
                 scrubber(Modifier.weight(1f))
                 PhoneText(time, style = PhoneTypography.meta.copy(fontFeatureSettings = "tnum"), color = Color.White, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp))
                 StageIconButton(PhoneIcons.Maximize, "全屏", onFullscreen)
@@ -900,17 +899,17 @@ private fun StageBottomBar(
             PhoneText(time, style = PhoneTypography.meta.copy(fontFeatureSettings = "tnum"), color = Color.White, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StageIconButton(playIcon, if (pb.isPlaying) "暂停" else "播放", play)
-            if (s.episodes.size > 1) StageIconButton(PhoneIcons.SkipForward, "下一集", { playNextEpisode(vm, s); onPoke() })
+            StageIconButton(playIcon, if (hud.isPlaying) "暂停" else "播放", play)
+            if (hud.hasMultipleEpisodes) StageIconButton(PhoneIcons.SkipForward, "下一集", { actions.playNextEpisode(); onPoke() })
             Spacer(Modifier.weight(1f))
-            if (s.danmaku.supported) {
-                StageTextButton(if (vm.settings.danmakuEnabled) "弹 开" else "弹 关", { vm.updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) }; onPoke() }, vm.settings.danmakuEnabled)
+            if (hud.danmakuSupported) {
+                StageTextButton(if (hud.danmakuEnabled) "弹 开" else "弹 关", { actions.toggleDanmaku(); onPoke() }, hud.danmakuEnabled)
             }
-            if (s.qualities.isNotEmpty() || s.routes.size > 1) {
-                StageTextButton(s.qualities.firstOrNull { it.active }?.label ?: "画质", { onPicker(LongPickerTab.QUALITY) })
+            if (hud.canSwitchQualityOrRoute) {
+                StageTextButton(hud.activeQualityLabel ?: "画质", { onPicker(LongPickerTab.QUALITY) })
             }
-            if (!s.isLive) StageTextButton(if (pb.speed == 1f) "倍速" else "${pb.speed}x", onSpeed, pb.speed != 1f)
-            if (s.episodes.size > 1) StageTextButton("选集", { onPicker(LongPickerTab.EPISODES) })
+            if (!s.isLive) StageTextButton(hud.compactSpeedLabel, onSpeed, hud.speed != 1f)
+            if (hud.hasMultipleEpisodes) StageTextButton("选集", { onPicker(LongPickerTab.EPISODES) })
             StageIconButton(PhoneIcons.Maximize, "退出全屏", onFullscreen)
         }
     }
@@ -945,13 +944,6 @@ private fun StageScrubber(
         drawChapterMarks(s.chapters, durationMs, inset)
         drawCircle(accent, 6.dp.toPx(), Offset(inset + track * fraction, center.y))
     }
-}
-
-private fun playNextEpisode(vm: AppViewModel, s: PlaySession) {
-    val pos = s.episodes.indexOfFirst { it.index == s.currentEpisodeIndex }
-    val next = s.episodes.getOrNull(pos + 1) ?: return vm.showToast("已是最后一集")
-    vm.playEpisode(next.index)
-    vm.showToast("已切换至 ${next.title.ifBlank { "第${pos + 2}集" }}")
 }
 
 // ---------------------------------------------------------------- lower panel
@@ -1147,6 +1139,8 @@ internal fun LiveChatList(items: List<DanmakuItem>, offset: Long = 0L) {
 @Composable
 private fun MoreSheet(vm: AppViewModel, s: PlaySession, card: MediaCard?, onOpen: (LongSheet) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val actions = vm.playerActions
+    val hud = rememberPlayerHudModel(vm, card)
     PhoneBottomSheet(onDismiss = onDismiss) {
         val close: () -> Unit = { dismiss() }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1154,29 +1148,26 @@ private fun MoreSheet(vm: AppViewModel, s: PlaySession, card: MediaCard?, onOpen
             val pickers = longPickerTabs(s)
             if (pickers.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (LongPickerTab.QUALITY in pickers) PhoneSecondaryButton(
-                    listOfNotNull(s.qualities.firstOrNull { it.active }?.label, s.routes.firstOrNull { it.active }?.name).joinToString(" · ").ifBlank { "画质与线路" },
+                    hud.qualityAndRouteSummary,
                     { onOpen(LongSheet.Picker(LongPickerTab.QUALITY)) }, leadingIcon = PhoneIcons.Sliders,
                 )
                 if (LongPickerTab.EPISODES in pickers) PhoneSecondaryButton("选集 (${s.episodes.size})", { onOpen(LongSheet.Picker(LongPickerTab.EPISODES)) }, leadingIcon = PhoneIcons.ListIcon)
             }
             if (!s.isLive) SpeedSection(vm)
-            if (s.subtitles.isNotEmpty() || vm.playback.embeddedSubtitles.isNotEmpty()) SubtitleSection(vm, s)
-            if (s.danmaku.supported) DanmakuSection(vm)
-            if (!s.isLive) SwitchRow("自动连播", "播完自动播放下一集", vm.settings.autoplayNext) { on -> vm.updateSettings { it.copy(autoplayNext = on) } }
+            if (hud.hasSubtitles) SubtitleSection(vm, s)
+            if (hud.danmakuSupported) DanmakuSection(vm)
+            if (!s.isLive) SwitchRow("自动连播", "播完自动播放下一集", vm.settings.autoplayNext, actions::setAutoplayNext)
             if (s.hasSkip || s.setsSkip) SkipSection(vm, s)
-            SwitchRow("后台听视频", "锁屏或切到后台时继续播放声音", vm.playback.backgroundVideoAudio) { on ->
-                vm.playback.backgroundVideoAudio = on
-                vm.showToast(if (on) "已开启后台听视频（锁屏/切后台继续播放声音）" else "已关闭后台听视频")
-            }
-            SectionLabel(if (vm.sleepTimer.state.isActive) sleepTimerButtonLabel(vm.sleepTimer.state) else "定时关闭")
+            SwitchRow("后台听视频", "锁屏或切到后台时继续播放声音", vm.playback.backgroundVideoAudio, actions::setBackgroundVideoAudio)
+            SectionLabel(if (hud.sleepTimerActive) hud.sleepTimerLabel else "定时关闭")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SleepTimerPreset.entries.forEach { preset ->
-                    PhoneChip(preset.label, vm.sleepTimer.state.activePreset == preset, { vm.selectSleepTimer(preset) })
+                    PhoneChip(preset.label, vm.sleepTimer.state.activePreset == preset, { actions.selectSleepTimer(preset) })
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PhoneSecondaryButton("分享", { shareSession(context, s, card); close() }, leadingIcon = PhoneIcons.Share)
-                if (s.cover.isNotBlank()) PhoneSecondaryButton("下载封面", { vm.downloadCover(vm.sessionCoverUrl(s)); close() }, leadingIcon = PhoneIcons.Download)
+                if (hud.canDownloadCover) PhoneSecondaryButton("下载封面", { actions.downloadCover(s); close() }, leadingIcon = PhoneIcons.Download)
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -1221,22 +1212,21 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
 @Composable
 private fun SkipSection(vm: AppViewModel, s: PlaySession) {
     val pb = vm.playback
-    SwitchRow("跳过片头片尾", skipSummary(s.skipIntroSec, s.skipOutroSec), vm.settings.skipIntroOutro) { on ->
-        vm.updateSettings { it.copy(skipIntroOutro = on) }
-    }
+    val actions = vm.playerActions
+    SwitchRow("跳过片头片尾", skipSummary(s.skipIntroSec, s.skipOutroSec), vm.settings.skipIntroOutro, actions::setSkipIntroOutro)
     if (!s.setsSkip) return
     for ((name, now, set) in listOf(
-        Triple("片头", s.skipIntroSec) { sec: Int -> vm.setSkip(sec, s.skipOutroSec) },
-        Triple("片尾", s.skipOutroSec) { sec: Int -> vm.setSkip(s.skipIntroSec, sec) },
+        Triple("片头", s.skipIntroSec) { sec: Int -> actions.setSkipRule(sec, s.skipOutroSec) },
+        Triple("片尾", s.skipOutroSec) { sec: Int -> actions.setSkipRule(s.skipIntroSec, sec) },
     )) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PhoneChip("${name}不跳", now == 0, { set(0) })
         listOf(30, 60, 90, 120).forEach { sec -> PhoneChip("$name ${sec}s", now == sec, { set(sec) }) }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PhoneSecondaryButton("当前进度设为片头", { vm.setSkip((pb.positionMs() / 1000).toInt(), s.skipOutroSec) })
+        PhoneSecondaryButton("当前进度设为片头", { actions.setSkipRule((pb.positionMs() / 1000).toInt(), s.skipOutroSec) })
         PhoneSecondaryButton("剩余时间设为片尾", {
             val left = ((pb.durationMs() - pb.positionMs()) / 1000).toInt()
-            if (left > 0) vm.setSkip(s.skipIntroSec, left)
+            if (left > 0) actions.setSkipRule(s.skipIntroSec, left)
         })
     }
 }
@@ -1245,9 +1235,10 @@ private fun SkipSection(vm: AppViewModel, s: PlaySession) {
 @Composable
 private fun SpeedSection(vm: AppViewModel) {
     val pb = vm.playback
+    val actions = vm.playerActions
     SectionLabel("倍速")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PlaybackController.SPEEDS.forEach { sp -> PhoneChip("${sp}x", pb.speed == sp, { pb.setPlaybackSpeed(sp) }) }
+        PlaybackController.SPEEDS.forEach { sp -> PhoneChip("${sp}x", pb.speed == sp, { actions.setSpeed(sp) }) }
     }
 }
 
@@ -1255,18 +1246,19 @@ private fun SpeedSection(vm: AppViewModel) {
 @Composable
 private fun SubtitleSection(vm: AppViewModel, s: PlaySession) {
     val pb = vm.playback
+    val actions = vm.playerActions
     SectionLabel("字幕")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PhoneChip("关闭", pb.subtitleId == null, { vm.chooseSubtitle(null) })
+        PhoneChip("关闭", pb.subtitleId == null, { actions.selectSubtitle(null) })
         s.subtitles.forEach { t ->
-            PhoneChip(t.label, pb.subtitleId == t.id, { vm.chooseSubtitle(t) })
+            PhoneChip(t.label, pb.subtitleId == t.id, { actions.selectSubtitle(t) })
         }
         pb.embeddedSubtitles.forEach { t ->
-            PhoneChip(t.label, pb.subtitleId == t.id, { vm.chooseSubtitle(t) })
+            PhoneChip(t.label, pb.subtitleId == t.id, { actions.selectEmbeddedSubtitle(t) })
         }
     }
     if (s.subtitles.isNotEmpty()) {
-        SwitchRow("双语字幕", "有译文的字幕同时显示原文与译文", vm.settings.subtitlesBilingual) { on -> vm.updateSettings { it.copy(subtitlesBilingual = on) } }
+        SwitchRow("双语字幕", "有译文的字幕同时显示原文与译文", vm.settings.subtitlesBilingual, actions::setBilingualSubtitles)
     }
 }
 
@@ -1274,9 +1266,8 @@ private fun SubtitleSection(vm: AppViewModel, s: PlaySession) {
 @Composable
 private fun DanmakuSection(vm: AppViewModel) {
     val settings = vm.settings
-    SwitchRow("弹幕", if (settings.danmakuBlock.isEmpty()) "显示视频弹幕" else "已屏蔽 ${settings.danmakuBlock.size} 个关键词", settings.danmakuEnabled) { on ->
-        vm.updateSettings { it.copy(danmakuEnabled = on) }
-    }
+    val actions = vm.playerActions
+    SwitchRow("弹幕", if (settings.danmakuBlock.isEmpty()) "显示视频弹幕" else "已屏蔽 ${settings.danmakuBlock.size} 个关键词", settings.danmakuEnabled, actions::setDanmakuEnabled)
     if (!settings.danmakuEnabled) return
     @Composable
     fun row(label: String, options: List<Pair<Float, String>>, current: Float, set: (Float) -> Unit) {
@@ -1287,10 +1278,10 @@ private fun DanmakuSection(vm: AppViewModel) {
             }
         }
     }
-    row("密度", listOf(0.3f to "稀疏", 0.6f to "适中", 1f to "密集"), settings.danmakuDensity) { d -> vm.updateSettings { it.copy(danmakuDensity = d) } }
-    row("显示区域", listOf(0.25f to "1/4", 0.35f to "1/3", 0.5f to "半屏", 0.75f to "3/4", 1f to "全屏"), settings.danmakuArea) { a -> vm.updateSettings { it.copy(danmakuArea = a) } }
-    row("字号", listOf(0.8f to "小", 1f to "标准", 1.2f to "大"), settings.danmakuFontScale) { f -> vm.updateSettings { it.copy(danmakuFontScale = f) } }
-    row("不透明度", listOf(0.5f to "50%", 0.85f to "85%", 1f to "100%"), settings.danmakuOpacity) { o -> vm.updateSettings { it.copy(danmakuOpacity = o) } }
+    row("密度", DANMAKU_DENSITY_OPTIONS, settings.danmakuDensity, actions::setDanmakuDensity)
+    row("显示区域", listOf(0.25f to "1/4", 0.35f to "1/3", 0.5f to "半屏", 0.75f to "3/4", 1f to "全屏"), settings.danmakuArea, actions::setDanmakuArea)
+    row("字号", listOf(0.8f to "小", 1f to "标准", 1.2f to "大"), settings.danmakuFontScale, actions::setDanmakuFontScale)
+    row("不透明度", listOf(0.5f to "50%", 0.85f to "85%", 1f to "100%"), settings.danmakuOpacity, actions::setDanmakuOpacity)
 }
 
 /** Live channels sheet for switching rooms. */

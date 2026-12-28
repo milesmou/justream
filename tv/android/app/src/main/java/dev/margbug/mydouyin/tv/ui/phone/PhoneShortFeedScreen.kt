@@ -98,6 +98,7 @@ import dev.margbug.mydouyin.tv.player.WarmSlotFrame
 import dev.margbug.mydouyin.tv.player.coverContentScale
 import dev.margbug.mydouyin.tv.player.feedPoolCapacity
 import dev.margbug.mydouyin.tv.player.forVideo
+import dev.margbug.mydouyin.tv.player.formatPlaybackTimePair
 import dev.margbug.mydouyin.tv.player.isLowRamDevice
 import dev.margbug.mydouyin.tv.player.resolveTouchStageLayout
 import dev.margbug.mydouyin.tv.remote.KeyInput
@@ -691,7 +692,7 @@ private fun ShortBottomChrome(
                 Spacer(Modifier.fillMaxWidth().height(38.dp))
             } else {
                 PhoneText(
-                    "${formatTime((scrubMs ?: positionMs) / 1000)} / ${formatTime(durationMs / 1000)}",
+                    formatPlaybackTimePair(scrubMs ?: positionMs, durationMs, isLive = false),
                     Modifier.fillMaxWidth().padding(top = 4.dp, end = 4.dp),
                     style = onVideo(PhoneTypography.meta.copy(fontSize = 11.sp, fontFeatureSettings = "tnum")),
                     textAlign = TextAlign.End,
@@ -798,21 +799,21 @@ private fun ShortDrawerSheet(vm: AppViewModel, session: PlaySession, host: Short
     PhoneCommentsSheet(controller, core) { host.closeSheet() }
 }
 
-private fun moreActions(vm: AppViewModel, session: PlaySession, card: MediaCard?, context: Context, toggleClean: () -> Unit) = ShortMoreActions(
-    onQuality = { vm.switchQuality(it.id) },
-    onSpeed = { vm.playback.setPlaybackSpeed(it) },
-    onScale = { mode ->
-        vm.updateSettings { it.copy(shortVideoScale = mode) }
-        if (mode.forVideo(vm.playback.isLandscapeVideo) != mode) vm.showToast("铺满裁剪只用于竖屏视频，横屏视频仍完整显示")
-    },
-    onToggleClean = toggleClean,
-    progressHidden = vm.hongguoProgressHidden.takeIf { session.source == Mode.HONGGUO },
-    onProgressHidden = vm::updateHongguoProgressHidden,
-    onDownloadCover = vm.sessionCoverUrl(session).takeIf { it.isNotBlank() }?.let { url -> { vm.downloadCover(url) } },
-    onShare = { share(context, session, card) },
-    onSleepTimer = vm::openSleepTimerModal,
-    sleepLabel = sleepTimerButtonLabel(vm.sleepTimer.state),
-)
+private fun moreActions(vm: AppViewModel, session: PlaySession, card: MediaCard?, context: Context, toggleClean: () -> Unit): ShortMoreActions {
+    val actions = vm.playerActions
+    return ShortMoreActions(
+        onQuality = { actions.selectQuality(it.id) },
+        onSpeed = actions::setSpeed,
+        onScale = { mode -> actions.setShortVideoScale(mode, warnLandscapeClip = true) },
+        onToggleClean = toggleClean,
+        progressHidden = vm.hongguoProgressHidden.takeIf { session.source == Mode.HONGGUO },
+        onProgressHidden = vm::updateHongguoProgressHidden,
+        onDownloadCover = vm.sessionCoverUrl(session).takeIf { it.isNotBlank() }?.let { { actions.downloadCover(session) } },
+        onShare = { share(context, session, card) },
+        onSleepTimer = actions::openSleepTimer,
+        sleepLabel = sleepTimerButtonLabel(vm.sleepTimer.state),
+    )
+}
 
 private fun share(context: Context, session: PlaySession, card: MediaCard?) {
     val title = session.title.ifBlank { card?.title.orEmpty() }

@@ -585,6 +585,7 @@ private fun TouchLongPlayer(vm: AppViewModel, state: RemoteState.LongPlayer) {
 @Composable
 private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.LongPlayer, pointerSeekMs: Long?, onPointerSeek: (Long?) -> Unit) {
     val pb = vm.playback
+    val hud = rememberPlayerHudModel(vm)
     val preview = (state.phase as? LongPhase.SeekPreview)?.offsetSec
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -592,9 +593,8 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                 .padding(horizontal = TvDims.overscanH, vertical = TvDims.overscanV)
                 .padding(end = if (vm.tvPlayerClockMode == TvPlayerClockMode.OFF) 0.dp else 96.dp),
         ) {
-            Text(s.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = listOf(s.subtitle, s.author).filter { it.isNotEmpty() }.joinToString(" · ")
-            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim)
+            Text(hud.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hud.subtitle.isNotEmpty()) Text(hud.subtitle, style = MaterialTheme.typography.bodyMedium, color = TvColors.textDim)
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(BottomScrim)
@@ -604,12 +604,12 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (pb.player?.playWhenReady == false) "已暂停" else "直播中",
                         color = TvColors.danger, style = MaterialTheme.typography.titleSmall)
-                    if (vm.sleepTimer.state.isActive) {
-                        Text("  ${sleepTimerButtonLabel(vm.sleepTimer.state)}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
+                    if (hud.sleepTimerActive) {
+                        Text("  ${hud.sleepTimerLabel}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
                     }
                 }
             } else {
-                LongProgressSection(vm, pb, s, preview, pointerSeekMs, onPointerSeek)
+                LongProgressSection(vm, pb, s, hud, preview, pointerSeekMs, onPointerSeek)
             }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 if (s.isLive) {
@@ -634,6 +634,7 @@ private fun LongProgressSection(
     vm: AppViewModel,
     pb: PlaybackController,
     s: PlaySession,
+    hud: PlayerHudModel,
     preview: Int?,
     pointerSeekMs: Long?,
     onPointerSeek: (Long?) -> Unit,
@@ -655,7 +656,7 @@ private fun LongProgressSection(
     val lit = hover.collectIsHoveredAsState().value || pointerSeekMs != null
     val accent = LocalAccent.current
     val fraction = (shown.toFloat() / dur.coerceAtLeast(1)).coerceIn(0f, 1f)
-    Canvas(Modifier.fillMaxWidth().height(32.dp).hoverable(hover).seekBarInput(dur, 0.dp, onPointerSeek, pb::seekTo)) {
+    Canvas(Modifier.fillMaxWidth().height(32.dp).hoverable(hover).seekBarInput(dur, 0.dp, onPointerSeek, vm.playerActions::seekTo)) {
         val thick = (if (lit) 6.dp else 4.dp).toPx()
         val top = center.y - thick / 2
         val corner = CornerRadius(thick / 2)
@@ -665,14 +666,14 @@ private fun LongProgressSection(
         if (lit) drawCircle(accent, 8.dp.toPx(), Offset(size.width * fraction, center.y))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("${formatTime(shown / 1000)} / ${formatTime(dur / 1000)}", style = MaterialTheme.typography.labelLarge, color = Color.White)
+        Text(formatPlaybackTimePair(shown, dur, isLive = false), style = MaterialTheme.typography.labelLarge, color = Color.White)
         s.chapters.getOrNull(s.chapters.activeChapterIndex(shown))?.let {
             Text(" · ${it.title}", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (pb.speed != 1f) Text("  ${pb.speed}×", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
-        if (!pb.isPlaying) Text("  已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
-        if (vm.sleepTimer.state.isActive) {
-            Text("  ${sleepTimerButtonLabel(vm.sleepTimer.state)}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
+        if (hud.speed != 1f) Text("  ${hud.speedLabel}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
+        if (!hud.isPlaying) Text("  已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
+        if (hud.sleepTimerActive) {
+            Text("  ${hud.sleepTimerLabel}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
         }
     }
 }
@@ -826,6 +827,8 @@ internal fun currentEpisodeListIndex(episodes: List<Episode>, currentEpisodeInde
 private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, initialTab: DrawerTab? = null) {
     val isTv = LocalIsTv.current
     val pb = vm.playback
+    val actions = vm.playerActions
+    val hud = rememberPlayerHudModel(vm)
     val tabs = drawerTabs(s, touch = !isTv, embeddedSubtitles = pb.embeddedSubtitles.isNotEmpty())
     var tab by rememberSaveable { mutableStateOf(initialTab ?: tabs.firstOrNull() ?: DrawerTab.SPEED) }
     val activeTab = tab.takeIf { it in tabs } ?: tabs.firstOrNull() ?: DrawerTab.SPEED
@@ -835,7 +838,7 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
     var episodeFocusTick by remember { mutableIntStateOf(0) }
     var focusChapter by remember { mutableStateOf(false) }
     var commentsFocusTick by remember { mutableIntStateOf(0) }
-    fun picked() = vm.intent(UiIntent.PickedFromList)
+    fun picked() = actions.closePickedOverlay()
     BackHandler { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
     val padding = if (isTv) {
         Modifier.padding(start = TvDims.overscanH, end = TvDims.overscanH, bottom = TvDims.overscanV, top = 36.dp)
@@ -878,7 +881,7 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
             }
             if (s.isLive) {
                 item(key = "reconnect-live") {
-                    PillButton("刷新重连", { vm.reconnectLive(); picked() })
+                    PillButton("刷新重连", { actions.reconnectLive(); picked() })
                 }
             }
         }
@@ -956,44 +959,44 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                     DrawerTab.EPISODES, DrawerTab.COLLECTION, DrawerTab.CHAPTERS, DrawerTab.COMMENTS, DrawerTab.INTRO -> Unit
                     DrawerTab.ROUTES -> {
                         if (groupedIssues) item("tv_auto") {
-                            PillButton("自动", { vm.switchRoute("auto"); picked() }, selected = pb.request?.routeId == "auto")
+                            PillButton("自动", { actions.selectRoute("auto"); picked() }, selected = pb.request?.routeId == "auto")
                         }
                         itemsIndexed(s.routes, key = { i, r -> "${r.id}:$i" }) { _, r ->
-                            PillButton(r.name, { vm.switchRoute(r.id); picked() }, selected = r.active)
+                            PillButton(r.name, { actions.selectRoute(r.id); picked() }, selected = r.active)
                         }
                     }
-                    DrawerTab.QUALITY -> itemsIndexed(s.qualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { vm.switchQuality(q.id); picked() }, selected = q.active) }
-                    DrawerTab.AUDIO_QUALITY -> itemsIndexed(s.audioQualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { if (!q.active) vm.switchAudioQuality(q.id); picked() }, selected = q.active) }
-                    DrawerTab.AUDIO_TRACK -> itemsIndexed(s.audioTracks, key = { i, t -> "${t.id}:$i" }) { _, t -> PillButton(t.label, { if (!t.active) vm.switchAudioTrack(t.id); picked() }, selected = t.active) }
+                    DrawerTab.QUALITY -> itemsIndexed(s.qualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { actions.selectQuality(q.id); picked() }, selected = q.active) }
+                    DrawerTab.AUDIO_QUALITY -> itemsIndexed(s.audioQualities, key = { i, q -> "${q.id}:$i" }) { _, q -> PillButton(q.label, { if (!q.active) actions.selectAudioQuality(q.id); picked() }, selected = q.active) }
+                    DrawerTab.AUDIO_TRACK -> itemsIndexed(s.audioTracks, key = { i, t -> "${t.id}:$i" }) { _, t -> PillButton(t.label, { if (!t.active) actions.selectAudioTrack(t.id); picked() }, selected = t.active) }
                     DrawerTab.SPEED -> items(PlaybackController.SPEEDS) { sp ->
-                        PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, selected = pb.speed == sp)
+                        PillButton(speedText(sp), { actions.setSpeed(sp); picked() }, selected = pb.speed == sp)
                     }
                     DrawerTab.SUBTITLES -> {
-                        item { PillButton("关闭", { vm.chooseSubtitle(null) }, selected = pb.subtitleId == null) }
+                        item { PillButton("关闭", { actions.selectSubtitle(null) }, selected = pb.subtitleId == null) }
                         itemsIndexed(s.subtitles, key = { i, t -> "${t.id}:$i" }) { _, t ->
-                            PillButton(t.label, { vm.chooseSubtitle(t) }, selected = pb.subtitleId == t.id)
+                            PillButton(t.label, { actions.selectSubtitle(t) }, selected = pb.subtitleId == t.id)
                         }
                         items(pb.embeddedSubtitles, key = { it.id }) { t ->
-                            PillButton(t.label, { vm.chooseSubtitle(t) }, selected = pb.subtitleId == t.id)
+                            PillButton(t.label, { actions.selectEmbeddedSubtitle(t) }, selected = pb.subtitleId == t.id)
                         }
-                        if (s.subtitles.isNotEmpty()) item { PillButton(if (vm.settings.subtitlesBilingual) "双语：开" else "双语：关", { vm.updateSettings { it.copy(subtitlesBilingual = !it.subtitlesBilingual) } }) }
+                        if (s.subtitles.isNotEmpty()) item { PillButton(if (vm.settings.subtitlesBilingual) "双语：开" else "双语：关", actions::toggleBilingualSubtitles) }
                     }
                     DrawerTab.DANMAKU -> {
-                        item { PillButton(if (vm.settings.danmakuEnabled) "弹幕：开" else "弹幕：关", { vm.updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) } }, selected = vm.settings.danmakuEnabled) }
-                        items(listOf(0.3f to "稀疏", 0.6f to "适中", 1f to "密集")) { (d, label) ->
-                            PillButton(label, { vm.updateSettings { it.copy(danmakuDensity = d) }; pb.danmaku.density = d }, selected = vm.settings.danmakuDensity == d)
+                        item { PillButton(if (hud.danmakuEnabled) "弹幕：开" else "弹幕：关", actions::toggleDanmaku, selected = hud.danmakuEnabled) }
+                        items(DANMAKU_DENSITY_OPTIONS) { (d, label) ->
+                            PillButton(label, { actions.setDanmakuDensity(d) }, selected = vm.settings.danmakuDensity == d)
                         }
                         items(listOf(0.25f, 0.35f, 0.5f, 1f)) { a ->
-                            PillButton("区域 ${(a * 100).toInt()}%", { vm.updateSettings { it.copy(danmakuArea = a) } }, selected = vm.settings.danmakuArea == a)
+                            PillButton("区域 ${(a * 100).toInt()}%", { actions.setDanmakuArea(a) }, selected = vm.settings.danmakuArea == a)
                         }
                         items(DANMAKU_LINES) { n ->
-                            PillButton("行数 ${danmakuLinesLabel(n)}", { vm.updateSettings { it.copy(danmakuLines = n) } }, selected = vm.settings.danmakuLines == n)
+                            PillButton("行数 ${danmakuLinesLabel(n)}", { actions.setDanmakuLines(n) }, selected = vm.settings.danmakuLines == n)
                         }
                     }
                     DrawerTab.SKIP -> item {
                         PillButton(
                             "跳过片头 ${s.skipIntroSec}s / 片尾 ${s.skipOutroSec}s：" + if (vm.settings.skipIntroOutro) "开" else "关",
-                            { vm.updateSettings { it.copy(skipIntroOutro = !it.skipIntroOutro) } },
+                            actions::toggleSkipIntroOutro,
                             selected = vm.settings.skipIntroOutro,
                         )
                     }
@@ -1004,34 +1007,34 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                                 s.actions.likeCount > 0 -> "点赞 ${s.actions.likeCount}"
                                 else -> "点赞"
                             }
-                            item { PillButton(likeText, { vm.interact(InteractAction.LIKE) }, selected = s.actions.liked, leading = Glyph.Heart) }
+                            item { PillButton(likeText, { actions.interact(InteractAction.LIKE) }, selected = s.actions.liked, leading = Glyph.Heart) }
                         }
                         if (s.source == Mode.BILI) {
-                            item { PillButton("投币", { vm.interact(InteractAction.COIN) }) }
-                            item { PillButton("一键三连", { vm.interact(InteractAction.TRIPLE) }) }
+                            item { PillButton("投币", { actions.interact(InteractAction.COIN) }) }
+                            item { PillButton("一键三连", { actions.interact(InteractAction.TRIPLE) }) }
                         }
                         if (s.actions.canCollect) {
                             val collectLabel = if (s.actions.collected) "已收藏" else "收藏"
-                            item { PillButton(collectLabel, { vm.interact(InteractAction.COLLECT) }, selected = s.actions.collected, leading = Glyph.Star) }
+                            item { PillButton(collectLabel, { actions.interact(InteractAction.COLLECT) }, selected = s.actions.collected, leading = Glyph.Star) }
                         }
                         if (s.actions.canFollow) {
                             val followLabel = listOf(if (s.actions.followed) "已关注" else "关注", s.author).filter { it.isNotEmpty() }.joinToString(" ")
-                            item { PillButton(followLabel, { vm.interact(InteractAction.FOLLOW) }, selected = s.actions.followed) }
+                            item { PillButton(followLabel, { actions.interact(InteractAction.FOLLOW) }, selected = s.actions.followed) }
                         }
-                        if (s.cover.isNotBlank()) {
-                            item { PillButton("下载封面", { vm.downloadCover(vm.sessionCoverUrl(s)) }, leading = Glyph.Download) }
+                        if (hud.canDownloadCover) {
+                            item { PillButton("下载封面", { actions.downloadCover(s) }, leading = Glyph.Download) }
                         }
                         if (!isTv && sessionShareUrl(s) != null) {
-                            item { PillButton("分享", vm::shareCurrentVideo, leading = Glyph.Share) }
+                            item { PillButton("分享", actions::shareCurrentVideo, leading = Glyph.Share) }
                         }
-                        if (canOpenPlayerDetail(s, vm.playbackQueue?.current ?: vm.playOrigin)) {
-                            item { PillButton("查看剧集详情", { vm.openCurrentPlayerDetail() }) }
+                        if (hud.canOpenDetail) {
+                            item { PillButton("查看剧集详情", actions::openDetail) }
                         }
                     }
                     DrawerTab.SLEEP -> items(SleepTimerPreset.entries) { preset ->
                         PillButton(
                             preset.label,
-                            { vm.selectSleepTimer(preset); picked() },
+                            { actions.selectSleepTimer(preset); picked() },
                             selected = vm.sleepTimer.state.activePreset == preset,
                         )
                     }
@@ -2221,7 +2224,7 @@ internal data class DockButton(
     val text: String = label,
 )
 
-private fun speedText(speed: Float) = "${speed}×"
+private fun speedText(speed: Float) = formatSpeedBadge(speed)
 
 private val hongguoTvSpeeds = (PlaybackController.SPEEDS + 1.75f).sorted()
 
@@ -2298,13 +2301,13 @@ internal fun shortFeedButtons(
 }
 
 private fun AppViewModel.pressDock(action: DockAction, toggleClean: () -> Unit) = when (action) {
-    is DockAction.Drawer -> openShortDrawer(action.tab)
-    is DockAction.Interact -> interact(action.action)
-    DockAction.ShareVideo -> shareCurrentVideo()
-    DockAction.OpenDetail -> openCurrentPlayerDetail()
+    is DockAction.Drawer -> playerActions.openShortDrawer(action.tab)
+    is DockAction.Interact -> playerActions.interact(action.action)
+    DockAction.ShareVideo -> playerActions.shareCurrentVideo()
+    DockAction.OpenDetail -> playerActions.openDetail()
     DockAction.RelatedWorks -> openRelatedWorksDrawer()
-    DockAction.ToggleDanmaku -> updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) }
-    DockAction.PlaybackOptions -> intent(UiIntent.OpenPlaybackOptions)
+    DockAction.ToggleDanmaku -> playerActions.toggleDanmaku()
+    DockAction.PlaybackOptions -> playerActions.openPlaybackOptions()
     DockAction.ToggleClean -> toggleClean()
 }
 
@@ -2313,8 +2316,9 @@ private fun AppViewModel.pressDock(action: DockAction, toggleClean: () -> Unit) 
 private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Modifier) {
     val isTv = LocalIsTv.current
     val pb = vm.playback
+    val actions = vm.playerActions
     val first = remember { FocusRequester() }
-    fun picked() = vm.intent(UiIntent.PickedFromList)
+    fun picked() = actions.closePickedOverlay()
     val qualityFocused = s.qualities.indexOfFirst { it.active }.coerceAtLeast(0)
     val speeds = playbackSpeeds(s.source, isTv)
     val speedFocused = speeds.indexOf(pb.speed).coerceAtLeast(0)
@@ -2330,7 +2334,7 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
             Text("画质", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.qualities.forEachIndexed { i, q ->
-                    PillButton(q.label, { if (!q.active) vm.switchQuality(q.id); picked() }, focusFirst(i == qualityFocused), selected = q.active)
+                    PillButton(q.label, { if (!q.active) actions.selectQuality(q.id); picked() }, focusFirst(i == qualityFocused), selected = q.active)
                 }
             }
         }
@@ -2339,7 +2343,7 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
             Text("音质", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.audioQualities.forEachIndexed { i, q ->
-                    PillButton(q.label, { if (!q.active) vm.switchAudioQuality(q.id); picked() }, focusFirst(s.qualities.isEmpty() && i == audioFocused), selected = q.active)
+                    PillButton(q.label, { if (!q.active) actions.selectAudioQuality(q.id); picked() }, focusFirst(s.qualities.isEmpty() && i == audioFocused), selected = q.active)
                 }
             }
         }
@@ -2347,7 +2351,7 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
             Text("音轨", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.audioTracks.forEach { t ->
-                    PillButton(t.label, { if (!t.active) vm.switchAudioTrack(t.id); picked() }, selected = t.active)
+                    PillButton(t.label, { if (!t.active) actions.selectAudioTrack(t.id); picked() }, selected = t.active)
                 }
             }
         }
@@ -2355,7 +2359,7 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
             Text("倍速", style = MaterialTheme.typography.titleMedium, color = TvColors.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 speeds.forEachIndexed { i, sp ->
-                    PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, focusFirst(s.qualities.isEmpty() && s.audioQualities.isEmpty() && i == speedFocused), selected = sp == pb.speed)
+                    PillButton(speedText(sp), { actions.setSpeed(sp); picked() }, focusFirst(s.qualities.isEmpty() && s.audioQualities.isEmpty() && i == speedFocused), selected = sp == pb.speed)
                 }
             }
         }
@@ -2366,7 +2370,7 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
                 PillButton(
                     mode.label,
                     {
-                        vm.updateSettings { it.copy(shortVideoScale = mode) }
+                        actions.setShortVideoScale(mode)
                         picked()
                     },
                     focusFirst(s.qualities.isEmpty() && s.audioQualities.isEmpty() && s.isLive && selected),
