@@ -33,10 +33,29 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.SourceEntry
+import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.ui.theme.Glyph
 import dev.margbug.mydouyin.tv.ui.theme.GlyphIcon
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
+
+/** Shared subscription normalization used by both TV [SourcesPane] and touch [PhoneSourcesList]. */
+internal fun normalizedSubscriptions(sources: TvboxSources): List<SourceEntry> =
+    sources.subscriptions.map { it.copy(active = it.active || it.id == sources.activeSubId) }
+
+/** Whether the built-in CineFlow subscription is already registered. */
+internal fun hasBuiltinCineFlow(sources: TvboxSources): Boolean =
+    sources.subscriptions.any { it.url.equals(BUILTIN_CINEFLOW_URL, ignoreCase = true) }
+
+/** Shared validation for adding a TVBox subscription URL. Returns null when valid. */
+internal fun validateSubscriptionUrl(rawUrl: String, requireHttpScheme: Boolean = false): String? {
+    val clean = rawUrl.trim()
+    if (clean.isEmpty()) return "请填写片源地址"
+    if (requireHttpScheme && !clean.startsWith("http://") && !clean.startsWith("https://")) {
+        return "请输入 http:// 或 https:// 开头的地址"
+    }
+    return null
+}
 
 /** Subscriptions and inline adding with custom User-Agent. */
 @Composable
@@ -65,7 +84,7 @@ fun SourcesPane(vm: AppViewModel) {
             is Load.Failed -> ErrorPane(vm, s.error, retry = vm::refreshSources)
             is Load.Ready -> LazyColumn(Modifier.fillMaxSize().focusRestorer(), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp)) {
                 item {
-                    val hasBuiltin = s.value.subscriptions.any { it.url.equals(BUILTIN_CINEFLOW_URL, ignoreCase = true) }
+                    val hasBuiltin = hasBuiltinCineFlow(s.value)
                     Row(
                         modifier = if (isTv) Modifier else Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -111,8 +130,9 @@ fun SourcesPane(vm: AppViewModel) {
                             onSubmit = {
                                 if (submitting) return@AddSourceForm
                                 val cleanUrl = addUrl.trim()
-                                if (cleanUrl.isEmpty()) {
-                                    addError = "请填写片源地址"
+                                val validationError = validateSubscriptionUrl(cleanUrl)
+                                if (validationError != null) {
+                                    addError = validationError
                                     return@AddSourceForm
                                 }
                                 submitting = true
@@ -143,7 +163,7 @@ fun SourcesPane(vm: AppViewModel) {
                         )
                     }
                 }
-                item { SourceRow("订阅", "sub", s.value.subscriptions, s.value.activeSubId, vm) { vm.activateSource(it.id) } }
+                item { SourceRow("订阅", "sub", normalizedSubscriptions(s.value), vm) { vm.activateSource(it.id) } }
                 if (s.value.skippedType3.isNotEmpty()) item {
                     val names = s.value.skippedType3
                     Text(
@@ -243,7 +263,7 @@ internal fun SourceInputField(
 }
 
 @Composable
-private fun SourceRow(title: String, kind: String, list: List<SourceEntry>, activeId: String, vm: AppViewModel, onOpen: (SourceEntry) -> Unit) {
+private fun SourceRow(title: String, kind: String, list: List<SourceEntry>, vm: AppViewModel, onOpen: (SourceEntry) -> Unit) {
     val accent = LocalAccent.current
     Column {
         SectionTitle("$title · ${list.size}")
@@ -253,7 +273,7 @@ private fun SourceRow(title: String, kind: String, list: List<SourceEntry>, acti
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(6.dp), modifier = Modifier.focusRestorer()) {
             itemsIndexed(list, key = { i, src -> "${src.id}:$i" }) { _, src ->
-                val active = src.active || src.id == activeId
+                val active = src.active
                 TvSurface(
                     onClick = { onOpen(src) },
                     onLongClick = { vm.deleteSource(src.id, src.kind.ifEmpty { kind }) },

@@ -38,6 +38,7 @@ import dev.margbug.mydouyin.tv.remote.UiIntent
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.ModeGroup
 import dev.margbug.mydouyin.tv.ui.ModeIcon
+import dev.margbug.mydouyin.tv.ui.modeStatusText
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
@@ -86,7 +87,7 @@ internal fun PhoneModeDeckSheet(
                     maxLines = 1,
                 )
                 Text(
-                    text = "6 组内置频道 · 记住各自浏览位置",
+                    text = "${groups.size} 组内置频道 · 记住各自浏览位置",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = tokens.textSecondary,
                     maxLines = 1,
@@ -205,7 +206,7 @@ private fun ModeDeckGroupCard(
     val isActiveGroup = vm.mode in visibleModes
     val accent = modeAccentFor(primary, primaryInfo, tokens.isDark)
     val signedIn = vm.isSignedIn(primary)
-    val statusText = deckModeStatusText(primaryInfo, signedIn)
+    val statusText = modeStatusText(primaryInfo, signedIn)
     val statusColor = when {
         !primaryInfo.ready -> tokens.textTertiary
         signedIn -> tokens.positive
@@ -355,13 +356,6 @@ private fun ModeDeckGroupCard(
             }
         }
     }
-}
-
-private fun deckModeStatusText(info: ModeInfo, signedIn: Boolean): String = when {
-    !info.ready -> "未就绪"
-    signedIn -> "已登录"
-    info.needsLogin -> "需要登录"
-    else -> "免登录"
 }
 
 private fun compactSubModeLabel(mode: Mode, info: ModeInfo): String = when (mode) {

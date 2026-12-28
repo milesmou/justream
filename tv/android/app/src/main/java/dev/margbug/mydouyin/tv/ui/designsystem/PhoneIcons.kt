@@ -10,10 +10,10 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * Clean 24dp Lucide-style stroke & fill vector icons shared across Phone UI (and reusable on TV).
- * Hand-inlined to keep sideloaded universal APK size compact without material-icons-extended.
+ * Unified 24dp Lucide-style stroke & fill vector icon catalog shared across TV, Tablet, and Phone UI.
+ * Hand-inlined to keep the universal APK compact without shipping `material-icons-extended`.
  */
-object PhoneIcons {
+object AppIcons {
     private inline fun strokeIcon(
         name: String,
         strokeWidth: Float = 1.9f,
@@ -140,6 +140,14 @@ object PhoneIcons {
             moveTo(6f, 9f)
             lineTo(12f, 15f)
             lineTo(18f, 9f)
+        }
+    }
+
+    val ChevronLeft: ImageVector by lazy {
+        strokeIcon("ChevronLeft", 2f) {
+            moveTo(15f, 18f)
+            lineTo(9f, 12f)
+            lineTo(15f, 6f)
         }
     }
 
@@ -386,6 +394,107 @@ object PhoneIcons {
         }
     }
 
+    val LockOpen: ImageVector by lazy {
+        strokeIcon("LockOpen") {
+            moveTo(5f, 11f)
+            horizontalLineTo(19f)
+            verticalLineTo(20f)
+            arcTo(2f, 2f, 0f, false, true, 17f, 22f)
+            horizontalLineTo(7f)
+            arcTo(2f, 2f, 0f, false, true, 5f, 20f)
+            close()
+            moveTo(7f, 11f)
+            verticalLineTo(7f)
+            arcTo(5f, 5f, 0f, false, true, 16.5f, 4.8f)
+        }
+    }
+
+    val History: ImageVector by lazy {
+        strokeIcon("History") {
+            moveTo(3f, 12f)
+            arcTo(9f, 9f, 0f, true, false, 6f, 5.3f)
+            lineTo(3f, 8f)
+            moveTo(3f, 3f)
+            verticalLineTo(8f)
+            horizontalLineTo(8f)
+            moveTo(12f, 7f)
+            verticalLineTo(12f)
+            lineTo(16f, 14f)
+        }
+    }
+
+    val ViewModule: ImageVector by lazy {
+        strokeIcon("ViewModule") {
+            moveTo(3f, 5f)
+            horizontalLineTo(21f)
+            verticalLineTo(19f)
+            horizontalLineTo(3f)
+            close()
+            moveTo(3f, 12f)
+            horizontalLineTo(21f)
+            moveTo(9f, 5f)
+            verticalLineTo(19f)
+            moveTo(15f, 5f)
+            verticalLineTo(19f)
+        }
+    }
+
+    val Smartphone: ImageVector by lazy {
+        strokeIcon("Smartphone") {
+            moveTo(7f, 2f)
+            horizontalLineTo(17f)
+            arcTo(2f, 2f, 0f, false, true, 19f, 4f)
+            verticalLineTo(20f)
+            arcTo(2f, 2f, 0f, false, true, 17f, 22f)
+            horizontalLineTo(7f)
+            arcTo(2f, 2f, 0f, false, true, 5f, 20f)
+            verticalLineTo(4f)
+            arcTo(2f, 2f, 0f, false, true, 7f, 2f)
+            close()
+            moveTo(12f, 18f)
+            horizontalLineTo(12.01f)
+        }
+    }
+
+    val Flame: ImageVector by lazy {
+        strokeIcon("Flame") {
+            moveTo(8.5f, 14.5f)
+            arcTo(2.5f, 2.5f, 0f, false, false, 11f, 12f)
+            curveTo(11f, 10.62f, 10.5f, 10f, 10f, 9f)
+            curveTo(8.93f, 6.86f, 9.78f, 4.95f, 12f, 3f)
+            curveTo(12.5f, 5.5f, 14f, 7.9f, 16f, 9.5f)
+            curveTo(18f, 11.1f, 19f, 13f, 19f, 15f)
+            arcTo(7f, 7f, 0f, true, true, 5f, 15f)
+            curveTo(5f, 13.85f, 5.43f, 12.71f, 6f, 12f)
+            arcTo(2.5f, 2.5f, 0f, false, false, 8.5f, 14.5f)
+            close()
+        }
+    }
+
+    val FastForward: ImageVector by lazy {
+        fillIcon("FastForward") {
+            moveTo(13f, 19f)
+            lineTo(22f, 12f)
+            lineTo(13f, 5f)
+            verticalLineTo(19f)
+            close()
+            moveTo(2f, 19f)
+            lineTo(11f, 12f)
+            lineTo(2f, 5f)
+            verticalLineTo(19f)
+            close()
+        }
+    }
+
+    val LiveDot: ImageVector by lazy {
+        fillIcon("LiveDot") {
+            moveTo(12f, 7f)
+            arcTo(5f, 5f, 0f, true, false, 12f, 17f)
+            arcTo(5f, 5f, 0f, true, false, 12f, 7f)
+            close()
+        }
+    }
+
     val More: ImageVector by lazy {
         fillIcon("More") {
             moveTo(6f, 12f)
@@ -430,19 +539,6 @@ object PhoneIcons {
             moveTo(9f, 12f)
             lineTo(11f, 14f)
             lineTo(15f, 10f)
-        }
-    }
-
-    val Wifi: ImageVector by lazy {
-        strokeIcon("Wifi") {
-            moveTo(5f, 12.55f)
-            arcTo(11f, 11f, 0f, false, true, 19.08f, 12.55f)
-            moveTo(1.42f, 9f)
-            arcTo(16f, 16f, 0f, false, true, 22.58f, 9f)
-            moveTo(8.53f, 16.11f)
-            arcTo(6f, 6f, 0f, false, true, 15.48f, 16.11f)
-            moveTo(12f, 20f)
-            horizontalLineTo(12.01f)
         }
     }
 
@@ -633,3 +729,6 @@ object PhoneIcons {
         }
     }
 }
+
+/** Backwards-compatible alias for the unified [AppIcons] catalog. */
+typealias PhoneIcons = AppIcons

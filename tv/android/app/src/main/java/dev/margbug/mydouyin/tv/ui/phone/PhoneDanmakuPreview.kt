@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.margbug.mydouyin.tv.core.TvSettings
-import dev.margbug.mydouyin.tv.ui.designsystem.CinemaColors
+import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
@@ -66,13 +66,15 @@ internal fun PhoneDanmakuPreview(settings: TvSettings, height: Dp = 164.dp) {
     val zhSubtitleSp = (12f * settings.subtitleFontScale.coerceIn(0.8f, 1.5f)).sp
     val danmakuShadow = remember { Shadow(color = Color.Black.copy(alpha = 0.88f), offset = Offset(0f, 1f), blurRadius = 2.5f) }
 
+    val tokens = MyDouyinColors.current
+    val previewBase = Color(0xFF0B0C10)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(MyDouyinRadius.card))
-            .background(Brush.linearGradient(listOf(CinemaColors.panel, Color(0xFF131A2A), CinemaColors.panel)))
-            .border(1.dp, CinemaColors.hairline, RoundedCornerShape(MyDouyinRadius.card))
+            .background(Brush.linearGradient(listOf(previewBase, Color(0xFF131A2A), previewBase)))
+            .border(1.dp, tokens.hairlineStrong, RoundedCornerShape(MyDouyinRadius.card))
             .clipToBounds(),
     ) {
         if (settings.danmakuEnabled) {
@@ -105,7 +107,7 @@ internal fun PhoneDanmakuPreview(settings: TvSettings, height: Dp = 164.dp) {
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         )
         if (!settings.danmakuEnabled && !settings.subtitlesEnabled) {
-            PhoneText("弹幕与字幕均已关闭", style = PhoneTypography.caption, color = CinemaColors.textSecondary, modifier = Modifier.align(Alignment.Center))
+            PhoneText("弹幕与字幕均已关闭", style = PhoneTypography.caption, color = tokens.textSecondary, modifier = Modifier.align(Alignment.Center))
         }
         if (settings.subtitlesEnabled) {
             Column(

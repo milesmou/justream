@@ -35,13 +35,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,9 +72,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.margbug.mydouyin.tv.core.Aspect
-import dev.margbug.mydouyin.tv.core.CommentPage
-import dev.margbug.mydouyin.tv.core.CoreException
 import dev.margbug.mydouyin.tv.core.Detail
 import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.InteractAction
@@ -96,6 +93,7 @@ import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
 import dev.margbug.mydouyin.tv.ui.StatusBarBackingEffect
 import dev.margbug.mydouyin.tv.ui.WATCHED_LABEL
 import dev.margbug.mydouyin.tv.ui.buildDetailEpisodeGroups
+import dev.margbug.mydouyin.tv.ui.detailFollowLabel
 import dev.margbug.mydouyin.tv.ui.formatCountCN
 import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.initialDetailGroup
@@ -103,6 +101,7 @@ import dev.margbug.mydouyin.tv.ui.reservationOnly
 import dev.margbug.mydouyin.tv.ui.valueOrNull
 import dev.margbug.mydouyin.tv.ui.designsystem.ArtworkMood
 import dev.margbug.mydouyin.tv.ui.designsystem.AvatarBadgeView
+import dev.margbug.mydouyin.tv.ui.designsystem.LocalOnAccent
 import dev.margbug.mydouyin.tv.ui.designsystem.MediaArtworkView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
@@ -116,7 +115,7 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSecondaryButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.rememberPhoneHaptics
-import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
+import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -247,15 +246,19 @@ internal fun seasonArcHeadline(season: DetailSeason, seriesTitle: String, fallba
     return cleaned.ifEmpty { fallback }
 }
 
-private fun unitOf(source: Mode) = when (source) {
-    else -> "集"
-}
+private const val EPISODE_UNIT = "集"
 
 /**
  * The 46dp CTA's title (iOS `updatePrimaryActionTitle`). A [collection] (Bilibili season)
  * plays its videos in a row from the CTA, which iOS has no page for, so it keeps Android's wording.
  */
-internal fun detailPrimaryLabel(source: Mode, det: Detail?, episodes: List<Episode>, upcoming: Boolean, collection: Boolean = false): String {
+internal fun detailPrimaryLabel(
+    @Suppress("UNUSED_PARAMETER") source: Mode,
+    det: Detail?,
+    episodes: List<Episode>,
+    upcoming: Boolean,
+    collection: Boolean = false,
+): String {
     if (upcoming) return "暂未上线"
     val n = (det?.resumeEpisodeIndex ?: 0) + 1
     val position = det?.resumePositionSec ?: 0
@@ -266,12 +269,10 @@ internal fun detailPrimaryLabel(source: Mode, det: Detail?, episodes: List<Episo
             else -> "▶ 全部播放"
         }
     }
-    return when (source) {
-        else -> when {
-            episodes.size > 1 && (position > 0 || n > 1) -> "续播 第${n}集"
-            position > 0 -> "续播 ${formatTime(position.toLong())}"
-            else -> "开始观看"
-        }
+    return when {
+        episodes.size > 1 && (position > 0 || n > 1) -> "续播 第${n}集"
+        position > 0 -> "续播 ${formatTime(position.toLong())}"
+        else -> "开始观看"
     }
 }
 
@@ -303,13 +304,6 @@ private fun routeOf(det: Detail, routeId: String): Route? =
         ?: det.routes.firstOrNull { it.id == det.resumeRouteId }
         ?: det.routes.firstOrNull()
 
-private fun aspectWire(aspect: Aspect) = when (aspect) {
-    Aspect.LANDSCAPE -> "16:9"
-    Aspect.POSTER -> "2:3"
-    Aspect.PORTRAIT -> "3:4"
-    Aspect.VERTICAL -> "9:16"
-}
-
 internal fun sharePlainText(context: Context, text: String, chooserTitle: String = "分享") {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -340,12 +334,12 @@ internal fun PhoneDetailScreen(
     blocked: Boolean,
     episodesReversed: Boolean,
     onToggleEpisodeOrder: () -> Unit,
-    commentsSheet: (@Composable (MediaCard, String?, () -> Unit) -> Unit)? = null,
+    commentsSheet: @Composable (MediaCard, String?, () -> Unit) -> Unit,
 ) {
     val baseDet = ui.load.valueOrNull
     val baseCard = baseDet?.card ?: ui.card
     val source = baseCard.source
-    val unit = unitOf(source)
+    val unit = EPISODE_UNIT
     val scope = rememberCoroutineScope()
     val haptics = rememberPhoneHaptics()
     val context = LocalContext.current
@@ -448,15 +442,8 @@ internal fun PhoneDetailScreen(
         sharePlainText(context, "$title · $studio")
     }
 
-    val collectLabel = when {
-        baseDet == null -> ""
-        else -> if (baseDet.collected) "取消收藏" else "收藏"
-    }
-    val followLabel = when {
-        baseDet == null || !baseDet.canFollow -> null
-        source == Mode.LIVE -> if (baseDet.followed) "已关注" else "关注主播"
-        else -> if (baseDet.followed) "已追剧" else "追剧"
-    }
+    val collectLabel = if (baseDet == null) "" else if (baseDet.collected) "取消收藏" else "收藏"
+    val followLabel = if (baseDet == null || !baseDet.canFollow) null else detailFollowLabel(source, baseDet.followed)
     val toggleCollect = {
         haptics.tap()
         vm.toggleDetailAction(InteractAction.COLLECT)
@@ -499,7 +486,7 @@ internal fun PhoneDetailScreen(
     }
 
     StatusBarBackingEffect(dark = true)
-    MyDouyinTvTheme(accent = theme.action, onAccent = Color.White) {
+    CompositionLocalProvider(LocalAccent provides theme.action, LocalOnAccent provides Color.White) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -721,9 +708,7 @@ internal fun PhoneDetailScreen(
             }
 
             commentsFor?.let { (card, episodeId) ->
-                val dismiss = { commentsFor = null }
-                if (commentsSheet != null) commentsSheet(card, episodeId, dismiss)
-                else DetailCommentsSheet(vm, card, episodeId, commentLabel, dismiss)
+                commentsSheet(card, episodeId) { commentsFor = null }
             }
         }
     }
@@ -738,17 +723,15 @@ internal fun detailHeroMeta(card: MediaCard, det: Detail?, season: DetailSeason?
         return listOfNotNull(followCount.takeIf { season.current }, count?.let { "全 $it $unit" })
     }
     val count = maxOf(episodeCount, card.totalEpisodes).takeIf { it > 0 }
-    return when (card.source) {
-        else -> listOfNotNull(
-            followCount,
-            det?.year?.ifEmpty { null },
-            when {
-                count != null && count > 1 -> "全 $count $unit"
-                card.durationSec > 0 -> formatTime(card.durationSec.toLong())
-                else -> det?.area?.ifEmpty { null }
-            },
-        )
-    }
+    return listOfNotNull(
+        followCount,
+        det?.year?.ifEmpty { null },
+        when {
+            count != null && count > 1 -> "全 $count $unit"
+            card.durationSec > 0 -> formatTime(card.durationSec.toLong())
+            else -> det?.area?.ifEmpty { null }
+        },
+    )
 }
 
 @Composable
@@ -1253,49 +1236,6 @@ private fun DetailMoreSheet(rows: List<MoreRow>, onDismiss: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-    }
-}
-
-/** First page of comments until the comments wave's sheet is passed in as `commentsSheet`. */
-@Composable
-private fun DetailCommentsSheet(vm: AppViewModel, card: MediaCard, episodeId: String?, label: String, onDismiss: () -> Unit) {
-    val tokens = MyDouyinColors.current
-    val target = detailCommentTargetId(card, episodeId)
-    val result by produceState<Result<CommentPage>?>(null, card.source, target) {
-        val client = vm.client
-        value = if (client == null) Result.failure(IllegalStateException("核心尚未就绪")) else runCatching { client.comments(card.source, target) }
-    }
-    PhoneBottomSheet(onDismiss = onDismiss, detent = 0.72f) {
-        val page = result?.getOrNull()
-        PhoneText(
-            text = if (page != null && page.total > 0) "$label · ${page.total}" else label,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            style = PhoneTypography.sheetTitle.copy(fontSize = 17.sp),
-            color = tokens.textPrimary,
-        )
-        val status = when {
-            result == null -> "加载中…"
-            result?.isFailure == true -> "加载失败：${(result?.exceptionOrNull() as? CoreException)?.detail?.message ?: result?.exceptionOrNull()?.message.orEmpty()}"
-            page?.items.isNullOrEmpty() -> "还没有$label"
-            else -> null
-        }
-        if (status != null) {
-            PhoneText(status, Modifier.fillMaxWidth().padding(24.dp), style = PhoneTypography.caption, color = tokens.textSecondary, textAlign = TextAlign.Center)
-        } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                itemsIndexed(page!!.items, key = { idx, it -> "${it.id}:$idx" }) { _, comment ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AvatarBadgeView(name = comment.author, url = vm.imageUrl(comment.avatar, card.source), size = 32.dp)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            PhoneText(comment.author, style = PhoneTypography.meta.copy(fontSize = 12.5.sp), color = tokens.textSecondary, maxLines = 1)
-                            PhoneText(comment.text, style = PhoneTypography.body.copy(fontSize = 14.5.sp), color = tokens.textPrimary)
-                            val meta = listOf(comment.timeText, comment.location).filter { it.isNotEmpty() }.joinToString(" · ")
-                            if (meta.isNotEmpty()) PhoneText(meta, style = PhoneTypography.meta, color = tokens.textTertiary, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

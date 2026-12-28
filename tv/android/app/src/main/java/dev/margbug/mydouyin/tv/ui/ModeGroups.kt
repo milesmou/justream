@@ -1,6 +1,18 @@
 package dev.margbug.mydouyin.tv.ui
 
 import dev.margbug.mydouyin.tv.core.Mode
+import dev.margbug.mydouyin.tv.core.ModeInfo
+
+/** Canonical order for platform pickers across TV, Tablet, and Phone. */
+internal fun canonicalModeOrder(): List<Mode> = ModeGroup.entries.flatMap { it.modes }
+
+/** Shared channel account status label used by both TV and touch mode pickers. */
+internal fun modeStatusText(info: ModeInfo, signedIn: Boolean = info.signedIn): String = when {
+    !info.ready -> "未就绪"
+    signedIn -> "已登录"
+    info.needsLogin -> "需要登录"
+    else -> "免登录"
+}
 
 /**
  * Top-level mode groups on Android TV, mapping the built-in [Mode] channels.

@@ -102,6 +102,12 @@ internal fun buildDetailEpisodeGroups(
     }
 }
 
+internal fun detailFollowLabel(source: Mode, followed: Boolean, compact: Boolean = false): String = when {
+    source == Mode.LIVE -> if (followed) "已关注" else "关注主播"
+    followed -> if (compact) "已追" else "已追剧"
+    else -> "追剧"
+}
+
 /** Rich detail: resume CTA, routes, grouped episodes and related titles. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -285,21 +291,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                 PillButton("从头播放", { vm.playFromDetail(episodes.firstOrNull()?.index ?: 0, resume = false) })
             }
             if (det.canCollect) {
-                val label = when {
-                    else -> if (det.collected) "已收藏" else "收藏"
-                }
-                PillButton(label, { vm.toggleDetailAction(InteractAction.COLLECT) }, selected = det.collected, leading = if (det.collected) Glyph.Star else Glyph.StarOutline)
+                PillButton(
+                    if (det.collected) "已收藏" else "收藏",
+                    { vm.toggleDetailAction(InteractAction.COLLECT) },
+                    selected = det.collected,
+                    leading = if (det.collected) Glyph.Star else Glyph.StarOutline,
+                )
             }
             if (card.cover.isNotBlank()) {
                 PillButton("下载封面", { vm.downloadCover(vm.coverUrl(card)) }, leading = Glyph.Download)
             }
             if (det.canFollow) {
-                val followText = if (source == Mode.LIVE) {
-                    if (det.followed) "已关注" else "关注主播"
-                } else {
-                    if (det.followed) "已追" else "追剧"
-                }
-                PillButton(followText, { vm.toggleDetailAction(InteractAction.FOLLOW) }, selected = det.followed)
+                PillButton(
+                    detailFollowLabel(source, det.followed, compact = true),
+                    { vm.toggleDetailAction(InteractAction.FOLLOW) },
+                    selected = det.followed,
+                )
             }
         }
     }

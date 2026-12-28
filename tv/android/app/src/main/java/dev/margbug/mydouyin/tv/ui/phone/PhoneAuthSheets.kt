@@ -56,6 +56,7 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.modeAccentFor
 import dev.margbug.mydouyin.tv.ui.modeSupportsQrLogin
+import dev.margbug.mydouyin.tv.ui.qrLoginPresentation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -244,9 +245,9 @@ internal fun PhoneLoginSheet(vm: AppViewModel) {
     val tokens = MyDouyinColors.current
     val context = LocalContext.current
     val browser = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
     val info = vm.modeInfo(login.mode)
     val accent = modeAccentFor(login.mode, info, tokens.isDark)
+    val view = qrLoginPresentation(login)
     var pasting by remember { mutableStateOf(false) }
     PhoneBottomSheet(onDismiss = vm::closeLogin) {
         val sheet = this
@@ -264,42 +265,37 @@ internal fun PhoneLoginSheet(vm: AppViewModel) {
                 Load.Loading -> PhoneText("正在获取二维码…", style = PhoneTypography.caption, color = tokens.textSecondary)
                 is Load.Failed -> PhoneText(s.error.message, style = PhoneTypography.caption, color = tokens.danger)
                 is Load.Ready -> {
-                    val q = s.value
-                    val code = q.qrUrl.ifEmpty { q.verificationUrl }
-                    if (code.isNotEmpty() && !login.retry) {
+                    if (view.qrCodeContent.isNotEmpty()) {
                         Box(Modifier.background(androidx.compose.ui.graphics.Color.White, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(10.dp)) {
-                            QrCode(code, 200.dp)
+                            QrCode(view.qrCodeContent, 200.dp)
                         }
                     }
-                    if (q.userCode.isNotEmpty()) {
+                    if (view.userCode.isNotEmpty()) {
                         PhoneText("设备码", style = PhoneTypography.meta, color = tokens.textSecondary)
-                        PhoneText(q.userCode, style = PhoneTypography.pageTitle.copy(fontSize = 32.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold), color = accent)
+                        PhoneText(view.userCode, style = PhoneTypography.pageTitle.copy(fontSize = 32.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold), color = accent)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PhoneSecondaryButton("复制设备码", {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("设备码", q.userCode))
+                                clipboard.setPrimaryClip(ClipData.newPlainText("设备码", view.userCode))
                                 vm.showToast("已复制设备码")
                             })
-                            if (q.verificationUrl.isNotEmpty()) {
+                            if (view.verificationUrl.isNotEmpty()) {
                                 PhonePrimaryButton("打开浏览器", {
-                                    runCatching { browser.openUri(q.verificationUrl) }.onFailure { vm.showToast("无法打开浏览器", ToastLevel.WARN) }
+                                    runCatching { browser.openUri(view.verificationUrl) }.onFailure { vm.showToast("无法打开浏览器", ToastLevel.WARN) }
                                 }, accent = accent, height = 38.dp)
                             }
                         }
                     }
-                    PhoneText(
-                        q.hint.ifEmpty { "打开对应 App 扫一扫" },
-                        style = PhoneTypography.caption,
-                    )
+                    PhoneText(view.hintText, style = PhoneTypography.caption)
                 }
             }
             PhoneText(
-                login.message.ifEmpty { "等待扫码…" },
+                view.statusMessage,
                 style = PhoneTypography.meta,
                 color = if (login.retry) tokens.danger else tokens.textSecondary,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (login.retry || login.start is Load.Failed) PhonePrimaryButton("刷新二维码", { vm.startLogin(login.mode) }, accent = accent, height = 36.dp)
+                if (view.showRefresh) PhonePrimaryButton("刷新二维码", { vm.startLogin(login.mode) }, accent = accent, height = 36.dp)
                 if (vm.auth.modes[login.mode.id]?.canImport == true) PhoneSecondaryButton("粘贴 Cookie", { pasting = true })
             }
         }

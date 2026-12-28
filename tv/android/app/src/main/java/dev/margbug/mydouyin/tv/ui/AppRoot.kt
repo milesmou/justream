@@ -468,13 +468,6 @@ internal fun modePickerRows(modes: List<Mode>, availableWidth: Dp): List<List<Mo
 internal fun modePickerInitialFocusMode(modes: List<Mode>, current: Mode): Mode? =
     current.takeIf { it in modes } ?: modes.firstOrNull()
 
-private fun modeStatusText(info: ModeInfo): String = when {
-    !info.ready -> "未就绪"
-    info.signedIn -> "已登录"
-    info.needsLogin -> "需要登录"
-    else -> "免登录"
-}
-
 @Composable
 private fun ModePickerOverlay(vm: AppViewModel) {
     if (!LocalIsTv.current && !LocalTouchRail.current) {
@@ -675,22 +668,19 @@ private fun AccountModal(vm: AppViewModel) {
 private fun LoginModal(vm: AppViewModel) {
     val login = vm.login ?: return
     val isTv = LocalIsTv.current
-    val readyQr = (login.start as? Load.Ready)?.value
-    val code = readyQr?.let { it.qrUrl.ifEmpty { it.verificationUrl } }.orEmpty()
-    val showFallbacks = !isTv || login.retry || login.start is Load.Failed || (readyQr != null && code.isEmpty())
+    val view = qrLoginPresentation(login)
     ModalFrame("扫码登录 ${vm.modeInfo(login.mode).label}", vm::closeLogin) {
         when (val s = login.start) {
             Load.Loading -> Text("正在获取二维码…", color = TvColors.textDim)
             is Load.Failed -> Text(s.error.message, color = TvColors.danger)
             is Load.Ready -> {
-                val q = s.value
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (code.isNotEmpty() && !login.retry) {
-                        QrCode(code, 220.dp)
+                    if (view.qrCodeContent.isNotEmpty()) {
+                        QrCode(view.qrCodeContent, 220.dp)
                     } else if (!login.retry) {
                         Box(
                             Modifier.size(220.dp).background(TvColors.surfaceHigh, RoundedCornerShape(12.dp)).padding(16.dp),
@@ -704,15 +694,14 @@ private fun LoginModal(vm: AppViewModel) {
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = if (isTv) Alignment.Start else Alignment.CenterHorizontally,
                     ) {
-                        if (q.userCode.isNotEmpty()) {
+                        if (view.userCode.isNotEmpty()) {
                             Text("设备码", style = MaterialTheme.typography.labelMedium, color = TvColors.textDim)
-                            Text(q.userCode, style = MaterialTheme.typography.displaySmall, color = LocalAccent.current)
-                            if (q.verificationUrl.isNotEmpty()) Text(q.verificationUrl, style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
+                            Text(view.userCode, style = MaterialTheme.typography.displaySmall, color = LocalAccent.current)
+                            if (view.verificationUrl.isNotEmpty()) Text(view.verificationUrl, style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
                         }
-                        val hint = q.hint.ifEmpty { "打开对应 App 扫一扫" }
-                        Text(hint, style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
+                        Text(view.hintText, style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
                         Text(
-                            login.message.ifEmpty { if (code.isEmpty()) "正在获取二维码…" else "等待扫码…" },
+                            view.statusMessage,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (login.retry) TvColors.danger else TvColors.textDim,
                         )
@@ -720,7 +709,7 @@ private fun LoginModal(vm: AppViewModel) {
                 }
             }
         }
-        if (login.retry || login.start is Load.Failed) {
+        if (view.showRefresh) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("刷新二维码", { vm.startLogin(login.mode) }, selected = true)
             }

@@ -38,6 +38,9 @@ import dev.margbug.mydouyin.tv.core.SourceEntry
 import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.Load
+import dev.margbug.mydouyin.tv.ui.hasBuiltinCineFlow
+import dev.margbug.mydouyin.tv.ui.normalizedSubscriptions
+import dev.margbug.mydouyin.tv.ui.validateSubscriptionUrl
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
@@ -52,7 +55,7 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 internal data class SourceGroup(val title: String, val kind: String, val entries: List<SourceEntry>)
 
 internal fun sourceGroups(s: TvboxSources): List<SourceGroup> = listOf(
-    SourceGroup("订阅源", "sub", s.subscriptions.map { it.copy(active = it.active || it.id == s.activeSubId) }),
+    SourceGroup("订阅源", "sub", normalizedSubscriptions(s)),
 ).filter { it.entries.isNotEmpty() }
 
 /**
@@ -92,8 +95,19 @@ internal fun LazyListScope.phoneSourceItems(
             }
         }
     }
+    val readySources = (vm.sources as? Load.Ready)?.value
     item(key = "sources-add") {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (readySources != null && !hasBuiltinCineFlow(readySources)) {
+                PhoneSecondaryButton(
+                    label = "添加 CineFlow 内置源",
+                    onClick = vm::addBuiltinCineFlowSource,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             PhonePrimaryButton(label = "+ 添加订阅", onClick = onAdd, modifier = Modifier.fillMaxWidth())
         }
     }
@@ -161,6 +175,7 @@ internal fun AddSourceSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val tokens = MyDouyinColors.current
     var name by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
+    var userAgent by rememberSaveable { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     PhoneRootSheet { PhoneBottomSheet(onDismiss = onDismiss) {
@@ -172,6 +187,7 @@ internal fun AddSourceSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             PhoneText("添加 TVBox 订阅", style = PhoneTypography.sheetTitle)
             SheetField(name, { name = it }, "名称（可留空）")
             SheetField(url, { url = it }, "TVBox / 影视仓订阅 JSON 地址", keyboard = KeyboardType.Uri)
+            SheetField(userAgent, { userAgent = it }, "User-Agent（选填，留空使用默认）")
             if (error.isNotEmpty()) PhoneText(error, style = PhoneTypography.caption, color = tokens.danger)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PhoneSecondaryButton(label = "取消", onClick = { sheet.dismiss() }, modifier = Modifier.weight(1f))
@@ -179,8 +195,9 @@ internal fun AddSourceSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                     label = if (submitting) "添加中…" else "添加",
                     onClick = {
                         if (submitting) return@PhonePrimaryButton
-                        if (!url.trim().startsWith("http://") && !url.trim().startsWith("https://")) {
-                            error = "请输入 http:// 或 https:// 开头的地址"
+                        val validationError = validateSubscriptionUrl(url, requireHttpScheme = true)
+                        if (validationError != null) {
+                            error = validationError
                             return@PhonePrimaryButton
                         }
                         submitting = true
@@ -189,6 +206,7 @@ internal fun AddSourceSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                             kind = "sub",
                             name = name,
                             url = url,
+                            userAgent = userAgent,
                             onError = { error = it; submitting = false },
                             onDone = { submitting = false; sheet.dismiss() },
                         )

@@ -346,6 +346,31 @@ internal fun searchQueueFeedKey(query: String, sectionKey: String): String = "se
 
 data class LoginUi(val mode: Mode, val start: Load<QrStart> = Load.Loading, val message: String = "", val retry: Boolean = false)
 
+/** Shared QR / device-code login presentation state consumed by both TV and touch login modals. */
+internal data class QrLoginPresentation(
+    val qrCodeContent: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val hintText: String,
+    val statusMessage: String,
+    val showRefresh: Boolean,
+    val isError: Boolean,
+)
+
+internal fun qrLoginPresentation(login: LoginUi): QrLoginPresentation {
+    val ready = (login.start as? Load.Ready)?.value
+    val code = ready?.let { it.qrUrl.ifEmpty { it.verificationUrl } }.orEmpty()
+    return QrLoginPresentation(
+        qrCodeContent = if (login.retry) "" else code,
+        userCode = ready?.userCode.orEmpty(),
+        verificationUrl = ready?.verificationUrl.orEmpty(),
+        hintText = ready?.hint?.ifEmpty { "打开对应 App 扫一扫" } ?: "打开对应 App 扫一扫",
+        statusMessage = login.message.ifEmpty { if (code.isEmpty()) "正在获取二维码…" else "等待扫码…" },
+        showRefresh = login.retry || login.start is Load.Failed,
+        isError = login.retry || login.start is Load.Failed,
+    )
+}
+
 internal fun collectKey(card: MediaCard): String = "${card.source.id}:${card.id}"
 
 internal fun collectToastFor(source: Mode, collected: Boolean, title: String): String {

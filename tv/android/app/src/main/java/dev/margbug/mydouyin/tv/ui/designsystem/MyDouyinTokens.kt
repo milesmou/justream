@@ -69,18 +69,7 @@ val BlackHoleDarkTokens = MyDouyinColorTokens(
     cardShadow = Color.Transparent,
 )
 
-/** Always-dark cinema surface tokens for Media Detail & Video Players. */
-object CinemaColors {
-    val stage = Color(0xFF000000)
-    val panel = Color(0xFF0B0C10)
-    val surface = Color(0xFF15161C)
-    val elevated = Color(0xFF1F2028)
-    val textPrimary = Color(0xF0FFFFFF)
-    val textSecondary = Color(0xA6FFFFFF)
-    val hairline = Color(0x20FFFFFF)
-}
-
-/** 4dp spacing grid shared across Phone, Tablet, and future TV. */
+/** 4dp spacing grid shared across Phone, Tablet, and TV. */
 object MyDouyinSpace {
     val xs = 4.dp
     val sm = 8.dp
@@ -124,48 +113,28 @@ object MyDouyinRadius {
 }
 
 
-/** Contrast-safe dual Light/Dark per-mode accents matching ios/MyDouyin/DesignSystem/Theme.swift. */
+/** Fixed-dark per-mode accent and contrast-safe foreground ink. */
 @Immutable
-data class ModeAccentPair(
-    val light: Color,
-    val dark: Color,
-    val onLightFill: Color = Color.White,
-    val onDarkFill: Color = Color.White,
-) {
-    fun accent(darkTheme: Boolean): Color = if (darkTheme) dark else light
-    fun onFill(darkTheme: Boolean): Color = if (darkTheme) onDarkFill else onLightFill
-}
-
-private val BuiltInModeAccents: Map<String, ModeAccentPair> = mapOf(
-    Mode.HONGGUO.id to ModeAccentPair(light = Color(0xFFE23D2D), dark = Color(0xFFFF4D3D)),
-    Mode.BILI.id to ModeAccentPair(
-        light = Color(0xFFD64371),
-        dark = Color(0xFFFB7299),
-        onLightFill = Color.White,
-        onDarkFill = Color(0xFF1A0810),
-    ),
-    Mode.RENREN.id to ModeAccentPair(light = Color(0xFF006CE0), dark = Color(0xFF0A84FF)),
-    Mode.TVBOX.id to ModeAccentPair(light = Color(0xFF6242E6), dark = Color(0xFF8B6FFF)),
-    Mode.LIVE.id to ModeAccentPair(light = Color(0xFF059669), dark = Color(0xFF10B981)),
+data class ModeAccent(
+    val color: Color,
+    val onFill: Color = Color.White,
 )
 
-fun modeAccentFor(mode: Mode, info: ModeInfo?, darkTheme: Boolean = true): Color {
-    val builtIn = BuiltInModeAccents[mode.id]
-    if (builtIn != null) return builtIn.accent(darkTheme)
+private val BuiltInModeAccents: Map<String, ModeAccent> = mapOf(
+    Mode.HONGGUO.id to ModeAccent(color = Color(0xFFFF4D3D)),
+    Mode.BILI.id to ModeAccent(color = Color(0xFFFB7299), onFill = Color(0xFF1A0810)),
+    Mode.RENREN.id to ModeAccent(color = Color(0xFF0A84FF)),
+    Mode.TVBOX.id to ModeAccent(color = Color(0xFF8B6FFF)),
+    Mode.LIVE.id to ModeAccent(color = Color(0xFF10B981)),
+)
+
+fun modeAccentFor(mode: Mode, info: ModeInfo?, @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = true): Color {
+    BuiltInModeAccents[mode.id]?.let { return it.color }
     return info?.accentColor?.let(::parseHex) ?: Color(mode.fallbackAccent)
 }
 
-fun onModeAccentInkFor(mode: Mode, darkTheme: Boolean = true): Color =
-    BuiltInModeAccents[mode.id]?.onFill(darkTheme) ?: Color.White
-
-/** Subtle dark cinema canvas mood tint derived from mode for Media Detail. */
-fun detailMoodCanvasFor(mode: Mode): Color = when (mode) {
-    Mode.HONGGUO -> Color(0xFF120A0E)
-    Mode.RENREN, Mode.TVBOX -> Color(0xFF0B111C)
-    Mode.BILI -> Color(0xFF140B11)
-    Mode.LIVE -> Color(0xFF0A1411)
-    else -> Color(0xFF101218)
-}
+fun onModeAccentInkFor(mode: Mode, @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = true): Color =
+    BuiltInModeAccents[mode.id]?.onFill ?: Color.White
 
 val LocalMyDouyinColors = staticCompositionLocalOf { BlackHoleDarkTokens }
 val LocalOnAccent = staticCompositionLocalOf { Color.White }
@@ -174,3 +143,7 @@ object MyDouyinColors {
     val current: MyDouyinColorTokens @Composable @ReadOnlyComposable get() = LocalMyDouyinColors.current
     val onAccent: Color @Composable @ReadOnlyComposable get() = LocalOnAccent.current
 }
+
+typealias JuColors = MyDouyinColors
+typealias JuSpace = MyDouyinSpace
+typealias JuRadius = MyDouyinRadius
