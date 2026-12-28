@@ -11,21 +11,14 @@ import (
 )
 
 // signedBili is a signed-in B站 whose uploader 9 has a space and whose
-// posts and follows are recorded.
+// follows are recorded.
 type signedBili struct {
 	fakeBili
 	profErr  error
-	posted   [][3]int64 // aid, root, parent
-	texts    []string
 	followed []int64
 }
 
 func (f *signedBili) LoggedIn() bool { return true }
-func (f *signedBili) PostComment(_ context.Context, aid, root, parent int64, text string) (bili.Comment, error) {
-	f.posted = append(f.posted, [3]int64{aid, root, parent})
-	f.texts = append(f.texts, text)
-	return bili.Comment{RPID: 99, Author: "我", Content: text}, nil
-}
 func (f *signedBili) SpaceProfile(context.Context, int64) (bili.SpaceProfile, error) {
 	if f.profErr != nil {
 		return bili.SpaceProfile{}, f.profErr
@@ -39,38 +32,6 @@ func (f *signedBili) SpaceVideos(_ context.Context, mid int64, page int, _, _ st
 func (f *signedBili) FollowAuthor(_ context.Context, mid int64, _ bool) error {
 	f.followed = append(f.followed, mid)
 	return nil
-}
-
-func TestPostCommentRoute(t *testing.T) {
-	fake := &signedBili{}
-	swap(t, &newBiliService, func(bili.Config) tvBiliService { return fake })
-	c := startCore(t, Config{})
-
-	var page CommentPage
-	call(t, c, "GET", "/api/v1/modes/bili/comments?id="+fakeBV, nil, &page)
-	if !page.CanPost {
-		t.Fatal("bili comments do not offer posting")
-	}
-	var got Comment
-	req := CommentPostRequest{ID: fakeBV, Text: "  说得好 ", ReplyID: "71"}
-	if code := call(t, c, "POST", "/api/v1/modes/bili/comments", req, &got); code != http.StatusOK {
-		t.Fatalf("post HTTP %d", code)
-	}
-	if got.ID != "99" || got.Text != "说得好" || len(fake.posted) != 1 || fake.posted[0] != [3]int64{7, 71, 71} || fake.texts[0] != "说得好" {
-		t.Fatalf("posted %+v as %+v (%q)", got, fake.posted, fake.texts)
-	}
-	call(t, c, "POST", "/api/v1/modes/bili/comments", CommentPostRequest{ID: fakeBV, Text: "回复", ReplyID: "71", ReplyToReplyID: "72"}, &got)
-	if fake.posted[1] != [3]int64{7, 71, 72} {
-		t.Fatalf("reply to reply posted as %+v", fake.posted[1])
-	}
-
-	var env struct{ Error Error }
-	if code := call(t, c, "POST", "/api/v1/modes/bili/comments", CommentPostRequest{ID: fakeBV, Text: "  "}, &env); code != http.StatusBadRequest {
-		t.Fatalf("blank text: HTTP %d %+v", code, env)
-	}
-	if code := call(t, c, "POST", "/api/v1/modes/renren/comments", CommentPostRequest{ID: "x", Text: "hi"}, &env); code != http.StatusNotImplemented || env.Error.Code != "unsupported" {
-		t.Fatalf("renren post: HTTP %d %+v", code, env)
-	}
 }
 
 func TestBiliAuthorFeed(t *testing.T) {

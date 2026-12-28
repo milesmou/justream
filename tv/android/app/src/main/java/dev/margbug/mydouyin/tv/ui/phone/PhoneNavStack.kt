@@ -1,7 +1,6 @@
 package dev.margbug.mydouyin.tv.ui.phone
 
 import androidx.compose.runtime.mutableStateListOf
-import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.ui.CreatorUi
 import dev.margbug.mydouyin.tv.ui.DetailUi
 
@@ -9,9 +8,6 @@ import dev.margbug.mydouyin.tv.ui.DetailUi
 sealed interface PhoneRoute {
     data class Detail(val ui: DetailUi) : PhoneRoute
     data class Creator(val ui: CreatorUi) : PhoneRoute
-
-    /** A post that was open as a modal when another page was pushed from it. */
-    data class DynamicPost(val card: MediaCard) : PhoneRoute
 }
 
 /**

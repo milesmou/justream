@@ -2,7 +2,6 @@ package dev.margbug.mydouyin.tv.remote
 
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isUserCard
 
 /** The keys a 5-key remote has, plus the media/channel keys richer remotes add. */
@@ -13,7 +12,7 @@ enum class KeyPhase { DOWN, UP }
 /** One key event. [repeat] counts auto-repeats of a held key (0 for the first DOWN). */
 data class KeyInput(val key: RemoteKey, val phase: KeyPhase = KeyPhase.DOWN, val repeat: Int = 0)
 
-enum class ModalKind { LOGIN, LOGOUT, SLEEP_TIMER, CONTEXT_MENU, DYNAMIC_POST }
+enum class ModalKind { LOGIN, LOGOUT, SLEEP_TIMER, CONTEXT_MENU }
 
 /** Where remote input goes. Focus *inside* a layer (rows, drawers, lists) stays with Compose. */
 sealed interface RemoteState {
@@ -331,10 +330,9 @@ object RemoteMachine {
 }
 
 /** What OK on a card does (contract §6.3 state diagram). */
-enum class OpenAction { DETAIL, LONG_PLAYER, LIVE_PLAYER, SHORT_FEED, CREATOR, DYNAMIC_POST }
+enum class OpenAction { DETAIL, LONG_PLAYER, LIVE_PLAYER, SHORT_FEED, CREATOR }
 
 fun openActionFor(card: MediaCard): OpenAction = when {
-    card.isDynamicPostCard -> OpenAction.DYNAMIC_POST
     card.isUserCard -> OpenAction.CREATOR
     card.isLive || card.source == Mode.LIVE -> OpenAction.LIVE_PLAYER
     card.isCollection -> OpenAction.DETAIL

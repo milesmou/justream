@@ -264,20 +264,6 @@ data class Season(
 )
 
 @Serializable
-data class PostRun(val text: String, val url: String = "")
-
-@Serializable
-data class PostBlock(
-    val kind: String,
-    val runs: List<PostRun> = emptyList(),
-    val imageIndex: Int = 0,
-    val ratio: Float = 0f,
-)
-
-@Serializable
-data class PostBody(val title: String = "", val blocks: List<PostBlock>, val images: List<String> = emptyList())
-
-@Serializable
 data class Detail(
     @Serializable(with = OptionalCardSerializer::class)
     val card: MediaCard? = null,
@@ -297,7 +283,6 @@ data class Detail(
     val collected: Boolean = false,
     val canFollow: Boolean = false,
     val followed: Boolean = false,
-    val postBody: PostBody? = null,
 )
 
 @Serializable
@@ -515,43 +500,8 @@ data class CommentPage(
     val items: List<Comment> = emptyList(),
     val nextCursor: String = "",
     val hasMore: Boolean = false,
-    /** Whether `POST /modes/{mode}/comments` takes a comment here. */
-    val canPost: Boolean = false,
     val total: Long = 0,
 )
-
-/** `POST /api/v1/modes/{mode}/comments`: a comment on [id], or with [replyId] a reply in that thread. */
-@Serializable
-data class CommentPostRequest(
-    val id: String,
-    val text: String,
-    val replyId: String? = null,
-    val replyToReplyId: String? = null,
-)
-
-/** `POST /api/v1/modes/{mode}/comments/like`: comment [commentId] under item [id]. */
-@Serializable
-data class CommentLikeRequest(val id: String, val commentId: String, val like: Boolean)
-
-@Serializable
-data class CommentLikeResult(val liked: Boolean = false)
-
-/** `GET /api/v1/modes/{mode}/emotes`: the comment emote panel's tabs. */
-@Serializable
-data class EmotePanel(val packages: List<EmotePackage> = emptyList())
-
-/** One tab; in a [text] tab (kaomoji) the emotes have no picture and go in as they read. */
-@Serializable
-data class EmotePackage(
-    val id: String = "",
-    val title: String = "",
-    val icon: String = "",
-    val text: Boolean = false,
-    val emotes: List<Emote> = emptyList(),
-)
-
-@Serializable
-data class Emote(val text: String = "", val url: String = "")
 
 /** The seconds left out at either end of each episode of the MyTV title [id] (#1542). */
 @Serializable
@@ -602,10 +552,6 @@ val MediaCard.episodeIndex: Int get() = (episode - 1).coerceAtLeast(0)
 /** True when this card represents a creator/user profile. */
 val MediaCard.isUserCard: Boolean
     get() = extra["kind"]?.jsonPrimitive?.contentOrNull == "user" || id.startsWith("user:")
-
-/** True when this card represents a non-video dynamic post (picture, text, or forwarded post). */
-val MediaCard.isDynamicPostCard: Boolean
-    get() = extra["kind"]?.jsonPrimitive?.contentOrNull == "dynamic" || id.startsWith("dyn:")
 
 /** Creator identifier carried by a video, live, or user card. */
 val MediaCard.creatorAuthorId: String

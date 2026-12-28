@@ -156,7 +156,6 @@ import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.BottomScrim
 import dev.margbug.mydouyin.tv.ui.Cover
 import dev.margbug.mydouyin.tv.ui.cardMeta
-import dev.margbug.mydouyin.tv.ui.FullscreenImageOverlay
 import dev.margbug.mydouyin.tv.ui.KeyHint
 import dev.margbug.mydouyin.tv.ui.Load
 import dev.margbug.mydouyin.tv.ui.LocalCoverUrl
@@ -2170,29 +2169,16 @@ private fun SelectableComment(label: String, text: String) {
 }
 
 @Composable
-private fun CommentImages(images: List<String>, onSave: ((List<String>) -> Unit)?) {
+private fun CommentImages(images: List<String>, @Suppress("UNUSED_PARAMETER") onSave: ((List<String>) -> Unit)?) {
     if (images.isEmpty()) return
-    var selected by remember(images) { mutableIntStateOf(-1) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
         itemsIndexed(images) { index, url ->
-            TvSurface(
-                onClick = { selected = index },
-                modifier = Modifier.size(84.dp).semantics { contentDescription = "评论图片 ${index + 1} / ${images.size}" },
+            Box(
+                Modifier.size(84.dp).clip(RoundedCornerShape(8.dp))
+                    .semantics { contentDescription = "评论图片 ${index + 1} / ${images.size}" },
             ) {
                 Cover(url, Modifier.fillMaxSize())
             }
-        }
-    }
-    if (selected in images.indices) {
-        val close = { selected = -1 }
-        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            FullscreenImageOverlay(
-                images = images, selectedIndex = selected, closeLabel = "返回评论",
-                onSelect = { selected = it },
-                onStep = { selected = (selected + it).coerceIn(images.indices) },
-                onClose = close,
-                onSave = onSave,
-            )
         }
     }
 }

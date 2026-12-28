@@ -91,7 +91,6 @@ import dev.margbug.mydouyin.tv.core.Aspect
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
-import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.ui.theme.Glyph
 import dev.margbug.mydouyin.tv.ui.theme.GlyphIcon
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
@@ -440,11 +439,7 @@ fun MediaCardView(
         .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
     Column(cell.then(touch)) {
         val artwork: @Composable BoxScope.() -> Unit = {
-            if (card.isDynamicPostCard && coverUrl.isBlank()) {
-                DynamicTextCardSurface(card, Modifier.fillMaxSize())
-            } else {
-                Cover(coverUrl, Modifier.fillMaxSize())
-            }
+            Cover(coverUrl, Modifier.fillMaxSize())
             CardCoverOverlays(card)
             if (picked != null) PickMark(picked)
             if (focused) {

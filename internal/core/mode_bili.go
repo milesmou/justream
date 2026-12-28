@@ -164,19 +164,8 @@ func (b *biliMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 		if !svc.LoggedIn() {
 			return FeedPage{}, ErrNeedLogin("登录哔哩哔哩后查看动态")
 		}
-		out.Filters = []FilterGroup{{
-			Key:   "type",
-			Label: "动态",
-			Options: []FilterOption{
-				{Value: "all", Label: "综合"},
-				{Value: "video", Label: "视频"},
-			},
-		}}
-		all := strings.TrimSpace(q.Filter.Get("type")) != "video"
 		dp, derr := svc.DynamicVideos(ctx, bili.DynamicQuery{
-			Offset:      q.Cursor,
-			All:         all,
-			IncludeText: all,
+			Offset: q.Cursor,
 		})
 		if derr != nil {
 			return FeedPage{}, derr
@@ -507,220 +496,9 @@ func (b *biliMode) dynamicCards(vs []bili.Video) []MediaCard {
 				c.Badge = "转发"
 			}
 			out = append(out, c)
-			continue
-		}
-		if c, ok := b.dynamicPostCard(v); ok {
-			out = append(out, c)
 		}
 	}
 	return out
-}
-
-func (b *biliMode) proxyBiliImages(raw []string) []string {
-	if len(raw) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(raw))
-	for _, u := range raw {
-		if proxied := b.e.ImageURL(ModeBili, bili.NormalizeImageURL(u)); proxied != "" {
-			out = append(out, proxied)
-		}
-	}
-	return out
-}
-
-func biliDynamicTimeText(v bili.Video) (shortTime, fullTime string) {
-	if t := strings.TrimSpace(v.PubText); t != "" {
-		return t, t
-	}
-	if !v.PubDate.IsZero() {
-		return v.PubDate.Format("2006-01-02"), v.PubDate.Format("2006-01-02 15:04")
-	}
-	return "", ""
-}
-
-func (b *biliMode) dynamicPostCard(v bili.Video) (MediaCard, bool) {
-	post := v.Dynamic
-	postID := ""
-	if post != nil {
-		postID = strings.TrimSpace(post.ID)
-	}
-	if postID == "" {
-		postID = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v.Link), "https://t.bilibili.com/"))
-	}
-	if postID == "" {
-		return MediaCard{}, false
-	}
-
-	kind := "word"
-	if post != nil && post.Kind != "" {
-		kind = post.Kind
-	} else if v.TName == "转发" {
-		kind = "forward"
-	} else if v.Cover != "" {
-		kind = "draw"
-	}
-
-	var pics, origPics []string
-	if post != nil {
-		pics = b.proxyBiliImages(post.Pictures)
-		origPics = b.proxyBiliImages(post.OrigPictures)
-	}
-	if len(pics) == 0 && len(origPics) == 0 && v.Cover != "" {
-		pics = b.proxyBiliImages([]string{v.Cover})
-	}
-
-	imageCount := len(pics)
-	if imageCount == 0 {
-		imageCount = len(origPics)
-	}
-
-	badge := "动态"
-	switch {
-	case kind == "forward" && imageCount > 1:
-		badge = fmt.Sprintf("转发 · %d图", imageCount)
-	case kind == "forward" && imageCount == 1:
-		badge = "转发图文"
-	case kind == "forward":
-		badge = "转发动态"
-	case imageCount > 1:
-		badge = fmt.Sprintf("图文 · %d图", imageCount)
-	case imageCount == 1:
-		badge = "图文"
-	}
-
-	shortTime, fullTime := biliDynamicTimeText(v)
-	var subParts []string
-	if name := strings.TrimSpace(v.Owner.Name); name != "" {
-		subParts = append(subParts, name)
-	}
-	if shortTime != "" {
-		subParts = append(subParts, shortTime)
-	}
-
-	coverRaw := strings.TrimSpace(v.Cover)
-	if coverRaw == "" && post != nil {
-		if len(post.Pictures) > 0 {
-			coverRaw = post.Pictures[0]
-		} else if len(post.OrigPictures) > 0 {
-			coverRaw = post.OrigPictures[0]
-		}
-	}
-	cover := ""
-	if coverRaw != "" {
-		cover = b.e.ImageURL(ModeBili, bili.ResizeImageURL(bili.NormalizeImageURL(coverRaw), 640, 360))
-	}
-
-	text := strings.TrimSpace(v.Desc)
-	postTitle := ""
-	topic := ""
-	if post != nil {
-		postTitle = strings.TrimSpace(post.Title)
-		topic = strings.TrimSpace(post.Topic)
-		if t := strings.TrimSpace(post.Text); t != "" {
-			text = t
-		}
-	}
-	if text == "" && kind != "forward" {
-		text = strings.TrimSpace(v.Title)
-	}
-
-	extra := map[string]any{
-		"kind":        "dynamic",
-		"dynamicType": kind,
-		"dynamicId":   postID,
-	}
-	if post != nil && post.CommentType > 0 && post.CommentOID > 0 {
-		extra["commentTarget"] = fmt.Sprintf("comment:%d:%d", post.CommentType, post.CommentOID)
-	}
-	if post != nil && post.CommentCount > 0 {
-		extra["commentCount"] = post.CommentCount
-	}
-	if post != nil && post.LikeCount > 0 {
-		extra["likeCount"] = post.LikeCount
-	}
-	if post != nil && post.BodyRef.OpusID != "" {
-		extra["opusId"] = post.BodyRef.OpusID
-		if post.BodyRef.CVID != "" {
-			extra["cvid"] = post.BodyRef.CVID
-		}
-	}
-	if avatar := b.e.ImageURL(ModeBili, bili.NormalizeImageURL(v.Owner.Avatar)); avatar != "" {
-		extra["authorAvatar"] = avatar
-	}
-	if fullTime != "" {
-		extra["pubTime"] = fullTime
-	}
-	if postTitle != "" {
-		extra["postTitle"] = postTitle
-	}
-	if text != "" {
-		extra["text"] = text
-	}
-	if topic != "" {
-		extra["topic"] = topic
-	}
-	if len(pics) > 0 {
-		extra["images"] = pics
-	}
-	if link := strings.TrimSpace(v.Link); link != "" {
-		extra["link"] = link
-	}
-	if post != nil && kind == "forward" {
-		if ft := strings.TrimSpace(post.ForwardText); ft != "" {
-			extra["forwardText"] = ft
-		}
-		if name := strings.TrimSpace(post.OrigAuthor.Name); name != "" {
-			extra["origAuthor"] = name
-		}
-		if post.OrigAuthor.MID > 0 {
-			extra["origAuthorId"] = adaptID(post.OrigAuthor.MID)
-		}
-		if avatar := b.e.ImageURL(ModeBili, bili.NormalizeImageURL(post.OrigAuthor.Avatar)); avatar != "" {
-			extra["origAuthorAvatar"] = avatar
-		}
-		if ot := strings.TrimSpace(post.OrigTitle); ot != "" {
-			extra["origTitle"] = ot
-		}
-		if otxt := strings.TrimSpace(post.OrigText); otxt != "" {
-			extra["origText"] = otxt
-		}
-		if len(origPics) > 0 {
-			extra["origImages"] = origPics
-		}
-		if bvid := strings.TrimSpace(post.OrigBVID); bvid != "" {
-			extra["origBvid"] = bvid
-		}
-		if oc := b.e.ImageURL(ModeBili, bili.ResizeImageURL(bili.NormalizeImageURL(post.OrigCover), 640, 360)); oc != "" {
-			extra["origCover"] = oc
-		}
-	}
-
-	title := strings.TrimSpace(v.Title)
-	if title == "" {
-		switch kind {
-		case "forward":
-			title = "转发动态"
-		case "draw":
-			title = "图文动态"
-		default:
-			title = "文字动态"
-		}
-	}
-
-	return MediaCard{
-		Source:      ModeBili,
-		ID:          "dyn:" + postID,
-		Title:       title,
-		Subtitle:    strings.Join(subParts, " · "),
-		Author:      strings.TrimSpace(v.Owner.Name),
-		AuthorID:    adaptID(v.Owner.MID),
-		Cover:       cover,
-		CoverFormat: "auto",
-		Aspect:      Aspect16x9,
-		Badge:       badge,
-		Extra:       extra,
-	}, true
 }
 
 func (b *biliMode) videoCards(vs []bili.Video) []MediaCard {
@@ -946,23 +724,6 @@ const (
 )
 
 func (b *biliMode) Detail(ctx context.Context, q DetailQuery) (Detail, error) {
-	if id, ok := strings.CutPrefix(q.ID, "dyn:"); ok {
-		svc, ok := b.service().(bili.PostBodyService)
-		if !ok {
-			return Detail{}, ErrUnsupported("动态正文暂不可用")
-		}
-		opusID, _ := q.Extra["opusId"].(string)
-		if opusID == "" {
-			opusID = id
-		}
-		cvid, _ := q.Extra["cvid"].(string)
-		body, err := svc.PostBody(ctx, bili.PostRef{OpusID: opusID, CVID: cvid})
-		if err != nil {
-			return Detail{}, err
-		}
-		body.Images = b.proxyBiliImages(body.Images)
-		return Detail{Card: MediaCard{ID: q.ID, Source: ModeBili, Title: body.Title}, PostBody: &body}, nil
-	}
 	t, err := parseBiliID(q.ID)
 	if err != nil {
 		return Detail{}, err
@@ -1087,11 +848,16 @@ func (b *biliMode) Detail(ctx context.Context, q DetailQuery) (Detail, error) {
 }
 
 func (b *biliMode) commentImages(pictures []bili.CommentPicture) []string {
-	urls := make([]string, len(pictures))
-	for i, pic := range pictures {
-		urls[i] = pic.URL
+	if len(pictures) == 0 {
+		return nil
 	}
-	return b.proxyBiliImages(urls)
+	out := make([]string, 0, len(pictures))
+	for _, pic := range pictures {
+		if proxied := b.e.ImageURL(ModeBili, bili.NormalizeImageURL(pic.URL)); proxied != "" {
+			out = append(out, proxied)
+		}
+	}
+	return out
 }
 
 // commentAID is the aid (and uploader MID, when known) whose comment thread id
@@ -1162,7 +928,7 @@ func (b *biliMode) Comments(ctx context.Context, id, cursor string) (CommentPage
 	}
 	out := CommentPage{
 		Items: []Comment{}, NextCursor: p.NextOffset, HasMore: p.HasMore && p.NextOffset != "",
-		CanPost: true, Total: p.Total,
+		Total: p.Total,
 	}
 	for _, c := range p.Items {
 		out.Items = append(out.Items, b.comment(c, ownerMID))
@@ -1233,7 +999,7 @@ func (b *biliMode) CommentReplies(ctx context.Context, id, replyID, cursor strin
 	if err != nil {
 		return CommentPage{}, err
 	}
-	out := CommentPage{Items: []Comment{}, HasMore: p.HasMore, CanPost: true, Total: p.Total}
+	out := CommentPage{Items: []Comment{}, HasMore: p.HasMore, Total: p.Total}
 	if p.HasMore {
 		out.NextCursor = strconv.Itoa(page + 1)
 	}
@@ -1241,79 +1007,6 @@ func (b *biliMode) CommentReplies(ctx context.Context, id, replyID, cursor strin
 		out.Items = append(out.Items, b.comment(c, ownerMID))
 	}
 	return out, nil
-}
-
-func (b *biliMode) LikeComment(ctx context.Context, req CommentLikeRequest) error {
-	svc := b.service()
-	if !svc.LoggedIn() {
-		return ErrNeedLogin("登录哔哩哔哩后才能给评论点赞")
-	}
-	rpid, _ := strconv.ParseInt(req.CommentID, 10, 64)
-	if rpid <= 0 {
-		return errBadRequest("commentId 无效")
-	}
-	commentType, oid, _, err := b.commentTarget(ctx, req.ID)
-	if err != nil {
-		return err
-	}
-	if commentType == 1 {
-		return svc.LikeComment(ctx, oid, rpid, req.Like)
-	}
-	interactions, ok := svc.(bili.DynamicCommentInteractions)
-	if !ok {
-		return ErrUnsupported("B站动态评论点赞暂不可用")
-	}
-	return interactions.LikeCommentByType(ctx, commentType, oid, rpid, req.Like)
-}
-
-func (b *biliMode) Emotes(ctx context.Context) ([]EmotePackage, error) {
-	pkgs, err := b.service().EmotePanel(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]EmotePackage, 0, len(pkgs))
-	for _, p := range pkgs {
-		pkg := EmotePackage{ID: strconv.FormatInt(p.ID, 10), Title: p.Title, Icon: b.e.ImageURL(ModeBili, p.Icon), Text: p.Text}
-		for _, e := range p.Emotes {
-			em := Emote{Text: e.Text}
-			if e.URL != "" {
-				em.URL = b.e.ImageURL(ModeBili, e.URL)
-			}
-			pkg.Emotes = append(pkg.Emotes, em)
-		}
-		out = append(out, pkg)
-	}
-	return out, nil
-}
-
-// PostComment comments on the thread id shows; ReplyID is the thread's root
-// comment and ReplyToReplyID the reply answered (the root when empty).
-func (b *biliMode) PostComment(ctx context.Context, req CommentPostRequest) (Comment, error) {
-	svc := b.service()
-	if !svc.LoggedIn() {
-		return Comment{}, ErrNeedLogin("登录哔哩哔哩后才能发表评论")
-	}
-	commentType, oid, ownerMID, err := b.commentTarget(ctx, req.ID)
-	if err != nil {
-		return Comment{}, err
-	}
-	root, _ := strconv.ParseInt(req.ReplyID, 10, 64)
-	parent, _ := strconv.ParseInt(req.ReplyToReplyID, 10, 64)
-	if parent == 0 && root > 0 {
-		parent = root
-	}
-	var c bili.Comment
-	if commentType == 1 {
-		c, err = svc.PostComment(ctx, oid, root, parent, req.Text)
-	} else if interactions, ok := svc.(bili.DynamicCommentInteractions); ok {
-		c, err = interactions.PostCommentByType(ctx, commentType, oid, root, parent, req.Text)
-	} else {
-		return Comment{}, ErrUnsupported("B站动态评论发布暂不可用")
-	}
-	if err != nil {
-		return Comment{}, err
-	}
-	return b.comment(c, ownerMID), nil
 }
 
 func (b *biliMode) Search(ctx context.Context, q, cursor string) (SearchSection, error) {

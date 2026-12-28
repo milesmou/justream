@@ -52,14 +52,6 @@
       }
     ]
   },
-  "commentLikeRequest": {
-    "id": "BV1xx411c7mD",
-    "commentId": "c1",
-    "like": true
-  },
-  "commentLikeResult": {
-    "liked": true
-  },
   "commentPage": {
     "items": [
       {
@@ -122,12 +114,6 @@
     "nextCursor": "p2",
     "hasMore": true,
     "total": 26000
-  },
-  "commentPostRequest": {
-    "id": "BV1xx411c7mD",
-    "text": "回复一下",
-    "replyId": "c1",
-    "replyToReplyId": "r1"
   },
   "danmakuPage": {
     "items": [
@@ -201,98 +187,6 @@
     "collected": false,
     "canFollow": false,
     "followed": false
-  },
-  "dynamicDetail": {
-    "postBody": {
-      "title": "图文标题",
-      "blocks": [
-        {
-          "kind": "heading",
-          "runs": [
-            {
-              "text": "第一节"
-            }
-          ]
-        },
-        {
-          "kind": "image",
-          "ratio": 1.5
-        },
-        {
-          "kind": "quote",
-          "runs": [
-            {
-              "text": "来源",
-              "url": "https://example.com/"
-            }
-          ]
-        }
-      ],
-      "images": [
-        "https://example.com/post.jpg"
-      ]
-    },
-    "card": {
-      "source": "bili",
-      "id": "dyn:202",
-      "title": "图文标题",
-      "subtitle": "",
-      "author": "",
-      "authorId": "",
-      "cover": "",
-      "coverFormat": "",
-      "aspect": "",
-      "badge": "",
-      "score": "",
-      "durationSec": 0,
-      "progressSec": 0,
-      "episode": 0,
-      "totalEpisodes": 0,
-      "ref": 0,
-      "isLive": false,
-      "isVertical": false,
-      "watchedAt": null,
-      "extra": null
-    },
-    "description": "",
-    "tags": null,
-    "year": "",
-    "area": "",
-    "actors": null,
-    "routes": null,
-    "resumeRouteId": "",
-    "resumeEpisodeIndex": 0,
-    "resumePositionSec": 0,
-    "related": null,
-    "canCollect": false,
-    "collected": false,
-    "canFollow": false,
-    "followed": false
-  },
-  "emotePanel": {
-    "packages": [
-      {
-        "id": "1",
-        "title": "小黄脸",
-        "icon": "https://example.com/icon.png",
-        "emotes": [
-          {
-            "text": "[doge]",
-            "url": "https://example.com/doge.png"
-          }
-        ]
-      },
-      {
-        "id": "4",
-        "title": "颜文字",
-        "text": true,
-        "emotes": [
-          {
-            "text": "_(:з」∠)_"
-          }
-        ]
-      }
-    ]
   },
   "errorBody": {
     "error": {

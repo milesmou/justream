@@ -67,13 +67,4 @@ func TestBiliCommentThreadPagesAndKeepsSegments(t *testing.T) {
 	if len(fake.roots) != 2 || fake.roots[0] != 71 || fake.pages[0] != 1 || fake.pages[1] != 2 {
 		t.Fatalf("Replies calls roots=%v pages=%v", fake.roots, fake.pages)
 	}
-
-	// Liking a comment signed out asks for a login instead of failing upstream.
-	body := CommentLikeRequest{ID: fakeBV, CommentID: "901", Like: true}
-	var errBody struct {
-		Error struct{ Code string } `json:"error"`
-	}
-	if code := call(t, c, "POST", "/api/v1/modes/bili/comments/like", body, &errBody); code != http.StatusUnauthorized || errBody.Error.Code != "need_login" {
-		t.Fatalf("signed-out like HTTP %d %+v, want need_login", code, errBody)
-	}
 }

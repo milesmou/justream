@@ -115,7 +115,6 @@ class PhoneNavStackTest {
             MediaCard(Mode.TVBOX, "v1") to PhoneCardRoute.LONG_PLAYER,
             MediaCard(Mode.HONGGUO, "drama") to PhoneCardRoute.SHORT_FEED,
             MediaCard(Mode.BILI, "user:abc") to PhoneCardRoute.CREATOR,
-            MediaCard(Mode.BILI, "dyn:1") to PhoneCardRoute.DYNAMIC_POST,
             MediaCard(Mode.BILI, "room", isLive = true) to PhoneCardRoute.LIVE_PLAYER,
             MediaCard(Mode.LIVE, "huya:1") to PhoneCardRoute.LIVE_PLAYER,
         )

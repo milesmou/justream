@@ -78,12 +78,6 @@ class ContractJsonTest {
         assertEquals(2700, detail.routes.single().episodes.single().durationSec)
         assertTrue(detail.routes.single().episodes.single().watched)
         assertTrue(detail.canCollect)
-        assertNull(detail.postBody)
-        val article = fixture("dynamicDetail", Detail.serializer()).postBody!!
-        assertEquals(listOf("heading", "image", "quote"), article.blocks.map { it.kind })
-        assertEquals("https://example.com/post.jpg", article.images[article.blocks[1].imageIndex])
-        assertEquals(1.5f, article.blocks[1].ratio)
-        assertEquals("https://example.com/", article.blocks.last().runs.single().url)
 
         val placeholderDetail = CoreJson.decodeFromString(Detail.serializer(), """{"card":{},"routes":[]}""")
         assertNull("placeholder card {} is read as absent", placeholderDetail.card)
@@ -133,7 +127,6 @@ class ContractJsonTest {
         assertEquals("https://example.com/reply.jpg", comment.replies.single().images.single())
         assertTrue(comments.hasMore)
         assertEquals(26000L, comments.total)
-        assertFalse(comments.canPost)
         assertEquals(listOf("广东", "作者"), listOf(comment.location, comment.replyTo))
         assertTrue(comment.liked && comment.pinned && comment.vip && comment.isAuthor)
         assertEquals(6, comment.level)
@@ -142,21 +135,6 @@ class ContractJsonTest {
         assertEquals(listOf("r1", "https://example.com/avatar.jpg", "观众", "刚刚", "浙江"), listOf(reply.id, reply.avatar, reply.replyTo, reply.timeText, reply.location))
         assertEquals(2L, reply.likeCount)
         assertEquals("mention", reply.segments.first().kind)
-
-        val postReq = fixture("commentPostRequest", CommentPostRequest.serializer())
-        assertEquals(CommentPostRequest("BV1xx411c7mD", "回复一下", "c1", "r1"), postReq)
-        assertEquals(fixtures["commentPostRequest"], CoreJson.parseToJsonElement(CoreJson.encodeToString(CommentPostRequest.serializer(), postReq)))
-        // A top-level comment leaves the reply fields out, as Go's omitempty does.
-        val topLevel = CoreJson.parseToJsonElement(CoreJson.encodeToString(CommentPostRequest.serializer(), CommentPostRequest("BV1", "hi"))).jsonObject
-        assertEquals(setOf("id", "text"), topLevel.keys)
-        val likeReq = fixture("commentLikeRequest", CommentLikeRequest.serializer())
-        assertEquals(fixtures["commentLikeRequest"], CoreJson.parseToJsonElement(CoreJson.encodeToString(CommentLikeRequest.serializer(), likeReq)))
-        assertTrue(fixture("commentLikeResult", CommentLikeResult.serializer()).liked)
-        val panel = fixture("emotePanel", EmotePanel.serializer())
-        val emotePkg: EmotePackage = panel.packages.first()
-        assertEquals(Emote("[doge]", "https://example.com/doge.png"), emotePkg.emotes.single())
-        assertTrue(panel.packages[1].text)
-        assertEquals("", panel.packages[1].emotes.single().url)
 
         val search = fixture("searchResponse", SearchResponse.serializer())
         assertEquals(Mode.BILI, search.sections.single().source)

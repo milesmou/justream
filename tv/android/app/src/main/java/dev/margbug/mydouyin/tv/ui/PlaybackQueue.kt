@@ -7,7 +7,6 @@ import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.episodeIndex
-import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.remote.OpenAction
 import dev.margbug.mydouyin.tv.remote.openActionFor
@@ -162,7 +161,7 @@ data class PlaybackQueue(val cards: List<MediaCard>, val index: Int, val feedKey
         val action = openActionFor(current)
         val seen = cards.mapTo(HashSet(cards.size)) { "${it.source.id}:${it.id}" }
         val playable = items.filter {
-            !it.reservationOnly() && !it.isUserCard && !it.isDynamicPostCard &&
+            !it.reservationOnly() && !it.isUserCard &&
                 (action != OpenAction.LONG_PLAYER || openActionFor(it) == action) &&
                 seen.add("${it.source.id}:${it.id}")
         }

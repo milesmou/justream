@@ -207,30 +207,14 @@ class CoreClientTest {
     }
 
     @Test
-    fun commentRepliesPostLikeAndEmotes() = runBlocking {
+    fun commentRepliesAndTopLevelComments() = runBlocking {
         server.enqueue(json("""{"items":[{"id":"r9","author":"a","text":"t"}],"nextCursor":"","hasMore":false}"""))
         client.comments(Mode.BILI, "BV1", replyId = "c1")
         val replies = server.takeRequest().requestUrl!!
         assertEquals("c1", replies.queryParameter("replyId"))
-        server.enqueue(json("""{"items":[],"nextCursor":"","hasMore":false,"canPost":true}"""))
-        assertTrue(client.comments(Mode.BILI, "BV1").canPost)
+        server.enqueue(json("""{"items":[],"nextCursor":"","hasMore":false,"total":3}"""))
+        assertEquals(3L, client.comments(Mode.BILI, "BV1").total)
         assertEquals("replyId is left out for top-level comments", null, server.takeRequest().requestUrl!!.queryParameter("replyId"))
-
-        server.enqueue(json("""{"id":"c2","author":"我","text":"好看"}"""))
-        assertEquals("c2", client.postComment(Mode.BILI, "BV1", "好看", replyId = "c1").id)
-        val post = server.takeRequest()
-        assertEquals("POST" to "/api/v1/modes/bili/comments", post.method to post.path)
-        assertEquals(CommentPostRequest("BV1", "好看", "c1"), CoreJson.decodeFromString(CommentPostRequest.serializer(), post.body.readUtf8()))
-
-        server.enqueue(json("""{"liked":true}"""))
-        assertTrue(client.likeComment(Mode.BILI, "BV1", "c1", true).liked)
-        val like = server.takeRequest()
-        assertEquals("/api/v1/modes/bili/comments/like", like.path)
-        assertEquals(CommentLikeRequest("BV1", "c1", true), CoreJson.decodeFromString(CommentLikeRequest.serializer(), like.body.readUtf8()))
-
-        server.enqueue(json("""{"packages":[{"id":"1","title":"小黄脸","emotes":[{"text":"[doge]","url":"u"}]}]}"""))
-        assertEquals("[doge]", client.emotes(Mode.BILI).packages.single().emotes.single().text)
-        assertEquals("/api/v1/modes/bili/emotes", server.takeRequest().path)
     }
 
     @Test

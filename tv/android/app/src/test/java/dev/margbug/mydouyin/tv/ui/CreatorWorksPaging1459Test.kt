@@ -119,7 +119,7 @@ class CreatorWorksPaging1459Test {
     )
 
     private fun scrollToEnd() {
-        grid().performScrollToIndex(2 + ids().size)
+        grid().performScrollToIndex(1 + ids().size)
         compose.idleMain()
     }
 

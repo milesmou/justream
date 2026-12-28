@@ -19,8 +19,6 @@ type adapter interface {
 	Feed(ctx context.Context, q FeedQuery) (FeedPage, error)
 	Detail(ctx context.Context, q DetailQuery) (Detail, error)
 	Comments(ctx context.Context, id, cursor string) (CommentPage, error)
-	// PostComment publishes a comment or reply and answers it as posted.
-	PostComment(ctx context.Context, req CommentPostRequest) (Comment, error)
 	// Search answers one page: its items, and in NextCursor the next.
 	Search(ctx context.Context, q, cursor string) (SearchSection, error)
 	Suggest(ctx context.Context, q string) ([]string, error)
@@ -71,20 +69,10 @@ type commentReplier interface {
 	CommentReplies(ctx context.Context, id, replyID, cursor string) (CommentPage, error)
 }
 
-// commentLiker likes or unlikes a comment (POST /modes/{mode}/comments/like).
-type commentLiker interface {
-	LikeComment(ctx context.Context, req CommentLikeRequest) error
-}
-
 // seekPreviewer answers a video's seek preview frames (GET /seek-preview), the
 // endpoint its PlaySession names in SeekPreviewEndpoint; nil when it has none.
 type seekPreviewer interface {
 	SeekPreview(ctx context.Context, id string, ep int) (*SeekPreview, error)
-}
-
-// emoteProvider lists the comment emote panel (GET /modes/{mode}/emotes).
-type emoteProvider interface {
-	Emotes(ctx context.Context) ([]EmotePackage, error)
 }
 
 // FeedQuery is GET /modes/{mode}/feed.
@@ -139,9 +127,6 @@ func (base) Detail(context.Context, DetailQuery) (Detail, error) {
 }
 func (base) Comments(context.Context, string, string) (CommentPage, error) {
 	return CommentPage{}, ErrUnsupported("该模式没有评论")
-}
-func (base) PostComment(context.Context, CommentPostRequest) (Comment, error) {
-	return Comment{}, ErrUnsupported("该平台暂不支持发表评论")
 }
 func (base) Search(context.Context, string, string) (SearchSection, error) {
 	return SearchSection{}, ErrUnsupported("该模式不支持搜索")

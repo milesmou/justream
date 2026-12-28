@@ -3,11 +3,7 @@ package dev.margbug.mydouyin.tv.ui
 import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.ui.phone.dynamicCommentTarget
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,28 +42,5 @@ class BiliPhoneGroup24Test {
         assertEquals("fresh", refreshed.items.first().id)
         assertEquals(701, paged.items.size)
         assertEquals("page-2", paged.items.last().id)
-    }
-
-    @Test
-    fun dynamicCommentTargetRequiresBiliTypeAndOid() {
-        val target = dynamicCommentTarget(
-            MediaCard(
-                source = Mode.BILI,
-                id = "dyn:200",
-                extra = buildJsonObject { put("commentTarget", "comment:11:998877665544332211") },
-            ),
-        )
-        assertEquals("comment:11:998877665544332211", target?.itemId)
-
-        assertNull(dynamicCommentTarget(MediaCard(Mode.BILI, "dyn:200")))
-        assertNull(
-            dynamicCommentTarget(
-                MediaCard(
-                    source = Mode.TVBOX,
-                    id = "dyn:200",
-                    extra = buildJsonObject { put("commentTarget", "comment:11:99") },
-                ),
-            ),
-        )
     }
 }

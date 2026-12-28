@@ -66,6 +66,7 @@ Windows 与 Android TV 从 `milesmou/JuStream` Releases 检查并下载更新，
 - **全端离线下载**：删除桌面与 Android 核心视频离线下载（`internal/app/downloads*.go`、`dy_download*.go`、`hg_download*.go`、`bili_download*.go`、`internal/core/downloads*.go`、`internal/media/dash_download*.go`、`ui/phone/DownloadsStore.kt`、`PhoneDownloadsTab.kt`）；保留「下载封面」功能（`internal/app/cover_download.go`）。
 - **桌面端附加窗口与办公摸鱼功能**：删除 B 站/直播/通用独立弹出窗口（`internal/app/bili_window*.go`、`live_window*.go`、`player_window*.go`）、隐身模式与老板键（`internal/app/stealth*.go`）、便携模式与数据迁移（`internal/app/portable*.go`）、CLI 命令行遥控（`internal/app/cli*.go`）及 B 站听视频/听直播独立音频模式（`internal/app/bili_listen*.go`、`audio_source.go`、`internal/bili/live_audio*.go`、`internal/media/music_*.go`）；保留主窗口单实例激活、小窗 PiP、系统托盘最小化与全局播放/暂停快捷键。
 - **聚合直播多画面网格与醒目留言（SC）**：删除 `MultiLivePlayerPool.kt`、`MultiLivePoolTest.kt`、`internal/app/live_superchat*.go`、`internal/live/superchat*.go`、`internal/live/huya/superchat*.go` 及桌面 1x2/2x1/1+2/2x2 多画面分屏、独听、网格拖拽与 Android 多路直播切换；保留单画面聚合直播、画质/线路/延迟调节、弹幕与互动聊天室。
+- **Android 手机端社区减重与作者页统一（Phase 1）**：删除动态图文弹窗与全屏图片画廊（`DynamicPostDialog.kt`、`PhoneDynamicPostSheet.kt`、`PhoneImageGallery.kt`、`BiliDynamicPostUiTest.kt`、`PhoneImageGalleryTest.kt` 及 `internal/core` 中的 `Detail.PostBody` / 非视频动态映射）；手机端评论区精简为轻量只读热评视图（`CommentsController.kt`、`PhoneComments.kt` 去除评论发表、点赞、表情包面板与多级回复展开，同时移除 `internal/core` 中不再使用的 `POST /comments`、`POST /comments/like`、`GET /emotes`）；TV、平板与手机端作者主页统一合并至单一自适应 `CreatorScreen.kt`（删除独立 `PhoneCreatorScreen.kt`）。
 
 各平台官方账号登录与自身云端记录（红果、B 站、人人）、桌面本地设置文件导出/导入（`internal/app/settings_backup.go`）、MyTV 原生 CMS/JSON 订阅与 CineFlow/懂片帝内置源、全端弹幕与片源/内嵌字幕均继续保留。
 
@@ -102,7 +103,7 @@ Windows、Android 手机、平板与 TV 固定保留上述 5 个频道；懂片�
 
 人人片源返回的画质若当前账号未登录或没有 VIP 权限，画质选项会明确标记「登录/VIP」；用户仍选择该档时，`internal/core/mode_renren.go` 返回对应的登录或会员错误，不会静默改用 SD 播放。用 `TestRenrenQualityNeedsLoginOrVIP` 核对不可播放档位的标记与拒绝路径，可播放档位保持原顺序。
 
-B 站合集正在播放时，合集与普通分 P 是两个独立选择入口。Android 手机长播放器的选集页在合集激活时读取非合集 route 的分 P 列表，并按当前条目的 `ref` 定位分 P；点击分 P 走 `playRouteEpisode`，不会把合集选集索引误当成视频分 P。核心回归由 `internal/core/mode_bili_1128_test.go` 核对，手机入口由 `BiliCollectionSplitTest.activeCollectionStillUsesTheInactivePartsRouteForThePhonePicker` 核对。Android 端同时恢复 B 站视频简介可选中复制（`BiliDescription811Test`）、支持 B 站动态评论弹窗（`BiliDynamicPostUiTest`、`internal/core/mode_bili_dynamic_test.go`）以及 B 站首页刷新保留卡片与重置（`BiliPhoneGroup24Test`、`PhoneBrowseUiTest`）。桌面端 B 站折叠长评支持拖拽划选（`internal/app/bili_comments.go`、`bili_test.go`）。
+B 站合集正在播放时，合集与普通分 P 是两个独立选择入口。Android 手机长播放器的选集页在合集激活时读取非合集 route 的分 P 列表，并按当前条目的 `ref` 定位分 P；点击分 P 走 `playRouteEpisode`，不会把合集选集索引误当成视频分 P。核心回归由 `internal/core/mode_bili_1128_test.go` 核对，手机入口由 `BiliCollectionSplitTest.activeCollectionStillUsesTheInactivePartsRouteForThePhonePicker` 核对。Android 端同时恢复 B 站视频简介可选中复制（`BiliDescription811Test`）以及 B 站首页刷新保留卡片与重置（`BiliPhoneGroup24Test`、`PhoneBrowseUiTest`）；B 站动态流仅返回可播放视频条目（`internal/core/mode_bili_dynamic_test.go`），手机评论区为只读热评视图（`PhoneCommentsTest`）。桌面端 B 站折叠长评支持拖拽划选（`internal/app/bili_comments.go`、`bili_test.go`）。
 
 ### Windows 媒体回环代理绕过
 
@@ -367,7 +368,7 @@ Go 测试中的动态监听统一经 `internal/listener`，绑定前拒绝非回
 - `internal/app/bili_515_517_test.go` 让弹幕与渲染使用同一测试时钟，并等到弹幕加载完成再断言位置。
 - `hg_discover_fill_test.go` 按本地按需加载行为先加载三个发现页签，再验证竞态刷新。`newHGTestApp` 从 B 站测试夹具开始，使测试切到红果时执行完整的进入流程；离开红果会取消延迟搜索联想并清空暂存结果。
 - `internal/app/mode_search_test.go` 验证在搜索输入中按频道快捷键切到 B 站或人人时保留搜索文字；顶层分组快捷键只覆盖保留的 4 组频道。
-- `internal/core/author_comments_test.go` 仅保留已启用模式的创作者主页与评论发表测试；`internal/core/mode_renren_test.go` 仅保留人人详情与评论回复测试；Android `ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示。
+- `internal/core/author_comments_test.go` 保留已启用模式的创作者主页测试；`internal/core/mode_renren_test.go` 仅保留人人详情与评论回复测试；Android `ui/PhoneRedesignUiTest.kt` 断言代理设置项不显示。
 - `internal/app/live_hub_grid.go` 的 `liveTopBar` 不对左侧分组套用 `topLeftMax`，避免 Windows 窄窗下工具栏与订阅栏开关按钮重叠。
 - `internal/app/settings_backup_test.go` 和 `ui/AppUpdateTest.kt` 兼容 Windows 路径。`ui/AppUpdateRobolectricTest.kt` 与 `ui/AppUpdateHyperOs1260Test.kt` 在 Windows 主机上跳过 Android API 24 及以上无法处理宿主路径的 FileProvider 用例。
 - `internal/core` 的 `Start` 在 Windows 上同时把 `APPDATA` 与 `LOCALAPPDATA` 指向传入的 `dataDir` 与 `cacheDir`，避免核心端到端测试通过 `os.UserConfigDir` 写入真实用户配置；用 `TestStartRedirectsWindowsUserDirs` 核对。

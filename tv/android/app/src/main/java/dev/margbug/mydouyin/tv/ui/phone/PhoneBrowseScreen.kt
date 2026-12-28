@@ -52,7 +52,6 @@ import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.Shelf
-import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.hongguoReservationOnline
 import dev.margbug.mydouyin.tv.core.isUserCard
@@ -467,9 +466,9 @@ internal enum class PhoneCardAction(val icon: ImageVector, val destructive: Bool
 
 internal fun phoneCardActionsFor(card: MediaCard, fromHistory: Boolean): List<PhoneCardAction> = buildList {
     val reservation = card.reservationOnly()
-    if (!card.isUserCard && !card.isDynamicPostCard && !reservation) add(PhoneCardAction.PLAY)
+    if (!card.isUserCard && !reservation) add(PhoneCardAction.PLAY)
     if (cardSupportsDetailMenu(card) && !reservation) add(PhoneCardAction.DETAIL)
-    if (!card.isUserCard && !card.isDynamicPostCard && !card.isLive && !reservation) add(PhoneCardAction.COLLECT)
+    if (!card.isUserCard && !card.isLive && !reservation) add(PhoneCardAction.COLLECT)
     if (cardSupportsCreatorMenu(card)) add(PhoneCardAction.CREATOR)
     if (card.cover.isNotBlank()) add(PhoneCardAction.COVER)
     if (card.isHongguoReservation) add(PhoneCardAction.REMOVE_RESERVATION)

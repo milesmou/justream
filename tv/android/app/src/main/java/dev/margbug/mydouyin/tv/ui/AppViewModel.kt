@@ -43,7 +43,6 @@ import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.NativeCrash
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
-import dev.margbug.mydouyin.tv.core.PostBody
 import dev.margbug.mydouyin.tv.core.QrStart
 import dev.margbug.mydouyin.tv.core.QualityOption
 import dev.margbug.mydouyin.tv.core.SearchResponse
@@ -60,7 +59,6 @@ import dev.margbug.mydouyin.tv.core.creatorAuthorId
 import dev.margbug.mydouyin.tv.core.episodeIndex
 import dev.margbug.mydouyin.tv.core.hongguoReservationOnline
 import dev.margbug.mydouyin.tv.core.hongguoSubscribeItemId
-import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.core.runningAbi
@@ -237,13 +235,6 @@ enum class ShortDrawerTab(val label: String) { EPISODES("选集"), RELATED("相�
 
 data class DetailUi(val card: MediaCard, val load: Load<Detail> = Load.Loading, val routeId: String = "", val group: Int = 0)
 
-data class DynamicPostUi(
-    val card: MediaCard,
-    val selectedImageIndex: Int = 0,
-    val fullscreenImage: Boolean = false,
-    val body: PostBody? = null,
-)
-
 /** Computes the initial episode/chapter group so DetailScreen opens on the resumed chapter's range. */
 internal fun initialDetailGroup(det: Detail, routeId: String = det.resumeRouteId): Int {
     val resolvedRouteId = routeId.ifEmpty { det.routes.firstOrNull()?.id.orEmpty() }
@@ -332,10 +323,9 @@ internal fun loadDeviceUiMode(prefs: SharedPreferences): DeviceUiMode =
 internal fun MediaCard.reservationOnly() = extra["reservationOnly"] == JsonPrimitive(true)
 
 /** Where a touch tap on a card goes (iOS `MediaCard.destination` and `player`). */
-internal enum class PhoneCardRoute { DYNAMIC_POST, CREATOR, LIVE_PLAYER, DETAIL, SHORT_FEED, LONG_PLAYER }
+internal enum class PhoneCardRoute { CREATOR, LIVE_PLAYER, DETAIL, SHORT_FEED, LONG_PLAYER }
 
 internal fun phoneCardRouteFor(card: MediaCard): PhoneCardRoute = when {
-    card.isDynamicPostCard -> PhoneCardRoute.DYNAMIC_POST
     card.isUserCard -> PhoneCardRoute.CREATOR
     card.isLive || card.source == Mode.LIVE -> PhoneCardRoute.LIVE_PLAYER
     card.isCollection -> PhoneCardRoute.DETAIL
@@ -343,7 +333,6 @@ internal fun phoneCardRouteFor(card: MediaCard): PhoneCardRoute = when {
     card.source == Mode.BILI ||
         card.source == Mode.RENREN || card.source == Mode.TVBOX -> PhoneCardRoute.LONG_PLAYER
     else -> when (openActionFor(card)) {
-        OpenAction.DYNAMIC_POST -> PhoneCardRoute.DYNAMIC_POST
         OpenAction.CREATOR -> PhoneCardRoute.CREATOR
         OpenAction.LIVE_PLAYER -> PhoneCardRoute.LIVE_PLAYER
         OpenAction.SHORT_FEED -> PhoneCardRoute.SHORT_FEED
@@ -719,9 +708,6 @@ class AppViewModel internal constructor(
     var restoreFocusKey by mutableStateOf<String?>(null)
     var detail by mutableStateOf<DetailUi?>(null)
         private set
-    private var postJob: Job? = null
-    var dynamicPost by mutableStateOf<DynamicPostUi?>(null)
-        private set
     var creator by mutableStateOf<CreatorUi?>(null)
         private set
 
@@ -937,28 +923,6 @@ class AppViewModel internal constructor(
             }
             return false
         }
-        val activeDynamic = dynamicPost
-        if ((remote as? RemoteState.Modal)?.kind == ModalKind.DYNAMIC_POST && activeDynamic != null && activeDynamic.fullscreenImage) {
-            if (input.phase == KeyPhase.DOWN) {
-                val total = activeDynamic.body?.images?.size ?: parseDynamicPost(activeDynamic.card).allImages.size
-                when (input.key) {
-                    RemoteKey.BACK, RemoteKey.OK -> {
-                        setDynamicPostFullscreen(false)
-                        return true
-                    }
-                    RemoteKey.LEFT, RemoteKey.PREVIOUS -> {
-                        if (total > 1) stepDynamicPostImage(-1, total)
-                        return true
-                    }
-                    RemoteKey.RIGHT, RemoteKey.NEXT -> {
-                        if (total > 1) stepDynamicPostImage(+1, total)
-                        return true
-                    }
-                    else -> Unit
-                }
-            }
-            return false
-        }
         if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN && popPhoneRoute()) return true
         if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN && remote == RemoteState.BrowseContent && backInsidePage()) return true
         if (playback.error != null && input.key == RemoteKey.OK) {
@@ -996,14 +960,8 @@ class AppViewModel internal constructor(
     private fun apply(t: Transition): Boolean {
         val prev = remote
         remote = t.state
-        if (prev is RemoteState.Modal && prev.kind == ModalKind.DYNAMIC_POST &&
-            (t.state as? RemoteState.Modal)?.kind != ModalKind.DYNAMIC_POST
-        ) {
-            postJob?.cancel()
-            dynamicPost = null
-        }
         if (prev is RemoteState.Modal &&
-            (prev.kind == ModalKind.CONTEXT_MENU || prev.kind == ModalKind.DYNAMIC_POST) &&
+            prev.kind == ModalKind.CONTEXT_MENU &&
             t.state == RemoteState.BrowseContent && restoreFocusKey == null
         ) {
             val card = focusedTarget as? FocusedTarget.Card
@@ -1488,7 +1446,6 @@ class AppViewModel internal constructor(
         }
         restoreFocusKey = lastFocusKey
         when (openActionFor(card)) {
-            OpenAction.DYNAMIC_POST -> openDynamicPost(card)
             OpenAction.CREATOR -> openCreator(card)
             OpenAction.DETAIL -> openDetail(card)
             OpenAction.LONG_PLAYER -> {
@@ -1503,7 +1460,7 @@ class AppViewModel internal constructor(
                 play(requestFor(card), live = true)
             }
             OpenAction.SHORT_FEED -> {
-                val cards = list.filterNot { it.reservationOnly() || it.isUserCard || it.isDynamicPostCard }.ifEmpty { listOf(card) }
+                val cards = list.filterNot { it.reservationOnly() || it.isUserCard }.ifEmpty { listOf(card) }
                 playbackQueue = PlaybackQueue(cards, cards.indexOf(card).coerceAtLeast(0), feedKey)
                 intent(UiIntent.PlayShort)
                 playQueuedCard()
@@ -1555,7 +1512,6 @@ class AppViewModel internal constructor(
         if (route == PhoneCardRoute.SHORT_FEED || route == PhoneCardRoute.LONG_PLAYER || route == PhoneCardRoute.LIVE_PLAYER) {
         }
         when (route) {
-            PhoneCardRoute.DYNAMIC_POST -> openDynamicPost(card)
             PhoneCardRoute.CREATOR -> openCreator(card)
             PhoneCardRoute.DETAIL -> openDetail(card)
             PhoneCardRoute.LIVE_PLAYER -> {
@@ -1564,7 +1520,7 @@ class AppViewModel internal constructor(
                 play(requestFor(card), live = true)
             }
             PhoneCardRoute.SHORT_FEED -> {
-                val cards = list.filterNot { it.reservationOnly() || it.isUserCard || it.isDynamicPostCard }.ifEmpty { listOf(card) }
+                val cards = list.filterNot { it.reservationOnly() || it.isUserCard }.ifEmpty { listOf(card) }
                 playbackQueue = PlaybackQueue(cards, cards.indexOf(card).coerceAtLeast(0), feedKey)
                 intent(UiIntent.PlayShort)
                 playQueuedCard()
@@ -1670,8 +1626,6 @@ class AppViewModel internal constructor(
                 return
             }
         }
-        val post = dynamicPost
-        if ((remote as? RemoteState.Modal)?.kind == ModalKind.DYNAMIC_POST && post != null) phoneNav.push(PhoneRoute.DynamicPost(post.card))
     }
 
     /** Back on a stacked touch page shows the page under it; false leaves it to the state machine (back to the tabs). */
@@ -1697,11 +1651,6 @@ class AppViewModel internal constructor(
                 creator = top.ui
                 intent(UiIntent.OpenCreator)
                 ensureFeed(top.ui.source, top.ui.channel)
-            }
-            is PhoneRoute.DynamicPost -> {
-                phoneNav.pop()
-                showPhoneRoute()
-                openDynamicPost(top.card)
             }
             null -> Unit
         }
@@ -1732,66 +1681,6 @@ class AppViewModel internal constructor(
         if (touchRouting) phoneNav.push(PhoneRoute.Detail(ui))
         intent(UiIntent.OpenDetail)
         fetchDetail(card)
-    }
-
-    fun openDynamicPost(card: MediaCard) {
-        postJob?.cancel()
-        dynamicPost = DynamicPostUi(card)
-        intent(UiIntent.OpenModal(ModalKind.DYNAMIC_POST))
-        val c = client ?: return
-        val opusId = card.extra["opusId"] ?: return
-        val ref = buildJsonObject {
-            put("opusId", opusId)
-            card.extra["cvid"]?.let { put("cvid", it) }
-        }
-        postJob = viewModelScope.launch {
-            val body = runCatching {
-                withContext(Dispatchers.Default) { c.detail(card.copy(extra = ref)).postBody }
-            }.getOrNull() ?: return@launch
-            val current = dynamicPost ?: return@launch
-            if (body.blocks.isEmpty()) return@launch
-            dynamicPost = current.copy(
-                body = body,
-                selectedImageIndex = current.selectedImageIndex.coerceIn(0, body.images.lastIndex.coerceAtLeast(0)),
-                fullscreenImage = current.fullscreenImage && body.images.isNotEmpty(),
-            )
-        }
-    }
-
-    fun selectDynamicPostImage(index: Int, total: Int) {
-        val cur = dynamicPost ?: return
-        if (total <= 0) return
-        dynamicPost = cur.copy(selectedImageIndex = index.coerceIn(0, total - 1))
-    }
-
-    fun stepDynamicPostImage(delta: Int, total: Int) {
-        val cur = dynamicPost ?: return
-        if (total <= 1) return
-        val next = (cur.selectedImageIndex + delta).coerceIn(0, total - 1)
-        if (next != cur.selectedImageIndex) {
-            dynamicPost = cur.copy(selectedImageIndex = next)
-        }
-    }
-
-    fun setDynamicPostFullscreen(fullscreen: Boolean) {
-        val cur = dynamicPost ?: return
-        if (cur.fullscreenImage != fullscreen) {
-            dynamicPost = cur.copy(fullscreenImage = fullscreen)
-        }
-    }
-
-    fun closeDynamicPost() {
-        dynamicPost = null
-        if ((remote as? RemoteState.Modal)?.kind == ModalKind.DYNAMIC_POST) {
-            intent(UiIntent.CloseModal)
-        }
-    }
-
-    fun openDynamicLinkedVideo(bvid: String, title: String = "", cover: String = "") {
-        val id = bvid.trim()
-        if (id.isEmpty()) return
-        closeDynamicPost()
-        openCard(MediaCard(source = Mode.BILI, id = id, title = title, cover = cover))
     }
 
     fun openCreator(
@@ -3640,7 +3529,6 @@ class AppViewModel internal constructor(
     }
 
     fun closeModal() {
-        dynamicPost = null
         intent(UiIntent.CloseModal)
     }
 

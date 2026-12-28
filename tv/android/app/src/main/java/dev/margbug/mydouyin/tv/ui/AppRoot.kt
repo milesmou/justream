@@ -308,7 +308,6 @@ private fun ReadyRoot(vm: AppViewModel) {
             ModalKind.LOGOUT -> if (isTv) AccountModal(vm) else PhoneAccountSheet(vm)
             ModalKind.SLEEP_TIMER -> SleepTimerModal(vm)
             ModalKind.CONTEXT_MENU -> ContextMenuModal(vm, remote.returnTo)
-            ModalKind.DYNAMIC_POST -> DynamicPostModal(vm)
         }
     }
     DiagnosticsDialog(vm)

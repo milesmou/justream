@@ -60,9 +60,6 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/modes/{mode}/feed", c.feed)
 	mode("GET /api/v1/modes/{mode}/detail", c.detail)
 	mode("GET /api/v1/modes/{mode}/comments", c.comments)
-	mode("POST /api/v1/modes/{mode}/comments", c.postComment)
-	mode("POST /api/v1/modes/{mode}/comments/like", c.likeComment)
-	mode("GET /api/v1/modes/{mode}/emotes", c.emotes)
 	h("GET /api/v1/search", c.search)
 	mode("GET /api/v1/search/suggest", c.suggest)
 	h("DELETE /api/v1/search/recent", c.forgetSearch)
@@ -281,64 +278,6 @@ func (c *Core) comments(r *http.Request) (any, error) {
 		return nil, ErrUnsupported("当前模式不支持展开二级回复")
 	}
 	return a.Comments(r.Context(), q.Get("id"), q.Get("cursor"))
-}
-
-func (c *Core) postComment(r *http.Request) (any, error) {
-	_, a, err := c.pathMode(r)
-	if err != nil {
-		return nil, err
-	}
-	var req CommentPostRequest
-	if err := decodeBody(r, &req); err != nil {
-		return nil, err
-	}
-	req.ID, req.Text = strings.TrimSpace(req.ID), strings.TrimSpace(req.Text)
-	if req.ID == "" {
-		return nil, errBadRequest("缺少 id")
-	}
-	if req.Text == "" {
-		return nil, errBadRequest("评论内容不能为空")
-	}
-	return a.PostComment(r.Context(), req)
-}
-
-func (c *Core) likeComment(r *http.Request) (any, error) {
-	_, a, err := c.pathMode(r)
-	if err != nil {
-		return nil, err
-	}
-	liker, ok := a.(commentLiker)
-	if !ok {
-		return nil, ErrUnsupported("当前模式不支持给评论点赞")
-	}
-	var req CommentLikeRequest
-	if err := decodeBody(r, &req); err != nil {
-		return nil, err
-	}
-	req.ID, req.CommentID = strings.TrimSpace(req.ID), strings.TrimSpace(req.CommentID)
-	if req.ID == "" || req.CommentID == "" {
-		return nil, errBadRequest("缺少 id 或 commentId")
-	}
-	if err := liker.LikeComment(r.Context(), req); err != nil {
-		return nil, err
-	}
-	return map[string]bool{"liked": req.Like}, nil
-}
-
-func (c *Core) emotes(r *http.Request) (any, error) {
-	_, a, err := c.pathMode(r)
-	if err != nil {
-		return nil, err
-	}
-	p, ok := a.(emoteProvider)
-	if !ok {
-		return nil, ErrUnsupported("当前模式没有表情面板")
-	}
-	pkgs, err := p.Emotes(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"packages": pkgs}, nil
 }
 
 const searchTimeout = 12 * time.Second

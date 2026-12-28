@@ -36,7 +36,6 @@ import dev.margbug.mydouyin.tv.ui.ChannelPane
 import dev.margbug.mydouyin.tv.ui.ContextMenuModal
 import dev.margbug.mydouyin.tv.ui.CoreUi
 import dev.margbug.mydouyin.tv.ui.FeedState
-import dev.margbug.mydouyin.tv.ui.FullscreenImageOverlay
 import dev.margbug.mydouyin.tv.core.ToastLevel
 import androidx.compose.runtime.mutableStateOf
 import dev.margbug.mydouyin.tv.ui.Load
@@ -236,26 +235,6 @@ class CoverDownloadTest {
             assertTrue(names[0].endsWith("_1.png") && names[1].endsWith("_3.png"))
             assertEquals(listOf("one", "two", "three"), List(3) { server.takeRequest(1, TimeUnit.SECONDS)!!.requestUrl!!.queryParameter("n") })
         }
-    }
-
-    @Test
-    fun lightboxOffersSaveForTheShownPictureAndSaveAllForSeveral() {
-        val saved = mutableListOf<List<String>>()
-        val images = mutableStateOf(listOf("a"))
-        val tv = mutableStateOf(false)
-        compose.setContent {
-            CompositionLocalProvider(LocalIsTv provides tv.value) {
-                FullscreenImageOverlay(images.value, "返回", selectedIndex = images.value.size / 2, onSelect = {}, onStep = {}, onClose = {}, onSave = { saved += it })
-            }
-        }
-        compose.onNode(hasText("保存全部")).assertDoesNotExist()
-        compose.onNode(hasText("保存图片", substring = true) and hasClickAction()).performClick()
-        compose.runMain { images.value = listOf("a", "b", "c") }
-        compose.onNode(hasText("保存图片", substring = true) and hasClickAction()).performClick()
-        compose.onNode(hasText("保存全部") and hasClickAction()).performClick()
-        assertEquals(listOf(listOf("a"), listOf("b"), listOf("a", "b", "c")), saved)
-        compose.runMain { tv.value = true }
-        compose.onNode(hasText("保存图片", substring = true)).assertDoesNotExist()
     }
 
     @Test

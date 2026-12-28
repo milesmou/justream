@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"douyin/internal/bili"
 )
 
 var updateContract = flag.Bool("update-contract", false, "rewrite testdata/contract_fixtures.json from Go wire types")
@@ -134,14 +132,6 @@ func contractFixtures() map[string]any {
 			},
 			NextCursor: "",
 			HasMore:    false,
-		},
-		"dynamicDetail": Detail{
-			Card: MediaCard{ID: "dyn:202", Source: ModeBili, Title: "图文标题"},
-			PostBody: &bili.PostBody{Title: "图文标题", Images: []string{"https://example.com/post.jpg"}, Blocks: []bili.PostBlock{
-				{Kind: "heading", Runs: []bili.PostRun{{Text: "第一节"}}},
-				{Kind: "image", Ratio: 1.5},
-				{Kind: "quote", Runs: []bili.PostRun{{Text: "来源", URL: "https://example.com/"}}},
-			}},
 		},
 		"detail": Detail{
 			Card:        card,
@@ -281,15 +271,6 @@ func contractFixtures() map[string]any {
 			NextCursor: "p2",
 			HasMore:    true,
 			Total:      26000,
-		},
-		"commentPostRequest": CommentPostRequest{ID: "BV1xx411c7mD", Text: "回复一下", ReplyID: "c1", ReplyToReplyID: "r1"},
-		"commentLikeRequest": CommentLikeRequest{ID: "BV1xx411c7mD", CommentID: "c1", Like: true},
-		"commentLikeResult":  map[string]bool{"liked": true},
-		"emotePanel": map[string]any{
-			"packages": []EmotePackage{
-				{ID: "1", Title: "小黄脸", Icon: "https://example.com/icon.png", Emotes: []Emote{{Text: "[doge]", URL: "https://example.com/doge.png"}}},
-				{ID: "4", Title: "颜文字", Text: true, Emotes: []Emote{{Text: "_(:з」∠)_"}}},
-			},
 		},
 		"searchResponse": map[string]any{
 			"sections": []SearchSection{

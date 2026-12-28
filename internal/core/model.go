@@ -3,7 +3,6 @@ package core
 import (
 	"time"
 
-	"douyin/internal/bili"
 	"douyin/internal/media"
 )
 
@@ -143,7 +142,6 @@ type Season struct {
 }
 
 type Detail struct {
-	PostBody           *bili.PostBody `json:"postBody,omitempty"`
 	Card               MediaCard      `json:"card"`
 	Description        string         `json:"description"`
 	Tags               []string       `json:"tags"`
@@ -196,29 +194,6 @@ type CommentSegment struct {
 	Size int    `json:"size,omitempty"`
 }
 
-// EmotePackage is a tab of a mode's comment emote panel; in a Text tab
-// (kaomoji) the emotes have no picture and are inserted as they read.
-type EmotePackage struct {
-	ID     string  `json:"id"`
-	Title  string  `json:"title"`
-	Icon   string  `json:"icon,omitempty"`
-	Text   bool    `json:"text,omitempty"`
-	Emotes []Emote `json:"emotes"`
-}
-
-type Emote struct {
-	Text string `json:"text"`
-	URL  string `json:"url,omitempty"`
-}
-
-// CommentLikeRequest is POST /modes/{mode}/comments/like: comment
-// CommentID under the item ID.
-type CommentLikeRequest struct {
-	ID        string `json:"id"`
-	CommentID string `json:"commentId"`
-	Like      bool   `json:"like"`
-}
-
 type CommentReply struct {
 	ID        string           `json:"id,omitempty"`
 	Author    string           `json:"author"`
@@ -237,19 +212,7 @@ type CommentPage struct {
 	Items      []Comment `json:"items"`
 	NextCursor string    `json:"nextCursor"`
 	HasMore    bool      `json:"hasMore"`
-	// CanPost is whether POST /modes/{mode}/comments takes a comment here.
-	CanPost bool  `json:"canPost,omitempty"`
-	Total   int64 `json:"total,omitempty"`
-}
-
-// CommentPostRequest is POST /api/v1/modes/{mode}/comments: a comment on
-// video ID, or with ReplyID a reply in that thread (ReplyToReplyID the
-// reply it answers).
-type CommentPostRequest struct {
-	ID             string `json:"id"`
-	Text           string `json:"text"`
-	ReplyID        string `json:"replyId,omitempty"`
-	ReplyToReplyID string `json:"replyToReplyId,omitempty"`
+	Total      int64     `json:"total,omitempty"`
 }
 
 type PlayRequest struct {

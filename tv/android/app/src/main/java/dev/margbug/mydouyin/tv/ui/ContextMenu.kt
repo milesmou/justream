@@ -37,7 +37,6 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.creatorAuthorId
 import dev.margbug.mydouyin.tv.core.hongguoReservationOnline
-import dev.margbug.mydouyin.tv.core.isDynamicPostCard
 import dev.margbug.mydouyin.tv.core.isHongguoReservation
 import dev.margbug.mydouyin.tv.core.isUserCard
 import dev.margbug.mydouyin.tv.image.downloadCover
@@ -85,7 +84,7 @@ internal data class ContextMenuUi(
 )
 
 internal fun cardSupportsDetailMenu(card: MediaCard): Boolean =
-    !card.isDynamicPostCard && !card.isUserCard && !card.isLive && card.source != Mode.LIVE && (
+    !card.isUserCard && !card.isLive && card.source != Mode.LIVE && (
         openActionFor(card) == OpenAction.DETAIL ||
             card.totalEpisodes > 1 ||
             card.source == Mode.HONGGUO ||
@@ -95,7 +94,7 @@ internal fun cardSupportsDetailMenu(card: MediaCard): Boolean =
         )
 
 internal fun cardSupportsCreatorMenu(card: MediaCard): Boolean =
-    !card.isDynamicPostCard && card.creatorAuthorId.isNotEmpty() && (
+    card.creatorAuthorId.isNotEmpty() && (
         card.isUserCard ||
             card.source == Mode.BILI
         )
@@ -266,18 +265,7 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
             .distinct()
             .joinToString(" · ")
         val actions = buildList {
-            if (card.isDynamicPostCard) {
-                add(
-                    ContextMenuAction(
-                        id = "dynamic_post",
-                        label = "查看动态",
-                        primary = true,
-                    ) {
-                        vm.dismissContextMenuForAction()
-                        vm.openDynamicPost(card)
-                    },
-                )
-            } else if (!card.isUserCard && !card.reservationOnly()) {
+            if (!card.isUserCard && !card.reservationOnly()) {
                 add(
                     ContextMenuAction(
                         id = "play",

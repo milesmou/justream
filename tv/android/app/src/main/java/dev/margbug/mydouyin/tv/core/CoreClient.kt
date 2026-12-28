@@ -160,15 +160,6 @@ class CoreClient(
         return get(url)
     }
 
-    /** Posts a comment on [id], or a reply under comment [replyId]; returns the comment as the site shows it. */
-    suspend fun postComment(mode: Mode, id: String, text: String, replyId: String? = null, replyToReplyId: String? = null): Comment =
-        post(v1("modes", mode.id, "comments"), CommentPostRequest(id, text, replyId, replyToReplyId))
-
-    suspend fun likeComment(mode: Mode, id: String, commentId: String, like: Boolean): CommentLikeResult =
-        post(v1("modes", mode.id, "comments", "like"), CommentLikeRequest(id, commentId, like))
-
-    suspend fun emotes(mode: Mode): EmotePanel = get(v1("modes", mode.id, "emotes"))
-
     /** One page of second-level replies under [replyId]; items carry replyTo when they answer a sub-reply. */
     suspend fun commentReplies(mode: Mode, id: String, replyId: String, cursor: String = ""): CommentPage =
         get(
