@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -39,25 +40,49 @@ func osVersion() string {
 // numbered subkey holding its driver's description and version.
 const displayClass = `SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}`
 
+type windowsGPUEntry struct {
+	name string
+	id   string
+}
+
+var cachedWindowsGPUs = sync.OnceValue(func() []windowsGPUEntry {
+	var out []windowsGPUEntry
+	eachGPU(func(desc, ver, id string) {
+		name := desc
+		if ver != "" {
+			name += " 驱动 " + ver
+		}
+		out = append(out, windowsGPUEntry{name: name, id: id})
+	})
+	return out
+})
+
 // gpuNames lists every display adapter with its driver version: a machine
 // with two GPUs plays on either (#27), and a decode failure depends on the
 // driver (#52).
 func gpuNames() []string {
-	var names []string
-	eachGPU(func(desc, ver, _ string) {
-		if ver != "" {
-			desc += " 驱动 " + ver
-		}
-		names = append(names, desc)
-	})
+	entries := cachedWindowsGPUs()
+	if len(entries) == 0 {
+		return nil
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.name
+	}
 	return names
 }
 
 // gpuIDs lists the hardware ID each display adapter's driver was installed
 // for, as "PCI\VEN_1002&DEV_15DD".
 func gpuIDs() []string {
-	var ids []string
-	eachGPU(func(_, _, id string) { ids = append(ids, id) })
+	entries := cachedWindowsGPUs()
+	if len(entries) == 0 {
+		return nil
+	}
+	ids := make([]string, len(entries))
+	for i, e := range entries {
+		ids[i] = e.id
+	}
 	return ids
 }
 

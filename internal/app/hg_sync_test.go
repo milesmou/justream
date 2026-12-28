@@ -740,17 +740,6 @@ func TestHGMultiSeasonTrackAndOrbitRefreshFrom281To319(t *testing.T) {
 		t.Fatalf("最近观看 did not update to ep 319: %q", tt.Texts())
 	}
 
-	// Orbital Home 追剧 must also reflect merged cloud ep 319.
-	var orbitProg string
-	for _, card := range a.hg.trackOrbitCards() {
-		if card.series.ID == s4ID {
-			orbitProg = card.progress
-		}
-	}
-	if orbitProg != "看到第 319 集" {
-		t.Fatalf("trackOrbitCards s4 progress = %q, want 看到第 319 集", orbitProg)
-	}
-
 	// Advance cloud to ep 325 with missing timestamp and trigger 刷新云端数据
 	// from the account modal: both views advance while keeping UpdatedAt.
 	acct.mu.Lock()

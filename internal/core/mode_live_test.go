@@ -22,7 +22,6 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"douyin/internal/bili"
-	"douyin/internal/companion"
 	"douyin/internal/live"
 )
 
@@ -618,84 +617,5 @@ func TestPhoneRemoteLiveFollowAndPlayAndCookieImport(t *testing.T) {
 	}
 	if got := readLiveCookieHeader(filepath.Join(c.env.profileDir, "huya-cookies.json")); !strings.Contains(got, "yyuid=12345") {
 		t.Fatalf("saved huya-cookies.json header = %q", got)
-	}
-}
-
-func TestCompanionAdditiveLiveFollowsMerge(t *testing.T) {
-	c := startCore(t, Config{DeviceID: "tv-live", DeviceName: "客厅电视"})
-
-	// 1. Seed TV-local follows first (TV user subscribed to huya:660000 with custom group "主机区").
-	a, err := c.mode(ModeLive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tvStore := a.(*liveMode).hub.Follows()
-	if err := tvStore.SetCustomGroups([]string{"主机区"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := tvStore.Add(live.Channel{
-		Platform:     live.PlatformHuya,
-		RoomID:       "660000",
-		Name:         "电视本地备注",
-		Group:        "主机区",
-		Pinned:       true,
-		RemarkLocked: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// 2. Desktop exports Douyin/live-follows.json containing overlapping huya:660000 + new douyu:9999 + custom group "赛事台".
-	desktopPayload, err := live.ExportBackup([]live.Channel{
-		{Platform: live.PlatformHuya, RoomID: "660000", Name: "电脑上的名字", Group: "LOL"},
-		{Platform: live.PlatformDouyu, RoomID: "9999", Name: "斗鱼新主播", Group: "赛事台"},
-	}, []string{"赛事台"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	srv := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "书房电脑"}, companion.Handlers{
-		Export: func(context.Context, []string) (companion.Export, error) {
-			return companion.Export{Files: []companion.File{
-				{Path: "Douyin/live-follows.json", Data: desktopPayload},
-				{Path: "Douyin/douyu-cookies.json", Data: []byte(`[{"name":"acf_uid","value":"888","domain":".douyu.com"}]`)},
-			}}, nil
-		},
-	})
-	if err := srv.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-
-	events := dialWS(t, c, "/api/v1/events")
-	code, _ := srv.NewCode()
-	if st := call(t, c, "POST", "/api/v1/companion/pair", map[string]any{
-		"host": "127.0.0.1", "port": srv.Port(), "code": code,
-	}, nil); st != http.StatusOK {
-		t.Fatalf("pair HTTP %d", st)
-	}
-	_ = readEvent(t, events, EvToast)
-
-	// 3. Re-open ModeLive and assert TV-local huya:660000 was NOT clobbered while desktop douyu:9999 & custom groups merged in!
-	rebuilt, err := c.mode(ModeLive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mergedStore := rebuilt.(*liveMode).hub.Follows()
-	list := mergedStore.List()
-	if len(list) != 2 {
-		t.Fatalf("merged follows len = %d, want 2: %+v", len(list), list)
-	}
-	if list[0].Platform != live.PlatformHuya || list[0].RoomID != "660000" || list[0].Name != "电视本地备注" || !list[0].Pinned || list[0].Group != "主机区" {
-		t.Fatalf("TV-local follow was clobbered: %+v", list[0])
-	}
-	if list[1].Platform != live.PlatformDouyu || list[1].RoomID != "9999" || list[1].Name != "斗鱼新主播" || list[1].Group != "赛事台" {
-		t.Fatalf("desktop follow missing: %+v", list[1])
-	}
-	customGroups := mergedStore.CustomGroups()
-	if !slices.Contains(customGroups, "主机区") || !slices.Contains(customGroups, "赛事台") {
-		t.Fatalf("merged customGroups = %v, want both 主机区 and 赛事台", customGroups)
-	}
-	if auth := rebuilt.Auth(context.Background()); !auth.SignedIn || !strings.Contains(auth.Account, "斗鱼") {
-		t.Fatalf("expected synced douyu-cookies.json to mark ModeLive signedIn, got %+v", auth)
 	}
 }

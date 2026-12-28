@@ -360,15 +360,18 @@ func (t *tvboxMode) streamErr(src string, err error) error {
 	case t.localOnly():
 		return ErrUpstream(fmt.Errorf("本机 T3 片源的视频代理（端口 %s）没有取到视频，请重试或换一条线路：%w", port, err))
 	case engine == "":
-		return ErrNeedCompanion("这条线路的视频要由安卓源引擎在本机 127.0.0.1:" + port + " 提供，这台设备上没有安卓源引擎：" +
-			"请在电脑上打开聚合视频的客厅伴侣服务、开启安卓源引擎并与电视配对后再播，或到电脑端观看")
+		return &Error{
+			Status:  http.StatusServiceUnavailable,
+			Code:    "need_engine",
+			Message: "这条线路的视频要由安卓源引擎在本机 127.0.0.1:" + port + " 提供，这台设备上没有可用的安卓源引擎，请开启本机解析 T3 或换一条线路",
+			Action:  ActionNone,
+		}
 	case errors.As(err, &dial):
 		return &Error{Status: http.StatusBadGateway, Code: "upstream", Action: ActionRetry,
-			Message: "连不上已配对的电脑：这条线路的视频要经电脑上的安卓源引擎转来，请确认电脑端聚合视频正在运行、和电视在同一局域网后重试"}
+			Message: "连不上外部安卓源引擎：请确认外部引擎地址可访问后重试"}
 	}
 	return &Error{Status: http.StatusBadGateway, Code: "upstream", Action: ActionRetry,
-		Message: "电脑上的安卓源引擎没有送来这条线路的视频（电脑本机端口 " + port + "）：" +
-			"需要网盘扫码的片源，请先在电脑端聚合视频的 MyTV 里播一次、扫码授权后再回电视重试；电脑端也要升级到 0.2.92 或更新版本"}
+		Message: "外部安卓源引擎没有送来这条线路的视频（端口 " + port + "），请重试或换一条线路"}
 }
 
 // tvboxRouteIndex is the route asked for (route-N, or its flag), else the

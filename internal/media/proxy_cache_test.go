@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -379,8 +378,7 @@ func TestFetchRetriesTransientErrorsAnd5xxAndRespectsCancel(t *testing.T) {
 	}
 }
 
-func TestProxyPoolLimitsAndPrewarmConnection(t *testing.T) {
-	t.Parallel()
+func TestProxyPoolLimitsAndTrimCaches(t *testing.T) {
 	tr, ok := localProxy.client.Transport.(*http.Transport)
 	if !ok {
 		t.Fatalf("unexpected transport type %T", localProxy.client.Transport)
@@ -388,28 +386,18 @@ func TestProxyPoolLimitsAndPrewarmConnection(t *testing.T) {
 	if tr.MaxConnsPerHost != 32 || tr.MaxIdleConnsPerHost != 32 {
 		t.Fatalf("pool limits: MaxConnsPerHost=%d MaxIdleConnsPerHost=%d, want 32/32", tr.MaxConnsPerHost, tr.MaxIdleConnsPerHost)
 	}
-
-	var gotMethod, gotRef string
-	var bodySent atomic.Int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		gotRef = r.Header.Get("Referer")
-		w.Header().Set("Content-Length", strconv.Itoa(1<<20))
-		w.WriteHeader(http.StatusOK)
-		if r.Method != http.MethodHead {
-			n, _ := w.Write(make([]byte, 4096))
-			bodySent.Add(int64(n))
-		}
-	}))
-	defer srv.Close()
-
-	if err := PrewarmConnection(context.Background(), srv.URL+"/next.mp4", StreamOptions{
-		Headers: map[string]string{"Referer": "https://example.com/"},
-		Client:  srv.Client(),
-	}); err != nil {
-		t.Fatalf("PrewarmConnection failed: %v", err)
+	rc := defaultVODCache.newRoute(1 << 20)
+	defer rc.Close()
+	rc.put(0, make([]byte, 4096))
+	vodHeads.put("https://example.invalid/trim.mp4", vodHead{data: make([]byte, 1024), total: 1 << 20})
+	if defaultVODCache.usedBytes() == 0 {
+		t.Fatal("expected cached bytes before TrimCaches")
 	}
-	if gotMethod != http.MethodHead || gotRef != "https://example.com/" || bodySent.Load() != 0 {
-		t.Fatalf("prewarm request: method=%q referer=%q bodySent=%d", gotMethod, gotRef, bodySent.Load())
+	TrimCaches()
+	if defaultVODCache.usedBytes() != 0 {
+		t.Fatalf("usedBytes after TrimCaches = %d, want 0", defaultVODCache.usedBytes())
+	}
+	if _, ok := vodHeads.get("https://example.invalid/trim.mp4"); ok {
+		t.Fatal("vodHeads entry survived TrimCaches")
 	}
 }

@@ -292,18 +292,6 @@ func TestUnitTestsNeverOpenWildcardNetworkListeners(t *testing.T) {
 		{"internal/core/core.go", []string{
 			`listener.Listen("tcp", remoteListenAddr(c.cfg.RemotePort))`,
 		}},
-		{"internal/companion/server.go", []string{
-			"go s.srv.Serve(ln)\n\tif !testing.Testing() {",
-			"func companionListenAddr(port int) string {\n\thost := \"\"\n\tif testing.Testing() {",
-		}},
-		{"internal/companion/discover.go", []string{
-			"func Discover(ctx context.Context, wait time.Duration) ([]Peer, error) {\n\tif testing.Testing() {",
-			"if testing.Testing() && (sendMDNS || !allLoopbackIPs(bcasts)) {",
-			"if testing.Testing() && !ip4.IsLoopback() {",
-		}},
-		{"internal/app/companion.go", []string{
-			"func (a *app) checkCompanionFirewall(allow bool) {\n\tif testing.Testing() {",
-		}},
 	}
 	for _, guard := range guards {
 		raw, err := os.ReadFile(guard.file)

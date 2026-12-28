@@ -509,7 +509,7 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
         val videoSize = fittedVideoSize(maxWidth, maxHeight, pb.videoAspect)
         PlayerSurface(pb, Modifier.align(Alignment.Center).size(videoSize))
         if (vm.settings.subtitlesEnabled) EmbeddedSubtitleLayer(pb, vm.settings, Modifier.align(Alignment.Center).size(videoSize))
-        DanmakuLayer(pb, vm.settings, state.live, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV))
+        DanmakuLayer(pb, vm.settings, state.live, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV), paused = !pb.isPlaying)
         SubtitleLayer(pb, vm.settings, Modifier.align(Alignment.BottomCenter).padding(bottom = if (phase == LongPhase.BottomDrawer) 230.dp else 64.dp, start = 96.dp, end = 96.dp))
         if (session == null) {
             StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
@@ -1271,7 +1271,7 @@ private fun TvShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
                 } else null,
             )
             // Over the whole screen, not the narrow stage of a 9:16 video (#1017).
-            DanmakuLayer(pb, vm.settings, session?.isLive == true, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV))
+            DanmakuLayer(pb, vm.settings, session?.isLive == true, Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV), paused = !pb.isPlaying)
 
             if (preview != null && hasProgress) {
                 Text(
@@ -1429,6 +1429,7 @@ private fun ShortVideoStage(
             DanmakuLayer(
                 pb, vm.settings, session?.isLive == true,
                 Modifier.align(Alignment.TopCenter).touchDanmakuArea(captionInset = subtitleInset.takeIf { captions }),
+                paused = !pb.isPlaying,
             )
         }
         SubtitleLayer(

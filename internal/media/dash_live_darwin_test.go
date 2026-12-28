@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build darwin && !headless
 
 package media_test
 

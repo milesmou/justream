@@ -164,8 +164,7 @@ internal class ShortFeedHost(
  * hairline scrubber at the bottom, the action rail on the right, the 暂停手势 tap to pause and the other
  * to show or hide the controls (or like), hold for 2×, swipe up/down for the next page, pinch for clean screen, a right-edge swipe to the
  * creator, and sheets for comments, episodes and share/more. A warm pool keeps frame 0 of the next
- * page so a swipe lands on a picture. This is the full-screen player; [EmbeddedPhoneShortFeed] is the
- * same feed inside a Discover tab.
+ * page so a swipe lands on a picture.
  */
 @Composable
 internal fun PhoneShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed, slots: ShortStageSlots) {
@@ -186,101 +185,6 @@ internal fun PhoneShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed
         back = { vm.onKey(KeyInput(RemoteKey.BACK)) },
     )
     ShortFeedContent(vm, host, slots)
-}
-
-/**
- * The swipe feed of Discover's 推荐 / For You / 刷剧 (iOS embedded `ShortFeedViewController`): it
- * plays [cards] on the shared player while the tabs stay, under the shell's dark floating header,
- * from the video it was left on; a pull down on the first video reloads the channel. Leaving the
- * channel, the tab or the app's tabs for a page stops it.
- */
-@Composable
-internal fun EmbeddedPhoneShortFeed(vm: AppViewModel, mode: Mode, cards: List<MediaCard>) {
-    val channel = vm.channelId ?: return
-    val feedKey = vm.feedKey(mode, channel)
-    val owner = remember { Any() }
-    val first = cards.firstOrNull { !it.reservationOnly() && !it.isUserCard && !it.isDynamicPostCard }
-    val onTop = vm.remote is RemoteState.Browse
-    LaunchedEffect(feedKey, first, onTop) {
-        if (onTop && first != null) vm.startEmbeddedShortFeed(feedKey, cards, owner)
-    }
-    DisposableEffect(owner) { onDispose { vm.stopEmbeddedShortFeed(owner) } }
-
-    var phase by remember(feedKey) { mutableStateOf(ShortPhase.FEED_PLAYING) }
-    var drawerTab by remember(feedKey) { mutableStateOf(ShortDrawerTab.COMMENTS) }
-    val playing = vm.embeddedFeedKey == feedKey && vm.playbackQueue?.feedKey == feedKey
-    val refreshing = vm.feeds[feedKey]?.load is Load.Loading
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (!playing) {
-            val coverOf = LocalCoverUrl.current
-            first?.let { Cover(coverOf(it), Modifier.matchParentSize(), alpha = 0.6f) }
-            PhoneText(
-                if (first == null && !refreshing) "这个频道还没有视频" else "加载中…",
-                Modifier.align(Alignment.Center),
-                style = onVideo(PhoneTypography.label),
-            )
-            return@Box
-        }
-        val host = ShortFeedHost(
-            embedded = true,
-            phase = phase,
-            drawerTab = drawerTab,
-            interactive = vm.remote is RemoteState.Browse && phase == ShortPhase.FEED_PLAYING,
-            openDrawer = { tab ->
-                drawerTab = tab
-                phase = ShortPhase.SIDE_DRAWER
-            },
-            openOptions = { phase = ShortPhase.OPTIONS },
-            closeSheet = { phase = ShortPhase.FEED_PLAYING },
-            step = { delta ->
-                if (delta < 0 && vm.playbackQueue?.index == 0) vm.refreshEmbeddedShortFeed(feedKey) else vm.stepShortFeed(delta)
-            },
-            back = null,
-        )
-        ShortFeedContent(vm, host, embeddedStageSlots(vm))
-        if (refreshing) {
-            TopPill(
-                "正在刷新…",
-                Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 60.dp),
-            )
-        }
-    }
-}
-
-/** The shell's floating header over the embedded feed, under the status bar. */
-private val EmbeddedHeaderHeight = 60.dp
-
-/**
- * The embedded feed's stage: the cover until the first frame, then the shared player's surface, and
- * the video's danmaku below the shell's header (#1008), or from the top in landscape without one (#1458).
- */
-@Composable
-private fun embeddedStageSlots(vm: AppViewModel): ShortStageSlots = remember(vm) {
-    ShortStageSlots(
-        stage = { coverUrl, modifier, _, layout ->
-            val pb = vm.playback
-            Box(modifier, contentAlignment = layout.alignment) {
-                val sized = layout.stageSize?.let { Modifier.padding(top = layout.topPadding).size(it) } ?: Modifier.fillMaxSize()
-                TouchPlayerSurface(pb, sized, layout.mode)
-                if (!pb.renderedFirstFrame && coverUrl.isNotBlank()) Cover(coverUrl, sized, contentScale = layout.coverScale)
-                val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-                DanmakuLayer(
-                    pb, vm.settings, pb.session?.isLive == true,
-                    Modifier.align(Alignment.TopCenter)
-                        .touchDanmakuArea(header = if (landscape && vm.cleanScreenChromeHidden) 0.dp else EmbeddedHeaderHeight),
-                )
-                // The hold for 2× shows its badge here too, under the shell's header (#1070).
-                if (pb.boosted) {
-                    SpeedBoostBadge(
-                        Modifier.align(Alignment.TopCenter)
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                            .padding(top = EmbeddedHeaderHeight + 12.dp),
-                    )
-                }
-            }
-        },
-        wheel = { Modifier },
-    )
 }
 
 @Composable

@@ -9,7 +9,6 @@ import (
 	"image/color"
 	"image/png"
 	"io"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,7 +21,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/bili"
-	"douyin/internal/companion"
 	"douyin/internal/hub"
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/livehub"
@@ -1205,7 +1203,7 @@ func TestMyLivePauseAndOcclusionBandwidthSuspend(t *testing.T) {
 	}
 }
 
-func TestMyLiveCrossModeSplitCookieAuthAndCompanion(t *testing.T) {
+func TestMyLiveSplitCookieAuthPersistence(t *testing.T) {
 	useConfigHome(t)
 	cfgRoot, err := os.UserConfigDir()
 	if err != nil {
@@ -1221,7 +1219,7 @@ func TestMyLiveCrossModeSplitCookieAuthAndCompanion(t *testing.T) {
 	env.a.switchMode(modeLive)
 	env.settle()
 
-	// 1. Cookie import & logout persistence for Huya and Douyu.
+	// Cookie import & logout persistence for Huya and Douyu.
 	env.a.liveImportCookieText(livepkg.PlatformHuya, "yyuid=123456; udb_biztoken=tok_hy")
 	env.a.liveImportCookieText(livepkg.PlatformDouyu, "acf_uid=98765; acf_auth=tok_dy")
 	if !env.a.livePlatformLoggedIn(env.a.ml, livepkg.PlatformHuya) || !env.a.livePlatformLoggedIn(env.a.ml, livepkg.PlatformDouyu) {
@@ -1231,113 +1229,10 @@ func TestMyLiveCrossModeSplitCookieAuthAndCompanion(t *testing.T) {
 		t.Fatalf("cookie getters mismatch: hy=%q dy=%q", env.a.ml.huyaCookies(), env.a.ml.douyuCookies())
 	}
 
-	// Add a followed channel so live-follows.json exists on disk alongside huya-cookies.json and douyu-cookies.json.
-	_, _, err = env.a.ml.follows.Add(livepkg.Channel{
-		Platform: livepkg.PlatformHuya,
-		RoomID:   "660000",
-		Name:     "LPL官方",
-		Group:    "LOL",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// 2. Companion export includes Douyin/live-follows.json (PartConfig) and huya/douyu cookies (PartSessions).
-	exp, err := companionExport(context.Background(), []string{companion.PartConfig, companion.PartSessions})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gotPaths := make([]string, 0, len(exp.Files))
-	for _, f := range exp.Files {
-		gotPaths = append(gotPaths, f.Path)
-	}
-	for _, want := range []string{"Douyin/live-follows.json", "Douyin/huya-cookies.json", "Douyin/douyu-cookies.json"} {
-		if !slices.Contains(gotPaths, want) {
-			t.Fatalf("companionExport missing %q; got %v", want, gotPaths)
-		}
-	}
-
 	// Logout Huya removes huya-cookies.json.
 	env.a.liveLogoutPlatform(livepkg.PlatformHuya)
 	if env.a.livePlatformLoggedIn(env.a.ml, livepkg.PlatformHuya) || localFileExists(env.a.liveCookiePath(livepkg.PlatformHuya)) {
 		t.Fatal("Huya cookie logout did not clear state and file")
-	}
-
-}
-
-func TestMyLiveWebDAVFollowsRoundTrip(t *testing.T) {
-	t.Parallel()
-	dav := &fakeDAV{dirs: map[string]bool{"/dav/": true}, files: map[string][]byte{}}
-	srv := httptest.NewServer(dav)
-	defer srv.Close()
-	ctx := context.Background()
-
-	// Source machine writes live-follows.json and uploads WebDAV bundle.
-	src := settingsApp(t, `{"autoNext":true}`)
-	src.backup.dav = webdavConfig{URL: srv.URL + "/dav/MyDouyin", User: "me", Password: "dav-pass"}
-	srcStore, err := livepkg.NewFollowStore(src.liveFollowsPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := srcStore.SetCustomGroups([]string{"赛事"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := srcStore.Add(livepkg.Channel{Platform: livepkg.PlatformHuya, RoomID: "660000", Name: "LPL赛事", Group: "赛事"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := srcStore.Add(livepkg.Channel{Platform: livepkg.PlatformBili, RoomID: "6", Name: "哔哩直播", Group: "综合"}); err != nil {
-		t.Fatal(err)
-	}
-
-	bundle, err := src.webdavBackupBundle(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bundle.liveFollows) == 0 || src.ml != nil {
-		t.Fatalf("expected liveFollows payload without passive ensureLive: len=%d ml=%v", len(bundle.liveFollows), src.ml)
-	}
-	client := davClient{cfg: src.backup.dav, http: srv.Client()}
-	if err := client.uploadBundle(ctx, bundle); err != nil {
-		t.Fatal(err)
-	}
-	dav.mu.Lock()
-	_, uploaded := dav.files["/dav/MyDouyin/"+webdavLiveFollowsName]
-	dav.mu.Unlock()
-	if !uploaded {
-		t.Fatalf("WebDAV server missing %s", webdavLiveFollowsName)
-	}
-
-	// Destination machine already has a local Douyu subscription + duplicate Huya subscription; restore merges additively!
-	dst := settingsApp(t, `{"autoNext":false}`)
-	dstStore, err := livepkg.NewFollowStore(dst.liveFollowsPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := dstStore.Add(livepkg.Channel{Platform: livepkg.PlatformDouyu, RoomID: "9999", Name: "本地斗鱼", Group: "娱乐"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := dstStore.Add(livepkg.Channel{Platform: livepkg.PlatformHuya, RoomID: "660000", Name: "本地LPL备注", Group: "LOL", RemarkLocked: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	downloaded, err := client.downloadBundle(ctx, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, hasSiblings, err := dst.restoreWebDAVBundle(downloaded); err != nil || !hasSiblings || dst.ml != nil {
-		t.Fatalf("restoreWebDAVBundle: hasSiblings=%v ml=%v err=%v", hasSiblings, dst.ml, err)
-	}
-
-	mergedStore, err := livepkg.NewFollowStore(dst.liveFollowsPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := mergedStore.List()
-	if len(got) != 3 {
-		t.Fatalf("merged follows count = %d, want 3 (local douyu + deduped huya + cloud bili): %+v", len(got), got)
-	}
-	if !slices.Contains(mergedStore.CustomGroups(), "赛事") {
-		t.Fatalf("merged custom groups missing 赛事: %v", mergedStore.CustomGroups())
 	}
 }
 

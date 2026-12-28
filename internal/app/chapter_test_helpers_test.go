@@ -151,7 +151,6 @@ func cleanupTestApp(t *testing.T, a *app) {
 			_ = a.hub.Flush()
 		}
 		_ = a.flushSettings()
-		a.flushDiskWriters()
 	})
 }
 

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"douyin/internal/atomicfile"
 )
 
 // wbiMixinTab is the official 32-byte permutation applied to img_key + sub_key.
@@ -166,15 +168,11 @@ func (c *Client) saveDeviceLocked() {
 		AppBuvid: c.appBuvid,
 		FPLocal:  c.fpLocal,
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	raw, err := json.MarshalIndent(fp, "", "  ")
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = atomicfile.Write(path, raw, 0o600)
 }
 
 func randomHexBytes(n int) string {

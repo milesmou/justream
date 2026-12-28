@@ -802,7 +802,7 @@ func (p *dashPlan) serveM4S(ctx context.Context, w http.ResponseWriter, r *http.
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(resp.StatusCode)
 		if method == http.MethodGet {
-			_, _ = io.Copy(w, resp.Body)
+			_, _ = copyPooled(w, resp.Body)
 		}
 		return
 	}

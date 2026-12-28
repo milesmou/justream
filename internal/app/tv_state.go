@@ -467,15 +467,9 @@ func (t *tvApp) initImages(a *app) {
 	}
 	im.releasePixels = a.win != nil
 	t.img = im
-	if a.companionClientEngineURL() != "" {
-		a.tvApplyCompanionEngine(t)
-	}
 }
 
 func (a *app) tvEffectiveCompanionConfig(t *tvApp) (dir, javaPath, extURL string) {
-	if u := a.companionClientEngineURL(); u != "" {
-		return "", "", u
-	}
 	if t == nil {
 		return "", "", ""
 	}

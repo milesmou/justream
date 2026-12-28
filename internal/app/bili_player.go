@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net/url"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -555,20 +553,7 @@ func (bp *biliPlayer) at() time.Duration {
 	if bp == nil {
 		return 0
 	}
-	switch {
-	case bp.pl.live != nil:
-		if p, ok := bp.pl.vp.(*streamPlayer); ok {
-			p.update()
-		}
-		return bp.pl.live.Position()
-	case bp.pl.vp != nil:
-		if cp, ok := bp.pl.vp.(hgClockPlayer); ok {
-			return cp.Position()
-		}
-	case bp.pl.dec != nil:
-		return time.Duration(bp.pl.dec.done.Load())
-	}
-	return bp.resume
+	return bp.pl.at(bp.resume)
 }
 
 func (bp *biliPlayer) currentPos() time.Duration {
@@ -585,13 +570,8 @@ func (bp *biliPlayer) duration() time.Duration {
 	if bp == nil {
 		return 0
 	}
-	if bp.pl.vp != nil {
-		if sp, ok := bp.pl.vp.(*streamPlayer); ok && sp.engine != nil && sp.engine.Duration() > 0 {
-			return sp.engine.Duration()
-		}
-		if cp, ok := bp.pl.vp.(hgClockPlayer); ok && cp.Duration() > 0 {
-			return cp.Duration()
-		}
+	if d := bp.pl.duration(false); d > 0 {
+		return d
 	}
 	if bp.pb.Duration > 0 {
 		return bp.pb.Duration
@@ -637,49 +617,28 @@ func (bp *biliPlayer) applyVolume(gain float64, muted bool) {
 	if bp == nil {
 		return
 	}
-	muted = muted || bp.sponsor.muted // a jumpscare's, never the user's own
-	if bp.pl.live != nil {
-		bp.pl.live.SetLoudnessNorm(loudnessNormNow.Load())
-		bp.pl.live.SetMuted(muted)
-		bp.pl.live.SetVolume(gain)
-	}
-	if cp, ok := bp.pl.vp.(hgClockPlayer); ok {
-		cp.SetMuted(muted)
-		cp.SetVolume(gain)
-	}
+	bp.pl.applyVolume(gain, muted || bp.sponsor.muted) // a jumpscare's, never the user's own
 }
 
 func (bp *biliPlayer) applySpeed(speed float64) {
-	if bp == nil || speed <= 0 {
+	if bp == nil {
 		return
 	}
-	if bp.pl.live != nil {
-		bp.pl.live.SetSpeed(speed)
-	}
-	if cp, ok := bp.pl.vp.(hgClockPlayer); ok {
-		cp.SetSpeed(speed)
-	}
+	bp.pl.applySpeed(speed)
 }
 
 func (bp *biliPlayer) playMedia(gain float64, muted bool) {
-	if bp == nil || bp.pl.vp == nil {
+	if bp == nil {
 		return
 	}
-	bp.pl.vp.Play()
-	bp.applyVolume(gain, muted)
-	if bp.pl.live != nil {
-		bp.pl.live.Play()
-	}
+	bp.pl.playMedia(gain, muted || bp.sponsor.muted)
 }
 
 func (bp *biliPlayer) pauseMedia() {
-	if bp == nil || bp.pl.vp == nil {
+	if bp == nil {
 		return
 	}
-	bp.pl.vp.Pause()
-	if bp.pl.live != nil {
-		bp.pl.live.Pause()
-	}
+	bp.pl.pauseMedia()
 }
 
 // jump is a seek the user asked for: the stage shows when it waits for data.
@@ -692,12 +651,7 @@ func (bp *biliPlayer) seekMedia(t time.Duration) {
 	if bp == nil {
 		return
 	}
-	if bp.pl.live != nil {
-		bp.pl.live.Seek(t)
-	}
-	if cp, ok := bp.pl.vp.(hgClockPlayer); ok {
-		cp.Seek(t)
-	}
+	bp.pl.seekMedia(t)
 	bp.seekTo = t
 	bp.seeking = true
 	bp.lastAt = t
@@ -3016,85 +2970,31 @@ func biliBarFit(w, base float32, widths [biliBarItems]float32, inlineDM bool) (s
 }
 
 func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration) {
-	bar := ui.Box(c.Key("bili-progress")).Height(18).Margin(0, 12).Cursor(ui.CursorPointer).Label(tl("进度"))
-	w := bar.Bounds().W
-	frac := func(x float32) float32 {
-		if w <= 0 {
-			return 0
-		}
-		return max(0, min(1, x/w))
-	}
-	bar.HandleInput(func(ev ui.InputEvent) bool {
-		switch {
-		case ev.Kind == ui.InputPointerDown && ev.Button == 0 && dur > 0 && bp.pl.vp != nil:
-			bp.dragging, bp.dragAt = true, frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerMove && bp.dragging:
-			bp.dragAt = frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerUp && bp.dragging:
-			bp.dragging = false
-			if !ev.Canceled {
-				a.biliSeek(bp, time.Duration(float64(dur)*float64(frac(ev.X))))
-			}
-			return true
-		}
-		return false
-	})
-
-	f := float32(0)
-	if dur > 0 {
-		f = min(1, float32(at)/float32(dur))
-	}
-	if bp.dragging {
-		f = bp.dragAt
-	}
-	px, _, over := bar.PointerPosition()
-	hot := over || bp.dragging
-	pointer := frac(px)
-	if bp.dragging {
-		pointer = bp.dragAt
-	}
-	accent := pal.accent
 	marks := a.biliSponsorMarks(bp, dur)
-	bar.Draw(func(p *ui.Painter, r ui.Rect) {
-		f := f
-		if bp.pl.vp != nil && !bp.dragging && dur > 0 {
-			f = min(1, float32(bp.at())/float32(dur))
-			if !bp.paused {
-				p.AnimationFrameRate(progressFPS)
-			}
-		}
-		h := float32(3)
-		if hot {
-			h = 5
-		}
-		y := r.Y + r.H/2 - h/2
-		p.Fill(ui.Rect{X: r.X - 1, Y: y - 1, W: r.W + 2, H: h + 2}, ui.RGBA(0, 0, 0, 0.25), h/2+1)
-		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: h}, ui.RGBA(255, 255, 255, 0.3), h/2)
-		if hot && !bp.dragging && pointer > f {
-			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * pointer, H: h}, ui.RGBA(255, 255, 255, 0.5), h/2)
-		}
-		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * f, H: h}, accent, h/2)
-		drawSponsorMarks(p, r, y, h, marks)
-		if dur > 0 && len(bp.chapters) > 0 {
-			for _, ch := range bp.chapters {
-				if ch.From <= 0 || ch.From >= dur {
-					continue
+	playerProgressBar(c, playerProgressConfig{
+		key:      "bili-progress",
+		at:       at,
+		dur:      dur,
+		ready:    bp.pl.vp != nil,
+		paused:   bp.paused,
+		dragging: &bp.dragging,
+		dragAt:   &bp.dragAt,
+		liveAt:   bp.at,
+		onSeek:   func(t time.Duration) { a.biliSeek(bp, t) },
+		drawOver: func(p *ui.Painter, r ui.Rect, y, h float32) {
+			drawSponsorMarks(p, r, y, h, marks)
+			if dur > 0 && len(bp.chapters) > 0 {
+				for _, ch := range bp.chapters {
+					if ch.From <= 0 || ch.From >= dur {
+						continue
+					}
+					cf := float32(ch.From) / float32(dur)
+					p.Fill(ui.Rect{X: r.X + r.W*cf - 1, Y: y - 1, W: 2, H: h + 2}, ui.RGBA(255, 255, 255, 0.85), 1)
 				}
-				cf := float32(ch.From) / float32(dur)
-				p.Fill(ui.Rect{X: r.X + r.W*cf - 1, Y: y - 1, W: 2, H: h + 2}, ui.RGBA(255, 255, 255, 0.85), 1)
 			}
-		}
-		if hot {
-			const k = 13
-			p.Fill(ui.Rect{X: r.X + r.W*f - k/2, Y: y + h/2 - k/2, W: k, H: k}, white, k/2)
-		}
-	})
-	if hot && dur > 0 && w > 0 {
-		a.biliEnsureFrames(bp)
-		bar.Children(func() {
-			hoverAt := time.Duration(float64(dur) * float64(pointer))
+		},
+		onHover: func(w, pointer float32, hoverAt time.Duration) {
+			a.biliEnsureFrames(bp)
 			tipText := biliClock(hoverAt)
 			if ch, ok := bili.ActiveChapter(bp.chapters, hoverAt); ok && ch.Title != "" {
 				tipText = tipText + " · " + ch.Title
@@ -3107,8 +3007,8 @@ func (a *app) biliProgress(c *ui.Context, bp *biliPlayer, at, dur time.Duration)
 				fr = bp.frames
 			}
 			seekTip(c, a.bili.img, fr, w, pointer, hoverAt, tipText)
-		})
-	}
+		},
+	})
 }
 
 func biliDanmakuToBullet(d bili.Danmaku) dmBullet {
@@ -3270,77 +3170,38 @@ func (a *app) biliAudioMenu(c *ui.Context, bp *biliPlayer) {
 }
 
 func (a *app) biliSpeedMenu(c *ui.Context, bp *biliPlayer) {
-	curSpeed := a.biliSpeedFor(bp)
-	label := "倍速"
-	if curSpeed != 1 {
-		label = strconv.FormatFloat(curSpeed, 'f', -1, 64) + "x"
-	}
-	btn := chip(c.Key("bili-speed"), label, curSpeed != 1)
-	btn.Label(tl("倍速：" + label))
-	if btn.Clicked() {
-		bp.speedOpen = !bp.speedOpen
-		if bp.speedOpen {
+	playerSpeedMenu(c, playerSpeedConfig{
+		key:     "bili-speed",
+		menuKey: "bili-speed-menu",
+		current: a.biliSpeedFor(bp),
+		options: speeds,
+		open:    &bp.speedOpen,
+		onOpen: func() {
 			bp.qualityOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen = false, false, false, false, false, false
-		}
-	}
-	barMenu(c, "bili-speed-menu", btn, &bp.speedOpen, 84, func() {
-		for _, sp := range speeds {
-			name := strconv.FormatFloat(sp, 'f', -1, 64) + "x"
-			if choice(c, name, sp == curSpeed).Clicked() {
-				bp.speedOpen = false
-				a.biliSetSpeedFor(bp, sp)
-			}
-		}
+		},
+		onSelect: func(sp float64) { a.biliSetSpeedFor(bp, sp) },
 	})
 }
 
 func (a *app) biliVolumeButton(c *ui.Context, bp *biliPlayer) {
 	vol, muted := a.biliVolumeFor(bp)
-	icon := iconVolume
-	if muted || vol == 0 {
-		icon = iconMuted
-	}
 	nudge := a.nudgeVolume
 	if bp.owner != nil {
 		nudge = bp.owner.nudgeVolume
 	}
-	btn := iconButton(c.Key("bili-volume"), icon, 17, white, "音量").HandleInput(volumeWheel(nudge))
-	if btn.Clicked() {
-		bp.volumeOpen = !bp.volumeOpen
-		if bp.volumeOpen {
+	playerVolumeButton(c, playerVolumeConfig{
+		key:       "bili-volume",
+		menuKey:   "bili-volume-menu",
+		sliderKey: "bili-volume-slider",
+		muteKey:   "bili-mute",
+		volume:    vol,
+		muted:     muted,
+		open:      &bp.volumeOpen,
+		onOpen: func() {
 			bp.qualityOpen, bp.speedOpen, bp.dmSettingsOpen, bp.subtitleOpen, bp.chaptersOpen, bp.coinOpen = false, false, false, false, false, false
-		}
-	}
-	barMenu(c, "bili-volume-menu", btn, &bp.volumeOpen, 48, func() {
-		loud := vol
-		if muted {
-			loud = 0
-		}
-		ui.Text(c, tl(fmt.Sprint(int(math.Round(loud*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-		const knob, track = 14, 4
-		v := loud
-		sl := ui.SliderBase(c.Key("bili-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label(tl("音量大小"))
-		if sl.Changed() {
-			a.biliSetVolumeFor(bp, v, false)
-		}
-		accent := pal.accent
-		sl.Draw(func(p *ui.Painter, r ui.Rect) {
-			top, foot := r.Y+knob/2, r.Y+r.H-knob/2
-			x := r.X + (r.W-track)/2
-			y := foot - (foot-top)*float32(v)
-			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
-			p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-		})
-		m := iconButton(c.Key("bili-mute"), onOff(muted, iconMuted, iconVolume), 15, vid.text, onOff(muted, "取消静音", "静音")).AlignSelf(ui.Center)
-		if m.Clicked() {
-			nextVol := vol
-			if nextVol == 0 {
-				nextVol = 0.5
-			}
-			a.biliSetVolumeFor(bp, nextVol, !muted)
-		}
+		},
+		onNudge:     nudge,
+		onSetVolume: func(v float64, m bool) { a.biliSetVolumeFor(bp, v, m) },
 	})
 }
 

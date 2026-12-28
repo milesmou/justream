@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"douyin/internal/live"
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -84,7 +85,7 @@ type Provider struct {
 
 func NewProvider(client *http.Client, cookieFunc func() string) *Provider {
 	if client == nil {
-		client = &http.Client{Timeout: 8 * time.Second}
+		client = netproxy.SharedClient(8 * time.Second)
 	}
 	return &Provider{
 		client:            client,

@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
 
-	"douyin/internal/hub"
+	"douyin/internal/atomicfile"
 )
 
 const maxNonFavoriteHistory = 200
@@ -119,28 +118,6 @@ func (s *HistoryStore) MergeCloudHistory(items []CloudProgress) int {
 		s.scheduleSaveLocked()
 	}
 	return changed
-}
-
-// MergeSynced takes in the dramas on a timeline another device shares
-// (a companion pairing's hub.Log) as MergeCloudHistory takes the account's:
-// a record further ahead moves a drama on, a rewind chosen here stands. The
-// 历史 card and 继续观看 then agree on where it goes on (#1156).
-func (s *HistoryStore) MergeSynced(items []hub.Item) int {
-	var progress []CloudProgress
-	for _, it := range items {
-		if it.Source != hub.Hongguo {
-			continue
-		}
-		progress = append(progress, CloudProgress{
-			Series:       Series{ID: it.ID, Title: it.Title, CoverURL: it.Cover},
-			EpisodeIndex: it.Episode,
-			Position:     it.Progress,
-			Duration:     it.Duration,
-			UpdatedAt:    it.WatchedAt,
-			EpisodeCount: it.TotalEpisodes,
-		})
-	}
-	return s.MergeCloudHistory(progress)
 }
 
 type WatchEntry struct {
@@ -868,23 +845,7 @@ func (s *HistoryStore) flushOnce() error {
 }
 
 func atomicWriteFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".hg-history-*")
-	if err != nil {
-		return err
-	}
-	tmpName := f.Name()
-	defer os.Remove(tmpName)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return atomicfile.Write(path, data, 0o600)
 }
 
 func (s *HistoryStore) pruneLocked() {

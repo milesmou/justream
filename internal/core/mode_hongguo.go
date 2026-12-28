@@ -109,17 +109,7 @@ func newHongguoMode(e *env) (adapter, error) {
 		uploadCancel:  uploadCancel,
 		cloudFavs:     map[string]hg.Series{},
 	}
-	h.takeSyncedHistory() // what the desktop synced before 红果 opened
 	return h, nil
-}
-
-// takeSyncedHistory moves each drama on to where the desktop's record on
-// the shared timeline has it, so a 历史 card plays from where it says
-// (#1156).
-func (h *hongguoMode) takeSyncedHistory() {
-	if h.hist.MergeSynced(h.e.hub.Recent(0)) > 0 {
-		_ = h.hist.Flush()
-	}
 }
 
 func (h *hongguoMode) signedIn() bool { return h.acct != nil && h.acct.LoggedIn() }

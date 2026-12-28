@@ -149,13 +149,13 @@ private val BuiltInModeAccents: Map<String, ModeAccentPair> = mapOf(
     Mode.LIVE.id to ModeAccentPair(light = Color(0xFF059669), dark = Color(0xFF10B981)),
 )
 
-fun modeAccentFor(mode: Mode, info: ModeInfo?, darkTheme: Boolean): Color {
+fun modeAccentFor(mode: Mode, info: ModeInfo?, darkTheme: Boolean = true): Color {
     val builtIn = BuiltInModeAccents[mode.id]
     if (builtIn != null) return builtIn.accent(darkTheme)
     return info?.accentColor?.let(::parseHex) ?: Color(mode.fallbackAccent)
 }
 
-fun onModeAccentInkFor(mode: Mode, darkTheme: Boolean): Color =
+fun onModeAccentInkFor(mode: Mode, darkTheme: Boolean = true): Color =
     BuiltInModeAccents[mode.id]?.onFill(darkTheme) ?: Color.White
 
 /** Subtle dark cinema canvas mood tint derived from mode for Media Detail. */

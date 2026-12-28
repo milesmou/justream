@@ -876,6 +876,9 @@ func (b *biliMode) detail(ctx context.Context, bvid string) (bili.VideoDetail, e
 	}
 	b.details.put(bvid, d)
 	b.mu.Lock()
+	if len(b.refs) > 4096 {
+		b.refs = map[int64]biliRef{}
+	}
 	for _, p := range d.Pages {
 		b.refs[p.CID] = biliRef{aid: d.AID, cid: p.CID}
 	}
@@ -1641,6 +1644,9 @@ func (b *biliMode) SeekPreview(ctx context.Context, id string, ep int) (*SeekPre
 
 func (b *biliMode) rememberRef(ref, aid, cid int64) {
 	b.mu.Lock()
+	if len(b.refs) > 4096 {
+		b.refs = map[int64]biliRef{}
+	}
 	b.refs[ref] = biliRef{aid: aid, cid: cid}
 	b.mu.Unlock()
 }
@@ -2135,6 +2141,16 @@ func (b *biliMode) Report(ctx context.Context, r ProgressReport) error {
 	if !r.Finished && now.Sub(last) < biliReportEvery {
 		b.mu.Unlock()
 		return nil
+	}
+	if len(b.lastReport) > 2048 {
+		for k, ts := range b.lastReport {
+			if now.Sub(ts) >= biliReportEvery {
+				delete(b.lastReport, k)
+			}
+		}
+		if len(b.lastReport) > 2048 {
+			clear(b.lastReport)
+		}
 	}
 	b.lastReport[ref.cid] = now
 	b.mu.Unlock()

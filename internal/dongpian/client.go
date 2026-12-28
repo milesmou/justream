@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"douyin/internal/atomicfile"
 	"douyin/internal/netproxy"
 )
 
@@ -106,7 +107,7 @@ func (c *Client) AllowAdSources() bool {
 
 func (c *Client) MediaClient() *http.Client {
 	if c == nil {
-		return &http.Client{}
+		return netproxy.SharedClient(0)
 	}
 	return c.mediaHTTP
 }
@@ -171,25 +172,8 @@ func (c *Client) saveStateLocked() {
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(c.profile, 0o700); err != nil {
-		return
-	}
 	path := filepath.Join(c.profile, "dongpian-session.json")
-	tmp, err := os.CreateTemp(c.profile, ".dongpian-session-*.tmp")
-	if err != nil {
-		return
-	}
-	tmpPath := tmp.Name()
-	_, writeErr := tmp.Write(raw)
-	closeErr := tmp.Close()
-	if writeErr != nil || closeErr != nil {
-		_ = os.Remove(tmpPath)
-		return
-	}
-	_ = os.Chmod(tmpPath, 0o600)
-	if os.Rename(tmpPath, path) != nil {
-		_ = os.Remove(tmpPath)
-	}
+	_ = atomicfile.Write(path, raw, 0o600)
 }
 
 func (c *Client) currentSecret() string {

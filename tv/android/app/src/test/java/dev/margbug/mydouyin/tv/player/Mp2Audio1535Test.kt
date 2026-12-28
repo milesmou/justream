@@ -87,7 +87,7 @@ class Mp2Audio1535Test {
         player.prepare()
         player.play()
         val deadline = System.nanoTime() + 45_000_000_000
-        while (heard.size() < SECOND / 5 && error == null && System.nanoTime() < deadline) {
+        while ((heard.size() < SECOND / 5 || decoder == null) && error == null && System.nanoTime() < deadline) {
             ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS)
             Thread.sleep(5)
         }

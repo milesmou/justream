@@ -293,8 +293,6 @@ private fun ChannelBody(
 ) {
     when {
         tab.kind == ChannelKind.SOURCES -> PhoneSourcesList(vm, inBrowse = true, bottomPadding = phoneListBottomPadding())
-        tab.kind == ChannelKind.DISK -> PhoneDiskBrowser(vm)
-        tab.kind == ChannelKind.LIVE && vm.mode == Mode.TVBOX -> PhoneTvboxLive(vm)
         immersive && embeddedShortFeed != null -> {
             val items = vm.feeds[vm.feedKey(vm.mode, tab.id)]?.load?.valueOrNull?.items.orEmpty()
             embeddedShortFeed(vm.mode, items)
@@ -459,80 +457,6 @@ private fun ShelfRail(vm: AppViewModel, shelf: Shelf, open: (MediaCard) -> Unit,
 private fun EmptyFeed(vm: AppViewModel, tab: ChannelTab, filter: Map<String, String>) {
     val empty = gridEmptyState(vm.mode, tab.id, filter)
         StatusMessage(empty.message)
-}
-
-/** MyTV 网盘: the drives, then the folder being browsed with a way back up. */
-@Composable
-private fun PhoneDiskBrowser(vm: AppViewModel) {
-    val disk = vm.disk
-    val bottom = phoneListBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (disk == null) {
-            val disks = vm.sources.valueOrNull?.disks.orEmpty()
-            if (disks.isEmpty()) {
-                item(key = "no-disk") { StatusMessage("还没有网盘：在「片库 › 影视源」添加 WebDAV 或 OpenList") }
-            } else item(key = "disks") {
-                PhoneSectionGroup(title = "网盘", modifier = Modifier.padding(horizontal = 16.dp)) {
-                    disks.forEachIndexed { i, d ->
-                        BrowseSourceRow(d, "disk", onClick = { vm.openDisk(d.id, d.name) }, onDelete = { vm.deleteSource(d.id, "disk") })
-                        if (i < disks.lastIndex) PhoneHairlineDivider(Modifier.padding(start = 62.dp))
-                    }
-                }
-            }
-        } else item(key = "folder:${disk.path.joinToString("/")}") {
-            PhoneSectionGroup(title = "${disk.sourceName} · ${disk.path.last()}", modifier = Modifier.padding(horizontal = 16.dp)) {
-                BrowseDiskRow(null, if (disk.path.size > 1) "返回上一级" else "返回网盘列表") { vm.diskUp() }
-                when (val e = disk.entries) {
-                    Load.Loading -> PhoneText("正在读取…", Modifier.padding(16.dp), style = PhoneTypography.caption, color = MyDouyinColors.current.textSecondary)
-                    is Load.Failed -> PhoneText(e.error.message, Modifier.padding(16.dp), style = PhoneTypography.caption, color = MyDouyinColors.current.danger)
-                    is Load.Ready -> {
-                        if (e.value.isEmpty()) PhoneText("这个文件夹是空的", Modifier.padding(16.dp), style = PhoneTypography.caption, color = MyDouyinColors.current.textSecondary)
-                        e.value.forEach { entry ->
-                            PhoneHairlineDivider(Modifier.padding(start = 44.dp))
-                            BrowseDiskRow(entry, "") {
-                                if (entry.isDir || entry.isVideo) vm.diskEnter(entry) else vm.showToast("「${entry.name}」不是视频文件")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** MyTV live: a chip per group and its channels as rows. */
-@Composable
-private fun PhoneTvboxLive(vm: AppViewModel) {
-    val groups = when (val g = vm.liveGroups) {
-        Load.Loading -> return StatusMessage("加载中…")
-        is Load.Failed -> return ErrorPane(vm, g.error) { vm.refreshLiveGroups() }
-        is Load.Ready -> g.value
-    }
-    if (groups.isEmpty()) return StatusMessage("还没有直播源：在「片库 › 影视源」添加 M3U / TXT 直播源")
-    var selected by rememberSaveable { mutableIntStateOf(0) }
-    val gi = selected.coerceIn(0, groups.lastIndex)
-    val tokens = MyDouyinColors.current
-    Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(groups, key = { i, g -> "${g.name}:$i" }) { i, g ->
-                PhoneChip("${g.name} · ${g.channels.size}", i == gi, onClick = { selected = i })
-            }
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = phoneListBottomPadding())) {
-            itemsIndexed(groups[gi].channels, key = { i, ch -> "${ch.id}:$i" }) { ci, ch ->
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.playTvboxLive(groups, gi, ci) }.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    PhoneText("${ci + 1}", style = PhoneTypography.tabularMeta(), color = tokens.textTertiary)
-                    PhoneText(ch.name, Modifier.weight(1f), style = PhoneTypography.label, maxLines = 1)
-                    PhoneIcon(PhoneIcons.Play, null, Modifier.size(14.dp), tint = tokens.textTertiary)
-                }
-                PhoneHairlineDivider(Modifier.padding(start = 48.dp))
-            }
-        }
-    }
 }
 
 /** What a long press on a phone card offers (iOS browse context menu plus the TV menu's extras). */

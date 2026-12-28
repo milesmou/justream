@@ -1,233 +1,13 @@
 package app
 
 import (
-	"context"
-	"io"
-	"maps"
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
-	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
-
-	"douyin/internal/tvbox"
 )
-
-// fakeDAV is a WebDAV server with one account: folders and files in memory.
-type fakeDAV struct {
-	mu      sync.Mutex
-	dirs    map[string]bool
-	files   map[string][]byte
-	methods []string
-}
-
-func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if u, p, ok := r.BasicAuth(); !ok || u != "me" || p != "dav-pass" {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	f.methods = append(f.methods, r.Method+" "+r.URL.Path)
-	switch r.Method {
-	case "PROPFIND":
-		if !f.dirs[r.URL.Path] {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		w.WriteHeader(http.StatusMultiStatus)
-	case "MKCOL":
-		if f.dirs[r.URL.Path] {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		f.dirs[r.URL.Path] = true
-		w.WriteHeader(http.StatusCreated)
-	case http.MethodPut:
-		if !f.dirs[path.Dir(r.URL.Path)+"/"] {
-			w.WriteHeader(http.StatusConflict)
-			return
-		}
-		f.files[r.URL.Path], _ = io.ReadAll(r.Body)
-		w.WriteHeader(http.StatusCreated)
-	case http.MethodGet:
-		b, ok := f.files[r.URL.Path]
-		if !ok {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		w.Write(b)
-	case http.MethodDelete:
-		delete(f.files, r.URL.Path)
-		w.WriteHeader(http.StatusNoContent)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func TestWebDAVBackupUsesCanonicalCollection(t *testing.T) {
-	t.Parallel()
-	dav := &fakeDAV{dirs: map[string]bool{"/dav/备份/": true}, files: map[string][]byte{}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/alias/" {
-			http.Redirect(w, r, "/dav/%E5%A4%87%E4%BB%BD/", http.StatusMovedPermanently)
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/alias/") {
-			http.NotFound(w, r)
-			return
-		}
-		if r.URL.Path == "/dav/备份/" && r.Method == http.MethodGet {
-			io.WriteString(w, "<html>Folder index</html>")
-			return
-		}
-		if r.Method == http.MethodPut && r.URL.RawQuery == "" {
-			http.Redirect(w, r, r.URL.EscapedPath()+"?write=1", http.StatusFound)
-			return
-		}
-		dav.ServeHTTP(w, r)
-	}))
-	defer srv.Close()
-	d := davClient{cfg: webdavConfig{URL: srv.URL + "/alias", User: "me", Password: "dav-pass"}, http: srv.Client()}
-	data := []byte(`{"settings":{}}`)
-	if err := d.upload(t.Context(), data); err != nil {
-		t.Fatal(err)
-	}
-	got, err := d.download(t.Context())
-	if err != nil || string(got) != string(data) {
-		t.Fatalf("restore from the canonical folder: %q, %v", got, err)
-	}
-}
-
-func TestWebDAVConnectionRejectsOrdinaryWebPage(t *testing.T) {
-	t.Parallel()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		io.WriteString(w, "<html>Web login</html>")
-	}))
-	defer srv.Close()
-	a := settingsApp(t, "{}")
-	a.posted = make(chan func(), 1)
-	a.backup.dav.URL = srv.URL
-	a.webdavTest()
-	drain(t, a, func() bool { return a.toast != "" })
-	if !strings.Contains(a.toast, "请填写网盘的 WebDAV 文件夹地址") {
-		t.Fatalf("ordinary website was reported as WebDAV: %s", a.toast)
-	}
-}
-
-// jianguoyunRoot answers as 坚果云 does: its account root /dav/ lists, but a
-// file put there is 404 ObjectNotFound; only folders go in it (#214).
-func jianguoyunRoot(dav *fakeDAV) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut && path.Dir(r.URL.Path) == "/dav" {
-			w.WriteHeader(http.StatusNotFound)
-			io.WriteString(w, `<d:error xmlns:d="DAV:" xmlns:s="http://ns.jianguoyun.com"><s:exception>ObjectNotFound</s:exception></d:error>`)
-			return
-		}
-		dav.ServeHTTP(w, r)
-	})
-}
-
-// 坚果云's own address, its account root, backs up into a folder of it.
-func TestWebDAVJianguoyunRootBacksUpIntoAFolder(t *testing.T) {
-	t.Parallel()
-	dav := &fakeDAV{dirs: map[string]bool{"/dav/": true}, files: map[string][]byte{}}
-	srv := httptest.NewServer(jianguoyunRoot(dav))
-	defer srv.Close()
-	tr := srv.Client().Transport.(*http.Transport).Clone()
-	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
-	}
-	d := davClient{cfg: webdavConfig{URL: "http://dav.jianguoyun.com/dav/", User: "me", Password: "dav-pass"}, http: &http.Client{Transport: tr}}
-	if err := d.dav().Check(t.Context()); err != nil {
-		t.Fatalf("测试连接: %v", err)
-	}
-	data := []byte(`{"settings":{}}`)
-	if err := d.upload(t.Context(), data); err != nil {
-		t.Fatalf("上传: %v", err)
-	}
-	got, err := d.download(t.Context())
-	if err != nil || string(got) != string(data) {
-		t.Fatalf("恢复: %q, %v", got, err)
-	}
-	dav.mu.Lock()
-	defer dav.mu.Unlock()
-	if _, ok := dav.files["/dav/MyDouyin/"+webdavBackupName]; !ok || len(dav.files) != 1 {
-		t.Fatalf("files on the server: %v", slices.Collect(maps.Keys(dav.files)))
-	}
-}
-
-// Each device can back up into its own folder under the address, typed
-// loosely; the levels missing are made one by one (#292).
-func TestWebDAVBackupIntoACustomFolder(t *testing.T) {
-	t.Parallel()
-	dav := &fakeDAV{dirs: map[string]bool{"/dav/": true}, files: map[string][]byte{}}
-	srv := httptest.NewServer(jianguoyunRoot(dav))
-	defer srv.Close()
-	tr := srv.Client().Transport.(*http.Transport).Clone()
-	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
-	}
-	client := &http.Client{Transport: tr}
-	cfg := webdavConfig{URL: "http://dav.jianguoyun.com/dav/", User: "me", Password: "dav-pass"}
-	for dir, want := range map[string]string{
-		` /mydouyin//home/ `: "/dav/mydouyin/home/",
-		`mydouyin\win64`:     "/dav/mydouyin/win64/",
-		"./小米 平板":            "/dav/小米 平板/",
-	} {
-		cfg.Dir = dir
-		d := davClient{cfg: cfg, http: client}
-		data := []byte(`{"settings":{"dir":"` + want + `"}}`)
-		if err := d.upload(t.Context(), data); err != nil {
-			t.Fatalf("上传到 %q: %v", dir, err)
-		}
-		got, err := d.download(t.Context())
-		if err != nil || string(got) != string(data) {
-			t.Fatalf("从 %q 恢复: %q, %v", dir, got, err)
-		}
-		dav.mu.Lock()
-		_, ok := dav.files[want+webdavBackupName]
-		dav.mu.Unlock()
-		if !ok {
-			t.Fatalf("%q did not back up into %s: %v", dir, want, slices.Collect(maps.Keys(dav.files)))
-		}
-	}
-	dav.mu.Lock()
-	defer dav.mu.Unlock()
-	if !slices.Contains(dav.methods, "MKCOL /dav/mydouyin/") || !dav.dirs["/dav/mydouyin/home/"] || dav.dirs["/dav/MyDouyin/"] {
-		t.Fatalf("folders made: %v", dav.methods)
-	}
-
-	cfg.Dir = "mydouyin/../../etc"
-	if err := (davClient{cfg: cfg, http: client}).upload(t.Context(), []byte("{}")); err == nil || !strings.Contains(err.Error(), "..") {
-		t.Fatalf("a folder climbing out of the address: %v", err)
-	}
-}
-
-// 测试连接 writes, so a folder that takes no file fails the test, not the
-// upload after it.
-func TestWebDAVConnectionTestFindsAReadOnlyFolder(t *testing.T) {
-	t.Parallel()
-	dav := &fakeDAV{dirs: map[string]bool{"/dav/": true}, files: map[string][]byte{}}
-	srv := httptest.NewServer(jianguoyunRoot(dav))
-	defer srv.Close()
-	a := settingsApp(t, "{}")
-	a.posted = make(chan func(), 1)
-	a.backup.dav = webdavConfig{URL: srv.URL + "/dav/", User: "me", Password: "dav-pass"}
-	a.webdavTest()
-	drain(t, a, func() bool { return a.toast != "" })
-	if !strings.Contains(a.toast, "放不进文件") {
-		t.Fatalf("a folder that takes no file passed the test: %s", a.toast)
-	}
-}
 
 func settingsApp(t *testing.T, json string) *app {
 	t.Helper()
@@ -243,81 +23,35 @@ func settingsApp(t *testing.T, json string) *app {
 	return a
 }
 
-// One computer uploads its settings to a WebDAV folder it makes; another
-// restores them, but keeps its own secrets, proxy and machine settings, and
-// neither the backup nor settings.json carries the WebDAV password (#189).
-func TestSettingsBackupThroughWebDAV(t *testing.T) {
+// Local export/restore carries portable settings while keeping machine-local
+// secrets and paths intact, and stripping retired companion keys (#189).
+func TestSettingsLocalBackupAndRestore(t *testing.T) {
 	t.Parallel()
-	dav := &fakeDAV{dirs: map[string]bool{"/dav/": true}, files: map[string][]byte{}}
-	srv := httptest.NewServer(dav)
-	defer srv.Close()
-	ctx := context.Background()
-
-	from := settingsApp(t, `{"autoNext":true,"danmaku":false,"danmakuBlock":["剧透"],"volume":0.5,
-		"hgSignerToken":"from-token","proxyUrl":"http://127.0.0.1:7890","companion":true}`)
-	from.backup.dav = webdavConfig{URL: srv.URL + "/dav/MyDouyin", User: "me", Password: "dav-pass"}
-	if err := from.saveWebDAV(); err != nil {
-		t.Fatal(err)
-	}
-	st, err := os.Stat(webdavFile(from.settingsFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
-		t.Fatalf("webdav.json mode %v, want 0600", st.Mode())
-	}
-	d := davClient{cfg: from.backup.dav, http: srv.Client()}
-	if _, err := d.download(ctx); err == nil || !strings.Contains(err.Error(), "云端还没有备份") {
-		t.Fatalf("download before any upload: %v", err)
-	}
+	from := settingsApp(t, `{"autoNext":true,"danmaku":false,"danmakuBlock":["剧透"],"volume":0.5,"hgSignerToken":"from-token","companion":true}`)
 	data, err := from.settingsBackupJSON(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.upload(ctx, data); err != nil {
-		t.Fatal(err)
-	}
-	dav.mu.Lock()
-	made := slices.Contains(dav.methods, "MKCOL /dav/MyDouyin/")
-	uploaded := string(dav.files["/dav/MyDouyin/"+webdavBackupName])
-	dav.mu.Unlock()
-	if !made || uploaded == "" {
-		t.Fatalf("the folder was not made or the backup not put: %v", dav.methods)
-	}
-	saved, _ := os.ReadFile(from.settingsFile)
-	for _, secret := range []string{"from-token", "sk-from", "127.0.0.1:7890", "dav-pass"} {
-		if strings.Contains(uploaded, secret) {
-			t.Fatalf("the backup carries %q:\n%s", secret, uploaded)
-		}
-		if secret == "dav-pass" && strings.Contains(string(saved), secret) {
-			t.Fatal("settings.json carries the WebDAV password")
+	for _, secret := range []string{"from-token", "companion"} {
+		if strings.Contains(string(data), secret) {
+			t.Fatalf("the backup carries %q:\n%s", secret, data)
 		}
 	}
 
-	to := settingsApp(t, `{"autoNext":false,"danmaku":true,"volume":1,"hgSignerToken":"to-token",
-		"proxyUrl":"socks5://10.0.0.1:1080"}`)
-	got, err := davClient{cfg: from.backup.dav, http: srv.Client()}.download(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := to.restoreSettings(got); err != nil {
+	to := settingsApp(t, `{"autoNext":false,"danmaku":true,"volume":1,"hgSignerToken":"to-token"}`)
+	if _, err := to.restoreSettings(data); err != nil {
 		t.Fatal(err)
 	}
 	again := &app{}
-	again.loadSettings(to.settingsFile) // as after a restart
+	again.loadSettings(to.settingsFile)
 	for _, b := range []*app{to, again} {
 		s := b.current()
 		if !s.AutoNext || s.Danmaku || s.Volume != 0.5 || !slices.Equal(s.DanmakuBlock, []string{"剧透"}) {
 			t.Fatalf("restored settings: %+v", s)
 		}
-		if s.HGSignerToken != "to-token" || s.Companion {
-			t.Fatalf("this computer's own settings changed: token=%q companion=%v", s.HGSignerToken, s.Companion)
+		if s.HGSignerToken != "to-token" {
+			t.Fatalf("this computer's own token changed: %q", s.HGSignerToken)
 		}
-	}
-
-	wrong := davClient{cfg: webdavConfig{URL: srv.URL + "/dav/MyDouyin/", User: "me", Password: "nope"}, http: srv.Client()}
-	if err := wrong.upload(ctx, data); err == nil || !strings.Contains(err.Error(), "用户名或密码不对") {
-		t.Fatalf("wrong password: %v", err)
 	}
 }
 
@@ -347,102 +81,5 @@ func TestSettingsRestoreRefusesAndFillsDefaults(t *testing.T) {
 	}
 	if s := a.current(); s.AutoNext || s.Volume != 1 || !s.Danmaku || s.HGNextSeason != nil {
 		t.Fatalf("an older backup's missing settings: %+v", s)
-	}
-}
-
-func TestWebDAVTVBoxStateBackupAndRestore(t *testing.T) {
-	t.Parallel()
-	dav := &fakeDAV{dirs: map[string]bool{"/dav/": true}, files: map[string][]byte{}}
-	srv := httptest.NewServer(dav)
-	defer srv.Close()
-	ctx := context.Background()
-
-	from := settingsApp(t, `{"autoNext":true}`)
-	from.backup.dav = webdavConfig{URL: srv.URL + "/dav/MyDouyin", User: "me", Password: "dav-pass"}
-	fromStore := tvbox.NewStore(from.tvDir())
-	subCloud, _, err := fromStore.AddSubscriptionWithUA("云端影视源", "https://cloud.example/tvbox.json", "CloudUA/1.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fromStore.SetCompanionConfig("/opt/from-engine", "/opt/from-java", "http://127.0.0.1:18080"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fromStore.SetTMDBKey("secret-tmdb-key"); err != nil {
-		t.Fatal(err)
-	}
-
-	bundle, err := from.webdavBackupBundle(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bundle.tvboxState) == 0 {
-		t.Fatal("expected mydouyin-tvbox-state.json payload in WebDAV bundle")
-	}
-	for _, secret := range []string{"/opt/from-engine", "/opt/from-java", "secret-tmdb-key"} {
-		if strings.Contains(string(bundle.tvboxState), secret) {
-			t.Fatalf("tvbox-state backup leaked machine-local/secret value %q:\n%s", secret, bundle.tvboxState)
-		}
-	}
-
-	d := davClient{cfg: from.backup.dav, http: srv.Client()}
-	if err := d.uploadBundle(ctx, bundle); err != nil {
-		t.Fatal(err)
-	}
-	dav.mu.Lock()
-	_, uploaded := dav.files["/dav/MyDouyin/"+tvbox.BackupName]
-	dav.mu.Unlock()
-	if !uploaded {
-		t.Fatalf("WebDAV server missing %s", tvbox.BackupName)
-	}
-
-	to := settingsApp(t, `{"autoNext":false}`)
-	toStore := tvbox.NewStore(to.tvDir())
-	if _, _, err := toStore.AddSubscription("本地影视源", "https://local.example/tvbox.json"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := toStore.SetCompanionConfig("/local/engine", "/local/java", "http://127.0.0.1:19090"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := toStore.SetTMDBKey("local-tmdb-key"); err != nil {
-		t.Fatal(err)
-	}
-
-	dl, err := d.downloadBundle(ctx, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(dl.tvboxState) == 0 {
-		t.Fatal("downloadBundle missing tvboxState")
-	}
-	if _, hasExtras, err := to.restoreWebDAVBundle(dl); err != nil || !hasExtras {
-		t.Fatalf("restoreWebDAVBundle: hasExtras=%v err=%v", hasExtras, err)
-	}
-	got := tvbox.NewStore(to.tvDir()).LoadState()
-	if len(got.Subscriptions) != 2 {
-		t.Fatalf("expected 2 merged TVBox subscriptions, got %+v", got.Subscriptions)
-	}
-	if got.ActiveSubID != subCloud.ID {
-		t.Fatalf("activeSubId = %q, want cloud active %q", got.ActiveSubID, subCloud.ID)
-	}
-	if got.CompanionDir != "/local/engine" || got.CompanionJavaPath != "/local/java" || got.CompanionURL != "http://127.0.0.1:19090" || got.TMDBKey != "local-tmdb-key" {
-		t.Fatalf("local TVBox machine config clobbered on WebDAV restore: %+v", got)
-	}
-}
-
-func TestRetiredSettingsWebDAV(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "webdav.json")
-	if err := os.WriteFile(path, []byte(`{"user":"test","syncFanqieOff":true}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg := loadWebDAV(path)
-	if cfg.User != "test" {
-		t.Fatal("lost WebDAV user")
-	}
-	if err := saveWebDAV(path, cfg); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil || strings.Contains(string(raw), "syncFanqieOff") {
-		t.Fatalf("WebDAV settings: %s, %v", raw, err)
 	}
 }

@@ -13,6 +13,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"douyin/internal/atomicfile"
 )
 
 const (
@@ -583,34 +585,7 @@ func shouldCopyPortableFile(srcInfo os.FileInfo, dstPath string) bool {
 }
 
 func writePortableFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".portable-tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	_ = os.Chmod(tmp, perm)
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return atomicfile.Write(path, data, perm)
 }
 
 func copyFileAtomic(src, dst string, info os.FileInfo) error {
@@ -650,7 +625,7 @@ func copyFileAtomic(src, dst string, info os.FileInfo) error {
 	if mtime := info.ModTime(); !mtime.IsZero() {
 		_ = os.Chtimes(tmp, mtime, mtime)
 	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := atomicfile.Rename(tmp, dst); err != nil {
 		return err
 	}
 	cleanup = false

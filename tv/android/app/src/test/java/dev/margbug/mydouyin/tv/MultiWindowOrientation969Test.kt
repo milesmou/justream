@@ -34,7 +34,9 @@ import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.LocalIsTv
 import dev.margbug.mydouyin.tv.ui.PREF_DEVICE_UI_MODE
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
+import dev.margbug.mydouyin.tv.ui.idleMain
 import dev.margbug.mydouyin.tv.ui.phone.OVERVIEW_TAG
+import dev.margbug.mydouyin.tv.ui.runMain
 import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -61,7 +63,7 @@ import org.robolectric.shadows.ShadowLooper
  * portrait and landscape forever. A shared window keeps the user's base orientation; full screen fills it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], qualifiers = "w400dp-h720dp-port-xhdpi")
+@Config(sdk = [35], qualifiers = "w400dp-h720dp-port-xhdpi")
 class MultiWindowOrientation969Test {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val server = MockWebServer()
@@ -138,7 +140,7 @@ class MultiWindowOrientation969Test {
         val vm = ready(AppViewModel(app))
         val fills = mutableStateOf(false)
         var multiWindow by mutableStateOf(true)
-        compose.runOnIdle {
+        compose.runMain {
             vm.chooseTouchOrientation(TouchScreenOrientation.PORTRAIT)
             compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             vm.intent(UiIntent.PlayLong(live = false))
@@ -155,7 +157,7 @@ class MultiWindowOrientation969Test {
         }
 
         // The local phone long player opens full screen; in a split window it fills in place.
-        compose.runOnIdle {
+        compose.runMain {
             assertTrue(fills.value)
             assertNull(vm.playback.manualLandscape)
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, compose.activity.requestedOrientation)
@@ -163,27 +165,27 @@ class MultiWindowOrientation969Test {
         compose.onNodeWithTag(OVERVIEW_TAG).assertDoesNotExist()
         compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
         compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
-        compose.runOnIdle { assertFalse(fills.value) }
+        compose.runMain { assertFalse(fills.value) }
 
         // A landscape video fills the split window in place instead of asking to turn it.
         compose.onNodeWithContentDescription("全屏").performClick()
         compose.onNodeWithTag(OVERVIEW_TAG).assertDoesNotExist()
-        compose.runOnIdle {
+        compose.runMain {
             assertTrue(fills.value)
             assertNull(vm.playback.manualLandscape)
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, compose.activity.requestedOrientation)
         }
         compose.onAllNodesWithContentDescription("退出全屏").onLast().performClick()
         compose.onNodeWithTag(OVERVIEW_TAG).assertExists()
-        compose.runOnIdle {
+        compose.runMain {
             assertFalse(fills.value)
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, compose.activity.requestedOrientation)
         }
 
         // On the full screen the same button turns the phone.
-        compose.runOnIdle { multiWindow = false }
+        compose.runMain { multiWindow = false }
         compose.onNodeWithContentDescription("全屏").performClick()
-        compose.runOnIdle { assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation) }
+        compose.runMain { assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation) }
     }
 
     private fun hongguo() = PlaySession(

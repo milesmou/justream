@@ -2,7 +2,6 @@ package dev.margbug.mydouyin.tv.ui.phone
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,14 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.margbug.mydouyin.tv.core.ChannelKind
-import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.SourceEntry
 import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.ui.AppViewModel
@@ -47,44 +42,26 @@ import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinRadius
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneBottomSheet
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneHairlineDivider
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcon
-import dev.margbug.mydouyin.tv.ui.designsystem.PhoneIcons
 import dev.margbug.mydouyin.tv.ui.designsystem.PhonePrimaryButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSecondaryButton
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSectionGroup
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneText
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
-import dev.margbug.mydouyin.tv.ui.valueOrNull
 
-/** The four things 「添加订阅/网盘」 adds (iOS `didTapAddSource`): wire kind, drive type, and which fields it asks for. */
-internal enum class SourceFormKind(val label: String, val kind: String, val type: String, val hint: String) {
-    SUBSCRIPTION("TVBox 订阅", "sub", "", "TVBox / 影视仓订阅 JSON 地址"),
-    WEBDAV("WebDAV 网盘", "disk", "webdav", "WebDAV 地址，如 https://dav.example.com/"),
-    OPENLIST("OpenList 网盘", "disk", "openlist", "OpenList / Alist 地址"),
-    LIVE("M3U / TXT 直播源", "live", "", "M3U 或 TXT 直播源地址"),
-    ;
-
-    val asksCredentials: Boolean get() = this == WEBDAV
-    val asksToken: Boolean get() = this == OPENLIST
-}
-
-/** One section of the source list: its wire kind (sub, disk, live) and the entries. */
+/** One section of the source list: its wire kind (`sub`) and the entries. */
 internal data class SourceGroup(val title: String, val kind: String, val entries: List<SourceEntry>)
 
 internal fun sourceGroups(s: TvboxSources): List<SourceGroup> = listOf(
     SourceGroup("订阅源", "sub", s.subscriptions.map { it.copy(active = it.active || it.id == s.activeSubId) }),
-    SourceGroup("网盘", "disk", s.disks),
-    SourceGroup("直播源", "live", s.lives),
 ).filter { it.entries.isNotEmpty() }
 
 /**
- * MyTV's sources as phone rows (iOS 片库 › 影视源): a subscription becomes the active one on tap;
- * inside MyTV ([inBrowse]) a drive or live source opens its channel. Every row deletes after a
- * confirmation, and 「+ 添加订阅/网盘」 opens [AddSourceSheet].
+ * MyTV's subscription sources as phone rows (iOS 片库 › 影视源): tap activates a subscription,
+ * long-press or trash deletes it after confirmation, and 「+ 添加订阅」 opens [AddSourceSheet].
  */
 internal fun LazyListScope.phoneSourceItems(
     vm: AppViewModel,
-    inBrowse: Boolean,
+    @Suppress("UNUSED_PARAMETER") inBrowse: Boolean,
     onAdd: () -> Unit,
     onDelete: (SourceEntry, String) -> Unit,
 ) {
@@ -96,19 +73,17 @@ internal fun LazyListScope.phoneSourceItems(
         is Load.Ready -> {
             val groups = sourceGroups(s.value)
             if (groups.isEmpty()) {
-                item(key = "sources-empty") { SourcesHint("还没有影视源：添加 TVBox 订阅、WebDAV / OpenList 网盘或 M3U 直播源") }
+                item(key = "sources-empty") { SourcesHint("还没有影视源：添加 TVBox 订阅源") }
             }
             groups.forEach { group ->
                 item(key = "sources-${group.kind}") {
                     PhoneSectionGroup(title = "${group.title} · ${group.entries.size}", modifier = Modifier.padding(horizontal = 16.dp)) {
                         group.entries.forEachIndexed { i, entry ->
-                            // A drive's own `kind` is its type (webdav, openlist); the API wants the group's wire kind.
-                            val kind = group.kind
                             BrowseSourceRow(
                                 entry = entry,
-                                kind = kind,
-                                onClick = { activateSource(vm, entry, kind, inBrowse) },
-                                onDelete = { onDelete(entry, kind) },
+                                kind = group.kind,
+                                onClick = { if (!entry.active) vm.activateSource(entry.id) },
+                                onDelete = { onDelete(entry, group.kind) },
                             )
                             if (i < group.entries.lastIndex) PhoneHairlineDivider(Modifier.padding(start = 62.dp))
                         }
@@ -119,21 +94,8 @@ internal fun LazyListScope.phoneSourceItems(
     }
     item(key = "sources-add") {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            PhonePrimaryButton(label = "+ 添加订阅/网盘", onClick = onAdd, modifier = Modifier.fillMaxWidth())
+            PhonePrimaryButton(label = "+ 添加订阅", onClick = onAdd, modifier = Modifier.fillMaxWidth())
         }
-    }
-}
-
-private fun activateSource(vm: AppViewModel, entry: SourceEntry, kind: String, inBrowse: Boolean) {
-    val channels = vm.channels.valueOrNull.orEmpty()
-    when {
-        kind == "sub" -> if (!entry.active) vm.activateSource(entry.id)
-        !inBrowse || vm.mode != Mode.TVBOX -> vm.showToast("「${entry.name.ifBlank { entry.url }}」在 MyTV 的${if (kind == "disk") "网盘" else "直播"}频道里浏览")
-        kind == "disk" -> channels.firstOrNull { it.kind == ChannelKind.DISK }?.let {
-            vm.selectChannel(it)
-            vm.openDisk(entry.id, entry.name)
-        }
-        else -> channels.firstOrNull { it.kind == ChannelKind.LIVE }?.let(vm::selectChannel)
     }
 }
 
@@ -193,16 +155,12 @@ internal fun PhoneConfirmSheet(title: String, message: String, onConfirm: () -> 
     } }
 }
 
-/** Picks one of the four [SourceFormKind]s, then asks for its fields and adds it (`POST /api/v1/tvbox/sources`). */
+/** Adds a TVBox subscription (`POST /api/v1/tvbox/sources`). */
 @Composable
 internal fun AddSourceSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val tokens = MyDouyinColors.current
-    var kind by rememberSaveable { mutableStateOf<SourceFormKind?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     PhoneRootSheet { PhoneBottomSheet(onDismiss = onDismiss) {
@@ -211,69 +169,32 @@ internal fun AddSourceSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val form = kind
-            PhoneText(if (form == null) "添加影视源" else "添加${form.label}", style = PhoneTypography.sheetTitle)
-            if (form == null) {
-                PhoneSectionGroup {
-                    SourceFormKind.entries.forEachIndexed { i, k ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { kind = k; error = "" }.padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            PhoneIcon(
-                                when (k) {
-                                    SourceFormKind.SUBSCRIPTION -> PhoneIcons.Tv
-                                    SourceFormKind.LIVE -> PhoneIcons.Wifi
-                                    else -> PhoneIcons.Globe
-                                },
-                                null, Modifier.size(18.dp), tint = tokens.textSecondary,
-                            )
-                            Column(Modifier.weight(1f)) {
-                                PhoneText(k.label, style = PhoneTypography.label, maxLines = 1)
-                                PhoneText(k.hint, style = PhoneTypography.meta, color = tokens.textTertiary, maxLines = 1)
-                            }
-                            PhoneIcon(PhoneIcons.ChevronRight, null, Modifier.size(14.dp), tint = tokens.textTertiary)
+            PhoneText("添加 TVBox 订阅", style = PhoneTypography.sheetTitle)
+            SheetField(name, { name = it }, "名称（可留空）")
+            SheetField(url, { url = it }, "TVBox / 影视仓订阅 JSON 地址", keyboard = KeyboardType.Uri)
+            if (error.isNotEmpty()) PhoneText(error, style = PhoneTypography.caption, color = tokens.danger)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PhoneSecondaryButton(label = "取消", onClick = { sheet.dismiss() }, modifier = Modifier.weight(1f))
+                PhonePrimaryButton(
+                    label = if (submitting) "添加中…" else "添加",
+                    onClick = {
+                        if (submitting) return@PhonePrimaryButton
+                        if (!url.trim().startsWith("http://") && !url.trim().startsWith("https://")) {
+                            error = "请输入 http:// 或 https:// 开头的地址"
+                            return@PhonePrimaryButton
                         }
-                        if (i < SourceFormKind.entries.lastIndex) PhoneHairlineDivider(Modifier.padding(start = 44.dp))
-                    }
-                }
-            } else {
-                SheetField(name, { name = it }, "名称（可留空）")
-                SheetField(url, { url = it }, form.hint, keyboard = KeyboardType.Uri)
-                if (form.asksCredentials) {
-                    SheetField(username, { username = it }, "用户名")
-                    SheetField(password, { password = it }, "密码", keyboard = KeyboardType.Password, secret = true)
-                }
-                if (form.asksToken) SheetField(token, { token = it }, "令牌 Token（可留空）", secret = true)
-                if (error.isNotEmpty()) PhoneText(error, style = PhoneTypography.caption, color = tokens.danger)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PhoneSecondaryButton(label = "返回", onClick = { kind = null }, modifier = Modifier.weight(1f))
-                    PhonePrimaryButton(
-                        label = if (submitting) "添加中…" else "添加",
-                        onClick = {
-                            if (submitting) return@PhonePrimaryButton
-                            if (!url.trim().startsWith("http://") && !url.trim().startsWith("https://")) {
-                                error = "请输入 http:// 或 https:// 开头的地址"
-                                return@PhonePrimaryButton
-                            }
-                            submitting = true
-                            error = ""
-                            vm.addSource(
-                                kind = form.kind,
-                                name = name,
-                                url = url,
-                                type = form.type,
-                                username = username,
-                                password = password,
-                                token = token,
-                                onError = { error = it; submitting = false },
-                                onDone = { submitting = false; sheet.dismiss() },
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                        submitting = true
+                        error = ""
+                        vm.addSource(
+                            kind = "sub",
+                            name = name,
+                            url = url,
+                            onError = { error = it; submitting = false },
+                            onDone = { submitting = false; sheet.dismiss() },
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     } }

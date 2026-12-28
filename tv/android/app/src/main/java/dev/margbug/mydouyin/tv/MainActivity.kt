@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,46 +103,10 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val tvUi = vm.deviceUiMode.isTv(isTv)
-            val keepScreenOn = vm.sleepTimer.keepScreenOn
-            LaunchedEffect(keepScreenOn) {
-                if (keepScreenOn) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-            }
-            val needsNotification = vm.playback.backgroundVideoAudio || vm.audio.session != null
-            LaunchedEffect(needsNotification) {
-                if (needsNotification) maybeRequestPostNotifications()
-            }
-            LaunchedEffect(tvUi) {
-                if (tvUi) configureTvWindow() else configureTouchEdgeToEdge()
-                syncTouchSystemBars()
-            }
-            val inDarkPlayer = isPlayerRemoteState(vm.remote)
-            LaunchedEffect(tvUi, vm.touchOrientation, inDarkPlayer, inMultiWindow) {
-                val target = when {
-                    tvUi -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    // TouchPlayerHeader owns per-video rotation, except in a shared window (#969).
-                    inDarkPlayer && !inMultiWindow -> return@LaunchedEffect
-                    else -> vm.touchOrientation.baseActivityOrientation()
-                }
-                if (requestedOrientation != target) requestedOrientation = target
-            }
-            val hideSystemBars = shouldHideTouchSystemBars(tvUi, orientation, vm.remote, fillsScreen.value)
-            val statusBarDark = statusBarBackings.lastOrNull()?.dark ?: true
-            LaunchedEffect(tvUi, statusBarDark, hideSystemBars) {
-                applyWindowAppearance(statusBarDark, hideSystemBars)
-            }
-            val session = vm.playback.session
-            val eligible = pip.supported && isPipEligibleLongPlayer(tvUi, vm.remote, session?.source, vm.playback.isPlaying, pip.blocked)
-            val aspect = vm.playback.videoAspect
-            LaunchedEffect(eligible, aspect) {
-                pipEligible = eligible
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && pip.supported) {
-                    runCatching { setPictureInPictureParams(pipParams(eligible)) }
-                }
-            }
+            KeepScreenOnEffect()
+            NotificationPermissionEffect()
+            TouchWindowAppearanceEffect(tvUi)
+            PipParamsEffect(tvUi)
             CompositionLocalProvider(
                 LocalIsTv provides tvUi, LocalFillsScreen provides fillsScreen, LocalPipController provides pip,
                 LocalStatusBarBackings provides statusBarBackings,
@@ -165,6 +130,62 @@ class MainActivity : ComponentActivity() {
                 val t = SystemClock.uptimeMillis()
                 dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
                 dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+            }
+        }
+    }
+
+    @Composable
+    private fun KeepScreenOnEffect() {
+        val keepScreenOn = vm.sleepTimer.keepScreenOn
+        LaunchedEffect(keepScreenOn) {
+            if (keepScreenOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    @Composable
+    private fun NotificationPermissionEffect() {
+        val needsNotification = vm.playback.backgroundVideoAudio
+        LaunchedEffect(needsNotification) {
+            if (needsNotification) maybeRequestPostNotifications()
+        }
+    }
+
+    @Composable
+    private fun TouchWindowAppearanceEffect(tvUi: Boolean) {
+        LaunchedEffect(tvUi) {
+            if (tvUi) configureTvWindow() else configureTouchEdgeToEdge()
+            syncTouchSystemBars()
+        }
+        val inDarkPlayer = isPlayerRemoteState(vm.remote)
+        LaunchedEffect(tvUi, vm.touchOrientation, inDarkPlayer, inMultiWindow) {
+            val target = when {
+                tvUi -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                // TouchPlayerHeader owns per-video rotation, except in a shared window (#969).
+                inDarkPlayer && !inMultiWindow -> return@LaunchedEffect
+                else -> vm.touchOrientation.baseActivityOrientation()
+            }
+            if (requestedOrientation != target) requestedOrientation = target
+        }
+        val hideSystemBars = shouldHideTouchSystemBars(tvUi, orientation, vm.remote, fillsScreen.value)
+        val statusBarDark = statusBarBackings.lastOrNull()?.dark ?: true
+        LaunchedEffect(tvUi, statusBarDark, hideSystemBars) {
+            applyWindowAppearance(statusBarDark, hideSystemBars)
+        }
+    }
+
+    @Composable
+    private fun PipParamsEffect(tvUi: Boolean) {
+        val session = vm.playback.session
+        val eligible = pip.supported && isPipEligibleLongPlayer(tvUi, vm.remote, session?.source, vm.playback.isPlaying, pip.blocked)
+        val aspect = if (eligible) vm.playback.videoAspect else 0f
+        LaunchedEffect(eligible, aspect) {
+            pipEligible = eligible
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && pip.supported) {
+                runCatching { setPictureInPictureParams(pipParams(eligible)) }
             }
         }
     }

@@ -33,9 +33,12 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
     var videoOutput = "—"
     private var resolution = "—"
     private var dropped = 0L
-    private var buffer = "—"
-    /** Why a video stands still without an error (#1490): what was asked of the player, and what holds it back. */
-    private var playState = "—"
+    private var hasSample = false
+    private var lastPlaybackState = Player.STATE_IDLE
+    private var lastIsPlaying = false
+    private var lastPlayWhenReady = false
+    private var lastSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE
+    private var lastBufferedAheadMs = 0L
     private var playReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
     private var audioFocus = "—"
     private val events = ArrayDeque<String>()
@@ -52,8 +55,7 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
         // A new player starts them over in [attach].
         resolution = "—"
         dropped = 0L
-        buffer = "—"
-        playState = "—"
+        hasSample = false
     }
 
     /** [managesFocus]: whether [player] asks the system for audio focus. */
@@ -111,15 +113,30 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
     }
 
     fun sample(player: Player) {
-        val state = when (player.playbackState) {
+        hasSample = true
+        lastPlaybackState = player.playbackState
+        lastIsPlaying = player.isPlaying
+        lastPlayWhenReady = player.playWhenReady
+        lastSuppressionReason = player.playbackSuppressionReason
+        lastBufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0)
+    }
+
+    private fun formattedBuffer(): String {
+        if (!hasSample) return "—"
+        val state = when (lastPlaybackState) {
             Player.STATE_BUFFERING -> "缓冲中"
             Player.STATE_ENDED -> "已结束"
-            Player.STATE_READY -> if (player.isPlaying) "播放中" else "暂停"
+            Player.STATE_READY -> if (lastIsPlaying) "播放中" else "暂停"
             else -> "空闲"
         }
-        buffer = "$state  ${(player.bufferedPosition - player.currentPosition).coerceAtLeast(0)} ms"
-        playState = "playbackState=${stateName(player.playbackState)}  playWhenReady=${player.playWhenReady} (${reasonName(playReason)})  " +
-            "suppressionReason=${suppressionName(player.playbackSuppressionReason)}"
+        return "$state  $lastBufferedAheadMs ms"
+    }
+
+    /** Why a video stands still without an error (#1490): what was asked of the player, and what holds it back. */
+    private fun formattedPlayState(): String {
+        if (!hasSample) return "—"
+        return "playbackState=${stateName(lastPlaybackState)}  playWhenReady=$lastPlayWhenReady (${reasonName(playReason)})  " +
+            "suppressionReason=${suppressionName(lastSuppressionReason)}"
     }
 
     private fun stateName(state: Int): String = when (state) {
@@ -186,8 +203,8 @@ internal class PlaybackDiagnostics(private val currentSession: () -> PlaySession
         appendLine("本机 HEVC 硬解器  ${hevcDecoders()?.joinToString()?.ifEmpty { "无" } ?: "未知"}")
         appendLine("分辨率  $resolution")
         appendLine("累计掉帧  $dropped")
-        appendLine("缓冲  $buffer")
-        appendLine("播放状态  $playState")
+        appendLine("缓冲  ${formattedBuffer()}")
+        appendLine("播放状态  ${formattedPlayState()}")
         appendLine("音频焦点  $audioFocus")
         appendLine("\n最近错误与恢复")
         append(events.joinToString("\n").ifEmpty { "暂无" })

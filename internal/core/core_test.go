@@ -21,8 +21,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"douyin/internal/companion"
 	"douyin/internal/hub"
+	"douyin/internal/netproxy"
 )
 
 func startCore(t *testing.T, cfg Config) *Core {
@@ -186,7 +186,7 @@ func TestSettingsDanmakuLines(t *testing.T) {
 }
 
 func TestPickLANIP(t *testing.T) {
-	type lanIface = companion.LANInterface
+	type lanIface = netproxy.LANInterface
 	const up = net.FlagUp | net.FlagBroadcast
 	iface := func(name string, flags net.Flags, ips ...string) lanIface {
 		i := lanIface{Interface: net.Interface{Name: name, Flags: flags}}
@@ -472,95 +472,6 @@ func BenchmarkMergedHistory(b *testing.B) {
 	}
 }
 
-// TestCompanionPairSyncAndHandoff pairs the core with a real desktop
-// companion server: the pairing brings the desktop's sessions, settings and
-// history over, and the TV plays the episode named by the desktop's handoff.
-func TestCompanionPairSyncAndHandoff(t *testing.T) {
-	desk, _ := hub.OpenLog("")
-	desk.Record(hub.Item{Source: hub.Bili, ID: "BV9", Title: "桌面看的", Progress: 90 * time.Second, WatchedAt: time.Now().Add(-time.Minute)})
-	srv := companion.NewServer(companion.ServerConfig{StateDir: t.TempDir(), Name: "书房电脑"}, companion.Handlers{
-		History: desk,
-		Export: func(context.Context, []string) (companion.Export, error) {
-			return companion.Export{Files: []companion.File{
-				{Path: "Douyin/bilibili-session.json", Data: []byte(`{"SESSDATA":"x"}`)},
-				{Path: "Douyin/settings.json", Data: []byte(`{"danmakuBlock":["剧透"]}`)},
-				{Path: "../escape.json", Data: []byte(`{}`)},
-			}}, nil
-		},
-	})
-	if err := srv.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	c := startCore(t, Config{DeviceID: "tv-test", DeviceName: "客厅电视"})
-	events := dialWS(t, c, "/api/v1/events")
-	code, _ := srv.NewCode()
-	var paired map[string]any
-	if st := call(t, c, "POST", "/api/v1/companion/pair", map[string]any{"host": "127.0.0.1", "port": srv.Port(), "code": code}, &paired); st != 200 || paired["peerName"] != "书房电脑" {
-		t.Fatalf("pair: %d %v", st, paired)
-	}
-	if p := readEvent(t, events, EvToast); !strings.Contains(p["message"].(string), "已从电脑同步 2 项") {
-		t.Fatalf("sync toast = %v", p)
-	}
-	sess, err := os.ReadFile(filepath.Join(c.env.profileDir, "bilibili-session.json"))
-	if err != nil || string(sess) != `{"SESSDATA":"x"}` {
-		t.Fatalf("session = %s, %v", sess, err)
-	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(filepath.Dir(c.env.profileDir)), "escape.json")); err == nil {
-		t.Fatal("a path outside the config dir was written")
-	}
-	if s := c.env.settings.Get(); !slices.Contains(s.DanmakuBlock, "剧透") {
-		t.Fatalf("settings = %+v", s)
-	}
-	found := false
-	for _, it := range c.env.hub.Recent(0) {
-		found = found || it.ID == "BV9"
-	}
-	if !found {
-		t.Fatal("the desktop's history did not come over")
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for srv.Online() == 0 && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
-	for _, tc := range []struct {
-		name                 string
-		count, number, index int
-	}{
-		{"movie", 1, 1, 0},
-		{"series first", 3, 1, 0},
-		{"series last", 3, 3, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			source := fakeTVBox(t, tc.count)
-			api := apiClient{t: t, base: c.Info().APIBaseURL, tok: c.Info().Token}
-			api.do("POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: source.URL + "/config.json"}, nil)
-
-			it := hub.Item{Source: hub.TVBox, ID: "cms::42", Episode: tc.number, Progress: 42 * time.Second}
-			if srv.Handoff(companion.Handoff{Item: it, Episode: tc.index, PositionSec: 42}) != 1 {
-				t.Fatal("the TV's event stream is not up")
-			}
-			p := readEvent(t, events, EvHandoff)
-			card := p["card"].(map[string]any)
-			if card["id"] != it.ID || card["source"] != string(it.Source) || card["episode"] != float64(tc.number) ||
-				p["episode"] != float64(tc.index) || p["positionSec"] != float64(42) {
-				t.Fatalf("handoff = %v", p)
-			}
-			req := PlayRequest{Source: Mode(card["source"].(string)), ID: card["id"].(string), EpisodeIndex: int(p["episode"].(float64))}
-			var session PlaySession
-			api.do("POST", "/api/v1/play", req, &session)
-			if len(session.Episodes) != tc.count || session.CurrentEpisodeIndex != tc.index || !strings.HasPrefix(session.Subtitle, fmt.Sprintf("第%d集", tc.number)) {
-				t.Fatalf("played %q at index %d of %d episodes", session.Subtitle, session.CurrentEpisodeIndex, len(session.Episodes))
-			}
-		})
-	}
-	var st map[string]any
-	call(t, c, "GET", "/api/v1/companion/status", nil, &st)
-	if st["paired"] != true || st["online"] != true {
-		t.Fatalf("status = %v", st)
-	}
-}
-
 // A live play releases every older live session; a KeepLive play keeps a
 // live grid of up to maxMultiLiveSessions and releases the oldest beyond it.
 func TestLivePlayKeepsAGridOnlyWithKeepLive(t *testing.T) {
@@ -600,30 +511,6 @@ func TestLivePlayKeepsAGridOnlyWithKeepLive(t *testing.T) {
 				t.Fatalf("released %v, want %v", released, tc.released)
 			}
 		})
-	}
-}
-
-// On iOS Start takes the process's HOME as it is, so dataDir must be the
-// os.UserConfigDir() the packages write under: Application Support. darwin
-// resolves os.UserConfigDir() as ios does.
-func TestIOSDataDirMustBeApplicationSupport(t *testing.T) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" {
-		t.Skip("os.UserConfigDir() follows HOME only on darwin and ios")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	support := filepath.Join(home, "Library", "Application Support")
-	other := filepath.Join(home, "Documents")
-	for _, d := range []string{support, other} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := checkIOSDataDir(support); err != nil {
-		t.Fatalf("Application Support rejected: %v", err)
-	}
-	if err := checkIOSDataDir(other); err == nil {
-		t.Fatal("dataDir outside Application Support accepted")
 	}
 }
 

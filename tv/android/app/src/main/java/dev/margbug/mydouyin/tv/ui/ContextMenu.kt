@@ -66,7 +66,7 @@ internal sealed interface FocusedTarget {
 }
 
 internal enum class RailFocusItem {
-    SEARCH, HISTORY, MODE, CHANNEL, ACCOUNT, PHONE_REMOTE, COMPANION, SETTINGS, OTHER
+    SEARCH, HISTORY, MODE, CHANNEL, ACCOUNT, PHONE_REMOTE, SETTINGS, OTHER
 }
 
 internal data class ContextMenuAction(
@@ -118,7 +118,6 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
             Page.SEARCH -> "搜索"
             Page.HISTORY -> "继续观看"
             Page.SETTINGS -> "设置"
-            Page.COMPANION -> "桌面伴侣"
         }
         val actions = buildList {
             add(
@@ -429,7 +428,6 @@ internal fun buildContextMenu(vm: AppViewModel, returnTo: RemoteState, historyPi
         Page.SEARCH -> "搜索 · 快捷菜单"
         Page.HISTORY -> "继续观看 · 快捷菜单"
         Page.SETTINGS -> "设置 · 快捷菜单"
-        Page.COMPANION -> "桌面伴侣 · 快捷菜单"
     }
     val actions = buildList {
         if (vm.page != Page.SETTINGS) {

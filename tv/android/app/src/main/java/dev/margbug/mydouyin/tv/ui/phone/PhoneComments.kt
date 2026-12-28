@@ -348,7 +348,7 @@ private fun CommentsPanel(
         if (target != null) scope.launch { listState.scrollToItem(target) }
     }
 
-    val panelBg = if (inlineMode && !tokens.isDark) tokens.surface else Color.Transparent
+    val panelBg = Color.Transparent
     Column(modifier.fillMaxWidth().background(panelBg).imePadding()) {
         if (inlineMode) {
             InlineCommentsHeader(controller)
@@ -655,7 +655,7 @@ private fun CommentBadge(comment: Comment) {
         comment.pinned -> Triple("置顶", accent.copy(alpha = 0.14f), accent)
         comment.score.isNotBlank() -> {
             val clean = comment.score.trim()
-            Triple(if (clean.endsWith("分")) "★ $clean" else "★ ${clean}分", ScoreAmber.copy(alpha = 0.14f), if (tokens.isDark) Color(0xFFFBBF24) else Color(0xFFB45309))
+            Triple(if (clean.endsWith("分")) "★ $clean" else "★ ${clean}分", ScoreAmber.copy(alpha = 0.14f), Color(0xFFFBBF24))
         }
         else -> return
     }
@@ -897,7 +897,7 @@ private fun ComposeBar(
 ) {
     val tokens = MyDouyinColors.current
     val accent = LocalAccent.current
-    val barBg = if (inlineMode && !tokens.isDark) tokens.surface else tokens.surfacePopover
+    val barBg = tokens.surfacePopover
     PhoneHairlineDivider(Modifier)
     if (!controller.showsCompose) {
         PhoneText(

@@ -98,19 +98,11 @@ internal fun settingsDiagnosticsReport(
     val all = ModeGroup.allModes()
     val visible = all.count { it !in vm.hiddenModes }
     val signedIn = vm.modes.filter { vm.isSignedIn(it.id) }.joinToString(", ") { it.id.id }.ifEmpty { "无" }
-    val companion = vm.companion
-    val peer = when {
-        companion.paired -> {
-            "${companion.peerName} (${companion.host}:${companion.port}, " +
-                "${if (companion.online) "在线" else "离线"}, ${companion.lastSyncAt.ifEmpty { "未同步" }})"
-        }
-        else -> "未配对"
-    }
     return """
         [JuStream 诊断信息]
         版本: ${BuildConfig.VERSION_NAME}
         内核桥接: $coreSummary
-        内核接口: ${vm.client?.endpoint?.apiBaseUrl ?: "无"} | 伴侣在线: ${if (health?.companionOnline == true) "是" else "否"}
+        内核接口: ${vm.client?.endpoint?.apiBaseUrl ?: "无"} | 健康: ${if (health?.ok == true) "正常" else "未知"}
         图片缓存: $cacheLabel
         运行环境: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}
         竖屏氛围光: ${onOff(!settings.oledPureBlack)} | 屏幕方向: ${vm.touchOrientation.label}
@@ -120,6 +112,5 @@ internal fun settingsDiagnosticsReport(
         弹幕字幕: 弹幕${onOff(settings.danmakuEnabled)}(密度${formatPct(settings.danmakuDensity)}/字号${formatPct(settings.danmakuFontScale)}/透明${formatPct(settings.danmakuOpacity)}/区域${formatPct(settings.danmakuArea)}/屏蔽${settings.danmakuBlock.size}) | 字幕${onOff(settings.subtitlesEnabled)}(双语:${onOff(settings.subtitlesBilingual)})
         网络: 直连 | T3 DEX:${onOff(settings.tvboxLocalT3)}
         已登录平台: $signedIn
-        活跃伴侣: $peer
     """.trimIndent()
 }

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -284,20 +283,7 @@ func (rp *rrPlayer) at() time.Duration {
 	if rp == nil {
 		return 0
 	}
-	switch {
-	case rp.pl.live != nil:
-		if p, ok := rp.pl.vp.(*streamPlayer); ok {
-			p.update()
-		}
-		return rp.pl.live.Position()
-	case rp.pl.vp != nil:
-		if cp, ok := rp.pl.vp.(hgClockPlayer); ok {
-			return cp.Position()
-		}
-	case rp.pl.dec != nil:
-		return time.Duration(rp.pl.dec.done.Load())
-	}
-	return rp.resume
+	return rp.pl.at(rp.resume)
 }
 
 func (rp *rrPlayer) currentPos() time.Duration {
@@ -314,13 +300,8 @@ func (rp *rrPlayer) duration() time.Duration {
 	if rp == nil {
 		return 0
 	}
-	if rp.pl.vp != nil {
-		if sp, ok := rp.pl.vp.(*streamPlayer); ok && sp.engine != nil && sp.engine.Duration() > 0 {
-			return sp.engine.Duration()
-		}
-		if cp, ok := rp.pl.vp.(hgClockPlayer); ok && cp.Duration() > 0 {
-			return cp.Duration()
-		}
+	if d := rp.pl.duration(false); d > 0 {
+		return d
 	}
 	if rp.pb.Duration > 0 {
 		return rp.pb.Duration
@@ -357,48 +338,28 @@ func (rp *rrPlayer) applyVolume(gain float64, muted bool) {
 	if rp == nil {
 		return
 	}
-	if rp.pl.live != nil {
-		rp.pl.live.SetLoudnessNorm(loudnessNormNow.Load())
-		rp.pl.live.SetMuted(muted)
-		rp.pl.live.SetVolume(gain)
-	}
-	if cp, ok := rp.pl.vp.(hgClockPlayer); ok {
-		cp.SetMuted(muted)
-		cp.SetVolume(gain)
-	}
+	rp.pl.applyVolume(gain, muted)
 }
 
 func (rp *rrPlayer) applySpeed(speed float64) {
-	if rp == nil || speed <= 0 {
+	if rp == nil {
 		return
 	}
-	if rp.pl.live != nil {
-		rp.pl.live.SetSpeed(speed)
-	}
-	if cp, ok := rp.pl.vp.(hgClockPlayer); ok {
-		cp.SetSpeed(speed)
-	}
+	rp.pl.applySpeed(speed)
 }
 
 func (rp *rrPlayer) playMedia(gain float64, muted bool) {
-	if rp == nil || rp.pl.vp == nil {
+	if rp == nil {
 		return
 	}
-	rp.pl.vp.Play()
-	rp.applyVolume(gain, muted)
-	if rp.pl.live != nil {
-		rp.pl.live.Play()
-	}
+	rp.pl.playMedia(gain, muted)
 }
 
 func (rp *rrPlayer) pauseMedia() {
-	if rp == nil || rp.pl.vp == nil {
+	if rp == nil {
 		return
 	}
-	rp.pl.vp.Pause()
-	if rp.pl.live != nil {
-		rp.pl.live.Pause()
-	}
+	rp.pl.pauseMedia()
 }
 
 func (rp *rrPlayer) jump(t time.Duration) {
@@ -410,12 +371,7 @@ func (rp *rrPlayer) seekMedia(t time.Duration) {
 	if rp == nil {
 		return
 	}
-	if rp.pl.live != nil {
-		rp.pl.live.Seek(t)
-	}
-	if cp, ok := rp.pl.vp.(hgClockPlayer); ok {
-		cp.Seek(t)
-	}
+	rp.pl.seekMedia(t)
 	rp.seekTo = t
 	rp.seeking = true
 	rp.lastAt = t
@@ -2132,76 +2088,20 @@ func (a *app) rrControls(c *ui.Context, r *rrApp, rp *rrPlayer, at, dur time.Dur
 }
 
 func (a *app) rrProgress(c *ui.Context, rp *rrPlayer, at, dur time.Duration) {
-	bar := ui.Box(c.Key("rr-progress")).Height(18).Margin(0, 12).Cursor(ui.CursorPointer).Label(tl("进度"))
-	w := bar.Bounds().W
-	frac := func(x float32) float32 {
-		if w <= 0 {
-			return 0
-		}
-		return max(0, min(1, x/w))
-	}
-	bar.HandleInput(func(ev ui.InputEvent) bool {
-		switch {
-		case ev.Kind == ui.InputPointerDown && ev.Button == 0 && dur > 0 && rp.pl.vp != nil:
-			rp.dragging, rp.dragAt = true, frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerMove && rp.dragging:
-			rp.dragAt = frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerUp && rp.dragging:
-			rp.dragging = false
-			if !ev.Canceled {
-				a.rrSeek(rp, time.Duration(float64(dur)*float64(frac(ev.X))))
-			}
-			return true
-		}
-		return false
-	})
-
-	f := float32(0)
-	if dur > 0 {
-		f = min(1, float32(at)/float32(dur))
-	}
-	if rp.dragging {
-		f = rp.dragAt
-	}
-	px, _, over := bar.PointerPosition()
-	hot := over || rp.dragging
-	pointer := frac(px)
-	if rp.dragging {
-		pointer = rp.dragAt
-	}
-	accent := pal.accent
-	bar.Draw(func(p *ui.Painter, rect ui.Rect) {
-		f := f
-		if rp.pl.vp != nil && !rp.dragging && dur > 0 {
-			f = min(1, float32(rp.at())/float32(dur))
-			if !rp.paused {
-				p.AnimationFrameRate(progressFPS)
-			}
-		}
-		h := float32(3)
-		if hot {
-			h = 5
-		}
-		y := rect.Y + rect.H/2 - h/2
-		p.Fill(ui.Rect{X: rect.X - 1, Y: y - 1, W: rect.W + 2, H: h + 2}, ui.RGBA(0, 0, 0, 0.25), h/2+1)
-		p.Fill(ui.Rect{X: rect.X, Y: y, W: rect.W, H: h}, ui.RGBA(255, 255, 255, 0.3), h/2)
-		if hot && !rp.dragging && pointer > f {
-			p.Fill(ui.Rect{X: rect.X, Y: y, W: rect.W * pointer, H: h}, ui.RGBA(255, 255, 255, 0.5), h/2)
-		}
-		p.Fill(ui.Rect{X: rect.X, Y: y, W: rect.W * f, H: h}, accent, h/2)
-		if hot {
-			const k = 13
-			p.Fill(ui.Rect{X: rect.X + rect.W*f - k/2, Y: y + h/2 - k/2, W: k, H: k}, white, k/2)
-		}
-	})
-	if hot && dur > 0 && w > 0 {
-		bar.Children(func() {
-			hoverAt := time.Duration(float64(dur) * float64(pointer))
+	playerProgressBar(c, playerProgressConfig{
+		key:      "rr-progress",
+		at:       at,
+		dur:      dur,
+		ready:    rp.pl.vp != nil,
+		paused:   rp.paused,
+		dragging: &rp.dragging,
+		dragAt:   &rp.dragAt,
+		liveAt:   rp.at,
+		onSeek:   func(t time.Duration) { a.rrSeek(rp, t) },
+		onHover: func(w, pointer float32, hoverAt time.Duration) {
 			seekTip(c, nil, nil, w, pointer, hoverAt, biliClock(hoverAt)) // 人人 gives no preview frames
-		})
-	}
+		},
+	})
 }
 
 // rrFly is the bullet comments flying over rp's picture, w×h, for a frame
@@ -2281,72 +2181,35 @@ func (a *app) rrQualityMenu(c *ui.Context, r *rrApp, rp *rrPlayer) {
 }
 
 func (a *app) rrSpeedMenu(c *ui.Context, rp *rrPlayer) {
-	sp := a.speedOf(modeRenren)
-	label := "倍速"
-	if math.Abs(sp-1) > 0.01 {
-		label = strconv.FormatFloat(sp, 'f', -1, 64) + "x"
-	}
-	btn := chip(c.Key("rr-speed"), label, math.Abs(sp-1) > 0.01)
-	btn.Label(tl("倍速：" + label))
-	if btn.Clicked() {
-		rp.speedOpen = !rp.speedOpen
-		if rp.speedOpen {
+	playerSpeedMenu(c, playerSpeedConfig{
+		key:     "rr-speed",
+		menuKey: "rr-speed-menu",
+		current: a.speedOf(modeRenren),
+		options: rrPlayerSpeeds,
+		open:    &rp.speedOpen,
+		onOpen: func() {
 			rp.qualityOpen, rp.volumeOpen, rp.dmSettingsOpen = false, false, false
 			rp.skip.open = false
-		}
-	}
-	barMenu(c, "rr-speed-menu", btn, &rp.speedOpen, 84, func() {
-		for _, s := range rrPlayerSpeeds {
-			name := strconv.FormatFloat(s, 'f', -1, 64) + "x"
-			if choice(c, name, math.Abs(s-sp) < 0.01).Clicked() {
-				rp.speedOpen = false
-				a.setSpeed(modeRenren, s)
-			}
-		}
+		},
+		onSelect: func(sp float64) { a.setSpeed(modeRenren, sp) },
 	})
 }
 
 func (a *app) rrVolumeButton(c *ui.Context, rp *rrPlayer) {
-	icon := iconVolume
-	if a.muted || a.volume == 0 {
-		icon = iconMuted
-	}
-	btn := iconButton(c.Key("rr-volume"), icon, 17, white, "音量")
-	if btn.Clicked() {
-		rp.volumeOpen = !rp.volumeOpen
-		if rp.volumeOpen {
+	playerVolumeButton(c, playerVolumeConfig{
+		key:       "rr-volume",
+		menuKey:   "rr-volume-menu",
+		sliderKey: "rr-volume-slider",
+		muteKey:   "rr-mute",
+		volume:    a.volume,
+		muted:     a.muted,
+		open:      &rp.volumeOpen,
+		onOpen: func() {
 			rp.qualityOpen, rp.speedOpen, rp.dmSettingsOpen = false, false, false
 			rp.skip.open = false
-		}
-	}
-	barMenu(c, "rr-volume-menu", btn, &rp.volumeOpen, 48, func() {
-		ui.Text(c, tl(fmt.Sprint(int(math.Round(a.loudness()*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-		const knob, track = 14, 4
-		v := a.volume
-		if a.muted {
-			v = 0
-		}
-		sl := ui.SliderBase(c.Key("rr-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label(tl("音量大小"))
-		if sl.Changed() {
-			a.setVolume(v, false)
-		}
-		accent := pal.accent
-		sl.Draw(func(p *ui.Painter, rect ui.Rect) {
-			top, foot := rect.Y+knob/2, rect.Y+rect.H-knob/2
-			x := rect.X + (rect.W-track)/2
-			y := foot - (foot-top)*float32(v)
-			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
-			p.Fill(ui.Rect{X: rect.X + (rect.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-		})
-		m := iconButton(c.Key("rr-mute"), onOff(a.muted, iconMuted, iconVolume), 15, vid.text, onOff(a.muted, "取消静音", "静音")).AlignSelf(ui.Center)
-		if m.Clicked() {
-			if a.volume == 0 {
-				a.volume = 0.5
-			}
-			a.setVolume(a.volume, !a.muted)
-		}
+		},
+		onNudge:     a.nudgeVolume,
+		onSetVolume: a.setVolume,
 	})
 }
 

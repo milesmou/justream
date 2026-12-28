@@ -8,7 +8,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.OptIn
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.ListenableFuture
@@ -157,4 +159,35 @@ internal fun openAppContentIntent(context: Context, requestCode: Int = 1): Pendi
     }
     val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
     return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag)
+}
+
+/**
+ * A player as the MediaSession sees it: next/previous step through a list of tracks or episodes
+ * ([canStep] / [step]), seek back/forward are the wrapped player's increments, and [metadata],
+ * when given, names what plays (a stream whose own media item carries none).
+ */
+@OptIn(UnstableApi::class)
+internal open class StepSessionPlayer(
+    player: Player,
+    private val canStep: (Int) -> Boolean,
+    private val step: (Int) -> Unit,
+    private val metadata: (() -> MediaMetadata)? = null,
+) : ForwardingPlayer(player) {
+    override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
+        .add(Player.COMMAND_SEEK_TO_NEXT)
+        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        .add(Player.COMMAND_SEEK_BACK)
+        .add(Player.COMMAND_SEEK_FORWARD)
+        .build()
+
+    override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+    override fun hasNextMediaItem(): Boolean = canStep(1)
+    override fun hasPreviousMediaItem(): Boolean = canStep(-1)
+    override fun seekToNext() { if (canStep(1)) step(1) }
+    override fun seekToNextMediaItem() { if (canStep(1)) step(1) }
+    override fun seekToPrevious() { if (canStep(-1)) step(-1) else seekTo(0) }
+    override fun seekToPreviousMediaItem() { if (canStep(-1)) step(-1) }
+    override fun getMediaMetadata(): MediaMetadata = metadata?.invoke() ?: super.getMediaMetadata()
 }

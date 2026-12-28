@@ -172,13 +172,11 @@ func (a *app) ensureHG() *hgApp {
 	}
 	h.res = res
 	a.hg = h
-	a.hgTakeSyncedHistory() // what a paired device synced before MyHongguo opened
 	// A mode can load Discover before the main window checks cloud data.
 	if api := a.hgAccount(); api == nil || !api.LoggedIn() {
 		for _, ch := range hgDiscoverChannels {
 			a.loadHGDiscoverCache(h, ch)
 		}
-		a.hgPrefetchOrbitCovers(h)
 		a.hgPrefetchDiscoverCovers(h, hgDiscoverChannels[0])
 	}
 	return h
@@ -712,7 +710,39 @@ func (l modeLayout) groups() []modeGroup {
 	return out
 }
 
+type modeGroupsCacheKey struct {
+	order      [modeCount]string
+	orderLen   int
+	hiddenMask uint16
+	valid      bool
+}
+
+func (l modeLayout) cacheKey() modeGroupsCacheKey {
+	k := modeGroupsCacheKey{valid: true}
+	n := min(len(l.order), len(k.order))
+	k.orderLen = len(l.order)
+	for i := range n {
+		k.order[i] = l.order[i]
+	}
+	for _, m := range builtinModes {
+		if l.hidden[m.String()] {
+			k.hiddenMask |= 1 << uint(m)
+		}
+	}
+	return k
+}
+
 func (a *app) visibleModeGroups() []modeGroup {
+	if len(a.modes.order) <= modeCount {
+		key := a.modes.cacheKey()
+		if a.modeGroupsKey.valid && a.modeGroupsKey == key {
+			return a.modeGroupsCache
+		}
+		groups := a.modes.groups()
+		a.modeGroupsKey = key
+		a.modeGroupsCache = groups
+		return groups
+	}
 	return a.modes.groups()
 }
 

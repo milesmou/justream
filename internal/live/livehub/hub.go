@@ -15,6 +15,7 @@ import (
 	"douyin/internal/live"
 	"douyin/internal/live/douyu"
 	"douyin/internal/live/huya"
+	"douyin/internal/netproxy"
 )
 
 type BiliBatchChecker interface {
@@ -50,7 +51,7 @@ type Hub struct {
 func New(cfg Config) (*Hub, error) {
 	hc := cfg.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
+		hc = netproxy.SharedClient(10 * time.Second)
 	}
 	var follows *live.FollowStore
 	if strings.TrimSpace(cfg.FollowsPath) != "" {

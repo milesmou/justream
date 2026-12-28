@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net/http"
 	"runtime"
 	"slices"
@@ -475,20 +474,7 @@ func (hp *hgPlayer) at() time.Duration {
 	if hp == nil {
 		return 0
 	}
-	switch {
-	case hp.pl.live != nil:
-		if p, ok := hp.pl.vp.(*streamPlayer); ok {
-			p.update()
-		}
-		return hp.pl.live.Position()
-	case hp.pl.vp != nil:
-		if cp, ok := hp.pl.vp.(hgClockPlayer); ok {
-			return cp.Position()
-		}
-	case hp.pl.dec != nil:
-		return time.Duration(hp.pl.dec.done.Load())
-	}
-	return hp.resume
+	return hp.pl.at(hp.resume)
 }
 
 func (hp *hgPlayer) currentPos() time.Duration {
@@ -505,18 +491,8 @@ func (hp *hgPlayer) duration() time.Duration {
 	if hp == nil {
 		return 0
 	}
-	if hp.pl.live != nil {
-		if d := hp.pl.live.Duration(); d > 0 {
-			return d
-		}
-	}
-	if hp.pl.vp != nil {
-		if sp, ok := hp.pl.vp.(*streamPlayer); ok && sp.engine != nil && sp.engine.Duration() > 0 {
-			return sp.engine.Duration()
-		}
-		if cp, ok := hp.pl.vp.(hgClockPlayer); ok && cp.Duration() > 0 {
-			return cp.Duration()
-		}
+	if d := hp.pl.duration(true); d > 0 {
+		return d
 	}
 	if hp.pb.Duration > 0 {
 		return hp.pb.Duration
@@ -585,48 +561,28 @@ func (hp *hgPlayer) applyVolume(gain float64, muted bool) {
 	if hp == nil {
 		return
 	}
-	if hp.pl.live != nil {
-		hp.pl.live.SetLoudnessNorm(loudnessNormNow.Load())
-		hp.pl.live.SetMuted(muted)
-		hp.pl.live.SetVolume(gain)
-	}
-	if cp, ok := hp.pl.vp.(hgClockPlayer); ok {
-		cp.SetMuted(muted)
-		cp.SetVolume(gain)
-	}
+	hp.pl.applyVolume(gain, muted)
 }
 
 func (hp *hgPlayer) applySpeed(speed float64) {
-	if hp == nil || speed <= 0 {
+	if hp == nil {
 		return
 	}
-	if hp.pl.live != nil {
-		hp.pl.live.SetSpeed(speed)
-	}
-	if cp, ok := hp.pl.vp.(hgClockPlayer); ok {
-		cp.SetSpeed(speed)
-	}
+	hp.pl.applySpeed(speed)
 }
 
 func (hp *hgPlayer) playMedia(gain float64, muted bool) {
-	if hp == nil || hp.pl.vp == nil {
+	if hp == nil {
 		return
 	}
-	hp.pl.vp.Play()
-	hp.applyVolume(gain, muted)
-	if hp.pl.live != nil {
-		hp.pl.live.Play()
-	}
+	hp.pl.playMedia(gain, muted)
 }
 
 func (hp *hgPlayer) pauseMedia() {
-	if hp == nil || hp.pl.vp == nil {
+	if hp == nil {
 		return
 	}
-	hp.pl.vp.Pause()
-	if hp.pl.live != nil {
-		hp.pl.live.Pause()
-	}
+	hp.pl.pauseMedia()
 }
 
 // jump is a seek the user asked for: the stage shows when it waits for data.
@@ -675,12 +631,7 @@ func (hp *hgPlayer) seekMedia(t time.Duration) {
 	if hp == nil {
 		return
 	}
-	if hp.pl.live != nil {
-		hp.pl.live.Seek(t)
-	}
-	if cp, ok := hp.pl.vp.(hgClockPlayer); ok {
-		cp.Seek(t)
-	}
+	hp.pl.seekMedia(t)
 	hp.seekTarget = t
 	hp.seeking = true
 	hp.lastAt = t
@@ -3103,80 +3054,24 @@ func fitBar(w, base float32, widths []float32) []bool {
 }
 
 func (a *app) hgProgress(c *ui.Context, hp *hgPlayer, at, dur time.Duration) {
-	bar := ui.Box(c.Key("hg-progress")).Height(18).Margin(0, 12).Cursor(ui.CursorPointer).Label(tl("进度"))
-	w := bar.Bounds().W
-	frac := func(x float32) float32 {
-		if w <= 0 {
-			return 0
-		}
-		return max(0, min(1, x/w))
-	}
-	bar.HandleInput(func(ev ui.InputEvent) bool {
-		switch {
-		case ev.Kind == ui.InputPointerDown && ev.Button == 0 && dur > 0 && hp.pl.vp != nil:
-			hp.dragging, hp.dragAt = true, frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerMove && hp.dragging:
-			hp.dragAt = frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerUp && hp.dragging:
-			hp.dragging = false
-			if !ev.Canceled {
-				a.hgSeek(hp, time.Duration(float64(dur)*float64(frac(ev.X))))
-			}
-			return true
-		}
-		return false
-	})
-
-	f := float32(0)
-	if dur > 0 {
-		f = min(1, float32(at)/float32(dur))
-	}
-	if hp.dragging {
-		f = hp.dragAt
-	}
-	px, _, over := bar.PointerPosition()
-	hot := over || hp.dragging
-	pointer := frac(px)
-	if hp.dragging {
-		pointer = hp.dragAt
-	}
-	accent := pal.accent
-	bar.Draw(func(p *ui.Painter, r ui.Rect) {
-		f := f
-		if hp.pl.vp != nil && !hp.dragging && dur > 0 { // the clock as it paints, gliding without building the view
-			f = min(1, float32(hp.at())/float32(dur))
-			if !hp.paused {
-				p.AnimationFrameRate(progressFPS)
-			}
-		}
-		h := float32(3)
-		if hot {
-			h = 5
-		}
-		y := r.Y + r.H/2 - h/2
-		p.Fill(ui.Rect{X: r.X - 1, Y: y - 1, W: r.W + 2, H: h + 2}, ui.RGBA(0, 0, 0, 0.25), h/2+1)
-		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: h}, ui.RGBA(255, 255, 255, 0.3), h/2)
-		if hot && !hp.dragging && pointer > f {
-			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * pointer, H: h}, ui.RGBA(255, 255, 255, 0.5), h/2)
-		}
-		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * f, H: h}, accent, h/2)
-		if hot {
-			const k = 13
-			p.Fill(ui.Rect{X: r.X + r.W*f - k/2, Y: y + h/2 - k/2, W: k, H: k}, white, k/2)
-		}
-	})
-	if hot && dur > 0 && w > 0 {
-		bar.Children(func() {
-			hoverAt := time.Duration(float64(dur) * float64(pointer))
+	playerProgressBar(c, playerProgressConfig{
+		key:      "hg-progress",
+		at:       at,
+		dur:      dur,
+		ready:    hp.pl.vp != nil,
+		paused:   hp.paused,
+		dragging: &hp.dragging,
+		dragAt:   &hp.dragAt,
+		liveAt:   hp.at,
+		onSeek:   func(t time.Duration) { a.hgSeek(hp, t) },
+		onHover: func(w, pointer float32, hoverAt time.Duration) {
 			var fr *media.Frames
 			if !a.pipOn {
 				fr = hp.pb.Frames
 			}
 			seekTip(c, a.hg.img, fr, w, pointer, hoverAt, clock(hoverAt))
-		})
-	}
+		},
+	})
 }
 
 // hgFly is the bullet comments flying over hp's picture, w×h, for a frame
@@ -3242,71 +3137,30 @@ func (a *app) hgQualityMenu(c *ui.Context, hp *hgPlayer) {
 }
 
 func (a *app) hgSpeedMenu(c *ui.Context, hp *hgPlayer) {
-	label := "倍速"
-	if a.speedOf(modeHongguo) != 1 {
-		label = strconv.FormatFloat(a.speedOf(modeHongguo), 'f', -1, 64) + "x"
-	}
-	b := chip(c.Key("hg-speed"), label, a.speedOf(modeHongguo) != 1)
-	b.Label(tl("倍速：" + label))
-	if b.Clicked() {
-		hp.speedOpen = !hp.speedOpen
-		if hp.speedOpen {
-			hp.qualityOpen, hp.volumeOpen, hp.dmSettingsOpen = false, false, false
-		}
-	}
-	barMenu(c, "hg-speed-menu", b, &hp.speedOpen, 84, func() {
-		for _, sp := range speeds {
-			name := strconv.FormatFloat(sp, 'f', -1, 64) + "x"
-			if choice(c, name, sp == a.speedOf(modeHongguo)).Clicked() {
-				hp.speedOpen = false
-				a.setSpeed(modeHongguo, sp)
-			}
-		}
+	playerSpeedMenu(c, playerSpeedConfig{
+		key:      "hg-speed",
+		menuKey:  "hg-speed-menu",
+		current:  a.speedOf(modeHongguo),
+		options:  speeds,
+		open:     &hp.speedOpen,
+		onOpen:   func() { hp.qualityOpen, hp.volumeOpen, hp.dmSettingsOpen = false, false, false },
+		onSelect: func(sp float64) { a.setSpeed(modeHongguo, sp) },
 	})
 }
 
 func (a *app) hgVolumeButton(c *ui.Context, hp *hgPlayer) {
-	icon := iconVolume
-	if a.muted || a.volume == 0 {
-		icon = iconMuted
-	}
-	wheel := volumeWheel(a.nudgeVolume)
-	b := iconButton(c.Key("hg-volume"), icon, 17, white, "音量").HandleInput(wheel)
-	if b.Clicked() {
-		hp.volumeOpen = !hp.volumeOpen
-		if hp.volumeOpen {
-			hp.qualityOpen, hp.speedOpen, hp.dmSettingsOpen = false, false, false
-		}
-	}
-	barMenu(c, "hg-volume-menu", b, &hp.volumeOpen, 48, func() {
-		ui.Text(c, tl(fmt.Sprint(int(math.Round(a.loudness()*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-		const knob, track = 14, 4
-		v := a.volume
-		if a.muted {
-			v = 0
-		}
-		sl := ui.SliderBase(c.Key("hg-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label(tl("音量大小"))
-		if sl.Changed() {
-			a.setVolume(v, false)
-		}
-		accent := pal.accent
-		sl.Draw(func(p *ui.Painter, r ui.Rect) {
-			top, foot := r.Y+knob/2, r.Y+r.H-knob/2
-			x := r.X + (r.W-track)/2
-			y := foot - (foot-top)*float32(v)
-			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
-			p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-		})
-		m := iconButton(c.Key("hg-mute"), onOff(a.muted, iconMuted, iconVolume), 15, vid.text, onOff(a.muted, "取消静音", "静音")).AlignSelf(ui.Center)
-		if m.Clicked() {
-			if a.volume == 0 {
-				a.volume = 0.5
-			}
-			a.setVolume(a.volume, !a.muted)
-		}
-	}).HandleInput(wheel)
+	playerVolumeButton(c, playerVolumeConfig{
+		key:         "hg-volume",
+		menuKey:     "hg-volume-menu",
+		sliderKey:   "hg-volume-slider",
+		muteKey:     "hg-mute",
+		volume:      a.volume,
+		muted:       a.muted,
+		open:        &hp.volumeOpen,
+		onOpen:      func() { hp.qualityOpen, hp.speedOpen, hp.dmSettingsOpen = false, false, false },
+		onNudge:     a.nudgeVolume,
+		onSetVolume: a.setVolume,
+	})
 }
 
 // hgSeasonSeries is season sn of the drama playing as a series, its title
@@ -3673,14 +3527,8 @@ func (a *app) hgDanmakuDrawerBody(c *ui.Context, hp *hgPlayer) {
 				ui.Text(c, tl(clock(d.At))).FontSize(11).FontWeight(600).
 					TextColor(onOff(near, pal.accent, pal.muted)).SingleLine()
 			})
-			spans, pics := a.emojiSpans(d.Text, 12.5, 0)
-			if len(pics) == 0 {
-				ui.Text(c, tl(d.Text)).FontSize(12.5).TextColor(onOff(near, pal.strong, pal.text)).
-					MaxLines(3).Grow(1).Shrink(1).MinWidth(0)
-			} else {
-				ui.RichText(c, spans...).FontSize(12.5).TextColor(onOff(near, pal.strong, pal.text)).
-					Label(tl(d.Text)).MaxLines(3).Grow(1).Shrink(1).MinWidth(0).DrawObjects(pics.draw)
-			}
+			ui.Text(c, tl(d.Text)).FontSize(12.5).TextColor(onOff(near, pal.strong, pal.text)).
+				MaxLines(3).Grow(1).Shrink(1).MinWidth(0)
 			if d.Likes > 0 {
 				ui.Row(c).Gap(3).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
 					ui.Icon(c, iconHeart).Size(11, 11).TextColor(pal.faint)

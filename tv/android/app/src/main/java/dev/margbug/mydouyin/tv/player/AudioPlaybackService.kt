@@ -107,7 +107,7 @@ class AudioPlaybackService : Service() {
                 MediaSession.Builder(this, player)
                     .setId(SESSION_ID)
                     .setSessionActivity(openAppContentIntent(this, REQ_CONTENT))
-                    .setBitmapLoader(CoreBitmapLoader { bitmapLoaderClient?.invoke() })
+                    .setBitmapLoader(bitmapLoader ?: CoreBitmapLoader { bitmapLoaderClient?.invoke() })
                     .build()
             }.getOrNull()
             current.player !== player -> current.player = player
@@ -258,6 +258,10 @@ class AudioPlaybackService : Service() {
         /** The player the MediaSession follows, read on every update (phone, tablet and TV). */
         @Volatile
         internal var sessionPlayer: (() -> Player?)? = null
+
+        /** Shared bitmap loader reusing cached artwork across foreground and background sessions. */
+        @Volatile
+        internal var bitmapLoader: CoreBitmapLoader? = null
 
         /** Core HTTP client provider for loading authenticated loopback artwork in [CoreBitmapLoader]. */
         @Volatile

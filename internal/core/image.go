@@ -247,6 +247,14 @@ var heicTranscodeCache = struct {
 	inFlight: make(map[[32]byte]*heicFlightCall),
 }
 
+func clearHEICCache() {
+	heicTranscodeCache.mu.Lock()
+	clear(heicTranscodeCache.entries)
+	heicTranscodeCache.order = nil
+	heicTranscodeCache.used = 0
+	heicTranscodeCache.mu.Unlock()
+}
+
 // heicToJPEG re-encodes a HEIC cover as JPEG, or returns nil when it does not
 // decode, and the route serves the original bytes as before. Concurrent decodes
 // are bounded to avoid memory spikes on low-RAM Android TV devices, and

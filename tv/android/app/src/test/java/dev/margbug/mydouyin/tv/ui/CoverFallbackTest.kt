@@ -65,7 +65,7 @@ class CoverFallbackTest {
             assertEquals("covers-v2", loader.diskCache?.directory?.name)
             compose.waitUntil(5_000) { !old.exists() }
         } finally {
-            loader.shutdown()
+            CoverImages.shutdown(loader)
         }
     }
 
@@ -112,7 +112,7 @@ class CoverFallbackTest {
                 }
                 assertEquals(2, server.requestCount)
             } finally {
-                loader.shutdown()
+                CoverImages.shutdown(loader)
                 CoverImages.heifSupported.set(supported)
             }
         }

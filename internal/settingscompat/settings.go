@@ -40,7 +40,7 @@ func RemoveRetired(doc map[string]json.RawMessage) bool {
 		switch name {
 		case "douyinfilter", "douyindoubleclick", "douyindefaultspeed", "hidedouyinhot", "hidedouyinpicks",
 			"skiplive", "skipads", "dockorder", "hiddendock", "hiddendouyinpicktabs", "hiddendouyinchannels",
-			"followlatest", "quietlikes", "commentswidth",
+			"followlatest", "quietlikes", "commentswidth", "companion", "companionmode",
 			"fqfontsize", "fqlineheight", "fqpagewidth", "fqpapertheme", "fqreaderfont",
 			"fqpageanimation", "fqpagemode", "fqspinestyle", "fqtapturn", "fqcommentslayout",
 			"fqparabubbles", "fqcachelimitmb", "fqrecordhistory", "fqsidecarurl",

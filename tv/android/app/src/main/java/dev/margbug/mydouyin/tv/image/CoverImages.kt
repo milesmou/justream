@@ -131,6 +131,13 @@ object CoverImages {
             .also { current = it }
     }
 
+    /** Shuts down [loader] and clears the cached reference if it was active. */
+    fun shutdown(loader: ImageLoader?) {
+        if (loader == null) return
+        if (current === loader) current = null
+        loader.shutdown()
+    }
+
     /** Bytes the cover disk cache holds, for Settings' storage row. */
     fun diskCacheSizeBytes(context: Context): Long =
         current?.diskCache?.size

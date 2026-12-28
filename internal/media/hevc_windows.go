@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"douyin/internal/netproxy"
 	"golang.org/x/sys/windows"
 )
 
@@ -228,7 +228,7 @@ func InstallHEVC(ctx context.Context, replace bool, progress func(int)) (already
 // sideloadHEVC downloads the newest HEVC package this Windows can run from
 // Microsoft's CDN, checks it, and deploys it.
 func sideloadHEVC(ctx context.Context, progress func(int)) error {
-	client := &http.Client{}
+	client := netproxy.SharedClient(0)
 	build := uint16(windows.RtlGetVersion().BuildNumber)
 	f, err := resolveStorePackage(ctx, client, hevcProductID, build)
 	if err != nil {

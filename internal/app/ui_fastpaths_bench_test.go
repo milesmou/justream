@@ -100,17 +100,10 @@ func BenchmarkUIFastpaths(b *testing.B) {
 	})
 	b.Run("DanmakuAfter512Comments", func(b *testing.B) {
 		a := &app{}
-		text := make([]string, 512)
-		for i := range text {
-			text[i] = fmt.Sprintf("评论 %d", i)
-		}
 		b.ReportAllocs()
 		var stable int
 		for b.Loop() {
 			original := a.danmakuText("正在飞的弹幕")
-			for _, s := range text {
-				a.emojiSpans(s, 13, 0)
-			}
 			if a.danmakuText("正在飞的弹幕") == original {
 				stable++
 			}

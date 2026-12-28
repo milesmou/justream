@@ -194,8 +194,7 @@ fun TvSurface(
     val hovered by pointer.collectIsHoveredAsState()
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    val isDark = TvColors.isDark
-    val hoverContainer = if ((isDark && focusedContainer.luminance() > 0.5f) || (!isDark && focusedContainer.luminance() < 0.35f)) {
+    val hoverContainer = if (focusedContainer.luminance() > 0.5f) {
         TvColors.focusFill
     } else {
         focusedContainer
@@ -279,7 +278,7 @@ internal fun jpegFallbackCoverUrl(url: String): String? {
 @Volatile
 private var cachedLowRamDevice: Boolean? = null
 
-private fun isLowRamDeviceCached(context: Context): Boolean {
+internal fun isLowRamDeviceCached(context: Context): Boolean {
     cachedLowRamDevice?.let { return it }
     val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
     return (am?.isLowRamDevice == true).also { cachedLowRamDevice = it }

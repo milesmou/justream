@@ -2,7 +2,7 @@ import java.util.Properties
 
 // Only APK/AAB packaging needs a native toolchain. JVM tests remain independent.
 val repo = rootProject.file("../..")
-val api = if (providers.gradleProperty("api22").orNull.toBoolean()) 22 else 23
+val api = 23
 val output = layout.buildDirectory.dir("generated/tvCore")
 val go = providers.environmentVariable("GO").getOrElse("go")
 val windows = System.getProperty("os.name").startsWith("Windows")
@@ -54,7 +54,7 @@ fun registerTvCoreTask(
     inputs.property("toolchain", goEnv)
     outputs.file(library)
 
-    val flags = "-Wl,-z,max-page-size=16384" + if (api >= 23) ",--pack-dyn-relocs=android" else ""
+    val flags = "-Wl,-z,max-page-size=16384,--pack-dyn-relocs=android"
     environment("GOOS", "android")
     environment("GOARCH", goarch)
     environment("CGO_ENABLED", "1")

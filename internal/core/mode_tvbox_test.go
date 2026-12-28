@@ -400,9 +400,9 @@ func TestTVBoxLoopbackStreamSaysWhereItShouldComeFrom(t *testing.T) {
 	for _, tc := range []struct {
 		name, engine, action, says string
 	}{
-		{"no engine", "", ActionCompanion, "这台设备上没有安卓源引擎"},
-		{"desktop refuses", lan(desktop.URL) + "/engine", ActionRetry, "电脑上的安卓源引擎没有送来这条线路的视频"},
-		{"desktop away", "http://localhost.:" + closed() + "/engine", ActionRetry, "连不上已配对的电脑"},
+		{"no engine", "", ActionNone, "这台设备上没有可用的安卓源引擎"},
+		{"external refuses", lan(desktop.URL) + "/engine", ActionRetry, "外部安卓源引擎没有送来这条线路的视频"},
+		{"external away", "http://localhost.:" + closed() + "/engine", ActionRetry, "连不上外部安卓源引擎"},
 	} {
 		if err := a.(*tvboxMode).SetExternalEngine(tc.engine); err != nil {
 			t.Fatal(err)
@@ -501,7 +501,7 @@ func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
 
 	lan := func(u string) string { return strings.Replace(u, "127.0.0.1", "localhost.", 1) }
 
-	t.Run("pure T3 unpaired asks to pair companion", func(t *testing.T) {
+	t.Run("pure T3 without engine guides to local T3", func(t *testing.T) {
 		c := startCore(t, Config{})
 		var added struct{ Error Error }
 		if st := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(t3Sub.URL)}, &added); st != http.StatusOK {
@@ -513,21 +513,20 @@ func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
 		}
 		_, err = a.Search(context.Background(), "三体", "")
 		var ce *Error
-		if !errors.As(err, &ce) || ce.Code != "need_companion" || ce.Action != ActionCompanion || !strings.Contains(ce.Message, "桌面伴侣") {
-			t.Fatalf("Search err = %v (%+v), want need_companion guiding to companion", err, ce)
+		if !errors.As(err, &ce) || ce.Code != "need_engine" || ce.Action != ActionNone || !strings.Contains(ce.Message, "本机解析 T3") {
+			t.Fatalf("Search err = %v (%+v), want need_engine guiding to local T3", err, ce)
 		}
 		var found struct{ Sections []SearchSection }
 		if st := call(t, c, "GET", "/api/v1/search?mode=tvbox&q="+url.QueryEscape("三体"), nil, &found); st != http.StatusOK {
 			t.Fatalf("search HTTP %d", st)
 		}
-		if len(found.Sections) != 1 || !strings.Contains(found.Sections[0].Error, "安卓源引擎") || !strings.Contains(found.Sections[0].Error, "桌面伴侣") {
+		if len(found.Sections) != 1 || !strings.Contains(found.Sections[0].Error, "安卓源引擎") || !strings.Contains(found.Sections[0].Error, "本机解析 T3") {
 			t.Fatalf("sections = %+v", found.Sections)
 		}
 	})
 
-	t.Run("pure T3 paired without engine guides to check desktop engine", func(t *testing.T) {
+	t.Run("pure T3 with broken external engine reports need_engine", func(t *testing.T) {
 		c := startCore(t, Config{})
-		c.env.paired = func() bool { return true }
 		var added struct{ Error Error }
 		if st := call(t, c, "POST", "/api/v1/tvbox/sources", TVSourceInput{Kind: "sub", URL: lan(t3Sub.URL)}, &added); st != http.StatusOK {
 			t.Fatalf("add sub: HTTP %d %+v", st, added.Error)
@@ -536,20 +535,13 @@ func TestTVBoxSearchGuidesMissingAndroidSourceEngine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Case 1: paired, external engine URL not configured yet (type-3 skipped during load).
-		_, err = a.Search(context.Background(), "三体", "")
-		var ce *Error
-		if !errors.As(err, &ce) || ce.Code != "need_companion" || ce.Action != ActionCompanion || !strings.Contains(ce.Message, "确认已配对的电脑在线") {
-			t.Fatalf("paired/no-url Search err = %v (%+v), want desktop engine check hint", err, ce)
-		}
-		// Case 2: paired, external engine URL configured but desktop lacks engine or is offline.
 		if err := a.(*tvboxMode).SetExternalEngine(lan(brokenDesktop.URL) + "/engine"); err != nil {
 			t.Fatal(err)
 		}
 		_, err = a.Search(context.Background(), "三体", "")
-		ce = nil
-		if !errors.As(err, &ce) || ce.Code != "need_companion" || ce.Action != ActionCompanion || !strings.Contains(ce.Message, "确认已配对的电脑在线") {
-			t.Fatalf("paired/broken-engine Search err = %v (%+v), want desktop engine check hint", err, ce)
+		var ce *Error
+		if !errors.As(err, &ce) || ce.Code != "need_engine" || ce.Action != ActionNone {
+			t.Fatalf("broken external engine Search err = %v (%+v), want need_engine", err, ce)
 		}
 	})
 

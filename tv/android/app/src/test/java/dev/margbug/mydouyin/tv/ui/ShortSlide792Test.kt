@@ -43,6 +43,7 @@ import org.robolectric.shadows.ShadowLooper
 class ShortSlide792Test {
     @get:Rule val composeRule = createComposeRule()
     private lateinit var server: MockWebServer
+    private var vm: AppViewModel? = null
     private val cards = List(3) { MediaCard(Mode.HONGGUO, "v$it", "视频 $it", aspect = Aspect.VERTICAL, isVertical = true) }
 
     @Before fun setUp() {
@@ -59,13 +60,16 @@ class ShortSlide792Test {
     }
 
     @After fun tearDown() {
+        composeRule.runMain { vm?.playback?.close() }
+        repeat(2) { ShadowLooper.idleMainLooper() }
+        vm = null
         server.shutdown()
     }
 
     private fun openFeed(): AppViewModel {
         val app = RuntimeEnvironment.getApplication()
         if (app.applicationInfo.nativeLibraryDir == null) app.applicationInfo.nativeLibraryDir = app.cacheDir.absolutePath
-        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") })
+        val vm = AppViewModel(app, startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") }).also { this.vm = it }
         val deadline = System.currentTimeMillis() + 5_000
         while (vm.core == CoreUi.Starting && System.currentTimeMillis() < deadline) {
             Thread.sleep(10)

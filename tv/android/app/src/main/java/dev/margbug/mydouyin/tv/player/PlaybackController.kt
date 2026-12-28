@@ -1302,6 +1302,7 @@ class PlaybackController(
         private set
 
     private val foregroundSessionId = "justream-playback-${sessionSeq.incrementAndGet()}"
+    internal val bitmapLoader = CoreBitmapLoader(client)
     private var sessionPlayerCache: Pair<ExoPlayer, Player>? = null
 
     /** The controller's player as Media3 MediaSession sees it (routes play/pause/skip/seek/metadata). */
@@ -1324,7 +1325,7 @@ class PlaybackController(
                 MediaSession.Builder(context, sp)
                     .setId(foregroundSessionId)
                     .setSessionActivity(openAppContentIntent(context))
-                    .setBitmapLoader(CoreBitmapLoader(client))
+                    .setBitmapLoader(bitmapLoader)
                     .build()
             }.getOrNull()
             current.player !== sp -> current.player = sp
@@ -1668,6 +1669,7 @@ class PlaybackController(
     internal fun onLiveFrame(sessionId: String, items: List<DanmakuItem>, nowMs: Long = SystemClock.uptimeMillis()) {
         if (session?.sessionId != sessionId) return
         items.forEach { danmaku.pushLive(it, nowMs) }
+        if (showsTv()) return
         val chat = items.filterNot { danmaku.isBlocked(it.text) }
         if (chat.isNotEmpty()) {
             val combined = liveChatItems + chat

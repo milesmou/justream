@@ -1,61 +1,42 @@
 package dev.margbug.mydouyin.tv.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import dev.margbug.mydouyin.tv.core.ChannelKind
-import dev.margbug.mydouyin.tv.core.LiveGroup
-import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.SourceEntry
 import dev.margbug.mydouyin.tv.ui.theme.Glyph
 import dev.margbug.mydouyin.tv.ui.theme.GlyphIcon
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
 import dev.margbug.mydouyin.tv.ui.theme.TvColors
-import dev.margbug.mydouyin.tv.ui.theme.TvDims
 
 @Composable
 internal fun LocalT3Setting(vm: AppViewModel) {
@@ -126,7 +107,6 @@ fun SourcesPane(vm: AppViewModel) {
                             },
                             selected = addFormOpen,
                         )
-                        PillButton("从电脑同步", { vm.showPage(Page.COMPANION) })
                     }
                 }
                 if (addFormOpen) {
@@ -198,7 +178,7 @@ fun SourcesPane(vm: AppViewModel) {
                     val names = s.value.skippedType3
                     Text(
                         "已跳过 ${names.size} 个安卓源（type-3）：${names.take(6).joinToString("、")}${if (names.size > 6) " 等" else ""}。" +
-                            "打开上面的「允许电视本机解析 T3 源」后，其中含 classes.dex 的 JAR 源可在本机运行；Python / JS 源仍要配对开着 MyTV 引擎的桌面伴侣。",
+                            "打开上面的「允许电视本机解析 T3 源」后，其中含 classes.dex 的 JAR 源可在本机运行；Python / JS 源暂不支持本机解析，请换用 DEX、CMS 或 T4 片源。",
                         style = MaterialTheme.typography.bodySmall,
                         color = TvColors.textDim,
                     )
@@ -345,165 +325,6 @@ private fun SourceRow(title: String, kind: String, list: List<SourceEntry>, acti
                             }
                         }
                         Text(src.url, style = MaterialTheme.typography.labelSmall, color = TvColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** OpenList / WebDAV browser. Back goes up one folder (handled in [AppViewModel.onKey]). */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun DiskPane(vm: AppViewModel) {
-    val d = vm.disk
-    if (d == null) {
-        val disks = vm.sources.valueOrNull?.disks.orEmpty()
-        Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-            Text("网盘", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
-            when {
-                vm.sources is Load.Loading -> StatusMessage("加载中…")
-                disks.isEmpty() -> StatusMessage("还没有网盘。用手机扫码助手添加 OpenList / WebDAV。", actionLabel = "打开手机扫码助手", onAction = vm::openPhoneRemote)
-                else -> LazyColumn(Modifier.focusRestorer(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 16.dp)) {
-                    itemsIndexed(disks, key = { i, disk -> "${disk.id}:$i" }) { _, disk ->
-                        ListRow(Glyph.Disk, disk.name.ifEmpty { disk.id }, disk.url) { vm.openDisk(disk.id, disk.name) }
-                    }
-                }
-            }
-        }
-        return
-    }
-    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        Text("${d.sourceName} ${d.path.last()}", style = MaterialTheme.typography.titleLarge, color = TvColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val upLabel = if (d.path.size > 1) "上一级" else "网盘列表"
-        if (LocalIsTv.current) KeyHint("返回", upLabel) else PillButton(upLabel, { vm.diskUp() }, leading = Glyph.Back)
-        when (val e = d.entries) {
-            Load.Loading -> StatusMessage("加载中…")
-            is Load.Failed -> ErrorPane(vm, e.error) { vm.openDisk(d.sourceId, d.sourceName) }
-            is Load.Ready -> if (e.value.isEmpty()) {
-                StatusMessage("空文件夹")
-            } else {
-                CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
-                    LazyColumn(Modifier.fillMaxSize().focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp, end = 120.dp)) {
-                        itemsIndexed(e.value, key = { i, entry -> "${entry.path}:$i" }) { _, entry ->
-                            ListRow(
-                                if (entry.isDir) Glyph.Folder else if (entry.isVideo) Glyph.Video else Glyph.File,
-                                entry.name,
-                                if (entry.isDir) "" else formatSize(entry.size),
-                                enabled = entry.isDir || entry.isVideo,
-                            ) { vm.diskEnter(entry) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ListRow(icon: Glyph, title: String, meta: String, enabled: Boolean = true, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val titleStyle = MaterialTheme.typography.bodyLarge
-    TvSurface(
-        onClick = { if (enabled) onClick() },
-        modifier = Modifier.fillMaxWidth().height(50.dp),
-        shape = RoundedCornerShape(10.dp),
-        onFocus = { focused = it },
-        focusScale = 1.0f,
-    ) {
-        val ink = when {
-            !enabled -> TvColors.textFaint
-            focused -> TvColors.focusText
-            else -> TvColors.text
-        }
-        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphIcon(icon, ink, size = 18.dp)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                title,
-                style = if (focused && enabled) titleStyle.copy(fontWeight = FontWeight.SemiBold) else titleStyle,
-                color = ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = if (focused) TvColors.text else TvColors.textDim, maxLines = 1)
-            }
-        }
-    }
-}
-
-private fun formatSize(bytes: Long): String = when {
-    bytes <= 0 -> ""
-    bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
-    bytes >= 1L shl 20 -> "%.0f MB".format(bytes / (1L shl 20).toDouble())
-    else -> "${bytes / 1024} KB"
-}
-
-/** MyTV live: groups on the left, channels on the right; OK tunes in. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun LivePane(vm: AppViewModel) {
-    when (val g = vm.liveGroups) {
-        Load.Loading -> StatusMessage("加载直播频道…")
-        is Load.Failed -> ErrorPane(vm, g.error, retry = vm::refreshLiveGroups)
-        is Load.Ready -> {
-            val groups = g.value
-            if (groups.isEmpty()) {
-                StatusMessage("还没有直播源。用手机扫码助手粘贴 M3U 地址。", actionLabel = "打开手机扫码助手", onAction = vm::openPhoneRemote)
-                return
-            }
-            var selected by rememberSaveable { mutableIntStateOf(0) }
-            val groupIndex = if (selected in groups.indices) selected else 0
-            if (!LocalIsTv.current) {
-                Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(groups, key = { i, it -> "${it.name}#$i" }) { i, group ->
-                            PillButton("${group.name} ${group.channels.size}", { selected = i }, selected = i == groupIndex)
-                        }
-                    }
-                    LiveChannelGrid(vm, groups, groupIndex, Modifier.fillMaxSize())
-                }
-                return
-            }
-            Row(Modifier.fillMaxSize().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                LazyColumn(Modifier.width(170.dp).fillMaxHeight().focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
-                    itemsIndexed(groups, key = { i, it -> "${it.name}#$i" }) { i, grp ->
-                        PillButton("${grp.name} ${grp.channels.size}", { selected = i }, Modifier.fillMaxWidth(), selected = i == selected, onFocus = { if (it) selected = i })
-                    }
-                }
-                LiveChannelGrid(vm, groups, groupIndex, Modifier.weight(1f).fillMaxHeight())
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun LiveChannelGrid(vm: AppViewModel, groups: List<LiveGroup>, group: Int, modifier: Modifier) {
-    val isTv = LocalIsTv.current
-    BoxWithConstraints(modifier) {
-        val columns = if (isTv) 3 else tabletColumns(maxWidth - 8.dp, 164.dp, 12.dp)
-        CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
-            LazyVerticalGrid(
-                GridCells.Fixed(columns),
-                Modifier.fillMaxSize().focusRestorer(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = if (isTv) 120.dp else 20.dp),
-            ) {
-                itemsIndexed(groups[group].channels, key = { i, channel -> "${channel.id}#$i" }) { i, channel ->
-                    TvSurface(
-                        onClick = { vm.playTvboxLive(groups, group, i) },
-                        modifier = Modifier.fillMaxWidth().height(64.dp),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (channel.logo.isNotEmpty()) Cover(vm.client?.imageUrl(channel.logo, Mode.TVBOX) ?: channel.logo, Modifier.size(width = 56.dp, height = 36.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                            Spacer(Modifier.width(10.dp))
-                            Text(channel.name, style = MaterialTheme.typography.titleSmall, color = TvColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
                     }
                 }
             }

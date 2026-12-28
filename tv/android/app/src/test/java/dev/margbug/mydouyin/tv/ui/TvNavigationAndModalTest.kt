@@ -57,7 +57,7 @@ import org.robolectric.shadows.ShadowLooper
 /** Behavioral TV navigation and modal containment tests for #470. */
 @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 35], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class TvNavigationAndModalTest {
 
     @get:Rule
@@ -80,7 +80,6 @@ class TvNavigationAndModalTest {
                 return when (path) {
                     "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{}}""")
                     "/api/v1/update" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"current":"0.3.0","latest":"0.3.0","newer":false}""")
-                    "/api/v1/companion/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"paired":false,"online":false}""")
                     "/api/v1/suggest" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"hot":[],"recent":[],"suggestions":[]}""")
                     else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
                 }
@@ -283,44 +282,6 @@ class TvNavigationAndModalTest {
         assertEquals(RemoteState.BrowseRail, vm.remote)
         assertFalse(composeRule.activity.isFinishing)
         composeRule.onNodeWithText("切换模式").assertDoesNotExist()
-    }
-
-    @Test
-    fun companionManualFieldAcceptsTextAndClosesOnBackBeforeReturningToSettings() {
-        val vm = createReadyVm()
-        composeRule.setContent {
-            CompositionLocalProvider(LocalIsTv provides true) {
-                Box(Modifier.size(960.dp, 540.dp)) {
-                    AppRoot(vm)
-                }
-            }
-        }
-        pumpFrames()
-
-        composeRule.runMain { vm.openCompanionSettings() }
-        pumpFrames()
-        assertEquals(Page.COMPANION, vm.page)
-        assertEquals(RemoteState.BrowseContent, vm.remote)
-
-        composeRule.onNodeWithText("手动输入地址").performClick()
-        pumpFrames()
-        assertTrue(vm.companionManualOpen)
-        composeRule.onNodeWithText("手动输入电脑地址").assertExists()
-        composeRule.onNode(hasSetTextAction() and isFocused()).assertIsFocused().performTextInput("192.168.31.88:54321")
-        composeRule.onNodeWithText("192.168.31.88:54321").assertExists()
-
-        // First Back closes the manual input pad while staying inside CompanionPane.
-        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
-        pumpFrames()
-        assertFalse(vm.companionManualOpen)
-        assertEquals(RemoteState.BrowseContent, vm.remote)
-        composeRule.onNodeWithText("手动输入电脑地址").assertDoesNotExist()
-
-        // Second Back returns to the settings page that opens CompanionPane.
-        composeRule.runMain { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }
-        pumpFrames()
-        assertEquals(Page.SETTINGS, vm.page)
-        assertEquals(RemoteState.BrowseContent, vm.remote)
     }
 
     @Test

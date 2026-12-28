@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ComponentCallbacks2
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
@@ -13,7 +12,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.PlaybackException
@@ -25,8 +23,6 @@ import dev.margbug.mydouyin.tv.core.ChannelKind
 import dev.margbug.mydouyin.tv.core.ChannelTab
 import dev.margbug.mydouyin.tv.core.Comment
 import dev.margbug.mydouyin.tv.core.CommentPage
-import dev.margbug.mydouyin.tv.core.CompanionPeer
-import dev.margbug.mydouyin.tv.core.CompanionStatus
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEvent
 import dev.margbug.mydouyin.tv.core.CoreException
@@ -34,7 +30,6 @@ import dev.margbug.mydouyin.tv.core.CoreRuntime
 import dev.margbug.mydouyin.tv.core.CoreStart
 import dev.margbug.mydouyin.tv.core.Detail
 import dev.margbug.mydouyin.tv.core.DiagnosticsSnapshot
-import dev.margbug.mydouyin.tv.core.DiskEntry
 import dev.margbug.mydouyin.tv.core.DownloadItem
 import dev.margbug.mydouyin.tv.core.Episode
 import dev.margbug.mydouyin.tv.core.ErrorAction
@@ -44,13 +39,11 @@ import dev.margbug.mydouyin.tv.core.HistoryFailure
 import dev.margbug.mydouyin.tv.core.Shelf
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.InteractRequest
-import dev.margbug.mydouyin.tv.core.LiveGroup
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.ModeInfo
 import dev.margbug.mydouyin.tv.core.NativeCrash
 import dev.margbug.mydouyin.tv.core.NativeReverseBridge
-import dev.margbug.mydouyin.tv.core.PairRequest
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.core.PostBody
@@ -65,8 +58,6 @@ import dev.margbug.mydouyin.tv.core.ToastLevel
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.core.TvSkipRule
 import dev.margbug.mydouyin.tv.core.TvboxSources
-import dev.margbug.mydouyin.tv.core.WebDavPatch
-import dev.margbug.mydouyin.tv.core.WebDavView
 import dev.margbug.mydouyin.tv.core.authorAvatarUrl
 import dev.margbug.mydouyin.tv.core.creatorAuthorId
 import dev.margbug.mydouyin.tv.core.episodeIndex
@@ -82,7 +73,6 @@ import dev.margbug.mydouyin.tv.player.PREF_MOBILE_DATA_MAX_HEIGHT
 import dev.margbug.mydouyin.tv.player.mobileDataCap
 import dev.margbug.mydouyin.tv.player.onMobileData
 import dev.margbug.mydouyin.tv.player.AudioPlaybackService
-import dev.margbug.mydouyin.tv.player.PhoneAudioManager
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.player.skipsSponsors
 import dev.margbug.mydouyin.tv.player.saveVideo
@@ -157,7 +147,7 @@ sealed interface CoreUi {
 }
 
 /** Content panes reachable from the rail; a channel's own kind decides how [FEED] renders. */
-enum class Page { FEED, SEARCH, HISTORY, SETTINGS, COMPANION }
+enum class Page { FEED, SEARCH, HISTORY, SETTINGS }
 
 data class FeedState(
     val load: Load<FeedPage> = Load.Loading,
@@ -473,14 +463,10 @@ internal fun collectToastFor(source: Mode, collected: Boolean, title: String): S
     return if (title.isBlank()) verb else "$verb「$title」"
 }
 
-data class PairUi(val peer: CompanionPeer, val code: String = "", val busy: Boolean = false, val error: String = "")
-
 data class ToastUi(val message: String, val level: ToastLevel, val id: Long)
 
 /** 3 s, longer for a message with steps to follow (#221's WebView guide), up to 10 s. */
 internal fun toastDurationMs(message: String): Long = (message.length * 100L).coerceIn(3_000L, 10_000L)
-
-data class DiskUi(val sourceId: String, val sourceName: String, val path: List<String> = listOf("/"), val entries: Load<List<DiskEntry>> = Load.Loading)
 
 /** A phone can open the remote's QR code only when it names the TV's LAN address, not loopback (#306). */
 internal fun phoneCanReach(remoteWebUrl: String): Boolean {
@@ -493,11 +479,11 @@ const val NEED_SOURCE = "need_source"
 
 internal const val BUILTIN_CINEFLOW_URL = "builtin://cineflow"
 internal const val BUILTIN_CINEFLOW_NAME = "CineFlow 内置源"
-/** need_companion for type-3 JAR sites this device could run once 本机解析 T3 is on (#747). */
+/** Code for type-3 JAR sites this device could run once 本机解析 T3 is on (#747). */
 const val NEED_LOCAL_T3 = "need_local_t3"
 
 /** What turning 本机解析 T3 on costs, said wherever the app offers it. */
-const val LOCAL_T3_OFFER = "也可以让这台设备自己解析其中含 classes.dex 的 JAR 源（实验）：会下载并运行订阅里的代码，请只对可信订阅开启。Python / JS 源仍要桌面伴侣。"
+const val LOCAL_T3_OFFER = "可以让这台设备自己解析其中含 classes.dex 的 JAR 源（实验）：会下载并运行订阅里的代码，请只对可信订阅开启。Python / JS 源不支持本机解析，可换用 DEX、CMS 或 T4 片源。"
 
 /** [AppViewModel.restoreFocusKey] value asking the page's first card to take focus once it exists. */
 const val FOCUS_FIRST = "\u0000first"
@@ -805,31 +791,14 @@ class AppViewModel internal constructor(
     var playbackQueue by mutableStateOf<PlaybackQueue?>(null)
         private set
 
-    /**
-     * On phones, short-feed audio and the video player pause each other.
-     */
-    internal val audio = PhoneAudioManager(
-        app,
-        viewModelScope,
-        { client },
-        ::resolveForAudio,
-        autoplayNext = { settings.autoplayNext },
-        stopAtTrackEnd = { sleepTimer.state.isExpired || sleepTimer.onMediaEnded() },
-        onStartedPlaying = { if (playback.player?.playWhenReady == true) playback.playWhenReady(false) },
-    )
-
     /** The player [AudioPlaybackService]'s MediaSession follows across phone, tablet and TV. */
-    private val mediaSessionPlayer: () -> Player? = provider@{
-        audio.sessionPlayer ?: playback.sessionPlayer
-    }
+    private val mediaSessionPlayer: () -> Player? = { playback.sessionPlayer }
 
     private val mediaBitmapClient: () -> CoreClient? = { client }
 
     init {
-        viewModelScope.launch {
-            snapshotFlow { playback.isPlaying }.collect { if (it && audio.isPlaying) audio.pause() }
-        }
         AudioPlaybackService.sessionPlayer = mediaSessionPlayer
+        AudioPlaybackService.bitmapLoader = playback.bitmapLoader
         AudioPlaybackService.bitmapLoaderClient = mediaBitmapClient
     }
     var liveList by mutableStateOf<LiveList?>(null)
@@ -906,19 +875,7 @@ class AppViewModel internal constructor(
     var login by mutableStateOf<LoginUi?>(null)
         private set
     private var loginJob: Job? = null
-    var companion by mutableStateOf(CompanionStatus())
-        private set
-    var peers by mutableStateOf<Load<List<CompanionPeer>>?>(null)
-        private set
-    var pairing by mutableStateOf<PairUi?>(null)
-        private set
-    var companionManualOpen by mutableStateOf(false)
-        private set
     var sources by mutableStateOf<Load<TvboxSources>>(Load.Loading)
-        private set
-    var disk by mutableStateOf<DiskUi?>(null)
-        private set
-    var liveGroups by mutableStateOf<Load<List<LiveGroup>>>(Load.Loading)
         private set
     var toast by mutableStateOf<ToastUi?>(null)
         private set
@@ -969,11 +926,10 @@ class AppViewModel internal constructor(
                     modesJob.join()
                     selectMode(startupMode(settings.defaultMode, modes, hiddenModes))
                     core = CoreUi.Ready
-                    eventsJob = launch { c.events(onConnected = { viewModelScope.launch { refreshCompanion() } }).collect(::onEvent) }
+                    eventsJob = launch { c.events().collect(::onEvent) }
                     refreshHistory()
                     downloads.refresh() // 继续观看 plays what is downloaded from disk
                     syncHongguoCloud(force = true)
-                    launch { refreshCompanion() }
                     refreshRemoteUrl()
                 }
             }
@@ -1093,15 +1049,7 @@ class AppViewModel internal constructor(
     /** Back inside a pane with its own depth (disk folders, the pairing pad, the T9 letter picker, single-mode search, 批量删除) steps back there first. */
     private fun backInsidePage(): Boolean = when {
         page == Page.HISTORY && historyPicks != null -> { endHistoryPicks(); true }
-        page == Page.COMPANION && pairing != null -> { cancelPairing(); true }
-        page == Page.COMPANION && companionManualOpen -> { closeCompanionManual(); true }
-        page == Page.COMPANION -> {
-            showPage(Page.SETTINGS)
-            run(Effect.FocusContent)
-            true
-        }
         page == Page.SEARCH && search.lockedMode != null -> exitModeSearch()
-        page == Page.FEED && currentChannel()?.kind == ChannelKind.DISK && disk != null -> diskUp()
         else -> false
     }
 
@@ -1224,14 +1172,6 @@ class AppViewModel internal constructor(
                 playOrigin = event.card
                 play(req, live = event.card.isLive || event.card.source == Mode.LIVE, startAtSec = event.positionSec)
             }
-            is CoreEvent.CompanionChanged -> {
-                companion = companion.copy(paired = event.paired, online = event.online, peerName = event.peerName)
-                if (settings.tvboxLocalT3) {
-                    invalidateMode(Mode.TVBOX)
-                    if (mode == Mode.TVBOX && channelId == "sources") refreshSources()
-                }
-                if (page == Page.COMPANION) viewModelScope.launch { refreshCompanion() }
-            }
             is CoreEvent.AuthUpdated -> {
                 modes = modes.map { if (it.id == event.mode) it.copy(signedIn = event.signedIn, needsLogin = !event.signedIn && it.needsLogin) else it }
                 if (event.signedIn) showToast("${event.mode.fallbackLabel} 已登录 ${event.account}")
@@ -1266,7 +1206,6 @@ class AppViewModel internal constructor(
             else -> Unit
         }
         if (remote is RemoteState.Modal) intent(UiIntent.CloseModal)
-        closeCompanionManual()
         if (remote == RemoteState.DetailSheet || remote == RemoteState.CreatorSheet || remote is RemoteState.ModePicker || remote is RemoteState.Browse) remote = RemoteState.BrowseContent
     }
 
@@ -1281,10 +1220,11 @@ class AppViewModel internal constructor(
 
     private fun showError(e: Throwable) {
         val detail = (e as? CoreException)?.detail
-        val hint = when (detail?.action) {
-            ErrorAction.LOGIN -> "（到 设置 › 平台与账号 扫码登录）"
-            ErrorAction.COMPANION -> if (detail.code == NEED_LOCAL_T3) "（需要桌面伴侣，或在设置开启本机解析 T3）" else "（需要桌面伴侣在线）"
-            else -> if (detail?.code == NEED_SOURCE) "（MyTV › 片源，或用手机扫码助手粘贴订阅）" else ""
+        val hint = when {
+            detail?.action == ErrorAction.LOGIN -> "（到 设置 › 平台与账号 扫码登录）"
+            detail?.code == NEED_LOCAL_T3 -> "（可在设置中开启「本机解析 T3」）"
+            detail?.code == NEED_SOURCE -> "（MyTV › 片源，或用手机扫码助手粘贴订阅）"
+            else -> ""
         }
         showToast((detail?.message ?: e.message ?: "出错了") + hint, ToastLevel.ERROR)
     }
@@ -1384,22 +1324,11 @@ class AppViewModel internal constructor(
         hero = null
         when (tab.kind) {
             ChannelKind.SOURCES -> refreshSources()
-            ChannelKind.DISK -> refreshSources()
-            ChannelKind.LIVE -> if (mode == Mode.TVBOX) refreshLiveGroups() else ensureFeed(mode, tab.id)
             else -> ensureFeed(mode, tab.id)
         }
     }
 
-    private var companionReturnPage: Page = Page.SETTINGS
-
-    internal fun leaveCompanion() {
-        showPage(companionReturnPage)
-    }
-
     fun showPage(p: Page) {
-        if (p == Page.COMPANION && page != Page.COMPANION) {
-            companionReturnPage = page
-        }
         if (p != Page.SEARCH) {
             searchReturnPage = null
             searchReturnFocusKey = null
@@ -1420,15 +1349,9 @@ class AppViewModel internal constructor(
                     checkUpdate()
                 }
             }
-            Page.COMPANION -> viewModelScope.launch { refreshCompanion() }
             Page.SEARCH -> if (search.suggest.hot.isEmpty()) loadSuggest()
             Page.FEED -> Unit
         }
-    }
-
-    fun openCompanionSettings() {
-        showPage(Page.COMPANION)
-        run(Effect.FocusContent)
     }
 
     internal fun openSettingsCategory(category: SettingsCategory) {
@@ -1725,15 +1648,9 @@ class AppViewModel internal constructor(
      */
     var cleanScreenChromeHidden by mutableStateOf(false)
 
-    /** The Discover channel (its feed key) whose swipe feed plays on [playback] inside the tabs. */
-    internal var embeddedFeedKey by mutableStateOf<String?>(null)
-        private set
-    private var embeddedOwner: Any? = null
-    private val embeddedIndex = HashMap<String, Int>()
-
-    /** The vertical feed owns [playback]: the short-feed player, or a Discover channel's embedded feed. */
+    /** The vertical feed owns [playback]. */
     private val inShortFeed: Boolean
-        get() = remote is RemoteState.ShortFeed || (embeddedFeedKey != null && remote !is RemoteState.LongPlayer)
+        get() = remote is RemoteState.ShortFeed
 
     /** A touch tap (iOS `AppRouter.openCard`): anything playable plays at once; the detail page comes from collections or the long-press 「查看详情」. */
     internal fun openCardForPhone(card: MediaCard, list: List<MediaCard> = listOf(card), feedKey: String? = null) {
@@ -2143,7 +2060,7 @@ class AppViewModel internal constructor(
     /** Refreshes the active browse/history/search/creator list (#466). */
     fun refreshCurrentBrowseList() {
         if (page == Page.FEED) {
-            currentChannel()?.takeUnless { it.kind == ChannelKind.SOURCES || it.kind == ChannelKind.DISK }?.let {
+            currentChannel()?.takeUnless { it.kind == ChannelKind.SOURCES }?.let {
                 browseRefreshGeneration++
             }
         }
@@ -2152,13 +2069,10 @@ class AppViewModel internal constructor(
             remote == RemoteState.CreatorSheet -> reloadCreator()
             page == Page.HISTORY -> refreshHistory()
             page == Page.SEARCH -> if (search.submission != null) retrySearch() else loadSuggest(immediate = true)
-            page == Page.COMPANION -> viewModelScope.launch { refreshCompanion() }
             page == Page.FEED -> when (val tab = currentChannel()) {
                 null -> loadChannels(mode)
                 else -> when (tab.kind) {
                     ChannelKind.SOURCES -> refreshSources()
-                    ChannelKind.DISK -> if (disk != null) listDisk() else refreshSources()
-                    ChannelKind.LIVE -> if (mode == Mode.TVBOX) refreshLiveGroups() else reloadFeed()
                     else -> reloadFeed()
                 }
             }
@@ -2305,16 +2219,6 @@ class AppViewModel internal constructor(
                 }
                 .onFailure(::showError)
         }
-    }
-
-    /** Resolves a lane track, taking the session [prefetchNext] already holds for it. */
-    private suspend fun resolveForAudio(request: PlayRequest): PlaySession {
-        val key = prefetchKey(request)
-        prefetched.remove(key)?.let { return it }
-        if (preloadKey == key) preloadJob?.join()
-        prefetched.remove(key)?.let { return it }
-        val c = checkNotNull(client) { "core stopped" }
-        return withContext(Dispatchers.IO) { c.play(request) }
     }
 
     /** Resolves [request] and opens it; the player layer shows right away with a spinner. */
@@ -2567,7 +2471,7 @@ class AppViewModel internal constructor(
             while (true) {
                 val now = localTime()
                 val wait = dailySleepDelayMs(now, sleepSettings.minuteOfDay, sleepPrefs.getInt("lastDate", 0))
-                if (wait == 0L && (started || playback.isPlaying || audio.isPlaying)) {
+                if (wait == 0L && (started || playback.isPlaying)) {
                     sleepPrefs.edit().putInt("lastDate", now.sleepDate).apply()
                     sleepTimer.expire()
                 }
@@ -2619,7 +2523,6 @@ class AppViewModel internal constructor(
         resolveJob?.cancel()
         clearPrefetched()
         dailyJob?.cancel()
-        audio.stop()
         playback.close()
         CoreRuntime.stop()
         _exit.trySend(ExitReason.SLEEP)
@@ -2629,7 +2532,6 @@ class AppViewModel internal constructor(
         resolveJob?.cancel()
         cancelEpisodePrefetch()
         playback.setSeamlessAutoAdvance(false)
-        audio.pause()
         playback.pauseForSleep()
         if ((remote as? RemoteState.Modal)?.kind == ModalKind.SLEEP_TIMER) {
             intent(UiIntent.CloseModal)
@@ -2765,53 +2667,12 @@ class AppViewModel internal constructor(
     private fun playQueuedCard(startAtSec: Int? = null) {
         val q = playbackQueue ?: return
         playOrigin = q.current
-        if (q.feedKey != null && q.feedKey == embeddedFeedKey) embeddedIndex[q.feedKey] = q.index
         playback.prepareSwitch(q.current)
         resolve(queuedRequestFor(q.current), startAtSec)
     }
 
-    /** A swipe on the phone feed, modal or embedded: a drama steps episodes, a feed steps videos. */
+    /** A swipe on the phone feed: a drama steps episodes, a feed steps videos. */
     internal fun stepShortFeed(delta: Int) = shortStep(delta)
-
-    /**
-     * Plays the Discover channel [feedKey]'s swipe feed in place (iOS embedded `ShortFeedViewController`),
-     * from where it was last left; the tabs stay. [owner] is the composable showing it: the feed
-     * already playing these cards only changes hands, and only its owner's [stopEmbeddedShortFeed] ends it.
-     */
-    internal fun startEmbeddedShortFeed(feedKey: String, cards: List<MediaCard>, owner: Any) {
-        val list = cards.filterNot { it.reservationOnly() || it.isUserCard || it.isDynamicPostCard }
-        if (list.isEmpty() || remote !is RemoteState.Browse) return
-        val q = playbackQueue
-        if (embeddedFeedKey == feedKey && q?.feedKey == feedKey && q.cards.firstOrNull() == list.first()) {
-            embeddedOwner = owner
-            return
-        }
-        val at = (embeddedIndex[feedKey] ?: 0).coerceIn(list.indices)
-        embeddedFeedKey = feedKey
-        embeddedOwner = owner
-        playbackQueue = PlaybackQueue(list, at, feedKey)
-        playQueuedCard()
-    }
-
-    /** Leaving the channel: the embedded feed's playback ends, unless a full player already took it over. */
-    internal fun stopEmbeddedShortFeed(owner: Any) {
-        if (embeddedOwner !== owner) return
-        embeddedOwner = null
-        embeddedFeedKey = null
-        if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) return
-        resolveJob?.cancel()
-        clearPrefetched()
-        playback.close()
-        playbackQueue = null
-        playOrigin = null
-        resetComments()
-    }
-
-    /** Pulled down on the embedded feed's first video: reload the channel and start it over from the top. */
-    internal fun refreshEmbeddedShortFeed(feedKey: String) {
-        embeddedIndex.remove(feedKey)
-        refreshCurrentBrowseList()
-    }
 
     /**
      * A quality picked while playing a queue carries to the next card from the same source, but not one
@@ -3373,21 +3234,6 @@ class AppViewModel internal constructor(
         val card = l.flat[i]
         showToast("${i + 1}/${l.flat.size}  " + listOf(card.author, card.title).filter { it.isNotEmpty() }.joinToString(" · "))
         playLiveChannel(i)
-    }
-
-    /** MyTV live channels become cards so every live source shares one player path. */
-    fun playTvboxLive(groups: List<LiveGroup>, groupIndex: Int, channelIndex: Int) {
-        val asCards = groups.map { g ->
-            g.name to g.channels.map { ch ->
-                // The channel id is a full MyTV id (`live:` prefix); the core resolves its URLs.
-                MediaCard(source = Mode.TVBOX, id = ch.id, title = ch.name, cover = ch.logo, isLive = true)
-            }
-        }
-        val flatIndex = asCards.take(groupIndex).sumOf { it.second.size } + channelIndex
-        liveList = LiveList(asCards, flatIndex)
-        restoreFocusKey = lastFocusKey
-        playOrigin = asCards[groupIndex].second[channelIndex]
-        play(requestFor(asCards[groupIndex].second[channelIndex]), live = true)
     }
 
     // ---------------------------------------------------------------- search
@@ -4048,164 +3894,6 @@ class AppViewModel internal constructor(
         intent(UiIntent.CloseModal)
     }
 
-    // ---------------------------------------------------------------- companion
-
-    internal suspend fun refreshCompanion() {
-        val c = client ?: return
-        runCatching { c.companionStatus() }.onSuccess { companion = it }
-    }
-
-    /** mDNS needs a multicast lock on Android, held only while the core searches. */
-    fun discoverCompanions() {
-        val c = client ?: return
-        peers = Load.Loading
-        viewModelScope.launch {
-            val appContext = getApplication<Application>().applicationContext
-            val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val lock = runCatching { wifi?.createMulticastLock("mydouyin-companion")?.apply { setReferenceCounted(false); acquire() } }.getOrNull()
-            try {
-                peers = runCatching { c.discoverCompanions() }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
-            } finally {
-                runCatching { lock?.release() }
-            }
-        }
-    }
-
-    fun beginPairing(peer: CompanionPeer) {
-        companionManualOpen = false
-        pairing = PairUi(peer)
-    }
-    fun cancelPairing() { pairing = null }
-    fun toggleCompanionManual() { companionManualOpen = !companionManualOpen }
-    fun closeCompanionManual() { companionManualOpen = false }
-
-    fun setPairingCode(text: String) {
-        val p = pairing ?: return
-        if (p.busy) return
-        val code = text.filter { it in '0'..'9' }.take(6)
-        if (code == p.code) return
-        pairing = p.copy(code = code, error = "")
-        if (code.length == 6) submitPairing()
-    }
-
-    private fun submitPairing() {
-        val p = pairing ?: return
-        val c = client ?: return
-        pairing = p.copy(busy = true)
-        viewModelScope.launch {
-            runCatching { c.pair(PairRequest(p.peer.host, p.peer.port, p.code)) }
-                .onSuccess { r ->
-                    if (r.paired) {
-                        pairing = null
-                        showToast("已与「${r.peerName}」配对，正在同步…")
-                        runCatching { c.companionSync() }
-                        refreshCompanion()
-                        refreshAuth()
-                        loadModes()
-                        invalidateAllModes()
-                        refreshSources()
-                        val prevSettings = settings
-                        runCatching { c.settings() }.onSuccess { applySavedSettings(prevSettings, it) }
-                    } else {
-                        pairing = p.copy(code = "", busy = false, error = "配对码不对，请看电脑上的 6 位数字")
-                    }
-                }
-                .onFailure { pairing = p.copy(code = "", busy = false, error = errorOf(it).message) }
-        }
-    }
-
-    fun syncCompanion() {
-        val c = client ?: return
-        viewModelScope.launch {
-            runCatching { c.companionSync() }.onSuccess {
-                showToast("已同步桌面配置、登录与观看记录")
-                refreshCompanion()
-                refreshAuth()
-                loadModes()
-                invalidateAllModes()
-                refreshSources()
-                val prevSettings = settings
-                runCatching { c.settings() }.onSuccess { applySavedSettings(prevSettings, it) }
-            }.onFailure(::showError)
-        }
-    }
-
-    var webdav by mutableStateOf(WebDavView())
-        private set
-
-    /** The WebDAV action running: "test", "upload" or "restore"; "" for none. */
-    var webdavBusy by mutableStateOf("")
-        private set
-
-    fun loadWebDav() {
-        val c = client ?: return
-        viewModelScope.launch { runCatching { c.webdav() }.onSuccess { webdav = it } }
-    }
-
-    /** Saves [patch], then runs [action] on the WebDAV folder (#779). */
-    fun runWebDav(action: String, patch: WebDavPatch) {
-        val c = client ?: return
-        if (webdavBusy.isNotEmpty()) return
-        webdavBusy = action
-        viewModelScope.launch {
-            runCatching {
-                webdav = c.saveWebDav(patch)
-                when (action) {
-                    "test" -> c.webdavTest().let { "WebDAV 连接正常" }
-                    "upload" -> webdavUploadedMessage(c.webdavUpload())
-                    else -> {
-                        val res = c.webdavRestore()
-                        refreshAuth()
-                        loadModes()
-                        invalidateAllModes()
-                        if (res.tvboxSubscriptions > 0) refreshSources()
-                        webdavRestoredMessage(res)
-                    }
-                }
-            }.onSuccess { showToast(it) }.onFailure(::showError)
-            webdavBusy = ""
-        }
-    }
-
-    fun activateCompanion(peerId: String, fallbackName: String = "") {
-        val c = client ?: return
-        viewModelScope.launch {
-            runCatching { c.activateCompanion(peerId) }.onSuccess { res ->
-                val name = res.peerName.ifEmpty { fallbackName.ifEmpty { res.peerId } }
-                val msg = if (res.appliedSnapshot && !res.online) {
-                    "已切换至 ${name}（离线配置已生效）"
-                } else {
-                    "已切换至 $name"
-                }
-                showToast(msg)
-                refreshCompanion()
-                refreshAuth()
-                loadModes()
-                invalidateAllModes()
-                refreshSources()
-                val prevSettings = settings
-                runCatching { c.settings() }.onSuccess { applySavedSettings(prevSettings, it) }
-            }.onFailure(::showError)
-        }
-    }
-
-    fun removeSavedCompanion(peerId: String) {
-        val c = client ?: return
-        viewModelScope.launch {
-            runCatching { c.removeSavedCompanion(peerId) }.onSuccess {
-                showToast("已移除该客厅伴侣记录")
-                refreshCompanion()
-            }.onFailure(::showError)
-        }
-    }
-
-    fun unpairCompanion() {
-        val c = client ?: return
-        viewModelScope.launch {
-            runCatching { c.unpair() }.onSuccess { showToast("已断开当前客厅伴侣连接"); refreshCompanion() }.onFailure(::showError)
-        }
-    }
-
     // ---------------------------------------------------------------- MyTV sources, disks, live
 
     fun refreshSources() {
@@ -4250,7 +3938,6 @@ class AppViewModel internal constructor(
                 refreshSources()
                 invalidateMode(Mode.TVBOX)
                 if (kind == "sub") loadChannels(Mode.TVBOX)
-                if (kind == "live") refreshLiveGroups()
                 onDone()
             }.onFailure { err ->
                 val detail = errorOf(err)
@@ -4300,49 +3987,6 @@ class AppViewModel internal constructor(
         viewModelScope.launch {
             runCatching { c.deleteSource(id, kind) }.onSuccess { showToast("已删除"); refreshSources() }.onFailure(::showError)
         }
-    }
-
-    fun openDisk(sourceId: String, name: String) {
-        disk = DiskUi(sourceId, name)
-        listDisk()
-    }
-
-    fun diskEnter(entry: DiskEntry) {
-        val d = disk ?: return
-        if (entry.isDir) {
-            disk = d.copy(path = d.path + entry.path, entries = Load.Loading)
-            listDisk()
-        } else if (entry.isVideo && entry.id.isNotEmpty()) {
-            restoreFocusKey = lastFocusKey
-            playOrigin = MediaCard(source = Mode.TVBOX, id = entry.id, title = entry.name, cover = entry.cover)
-            play(PlayRequest(Mode.TVBOX, entry.id), live = false)
-        }
-    }
-
-    /** Back inside the disk browser goes up one folder; false at the root. */
-    fun diskUp(): Boolean {
-        val d = disk ?: return false
-        if (d.path.size <= 1) {
-            disk = null
-            return true
-        }
-        disk = d.copy(path = d.path.dropLast(1), entries = Load.Loading)
-        listDisk()
-        return true
-    }
-
-    private fun listDisk() {
-        val d = disk ?: return
-        val c = client ?: return
-        viewModelScope.launch {
-            val r = runCatching { c.diskList(d.sourceId, d.path.last()) }
-            if (disk?.path == d.path) disk = disk?.copy(entries = r.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) }))
-        }
-    }
-
-    fun refreshLiveGroups() {
-        val c = client ?: return
-        viewModelScope.launch { liveGroups = runCatching { c.liveGroups() }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) }) }
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -4415,12 +4059,12 @@ class AppViewModel internal constructor(
         dailyJob?.cancel()
         eventsJob?.cancel()
         sleepTimer.clear()
-        audio.stop()
         if (AudioPlaybackService.sessionPlayer === mediaSessionPlayer) AudioPlaybackService.sessionPlayer = null
+        if (AudioPlaybackService.bitmapLoader === playback.bitmapLoader) AudioPlaybackService.bitmapLoader = null
         if (AudioPlaybackService.bitmapLoaderClient === mediaBitmapClient) AudioPlaybackService.bitmapLoaderClient = null
         playback.close()
         bridge?.stop()
-        imageLoader?.shutdown()
+        CoverImages.shutdown(imageLoader)
         imageLoader = null
         CoreRuntime.stop()
     }

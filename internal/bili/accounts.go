@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"douyin/internal/atomicfile"
 )
 
 // AccountsFile keeps every login beside bilibili-session.json, the one in use.
@@ -312,7 +314,6 @@ func (c *Client) saveAccountsLocked() {
 	if path == "" {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	payload := savedAccountsFile{
 		ActiveMID: c.activeMID,
 		Accounts:  c.accounts,
@@ -321,10 +322,7 @@ func (c *Client) saveAccountsLocked() {
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = atomicfile.Write(path, raw, 0o600)
 }
 
 func (c *Client) upsertAccountLocked(s Session, makeActive bool) {

@@ -8,55 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// orbitSource names which video list orbits the centered search hub.
-// orbitPicks is the zero value and the fixed first landing source.
-type orbitSource int
-
-const (
-	orbitPicks orbitSource = iota
-	orbitFollow
-	orbitLater
-	orbitHistory
-)
-
-type orbitSourceSpec struct {
-	id         orbitSource
-	label      string
-	needSignIn bool
-}
-
-var orbitSources = []orbitSourceSpec{
-	{id: orbitPicks, label: "精选"},
-	{id: orbitFollow, label: "关注", needSignIn: true},
-	{id: orbitLater, label: "稍后", needSignIn: true},
-	{id: orbitHistory, label: "历史", needSignIn: true},
-}
-
-// orbitState holds all UI state for the Orbital Home (引力场).
+// orbitState holds desktop theme preference ("", "light", or "dark").
 type orbitState struct {
-	source         orbitSource
-	userPicked     bool      // true once the user explicitly chooses a source pill
-	hidden         bool      // 「收起周围画面」 pure-search mode
-	hotOpen        bool      // 「热搜潜望」 opt-in hot-search popover
-	offset         int       // starting index for 「换一批」 cycling
-	pendingAdvance bool      // waiting for a freshly fetched ring before advancing
-	theme          string    // "", "light", or "dark"; "" follows system appearance
-	swipeAt        time.Time // last precise trackpad scroll event time
-	scrollAt       time.Time // last committed scroll refresh time
+	theme string // "", "light", or "dark"; "" follows system appearance
 }
-
-// orbitCardRect is one card's placed rectangle on the orbital canvas.
-type orbitCardRect struct {
-	x, y, w, h float32
-}
-
-// orbitRing is how many covers ring the search hub at once.
-const orbitRing = 8
 
 var (
-	iconOrbit   = strokeIcon(`<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/>`)
 	iconRefresh = strokeIcon(`<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>`)
-	iconEye     = strokeIcon(`<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>`)
 	iconEyeOff  = strokeIcon(`<path d="M10.6 5.6A10.4 10.4 0 0 1 12 5.5c6.5 0 10 6.5 10 6.5a17 17 0 0 1-3.3 4.2"/><path d="M6.6 6.6A17.6 17.6 0 0 0 2 12s3.5 6.5 10 6.5c1.5 0 2.9-.3 4.1-.9"/><path d="m3 3 18 18"/>`)
 	iconShuffle = strokeIcon(`<path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h2a4 4 0 0 0 3.3-1.7l5.4-8.6A4 4 0 0 1 16 6h6"/><path d="M2 6h2a4 4 0 0 1 3.6 2.2"/><path d="M22 18h-6a4 4 0 0 1-3.3-1.8l-.4-.5"/>`)
 	iconTrend   = strokeIcon(`<path d="m21 7-7.5 7.5-4.5-4.5L3 16"/><path d="M16 7h5v5"/>`)
@@ -125,51 +83,6 @@ func (a *app) pageDockAtEdge() bool {
 // near the window's edge while the dock is away.
 func (a *app) pageLeft() float32 { return onOff(a.dockAway(), dockAwayLeft, contentLeft) }
 
-// orbitFrame is the area the orbit covers are designed for. Keep its
-// original side gutters so the posters clear the top bar in short windows.
-const orbitFrameW, orbitFrameH = 1080, 820
-
-// orbitScatter is the covers around the search field, in orbitFrame: of
-// different sizes, some upright, set off from each other, so they read as
-// thrown around it rather than laid out in a grid. Clockwise from the top left.
-var orbitScatter = [orbitRing]orbitCardRect{
-	{36, 92, 288, 162},   // top left
-	{356, 70, 168, 224},  // top, upright
-	{556, 120, 252, 142}, // top right
-	{842, 210, 200, 266}, // right, upright
-	{668, 508, 300, 169}, // bottom right
-	{446, 496, 176, 234}, // bottom, upright
-	{152, 522, 262, 147}, // bottom left
-	{52, 286, 168, 210},  // left, upright
-}
-
-// orbitScale is how much orbitFrame grows or shrinks to fit a window w by h.
-func orbitScale(w, h float32) float32 {
-	return min(max(min((w-2*floatingDockContentLeft)/orbitFrameW, h/orbitFrameH), 0.6), 1.3)
-}
-
-// orbitHubRect returns the centered search hub rectangle that surrounding cards
-// must never overlap.
-func orbitHubRect(w, h float32) (x, y, rw, rh float32) {
-	rw = min(480, max(340, 480*orbitScale(w, h)))
-	rh = 96
-	return (w - rw) / 2, (h - rh) / 2, rw, rh
-}
-
-// orbitLayout is orbitScatter scaled to a window w by h and centered there.
-func orbitLayout(w, h float32) []orbitCardRect {
-	if w < 780 || h < 480 {
-		return nil
-	}
-	s := orbitScale(w, h)
-	ox, oy := (w-orbitFrameW*s)/2, (h-orbitFrameH*s)/2
-	rects := make([]orbitCardRect, 0, orbitRing)
-	for _, r := range orbitScatter {
-		rects = append(rects, orbitCardRect{ox + r.x*s, oy + r.y*s, r.w * s, r.h * s})
-	}
-	return rects
-}
-
 func (a *app) pinButton(c *ui.Context) ui.Element {
 	pinned := a.alwaysOnTop
 	label := onOff(pinned, "取消置顶", "窗口置顶")
@@ -196,14 +109,6 @@ func (a *app) pinButton(c *ui.Context) ui.Element {
 	})
 	return b.Children(func() { pressedIcon(c, b, icon, 16) }).Tooltip(tl(label + " (" + pinKeyName + ")，右键调透明度"))
 }
-
-// accountCardW is the card's width, and accountCardPad its own padding: the
-// covers inside it are sized from the two, so that three of them close the
-// row exactly.
-const (
-	accountCardW   = 296
-	accountCardPad = 12
-)
 
 // nearby reports whether x, y is within pad of r.
 func nearby(r ui.Rect, x, y, pad float32) bool {
@@ -451,18 +356,6 @@ func dockRow(c *ui.Context, key string, icon *ui.SVG, label string, on bool, act
 		}
 	})
 	return b.Clicked()
-}
-
-// orbitCardMotion brings a ring's covers in one after another, clockwise, as
-// the ring before fades: a card is a video's, so 换一批 replaces them.
-func orbitCardMotion(i int) ui.ElementTransition {
-	return ui.ElementTransition{
-		Position:     true,
-		Animation:    &ui.Animation{Spring: ui.Smooth.Spring, Delay: time.Duration(i) * 20 * time.Millisecond},
-		Enter:        &ui.Motion{Opacity: 0, Scale: 0.94, Y: 10},
-		Exit:         &ui.Motion{Opacity: 0, Scale: 0.97},
-		ExitDuration: 160 * time.Millisecond,
-	}
 }
 
 // coverFade fades a cover in once loaded, rather than popping over its card.

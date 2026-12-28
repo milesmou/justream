@@ -2,39 +2,11 @@ package hgsign
 
 import "encoding/binary"
 
-var aesCon2 = [4][4]int{{1, 0, 2, 3}, {2, 0, 3, 1}, {0, 1, 3, 2}, {1, 0, 2, 3}}
-
-var aesOrder = [4][16]int{
-	{0, 9, 14, 11, 4, 13, 2, 7, 8, 1, 6, 15, 12, 5, 10, 3},
-	{0, 9, 14, 15, 4, 13, 2, 7, 8, 1, 6, 3, 12, 5, 10, 11},
-	{0, 9, 14, 7, 4, 13, 2, 11, 8, 1, 6, 3, 12, 5, 10, 15},
-	{0, 9, 14, 11, 4, 13, 2, 7, 8, 1, 6, 15, 12, 5, 10, 3},
-}
-
-var aesInitWord = [4]uint32{0xca025ddc, 0x823dc546, 0xc9420583, 0xc298225f}
-
 type aesV3 struct {
 	box   []byte
 	con2  [4]int
 	order [16]int
 	keys  [12][4]byte
-}
-
-func newAESV3(key []byte, khronos uint32) aesV3 {
-	word := int(khronos & 3)
-	all := sbox()
-	start := word * 256
-	return aesV3{
-		box:   append([]byte{}, all[start:start+256]...),
-		con2:  aesCon2[word],
-		order: aesOrder[word],
-		keys:  expandAES(key, word),
-	}
-}
-
-func expandAES(key []byte, word int) [12][4]byte {
-	all := sbox()
-	return expandAESWith(key, aesInitWord[word], all[word*256:word*256+256])
 }
 
 func expandAESWith(key []byte, init uint32, box []byte) [12][4]byte {
@@ -163,51 +135,4 @@ func (a aesV3) block(value []byte) []byte {
 		out = append(out, state[i][:]...)
 	}
 	return out
-}
-
-func (a aesV3) encrypt(data, iv []byte) []byte {
-	source := append([]byte{}, data...)
-	var plaintext [32]byte
-	for i := 0; i < 31; i++ {
-		at := i * 8
-		n0 := (source[at] >> 4) & 2
-		n1 := n0 | (source[at+1] & 64)
-		n2 := n1 | ((source[at+2] >> 2) & 1)
-		n3 := n2 | ((source[at+3] << 3) & 128)
-		n4 := n3 | ((source[at+4] >> 1) & 4)
-		n5 := n4 | ((source[at+5] << 3) & 16)
-		n6 := n5 | ((source[at+6] << 5) & 32)
-		plaintext[i] = n6 | ((source[at+7] >> 4) & 8)
-	}
-	plaintext[31] = 1
-	var blocks []byte
-	previous := append([]byte{}, iv...)
-	for off := 0; off < 32; off += 16 {
-		value := a.block(xorBytes(plaintext[off:off+16], previous))
-		blocks = append(blocks, value...)
-		previous = value
-	}
-	out := source
-	for i := 0; i < 31; i++ {
-		at := i * 8
-		k := blocks[i]
-		out[at] &= 0xdf
-		out[at] |= (k << 4) & 32
-		out[at+1] &= 0xbf
-		out[at+1] |= k & 64
-		out[at+2] &= 0xfb
-		out[at+2] |= (k << 2) & 4
-		out[at+3] &= 0xef
-		out[at+3] |= (k >> 3) & 16
-		out[at+4] &= 0xf7
-		out[at+4] |= (k + k) & 8
-		out[at+5] &= 0xfd
-		out[at+5] |= (k >> 3) & 2
-		out[at+6] &= 0xfe
-		out[at+6] |= (k >> 5) & 1
-		out[at+7] &= 0x7f
-		out[at+7] |= (k << 4) & 128
-	}
-	result := []byte{blocks[31]}
-	return append(result, out...)
 }

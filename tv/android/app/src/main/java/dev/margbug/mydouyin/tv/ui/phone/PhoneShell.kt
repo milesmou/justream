@@ -89,7 +89,7 @@ internal fun AppViewModel.activeShellTab(): ShellTab = when (page) {
     Page.FEED -> ShellTab.DISCOVER
     Page.SEARCH -> ShellTab.SEARCH
     Page.HISTORY -> ShellTab.LIBRARY
-    Page.SETTINGS, Page.COMPANION -> ShellTab.SETTINGS
+    Page.SETTINGS -> ShellTab.SETTINGS
 }
 
 /** Selecting a tab. The 搜索 tab keeps the query and results and never locks search to a mode. */
@@ -390,7 +390,7 @@ private fun PhoneFloatingDock(
     val accent = LocalAccent.current
     val haptics = rememberPhoneHaptics()
     val dockShape = RoundedCornerShape(MyDouyinRadius.dock)
-    val shadowTint = if (tokens.isDark) Color(0xA6000000) else tokens.cardShadow
+    val shadowTint = Color(0xA6000000)
     val active = vm.activeShellTab()
 
     Box(
@@ -414,7 +414,7 @@ private fun PhoneFloatingDock(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(tokens.dockTopSpecular.copy(alpha = if (tokens.isDark) 0.25f else 0.70f)),
+                .background(tokens.dockTopSpecular.copy(alpha = 0.25f)),
         )
 
         Row(

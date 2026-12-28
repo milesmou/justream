@@ -207,17 +207,6 @@ object PhoneIcons {
         }
     }
 
-    val SkipBack: ImageVector by lazy {
-        strokeIcon("SkipBack") {
-            moveTo(19f, 20f)
-            lineTo(9f, 12f)
-            lineTo(19f, 4f)
-            close()
-            moveTo(5f, 19f)
-            verticalLineTo(5f)
-        }
-    }
-
     val SkipForward: ImageVector by lazy {
         strokeIcon("SkipForward") {
             moveTo(5f, 4f)
@@ -324,31 +313,6 @@ object PhoneIcons {
             lineTo(8f, 6f)
             moveTo(12f, 2f)
             verticalLineTo(15f)
-        }
-    }
-
-    val Headphones: ImageVector by lazy {
-        strokeIcon("Headphones") {
-            moveTo(3f, 18f)
-            verticalLineTo(12f)
-            arcTo(9f, 9f, 0f, false, true, 21f, 12f)
-            verticalLineTo(18f)
-            moveTo(21f, 19f)
-            arcTo(2f, 2f, 0f, false, true, 19f, 21f)
-            horizontalLineTo(18f)
-            arcTo(2f, 2f, 0f, false, true, 16f, 19f)
-            verticalLineTo(16f)
-            arcTo(2f, 2f, 0f, false, true, 18f, 14f)
-            horizontalLineTo(21f)
-            close()
-            moveTo(3f, 19f)
-            arcTo(2f, 2f, 0f, false, false, 5f, 21f)
-            horizontalLineTo(6f)
-            arcTo(2f, 2f, 0f, false, false, 8f, 19f)
-            verticalLineTo(16f)
-            arcTo(2f, 2f, 0f, false, false, 6f, 14f)
-            horizontalLineTo(3f)
-            close()
         }
     }
 

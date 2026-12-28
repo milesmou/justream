@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -19,7 +20,15 @@ const (
 	vodCacheHoleScanMax int64 = 64        // scan up to 64 chunks (16 MiB) for next cached chunk
 )
 
-var defaultVODCache = newVODCachePool(vodGlobalCacheLimit, vodRouteCacheLimit, vodCacheChunkSize)
+var defaultVODCache = newDefaultVODCachePool()
+
+func newDefaultVODCachePool() *vodCachePool {
+	if runtime.GOOS == "android" {
+		// cmd/tvcore caps Go heap at 96 MiB on Android TV boxes; keep VOD proxy caches modest.
+		return newVODCachePool(16<<20, 8<<20, vodCacheChunkSize)
+	}
+	return newVODCachePool(vodGlobalCacheLimit, vodRouteCacheLimit, vodCacheChunkSize)
+}
 
 type vodCachePool struct {
 	mu        sync.Mutex
@@ -99,6 +108,18 @@ func (p *vodCachePool) usedBytes() int64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.used
+}
+
+// Clear evicts all cached chunks across every route in p without closing routes.
+func (p *vodCachePool) Clear() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for p.lruTail != nil {
+		p.evictLocked(p.lruTail)
+	}
 }
 
 func (rc *vodRouteCache) usedBytes() int64 {
@@ -694,10 +715,18 @@ const (
 	vodHeadStoreBytes = 16 << 20
 )
 
+func vodHeadStoreLimits() (maxEntries int, maxBytes int64) {
+	if runtime.GOOS == "android" {
+		return 4, 4 << 20
+	}
+	return vodHeadStoreMax, vodHeadStoreBytes
+}
+
 var vodHeads vodHeadStore
 
 func (s *vodHeadStore) put(source string, h vodHead) {
-	if source == "" || len(h.data) == 0 || int64(len(h.data)) > vodHeadStoreBytes {
+	maxEntries, maxBytes := vodHeadStoreLimits()
+	if source == "" || len(h.data) == 0 || int64(len(h.data)) > maxBytes {
 		return
 	}
 	s.mu.Lock()
@@ -709,9 +738,23 @@ func (s *vodHeadStore) put(source string, h vodHead) {
 	s.heads[source] = h
 	s.keys = append(s.keys, source)
 	s.bytes += int64(len(h.data))
-	for len(s.keys) > vodHeadStoreMax || s.bytes > vodHeadStoreBytes {
+	for len(s.keys) > maxEntries || s.bytes > maxBytes {
 		s.dropLocked(s.keys[0])
 	}
+}
+
+func (s *vodHeadStore) clear() {
+	s.mu.Lock()
+	s.heads = nil
+	s.keys = nil
+	s.bytes = 0
+	s.mu.Unlock()
+}
+
+// TrimCaches drops reusable VOD chunk and MP4 head caches in response to OS memory pressure.
+func TrimCaches() {
+	defaultVODCache.Clear()
+	vodHeads.clear()
 }
 
 // get returns source's head, now the most recently used.

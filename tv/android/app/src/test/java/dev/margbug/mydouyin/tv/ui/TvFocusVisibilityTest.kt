@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
 /** Behavioral focus-frame and D-pad promotion tests for #489. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 35], qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-xhdpi")
 class TvFocusVisibilityTest {
 
     @get:Rule

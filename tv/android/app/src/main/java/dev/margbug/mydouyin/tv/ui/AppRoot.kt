@@ -132,21 +132,44 @@ fun AppRoot(vm: AppViewModel, onExit: () -> Unit = vm::exitForSleep) {
                     is CoreUi.Crashed -> CoreProblem("内核上次启动时崩溃了", core.report, vm::startCore, log = true)
                     CoreUi.Ready -> ReadyRoot(vm)
                 }
-                val overDock = compactTouch && !touchRail && vm.remote is RemoteState.Browse && !(vm.immersiveBrowseChrome && vm.page == Page.FEED)
-                ToastHost(
-                    vm.toast,
-                    Modifier.align(Alignment.BottomCenter).then(if (isTv) Modifier else Modifier.safeDrawingPadding()),
-                    bottomExtra = if (overDock) PhoneDockBottomClearance - 16.dp else 0.dp,
+                AppToastOverlay(
+                    vm = vm,
+                    isTv = isTv,
+                    compactTouch = compactTouch,
+                    touchRail = touchRail,
+                    modifier = Modifier.align(Alignment.BottomCenter).then(if (isTv) Modifier else Modifier.safeDrawingPadding()),
                 )
-                if (vm.sleepTimer.isExpired) {
-                    SleepExpiredOverlayHost(
-                        sleepTimer = vm.sleepTimer,
-                        onContinue = vm::dismissSleepExpired,
-                        onExit = onExit,
-                    )
-                }
+                AppSleepExpiredOverlay(vm = vm, onExit = onExit)
             }
         }
+    }
+}
+
+@Composable
+private fun AppToastOverlay(
+    vm: AppViewModel,
+    isTv: Boolean,
+    compactTouch: Boolean,
+    touchRail: Boolean,
+    modifier: Modifier,
+) {
+    val toast = vm.toast
+    val overDock = compactTouch && !touchRail && vm.remote is RemoteState.Browse && !(vm.immersiveBrowseChrome && vm.page == Page.FEED)
+    ToastHost(
+        toast,
+        modifier,
+        bottomExtra = if (overDock) PhoneDockBottomClearance - 16.dp else 0.dp,
+    )
+}
+
+@Composable
+private fun AppSleepExpiredOverlay(vm: AppViewModel, onExit: () -> Unit) {
+    if (vm.sleepTimer.isExpired) {
+        SleepExpiredOverlayHost(
+            sleepTimer = vm.sleepTimer,
+            onContinue = vm::dismissSleepExpired,
+            onExit = onExit,
+        )
     }
 }
 
@@ -255,10 +278,10 @@ private fun ReadyRoot(vm: AppViewModel) {
     // where it needs the drag itself. They are not on phoneNav, so the tabs show under them only
     // when nothing else is.
     if (base is RemoteState.LongPlayer) SwipeBackPage(vm, !pageBlocked, browseUnderlay, edgeWidth = 32.dp, underlayMaxDepth = 0) {
-        MyDouyinTvTheme(LocalAccent.current) { LongPlayerScreen(vm, base) }
+        LongPlayerScreen(vm, base)
     }
     if (base is RemoteState.ShortFeed) SwipeBackPage(vm, !pageBlocked, browseUnderlay, edgeWidth = 44.dp, underlayMaxDepth = 0) {
-        MyDouyinTvTheme(LocalAccent.current) { ShortFeedScreen(vm, base) }
+        ShortFeedScreen(vm, base)
     }
     if (base is RemoteState.LongPlayer || base is RemoteState.ShortFeed) {
         if (vm.diagnosticsEnabled) {
@@ -336,8 +359,6 @@ private fun BrowseLayout(vm: AppViewModel, railFocus: FocusRequester, contentFoc
             null -> vm.channels
             else -> when (tab.kind) {
                 ChannelKind.SOURCES -> vm.sources
-                ChannelKind.DISK -> vm.disk?.entries ?: vm.sources
-                ChannelKind.LIVE -> if (vm.mode == Mode.TVBOX) vm.liveGroups else vm.feeds[vm.feedKey(vm.mode, tab.id)]?.load
                 else -> vm.feeds[vm.feedKey(vm.mode, tab.id)]?.load
             }
         }
@@ -387,7 +408,6 @@ private fun ContentPane(vm: AppViewModel) {
         Page.SEARCH -> SearchPane(vm)
         Page.HISTORY -> HistoryPane(vm)
         Page.SETTINGS -> SettingsPane(vm)
-        Page.COMPANION -> CompanionPane(vm)
         Page.FEED -> when (val ch = vm.channels) {
             Load.Loading -> StatusMessage("加载中…")
             is Load.Failed -> ErrorPane(vm, ch.error) { vm.selectMode(vm.mode) }
@@ -475,7 +495,7 @@ private fun TvModePickerOverlay(vm: AppViewModel) {
     val targetMode = modePickerInitialFocusMode(modes, vm.mode)
     val targetFocus = targetMode?.let { requesters[it] }
     val fallbackFocus = modes.firstOrNull()?.let { requesters[it] }
-    OverlayFrame(TvColors.ground.copy(alpha = if (TvColors.isDark) 0.90f else 0.95f), { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }) {
+    OverlayFrame(TvColors.ground.copy(alpha = 0.90f), { vm.onKey(KeyInput(RemoteKey.BACK, KeyPhase.DOWN)) }) {
         BoxWithConstraints(contentAlignment = Alignment.Center) {
             val padH = 8.dp
             val rows = modePickerRows(modes, maxWidth - padH * 2)
@@ -712,10 +732,9 @@ internal fun PhoneRemoteContent(url: String, loginLabel: String?, notify: (Strin
             QrCode(url, 200.dp)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (loginLabel != null) {
-                    Text("$loginLabel 暂不支持直接扫码，可用以下两种方式登录：", style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
+                    Text("$loginLabel 暂不支持直接扫码，请使用手机扫码助手导入 Cookie：", style = MaterialTheme.typography.bodyMedium, color = TvColors.text)
                     listOf(
                         "手机扫码打开遥控页 › 切到「导入登录」› 选择「$loginLabel」粘贴 Cookie",
-                        "或在左侧「桌面伴侣」一键同步电脑上已登录的账号",
                     ).forEach {
                         Text("· $it", style = MaterialTheme.typography.bodySmall, color = TvColors.textDim)
                     }
@@ -744,15 +763,10 @@ private fun PhoneRemoteModal(vm: AppViewModel) {
     val title = if (loginLabel != null) "登录 $loginLabel" else "手机扫码助手"
     ModalFrame(title, vm::closeModal) {
         PhoneRemoteContent(vm.remoteWebUrl, loginLabel) { vm.showToast(it) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (loginMode != null) {
-                PillButton("去桌面伴侣同步", {
-                    vm.closeModal()
-                    vm.showPage(Page.COMPANION)
-                    if (isTv) vm.intent(UiIntent.EnterContent)
-                }, selected = true)
+        if (vm.remoteWebUrl.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("重新获取地址", vm::refreshRemoteUrl)
             }
-            if (vm.remoteWebUrl.isNotEmpty()) PillButton("重新获取地址", vm::refreshRemoteUrl)
         }
     }
 }
@@ -815,11 +829,6 @@ private fun LoginModal(vm: AppViewModel) {
                     vm.closeLogin()
                     vm.openPhoneRemote(login.mode)
                 })
-                PillButton("桌面伴侣同步", {
-                    vm.closeLogin()
-                    vm.showPage(Page.COMPANION)
-                    if (isTv) vm.intent(UiIntent.EnterContent)
-                })
             }
         }
     }
@@ -869,18 +878,15 @@ fun ErrorPane(vm: AppViewModel, error: dev.margbug.mydouyin.tv.core.ErrorDetail,
         StatusMessage(
             error.message + "\n" + LOCAL_T3_OFFER, pane,
             "本机解析 T3", { vm.enableLocalT3(retry) }, autoFocus,
-            secondLabel = "连接桌面伴侣", onSecond = { vm.showPage(Page.COMPANION) },
         )
         return
     }
-    val isTv = LocalIsTv.current
     val loginLabel = when {
         !modeSupportsQrLogin(vm.mode) -> "登录 ${vm.modeInfo(vm.mode).label}"
         else -> "扫码登录"
     }
     val (label, action) = when (error.action) {
         dev.margbug.mydouyin.tv.core.ErrorAction.LOGIN -> loginLabel to { vm.startLogin(vm.mode) }
-        dev.margbug.mydouyin.tv.core.ErrorAction.COMPANION -> "连接桌面伴侣" to { vm.showPage(Page.COMPANION) }
         else -> "重试" to retry
     }
     StatusMessage(error.message.ifEmpty { "加载失败" }, pane, label, action, autoFocus)

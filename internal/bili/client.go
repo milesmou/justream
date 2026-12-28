@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"douyin/internal/media"
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -102,27 +103,10 @@ func New(cfg Config) *Client {
 	hc := cfg.HTTPClient
 	var mediaHC *http.Client
 	if hc == nil {
-		tr := &http.Transport{
-			DialContext: (&net.Dialer{
-				Timeout:   10 * time.Second,
-				KeepAlive: 30 * time.Second,
-			}).DialContext,
-			ForceAttemptHTTP2:     true,
-			ResponseHeaderTimeout: 15 * time.Second,
-			MaxIdleConns:          32,
-			MaxIdleConnsPerHost:   16,
-			IdleConnTimeout:       60 * time.Second,
-		}
-		if !cfg.Direct {
-			tr.Proxy = http.ProxyFromEnvironment
-		}
-		hc = &http.Client{
-			Transport: tr,
-			Timeout:   20 * time.Second,
-		}
+		hc = netproxy.SharedClient(20 * time.Second)
 		// Media streaming uses no whole-request Timeout so long videos can stream
 		// continuously through the loopback proxy (which applies per-read idle timeouts).
-		mtr := tr.Clone()
+		mtr := netproxy.NewTransport()
 		mtr.DialContext = (&net.Dialer{Timeout: mediaHostTimeout, KeepAlive: 30 * time.Second}).DialContext
 		mtr.TLSHandshakeTimeout = mediaHostTimeout
 		mtr.ResponseHeaderTimeout = mediaHostTimeout
@@ -1368,10 +1352,8 @@ func dashCodecRank(t DASHMedia, targetQN int, preferH264 bool) int {
 			return 10
 		}
 	}
-	// macOS Apple Silicon (4K+) and iOS (all tiers): prefer hvc1 ahead of avc1
-	// and hev1. On iOS, hvc1 halves mobile bandwidth and avoids AVPlayer's green
-	// macroblock decode bug on some Bilibili High@L5.1 vertical avc1 streams.
-	if targetQN >= 120 || runtime.GOOS == "ios" {
+	// macOS Apple Silicon (4K+): prefer hvc1 ahead of avc1 and hev1.
+	if targetQN >= 120 {
 		switch cid {
 		case 12:
 			if isHev1 {

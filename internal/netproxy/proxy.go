@@ -3,11 +3,32 @@
 package netproxy
 
 import (
+	"crypto/tls"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 )
+
+var legacyCipherSuites = sync.OnceValue(func() []uint16 {
+	base := tls.CipherSuites()
+	out := make([]uint16, 0, len(base)+2)
+	for _, cs := range base {
+		out = append(out, cs.ID)
+	}
+	// Legacy CDN and danmaku edges (e.g. Douyu) negotiate TLS 1.2 RSA-GCM
+	// suites disabled by Go 1.22+ defaults.
+	return append(out,
+		tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
+	)
+})
+
+// LegacyCipherSuites returns Go's default TLS cipher suites plus TLS 1.2 RSA-GCM
+// suites required by legacy live CDN and danmaku edges.
+func LegacyCipherSuites() []uint16 {
+	return legacyCipherSuites()
+}
 
 // NewTransport builds a direct http.Transport tuned for API and media traffic.
 // Callers that need to customize transport fields (TLSClientConfig, DialContext,

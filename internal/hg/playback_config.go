@@ -12,14 +12,15 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"douyin/internal/atomicfile"
 	"douyin/internal/hg/hgsign"
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -475,7 +476,7 @@ func newPlaybackConfigStore(url, pubKeyB64, diskPath string, hc *http.Client) *p
 		pub = nil
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: playbackConfigFetchTimeout}
+		hc = netproxy.SharedClient(playbackConfigFetchTimeout)
 	}
 	diskPath = strings.TrimSpace(diskPath)
 
@@ -682,21 +683,5 @@ func readFileBounded(path string, maxBytes int64) ([]byte, error) {
 }
 
 func writePlaybackConfigFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".hg-playback-config-*")
-	if err != nil {
-		return err
-	}
-	tmpName := f.Name()
-	defer os.Remove(tmpName)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return atomicfile.Write(path, data, 0o600)
 }

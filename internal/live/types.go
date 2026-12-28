@@ -2,12 +2,12 @@ package live
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
+
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -202,21 +202,10 @@ type SearchRoom struct {
 	State      LiveState `json:"state"`
 }
 
-var legacyCipherSuites = sync.OnceValue(func() []uint16 {
-	var ids []uint16
-	for _, cs := range tls.CipherSuites() {
-		ids = append(ids, cs.ID)
-	}
-	return append(ids,
-		tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
-		tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
-	)
-})
-
 // LegacyCipherSuites returns Go's default TLS cipher suites plus TLS 1.2 RSA-GCM
 // suites required by legacy live CDN and danmaku edges (such as danmuproxy.douyu.com:8506).
 func LegacyCipherSuites() []uint16 {
-	return legacyCipherSuites()
+	return netproxy.LegacyCipherSuites()
 }
 
 type danmakuStatusKey struct{}

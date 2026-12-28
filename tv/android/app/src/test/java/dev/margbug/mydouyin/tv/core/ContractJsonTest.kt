@@ -186,7 +186,7 @@ class ContractJsonTest {
     }
 
     @Test
-    fun healthHistorySourcesAuthAndCompanionModels() {
+    fun healthHistorySourcesAndAuthModels() {
         val health = fixture("health", Health.serializer())
         assertTrue(health.ok)
         assertEquals("http://192.168.1.100:43212/remote", health.remoteWebUrl)
@@ -236,39 +236,6 @@ class ContractJsonTest {
         assertEquals("user1", biliAuth.account)
         assertTrue(biliAuth.canQr && !biliAuth.canImport)
         assertTrue(auth.modes["live"]!!.canImport)
-
-        val peers = fixture("companionPeers", CompanionPeers.serializer())
-        val peer: CompanionPeer = peers.peers.single()
-        assertEquals("peer-1", peer.id)
-
-        val pairReq = fixture("pairRequest", PairRequest.serializer())
-        assertEquals("123456", pairReq.code)
-
-        val pairRes = fixture("pairResult", PairResult.serializer())
-        assertTrue(pairRes.paired)
-
-        val compStatus = fixture("companionStatus", CompanionStatus.serializer())
-        assertTrue(compStatus.paired && compStatus.online)
-        assertEquals("192.168.1.10", compStatus.host)
-        assertEquals(43220, compStatus.port)
-        assertEquals(listOf("handoff", "history"), compStatus.capabilities)
-        assertEquals(2, compStatus.saved.size)
-        val saved0: SavedCompanion = compStatus.saved[0]
-        assertTrue(saved0.active && saved0.online && saved0.hasSnapshot)
-        assertEquals(3, saved0.snapshotFiles)
-        val saved1: SavedCompanion = compStatus.saved[1]
-        assertEquals("peer-2", saved1.peerId)
-        assertEquals("MyDouyin NAS", saved1.peerName)
-        assertFalse(saved1.active)
-        assertTrue(saved1.hasSnapshot)
-        assertEquals(2, saved1.snapshotFiles)
-
-        val activateReq = fixture("activateCompanionRequest", ActivateCompanionRequest.serializer())
-        assertEquals("peer-2", activateReq.peerId)
-        val activateRes = fixture("activateCompanionResult", ActivateCompanionResult.serializer())
-        assertTrue(activateRes.ok && activateRes.appliedSnapshot && !activateRes.online)
-        assertEquals("MyDouyin NAS", activateRes.peerName)
-        assertEquals(CompanionSyncResult(3, 42), fixture("companionSyncResult", CompanionSyncResult.serializer()))
     }
 
     @Test
@@ -295,20 +262,6 @@ class ContractJsonTest {
     }
 
     @Test
-    fun webdavLogins() {
-        val view = fixture("webdavView", WebDavView.serializer())
-        assertEquals("home", view.dir)
-        assertTrue(view.passwordSet && view.passphraseSet)
-        val patch = fixture("webdavPatch", WebDavPatch.serializer())
-        assertEquals("correct horse", patch.passphrase)
-        assertNull(patch.password)
-        // A field left null stays off the wire, so PUT leaves it as it is.
-        val reencoded = CoreJson.parseToJsonElement(CoreJson.encodeToString(WebDavPatch.serializer(), patch)) as JsonObject
-        assertEquals(fixtures["webdavPatch"]!!.jsonObject, reencoded)
-        assertEquals(3, fixture("webdavResult", WebDavResult.serializer()).logins)
-    }
-
-    @Test
     fun eventsAndBridgeFrames() {
         assertEquals(CoreEvent.RemoteSearch("三体", "all"), CoreEvent.parse(raw("eventRemoteSearch")))
         val req = fixture("bridgeRequest", BridgeRequest.serializer())
@@ -326,7 +279,6 @@ class ContractJsonTest {
             """{"type":"remote.open","payload":{"source":"ximalaya","id":"12580785:98765432"}}""" to CoreEvent.RemoteOpen(Mode.of("ximalaya"), "12580785:98765432"),
             """{"type":"remote.source_added","payload":{"kind":"sub","name":"饭太硬"}}""" to CoreEvent.SourceAdded("sub", "饭太硬"),
             """{"type":"remote.key","payload":{"key":"play_pause"}}""" to CoreEvent.RemoteKeyPressed("play_pause"),
-            """{"type":"companion.status","payload":{"paired":true,"online":true,"peerName":"书房"}}""" to CoreEvent.CompanionChanged(true, true, "书房"),
             """{"type":"auth.updated","payload":{"mode":"bili","signedIn":true,"account":"u"}}""" to CoreEvent.AuthUpdated(Mode.BILI, true, "u"),
             """{"type":"auth.updated","payload":{"mode":"ximalaya","signedIn":true,"account":"客厅听友"}}""" to CoreEvent.AuthUpdated(Mode.of("ximalaya"), true, "客厅听友"),
             """{"type":"toast","payload":{"message":"已添加","level":"warn"}}""" to CoreEvent.Toast("已添加", ToastLevel.WARN),

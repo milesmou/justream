@@ -90,7 +90,6 @@ const (
 	EvRemoteSourceAdded = "remote.source_added"
 	EvRemoteKey         = "remote.key"
 	EvHandoff           = "companion.handoff"
-	EvCompanionStatus   = "companion.status"
 	EvAuthUpdated       = "auth.updated"
 	EvToast             = "toast"
 	// EvDownloadUpdated is sent on every download state change and

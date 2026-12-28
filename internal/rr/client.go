@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -55,27 +56,10 @@ type Client struct {
 
 // New constructs a Renren Video client using cfg.
 func New(cfg Config) *Client {
-	tr := &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:     true,
-		ResponseHeaderTimeout: 15 * time.Second,
-		MaxIdleConns:          32,
-		MaxIdleConnsPerHost:   16,
-		IdleConnTimeout:       60 * time.Second,
-	}
-	if !cfg.Direct {
-		tr.Proxy = http.ProxyFromEnvironment
-	}
-	hc := &http.Client{
-		Transport: tr,
-		Timeout:   20 * time.Second,
-	}
+	hc := netproxy.SharedClient(20 * time.Second)
 	// Media streaming omits a total request timeout so long episodes stream
 	// cleanly through internal/media's loopback proxy.
-	mediaHC := &http.Client{Transport: tr}
+	mediaHC := netproxy.SharedClient(0)
 
 	apiBase := strings.TrimRight(strings.TrimSpace(cfg.APIBase), "/")
 	if apiBase == "" {

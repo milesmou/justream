@@ -25,7 +25,6 @@ func TestHGCategoryPreferences(t *testing.T) {
 	}
 	a, _ := newHGTestApp(t, svc)
 	a.switchMode(modeHongguo)
-	a.hgSetOrbitSource(hgOrbitLive)
 	a.hgSelectRoot(hgRootRank)
 	a.hgSelectRankContent(hg.RankContent{ID: "comic_series_rank"})
 	a.hgSelectRoot(hgRootNew)
@@ -34,13 +33,13 @@ func TestHGCategoryPreferences(t *testing.T) {
 	drain(t, a, func() bool { return a.hg.newResult.loaded && a.hg.rankLoaded })
 	check := func(a *app, kind hgNewKindFilter) {
 		t.Helper()
-		a.hgSelectRoot(hgRootOrbit)
+		a.hgSelectRoot(hgRootDiscover)
 		a.hgSelectRoot(hgRootRank)
 		a.hgSelectRoot(hgRootNew)
 		h := a.hg
 		drain(t, a, func() bool { return h.newResult.loaded && h.rankLoaded })
-		if h.newDate != "20261216" || h.newFilter.kind != kind || h.rankContent != "comic_series_rank" || h.orbit.source != hgOrbitLive {
-			t.Fatalf("date=%q kind=%v rank=%q orbit=%v", h.newDate, h.newFilter.kind, h.rankContent, h.orbit.source)
+		if h.newDate != "20261216" || h.newFilter.kind != kind || h.rankContent != "comic_series_rank" {
+			t.Fatalf("date=%q kind=%v rank=%q", h.newDate, h.newFilter.kind, h.rankContent)
 		}
 	}
 	check(a, hgNewKindComic)
@@ -61,7 +60,7 @@ func TestHGInvalidCategoryPreferences(t *testing.T) {
 	a.loadSettings(a.settingsFile)
 	a.switchMode(modeHongguo)
 	h := a.ensureHG()
-	if !a.hgDenseGrid || h.newFilter.kind != hgNewKindAll || h.rankContent != "" || h.orbit.source != hgOrbitDual {
+	if !a.hgDenseGrid || h.newFilter.kind != hgNewKindAll || h.rankContent != "" {
 		t.Fatal("invalid categories should fall back independently of other settings")
 	}
 }

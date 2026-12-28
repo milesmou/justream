@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.margbug.mydouyin.tv.core.Aspect
-import dev.margbug.mydouyin.tv.core.DiskEntry
 import dev.margbug.mydouyin.tv.core.FilterGroup
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
@@ -393,16 +392,11 @@ private fun Pill(text: String, color: Color) {
     )
 }
 
-/** A MyTV subscription, drive or live source: tap activates it (subscriptions), long press deletes it. */
+/** A MyTV subscription source: tap activates it, long press or trash deletes it. */
 @Composable
-internal fun BrowseSourceRow(entry: SourceEntry, kind: String, onClick: () -> Unit, onDelete: () -> Unit) {
+internal fun BrowseSourceRow(entry: SourceEntry, @Suppress("UNUSED_PARAMETER") kind: String, onClick: () -> Unit, onDelete: () -> Unit) {
     val tokens = MyDouyinColors.current
     val haptics = rememberPhoneHaptics()
-    val icon: ImageVector = when (kind) {
-        "sub" -> PhoneIcons.Tv
-        "disk" -> PhoneIcons.Globe
-        else -> PhoneIcons.Wifi
-    }
     Row(
         Modifier.fillMaxWidth()
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { haptics.longPress(); onDelete() })
@@ -411,7 +405,7 @@ internal fun BrowseSourceRow(entry: SourceEntry, kind: String, onClick: () -> Un
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(MyDouyinRadius.tile)).background(tokens.surfaceElevated), contentAlignment = Alignment.Center) {
-            PhoneIcon(icon, null, Modifier.size(18.dp), tint = if (entry.active) modeAccentFor(Mode.TVBOX, null, tokens.isDark) else tokens.textSecondary)
+            PhoneIcon(PhoneIcons.Tv, null, Modifier.size(18.dp), tint = if (entry.active) modeAccentFor(Mode.TVBOX, null) else tokens.textSecondary)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             PhoneText(entry.name.ifBlank { entry.url }, style = PhoneTypography.label, maxLines = 1)
@@ -425,34 +419,6 @@ internal fun BrowseSourceRow(entry: SourceEntry, kind: String, onClick: () -> Un
         ) {
             PhoneIcon(PhoneIcons.Trash, null, Modifier.size(15.dp), tint = tokens.textTertiary)
         }
-    }
-}
-
-/** One row of the MyTV drive browser: a folder, a video, or the way back up ([entry] null). */
-@Composable
-internal fun BrowseDiskRow(entry: DiskEntry?, upLabel: String, onClick: () -> Unit) {
-    val tokens = MyDouyinColors.current
-    val icon = when {
-        entry == null -> PhoneIcons.ArrowLeft
-        entry.isDir -> PhoneIcons.Library
-        entry.isVideo -> PhoneIcons.Play
-        else -> PhoneIcons.More
-    }
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PhoneIcon(icon, null, Modifier.size(18.dp), tint = if (entry?.isVideo == true) modeAccentFor(Mode.TVBOX, null, tokens.isDark) else tokens.textSecondary)
-        PhoneText(
-            entry?.name ?: upLabel,
-            Modifier.weight(1f),
-            style = PhoneTypography.label,
-            color = if (entry == null || entry.isDir || entry.isVideo) tokens.textPrimary else tokens.textTertiary,
-            maxLines = 1,
-        )
-        if (entry != null && !entry.isDir && entry.size > 0) MetaText(formatBytes(entry.size), color = tokens.textTertiary)
-        if (entry == null || entry.isDir) PhoneIcon(PhoneIcons.ChevronRight, null, Modifier.size(14.dp), tint = tokens.textTertiary)
     }
 }
 

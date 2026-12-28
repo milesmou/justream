@@ -47,7 +47,6 @@ type settings struct {
 	DanmakuOverBars       bool                `json:"danmakuOverBars,omitempty"`  // comments take the black bar above the picture (#349)
 	DanmakuBlock          []string            `json:"danmakuBlock,omitempty"`     // words whose bullet comments are not shown
 	Quality               string              `json:"quality"`                    // "" or 智能 for 红果's default
-	LiveQuality           string              `json:"liveQuality,omitempty"`      // "" or 智能 for live default
 	Volume                float64             `json:"volume"`
 	PlaybackSpeed         float64             `json:"playbackSpeed"`
 	BiliAudioQuality      string              `json:"biliAudioQuality,omitempty"`
@@ -67,7 +66,6 @@ type settings struct {
 	HGSignerToken         string              `json:"hgSignerToken,omitempty"`
 	HGNewKind             int                 `json:"hgNewKind,omitempty"`
 	HGRankContent         string              `json:"hgRankContent,omitempty"`
-	HGOrbitSource         int                 `json:"hgOrbitSource,omitempty"`
 	HGFeedScope           string              `json:"hgFeedScope,omitempty"`           // what 红果刷剧 plays: "" for all, 真人剧 or 漫剧
 	HGFeedEpisodes        bool                `json:"hgFeedEpisodes,omitempty"`        // 刷剧's navigation goes to the next episode, not drama
 	HGWheelAction         string              `json:"hgWheelAction,omitempty"`         // "volume" or "episode" (default)
@@ -89,9 +87,6 @@ type settings struct {
 	AlwaysShowTray        bool                `json:"alwaysShowTray,omitempty"`        // 托盘图标常驻 (#503)
 	TrayKeepsPlaying      bool                `json:"trayPlaying,omitempty"`           // 缩到托盘时继续播放 rather than pause (#362)
 	BlurAction            string              `json:"blurAction,omitempty"`            // 切走窗口时: "", "pause" or "pip" (#220)
-	KeepOverlays          bool                `json:"keepOverlays,omitempty"`          // 沉浸播放 off: overlays stay while playing (#143)
-	RevealOnSwitch        bool                `json:"revealOnSwitch,omitempty"`        // 切换视频时显示文案 in 沉浸播放 (#765)
-	KeepIdleCaption       bool                `json:"keepIdleCaption,omitempty"`       // 空闲时保留标题 in 沉浸播放 (#795)
 	ClearScreen           bool                `json:"clearScreen,omitempty"`           // 清屏模式: video alone, no title/rail/danmaku or bar flash on switch (#247)
 	ClearDanmaku          bool                `json:"clearDanmaku,omitempty"`          // 清屏时保留弹幕, as the bar's 弹幕 or B left it in 清屏 (#902)
 	LiveDanmakuOff        bool                `json:"liveDanmakuOff,omitempty"`        // MyLive's 全部弹幕 off (#1193); absent, as in older files, it is on
@@ -104,8 +99,6 @@ type settings struct {
 	DockAwayMode          string              `json:"dockAwayMode,omitempty"`          // "" (off), "playing", or "always"
 	SoftwareRender        bool                `json:"softwareRender,omitempty"`        // Windows 兼容渲染模式 (MYGO_GPU=0, #457)
 	FullScreenMaximized   bool                `json:"fullScreenMaximized,omitempty"`   // Windows 全屏时使用最大化窗口形态, for top-edge tools (#757)
-	Companion             bool                `json:"companion,omitempty"`             // 客厅伴侣服务: serve paired MyDouyin TVs on the LAN
-	CompanionMode         string              `json:"companionMode,omitempty"`         // "off", "server", or "client" (#416)
 	UIScale               float32             `json:"uiScale,omitempty"`               // 界面大小, one of uiScales; 0 for 100%
 	UIFont                string              `json:"uiFont,omitempty"`                // 界面字体, "" for default, preset value, or custom family list (#498)
 	IsolatedSearch        map[hub.Source]bool `json:"isolatedSearch,omitempty"`
@@ -171,7 +164,6 @@ func (s settings) equal(other settings) bool {
 		s.DanmakuOverBars == other.DanmakuOverBars &&
 		slices.Equal(s.DanmakuBlock, other.DanmakuBlock) &&
 		s.Quality == other.Quality &&
-		s.LiveQuality == other.LiveQuality &&
 		s.Volume == other.Volume &&
 		s.PlaybackSpeed == other.PlaybackSpeed &&
 		s.BiliDefaultSpeed == other.BiliDefaultSpeed &&
@@ -192,7 +184,6 @@ func (s settings) equal(other settings) bool {
 		s.HGSignerToken == other.HGSignerToken &&
 		s.HGNewKind == other.HGNewKind &&
 		s.HGRankContent == other.HGRankContent &&
-		s.HGOrbitSource == other.HGOrbitSource &&
 		s.HGFeedScope == other.HGFeedScope &&
 		s.HGFeedEpisodes == other.HGFeedEpisodes &&
 		s.HGWheelAction == other.HGWheelAction &&
@@ -216,9 +207,6 @@ func (s settings) equal(other settings) bool {
 		s.BlurAction == other.BlurAction &&
 		s.BiliRightClick == other.BiliRightClick &&
 		s.BiliRightDouble == other.BiliRightDouble &&
-		s.KeepOverlays == other.KeepOverlays &&
-		s.RevealOnSwitch == other.RevealOnSwitch &&
-		s.KeepIdleCaption == other.KeepIdleCaption &&
 		s.ClearScreen == other.ClearScreen &&
 		s.ClearDanmaku == other.ClearDanmaku &&
 		s.LiveDanmakuOff == other.LiveDanmakuOff &&
@@ -231,8 +219,6 @@ func (s settings) equal(other settings) bool {
 		s.DockAwayMode == other.DockAwayMode &&
 		s.SoftwareRender == other.SoftwareRender &&
 		s.FullScreenMaximized == other.FullScreenMaximized &&
-		s.Companion == other.Companion &&
-		normalizeCompanionMode(s.CompanionMode, s.Companion) == normalizeCompanionMode(other.CompanionMode, other.Companion) &&
 		s.UIScale == other.UIScale &&
 		strings.TrimSpace(s.UIFont) == strings.TrimSpace(other.UIFont) &&
 		s.BiliGridDensity == other.BiliGridDensity &&
@@ -242,7 +228,7 @@ func (s settings) equal(other settings) bool {
 		s.BiliFocusMainOnReturn == other.BiliFocusMainOnReturn &&
 		s.BiliNoHoverPreview == other.BiliNoHoverPreview &&
 		s.LiveWindowSize == other.LiveWindowSize &&
-		maps.Equal(normalizeLiveRoomDelays(s.LiveRoomDelays), normalizeLiveRoomDelays(other.LiveRoomDelays)) &&
+		liveRoomDelaysEqual(s.LiveRoomDelays, other.LiveRoomDelays) &&
 		s.BiliWindowSize == other.BiliWindowSize &&
 		s.BiliSponsor == other.BiliSponsor &&
 		s.BiliSponsorServer == other.BiliSponsorServer &&
@@ -301,12 +287,19 @@ var knownSettingsJSONKeys = sync.OnceValue(func() map[string]struct{} {
 })
 
 var retiredSettingsJSONKeys = map[string]struct{}{
-	"aiSub":        {},
-	"aiSubAuto":    {},
-	"tiktokRegion": {},
-	"subTranslate": {},
-	"ytQuality":    {},
-	"ytTheater":    {},
+	"aiSub":           {},
+	"aiSubAuto":       {},
+	"companion":       {},
+	"companionMode":   {},
+	"hgOrbitSource":   {},
+	"keepIdleCaption": {},
+	"keepOverlays":    {},
+	"liveQuality":     {},
+	"revealOnSwitch":  {},
+	"subTranslate":    {},
+	"tiktokRegion":    {},
+	"ytQuality":       {},
+	"ytTheater":       {},
 }
 
 func extractUnknownSettingsFields(raw []byte) map[string]json.RawMessage {
@@ -514,7 +507,7 @@ func (a *app) loadSettings(file string) {
 		}
 	}
 	a.biliSidebar = biliDockCatalog.parse(s.BiliDockOrder, s.HiddenBiliDock)
-	a.autoNext, a.dmOff, a.quality, a.liveQuality, a.upd.auto = s.AutoNext, !s.Danmaku, s.Quality, s.LiveQuality, s.AutoUpdate
+	a.autoNext, a.dmOff, a.quality, a.upd.auto = s.AutoNext, !s.Danmaku, s.Quality, s.AutoUpdate
 	a.isolatedSearch = maps.Clone(s.IsolatedSearch)
 	a.dmOffBy = negated(s.DanmakuByMode)
 	a.setAllowAdSources(s.AllowAdSources)
@@ -552,9 +545,6 @@ func (a *app) loadSettings(file string) {
 	if s.HGNewKind < 0 || s.HGNewKind > int(hgNewKindComic) {
 		s.HGNewKind = 0
 	}
-	if s.HGOrbitSource < 0 || s.HGOrbitSource > int(hgOrbitTrack) {
-		s.HGOrbitSource = 0
-	}
 	// Content IDs accepted by the Hongguo SDK's ShortRankQuery.
 	switch s.HGRankContent {
 	case "all", "human", "comic_series_rank", "ai_playlet", "series_album":
@@ -563,7 +553,6 @@ func (a *app) loadSettings(file string) {
 	}
 	a.settingsSave.hgNewKind = hgNewKindFilter(s.HGNewKind)
 	a.settingsSave.hgRankContent = s.HGRankContent
-	a.settingsSave.hgOrbitSource = hgOrbitSource(s.HGOrbitSource)
 	a.settingsSave.hgTrackWaterfall = s.HGTrackWaterfall
 	if a.hg != nil {
 		a.hg.trackWaterfall = s.HGTrackWaterfall
@@ -612,9 +601,6 @@ func (a *app) loadSettings(file string) {
 		a.blurAction = s.BlurAction
 	}
 	a.biliRight = [2]biliRightAction{parseBiliRightAction(s.BiliRightClick), parseBiliRightAction(s.BiliRightDouble)}
-	a.keepOverlay = s.KeepOverlays
-	a.revealOnSwitch = s.RevealOnSwitch
-	a.keepIdleCaption = s.KeepIdleCaption
 	a.setClear(s.ClearScreen)
 	a.clearDanmaku = s.ClearDanmaku
 	a.liveDanmakuOff = s.LiveDanmakuOff
@@ -625,8 +611,6 @@ func (a *app) loadSettings(file string) {
 	a.dockAwayMode = dockAwayMode(normalizeDockAwayMode(s.DockAwayMode, s.DockAway))
 	a.softwareRender = s.SoftwareRender
 	a.fullScreenMaximized = s.FullScreenMaximized
-	a.comp.mode = normalizeCompanionMode(s.CompanionMode, s.Companion)
-	a.comp.on = a.comp.mode == companionModeServer // started once the hub's log is open (Run)
 	if slices.Contains(uiScales, s.UIScale) {
 		a.uiScale = s.UIScale
 	}
@@ -641,8 +625,6 @@ func (a *app) loadSettings(file string) {
 	a.settingsSave.liveRoomDelays = normalizeLiveRoomDelays(s.LiveRoomDelays)
 	a.settingsSave.biliWindowSize = s.BiliWindowSize
 	a.sponsor.on, a.sponsor.server, a.sponsor.policy = s.BiliSponsor, s.BiliSponsorServer, loadSponsorPolicy(s.BiliSponsorPolicy)
-	a.backup.dav = loadWebDAV(webdavFile(file))
-	a.backup.saved = a.backup.dav
 	a.settingsSave.setUnknown(unknown)
 	a.settingsSave.setLoadBlocked(loadBlocked, file)
 	a.settingsFile, a.saved = file, a.current()
@@ -669,7 +651,6 @@ func (a *app) current() settings {
 	boostRate := a.boostRateValue()
 	modeOrder, hiddenModes := a.modes.names()
 	biliOrder, hiddenBili := a.biliSidebar.names()
-	compMode := a.comp.effectiveMode()
 	playbackSpeed := a.playSpeed()
 	if def := a.defaultSpeedOf(a.mode); def > 0 {
 		playbackSpeed = def
@@ -693,7 +674,6 @@ func (a *app) current() settings {
 		DanmakuOverBars:       a.dmOverBars,
 		DanmakuBlock:          a.dmBlock,
 		Quality:               a.quality,
-		LiveQuality:           a.liveQuality,
 		Volume:                a.volume,
 		PlaybackSpeed:         playbackSpeed,
 		BiliDefaultSpeed:      a.defaultSpeedOf(modeBili),
@@ -714,7 +694,6 @@ func (a *app) current() settings {
 		HGSignerToken:         strings.TrimSpace(a.hgSignerToken),
 		HGNewKind:             int(a.settingsSave.hgNewKind),
 		HGRankContent:         a.settingsSave.hgRankContent,
-		HGOrbitSource:         int(a.settingsSave.hgOrbitSource),
 		HGFeedScope:           a.hgFeedScope,
 		HGFeedEpisodes:        a.hgFeedEpisodes,
 		HGWheelAction:         onOff(a.hgWheelVolume, "volume", "episode"),
@@ -738,9 +717,6 @@ func (a *app) current() settings {
 		BlurAction:            a.blurAction,
 		BiliRightClick:        string(a.biliRight[0]),
 		BiliRightDouble:       string(a.biliRight[1]),
-		KeepOverlays:          a.keepOverlay,
-		RevealOnSwitch:        a.revealOnSwitch,
-		KeepIdleCaption:       a.keepIdleCaption,
 		ClearScreen:           a.clear,
 		ClearDanmaku:          a.clearDanmaku,
 		LiveDanmakuOff:        a.liveDanmakuOff,
@@ -753,8 +729,6 @@ func (a *app) current() settings {
 		DockAwayMode:          string(a.dockAwayMode),
 		SoftwareRender:        a.softwareRender,
 		FullScreenMaximized:   a.fullScreenMaximized,
-		Companion:             compMode == companionModeServer,
-		CompanionMode:         onOff(compMode == companionModeOff, "", compMode),
 		UIScale:               onOff(a.uiScale == 1, 0, a.uiScale),
 		UIFont:                strings.TrimSpace(a.uiFont),
 		KeyBindings:           a.keyOverrides,
@@ -790,7 +764,6 @@ type settingsWriter struct {
 	// Hongguo preferences available before ensureHG initializes a.hg.
 	hgNewKind        hgNewKindFilter
 	hgRankContent    string
-	hgOrbitSource    hgOrbitSource
 	hgTrackWaterfall bool
 
 	// Hold-forward temporary playback speed persisted across restarts (#518).
@@ -827,6 +800,177 @@ func (w *settingsWriter) setLoadBlocked(blocked bool, path string) {
 	w.mu.Unlock()
 }
 
+func liveRoomDelaysNormalized(m map[string]int) bool {
+	for k, v := range m {
+		if k == "" || strings.ToLower(strings.TrimSpace(k)) != k || clampLiveDelaySec(v) != v || v == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func liveRoomDelaysEqual(a, b map[string]int) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	if liveRoomDelaysNormalized(a) && liveRoomDelaysNormalized(b) {
+		return maps.Equal(a, b)
+	}
+	return maps.Equal(normalizeLiveRoomDelays(a), normalizeLiveRoomDelays(b))
+}
+
+func negatedMapEqual(offBy, savedOnBy map[string]bool) bool {
+	if len(offBy) != len(savedOnBy) {
+		return false
+	}
+	for k, off := range offBy {
+		on, ok := savedOnBy[k]
+		if !ok || on != !off {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *app) modeSpeedsEqual(saved map[string]float64) bool {
+	nonDefault := 0
+	for i := range modeCount {
+		m := appMode(i)
+		sp := a.speedOf(m)
+		if def := a.defaultSpeedOf(m); def > 0 {
+			sp = def
+		}
+		if sp != 1 {
+			nonDefault++
+			if v, ok := saved[m.String()]; !ok || v != sp {
+				return false
+			}
+		}
+	}
+	return nonDefault == len(saved)
+}
+
+func modeLayoutMatchesNames(l modeLayout, order, hidden []string) bool {
+	if len(l.order) == 0 && len(l.hidden) == 0 {
+		return len(order) == 0 && len(hidden) == 0
+	}
+	o, h := l.names()
+	return slices.Equal(o, order) && slices.Equal(h, hidden)
+}
+
+func dockLayoutMatchesNames(l dockLayout, order, hidden []string) bool {
+	if len(l.order) == 0 && len(l.hidden) == 0 {
+		return len(order) == 0 && len(hidden) == 0
+	}
+	o, h := l.names()
+	return slices.Equal(o, order) && slices.Equal(h, hidden)
+}
+
+// settingsMatchSaved reports whether live app state equals saved without
+// cloning any map or slice on unchanged frames.
+func (a *app) settingsMatchSaved(saved *settings) bool {
+	eqBool := func(cur bool, ptr *bool, def bool) bool {
+		v := def
+		if ptr != nil {
+			v = *ptr
+		}
+		return cur == v
+	}
+	dm := a.danmakuStyle()
+	dynamicDensity := normalizeBiliDynamicGridDensity(a.biliDynamicGridDensity)
+	playbackSpeed := a.playSpeed()
+	if def := a.defaultSpeedOf(a.mode); def > 0 {
+		playbackSpeed = def
+	}
+	return a.autoNext == saved.AutoNext &&
+		a.reverseNext == saved.ReverseNext &&
+		maps.Equal(a.isolatedSearch, saved.IsolatedSearch) &&
+		a.allowAdSources == saved.AllowAdSources &&
+		a.loudnessNorm == saved.LoudnessNorm &&
+		(!a.dmOff) == saved.Danmaku &&
+		negatedMapEqual(a.dmOffBy, saved.DanmakuByMode) &&
+		dm.Speed == saved.DanmakuSpeed &&
+		dm.Size == saved.DanmakuSize &&
+		dm.Weight == saved.DanmakuWeight &&
+		dm.Stroke == saved.DanmakuStroke &&
+		dm.Opacity == saved.DanmakuOpacity &&
+		dm.Area == saved.DanmakuArea &&
+		eqBool(!a.dmMergeOff, saved.DanmakuMerge, true) &&
+		a.dmMergeText == saved.DanmakuMergeText &&
+		a.dmOverBars == saved.DanmakuOverBars &&
+		slices.Equal(a.dmBlock, saved.DanmakuBlock) &&
+		a.quality == saved.Quality &&
+		a.volume == saved.Volume &&
+		playbackSpeed == saved.PlaybackSpeed &&
+		a.defaultSpeedOf(modeBili) == saved.BiliDefaultSpeed &&
+		bili.NormalizeAudioTier(a.biliAudioQuality) == saved.BiliAudioQuality &&
+		a.modeSpeedsEqual(saved.ModeSpeeds) &&
+		a.volumeStep() == saved.VolumeStepPercent &&
+		a.playSpeedStep() == saved.SpeedStep &&
+		a.boostRateValue() == normalizeBoostRate(saved.BoostRate) &&
+		a.muted == saved.Muted &&
+		a.upd.auto == saved.AutoUpdate &&
+		a.orbit.theme == saved.Theme &&
+		a.mode.String() == saved.Mode &&
+		modeLayoutMatchesNames(a.modes, saved.ModeOrder, saved.HiddenModes) &&
+		dockLayoutMatchesNames(a.biliSidebar, saved.BiliDockOrder, saved.HiddenBiliDock) &&
+		strings.TrimSpace(a.hgSignerURL) == saved.HGSignerURL &&
+		strings.TrimSpace(a.hgSignerToken) == saved.HGSignerToken &&
+		int(a.settingsSave.hgNewKind) == saved.HGNewKind &&
+		a.settingsSave.hgRankContent == saved.HGRankContent &&
+		a.hgFeedScope == saved.HGFeedScope &&
+		a.hgFeedEpisodes == saved.HGFeedEpisodes &&
+		onOff(a.hgWheelVolume, "volume", "episode") == saved.HGWheelAction &&
+		eqBool(!a.hgNextSeasonOff, saved.HGNextSeason, true) &&
+		a.hgSourceReader == saved.HGSourceReader &&
+		(a.hgOneEngineSet == nil) == (saved.HGOneEngine == nil) &&
+		(a.hgOneEngineSet == nil || *a.hgOneEngineSet == *saved.HGOneEngine) &&
+		a.hgDenseGrid == saved.HGDenseGrid &&
+		a.hgTrackWaterfallValue() == saved.HGTrackWaterfall &&
+		customDownloadDir() == saved.DownloadDir &&
+		a.dl.saveCover == saved.DownloadCover &&
+		a.dl.saveDanmakuSub == saved.DownloadDanmakuSub &&
+		normalizeDanmakuFormat(a.dl.danmakuFormat) == normalizeDanmakuFormat(saved.DownloadDanmakuFormat) &&
+		eqBool(!a.subtitlesOff, saved.Subtitles, true) &&
+		a.subSize == saved.SubtitleSize &&
+		a.seeThrough == saved.SeeThrough &&
+		a.pipShape == saved.PipShape &&
+		a.closeToTray == saved.CloseToTray &&
+		a.minimizeToTray == saved.MinimizeToTray &&
+		a.alwaysShowTray == saved.AlwaysShowTray &&
+		a.trayKeepsPlaying == saved.TrayKeepsPlaying &&
+		a.blurAction == saved.BlurAction &&
+		string(a.biliRight[0]) == saved.BiliRightClick &&
+		string(a.biliRight[1]) == saved.BiliRightDouble &&
+		a.clear == saved.ClearScreen &&
+		a.clearDanmaku == saved.ClearDanmaku &&
+		a.liveDanmakuOff == saved.LiveDanmakuOff &&
+		a.liveHideGifts == saved.LiveHideGifts &&
+		a.commentsBelow == saved.CommentsBelow &&
+		a.commentsH == saved.CommentsHeight &&
+		a.biliDrawerW == saved.BiliDrawerWidth &&
+		a.dockLabels == saved.DockLabels &&
+		(a.dockAwayMode != dockAwayOff) == saved.DockAway &&
+		string(a.dockAwayMode) == saved.DockAwayMode &&
+		a.softwareRender == saved.SoftwareRender &&
+		a.fullScreenMaximized == saved.FullScreenMaximized &&
+		onOff(a.uiScale == 1, 0, a.uiScale) == saved.UIScale &&
+		strings.TrimSpace(a.uiFont) == strings.TrimSpace(saved.UIFont) &&
+		normalizeBiliGridDensity(a.biliGridDensity) == saved.BiliGridDensity &&
+		onOff(dynamicDensity == "medium", "", dynamicDensity) == saved.BiliDynamicGridDensity &&
+		normalizeBiliWatchLayout(a.biliWatchLayout) == saved.BiliWatchLayout &&
+		a.biliWindowModeValue() == normalizeBiliWindowMode(saved.BiliWindowMode) &&
+		a.settingsSave.biliFocusMainOnReturn == saved.BiliFocusMainOnReturn &&
+		a.settingsSave.biliNoHoverPreview == saved.BiliNoHoverPreview &&
+		a.settingsSave.liveWindowSize == saved.LiveWindowSize &&
+		liveRoomDelaysEqual(a.settingsSave.liveRoomDelays, saved.LiveRoomDelays) &&
+		a.settingsSave.biliWindowSize == saved.BiliWindowSize &&
+		a.sponsor.on == saved.BiliSponsor &&
+		strings.TrimSpace(a.sponsor.server) == saved.BiliSponsorServer &&
+		maps.Equal(a.sponsor.policy, saved.BiliSponsorPolicy) &&
+		maps.Equal(a.keyOverrides, saved.KeyBindings)
+}
+
 // saveSettings queues the latest changed settings at the end of a frame.
 func (a *app) saveSettings() {
 	if a.settingsFile == "" {
@@ -839,8 +983,7 @@ func (a *app) saveSettings() {
 	if blocked {
 		return
 	}
-	s := a.current()
-	if s.equal(a.saved) {
+	if a.settingsMatchSaved(&a.saved) {
 		w.mu.Lock()
 		w.path = a.settingsFile
 		needsPathSync := w.writtenPath != "" && w.writtenPath != a.settingsFile && w.pending == nil
@@ -849,6 +992,7 @@ func (a *app) saveSettings() {
 			return
 		}
 	}
+	s := a.current()
 	s.DanmakuBlock = slices.Clone(s.DanmakuBlock)
 	s.KeyBindings = maps.Clone(s.KeyBindings)
 	s.LiveRoomDelays = maps.Clone(s.LiveRoomDelays)
@@ -987,9 +1131,6 @@ func writeSettingsWithUnknown(path string, s *settings, extra map[string]json.Ra
 	return nil
 }
 
-// liveQualityChoices are 聚合直播's default quality choices in settings.
-var liveQualityChoices = []string{"智能", "原画", "蓝光", "超清", "高清"}
-
 // settingsPage is a page of the settings, which the dialog's side lists.
 type settingsPage int
 
@@ -998,7 +1139,6 @@ const (
 	settingsChannels
 	settingsWatch
 	settingsLook
-	settingsNetwork
 	settingsKeys
 	settingsAbout
 )
@@ -1008,7 +1148,6 @@ var settingsPageNames = [...]string{
 	settingsChannels: "平台与账号",
 	settingsWatch:    "播放与弹幕",
 	settingsLook:     "外观与窗口",
-	settingsNetwork:  "网络与互联",
 	settingsKeys:     "快捷键",
 	settingsAbout:    "备份与关于",
 }
@@ -1018,7 +1157,7 @@ var settingsNavSections = []struct {
 	pages []settingsPage
 }{
 	{"模式与频道", []settingsPage{settingsModes, settingsChannels}},
-	{"全局体验", []settingsPage{settingsWatch, settingsLook, settingsNetwork, settingsKeys, settingsAbout}},
+	{"全局体验", []settingsPage{settingsWatch, settingsLook, settingsKeys, settingsAbout}},
 }
 
 var settingsModeGroupLabels = [modeGroupCount]string{
@@ -1057,7 +1196,6 @@ var (
 	iconSettingsWatch    = strokeIcon(`<polygon points="6 3 20 12 6 21 6 3"/>`)
 	iconSettingsLook     = strokeIcon(`<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/>`)
 	iconSettingsChannels = strokeIcon(`<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>`)
-	iconSettingsNetwork  = strokeIcon(`<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>`)
 	iconSettingsKeys     = strokeIcon(`<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 15h6"/>`)
 	iconChevronUp        = strokeIcon(`<path d="m18 15-6-6-6 6"/>`)
 )
@@ -1067,7 +1205,6 @@ var settingsPageIcons = [...]*ui.SVG{
 	settingsChannels: iconSettingsChannels,
 	settingsWatch:    iconSettingsWatch,
 	settingsLook:     iconSettingsLook,
-	settingsNetwork:  iconSettingsNetwork,
 	settingsKeys:     iconSettingsKeys,
 	settingsAbout:    iconSettings,
 }
@@ -1311,9 +1448,6 @@ func (a *app) settingsDialog(c *ui.Context) {
 		a.hgSignerURLFocused, a.hgSignerTokenFocused = false, false
 		if a.hg != nil && a.hgConfig() != a.hg.cfg {
 			a.reconfigureHG()
-		}
-		if err := a.saveWebDAV(); err != nil {
-			a.toast = err.Error()
 		}
 	}
 	a.settingsWasOpen = a.settingsOpen
@@ -1577,8 +1711,6 @@ func (a *app) settingsBody(c *ui.Context) {
 		a.settingsWatchBody(s)
 	case settingsLook:
 		a.settingsLookBody(s)
-	case settingsNetwork:
-		a.settingsNetworkBody(s)
 	case settingsKeys:
 		a.settingsKeysBody(s)
 	case settingsAbout:
@@ -1598,8 +1730,6 @@ func (a *app) settingsSearchResults(s *settingsUI) {
 	a.settingsWatchBody(s)
 	s.breadcrumb = "外观与窗口"
 	a.settingsLookBody(s)
-	s.breadcrumb = "网络与互联"
-	a.settingsNetworkBody(s)
 	s.breadcrumb = "备份与关于"
 	a.settingsAboutBody(s)
 	if s.searchHits == 0 {
@@ -1866,15 +1996,6 @@ func (a *app) settingsModeSection(s *settingsUI, m appMode, isCurrent, collapsib
 					a.liveOpenAuthDialog("")
 				}
 			})
-			s.row("直播默认清晰度", "打开直播间时默认优先选择的清晰度档位", func() {
-				cur := a.liveQuality
-				if cur == "" || !slices.Contains(liveQualityChoices, cur) {
-					cur = "智能"
-				}
-				s.seg("liveQuality", "直播默认清晰度选择", cur, liveQualityChoices, func(v string) {
-					a.liveQuality = onOff(v == "智能", "", v)
-				})
-			})
 		})
 
 	}
@@ -1948,20 +2069,6 @@ func (a *app) settingsWatchBody(s *settingsUI) {
 	})
 
 	s.group("画面与交互", func() {
-		s.row("沉浸播放", "鼠标静止 2.5 秒后自动隐藏控制栏与按钮", func() {
-			on := !a.keepOverlay
-			if ui.Switch(c.Key("immersive"), &on).Label(tl("沉浸播放开关")).Changed() {
-				a.keepOverlay = !on
-			}
-		})
-		if !a.keepOverlay {
-			s.row("切换视频时显示文案", "沉浸播放时切到新视频，先显示文案与控制栏，鼠标不动 2.5 秒后再隐藏", func() {
-				ui.Switch(c.Key("revealOnSwitch"), &a.revealOnSwitch).Label(tl("切换视频时显示文案开关"))
-			})
-			s.row("空闲时保留标题", "控制栏隐藏后，在底部保留单行作者与标题，不显示简介和遮罩", func() {
-				ui.Switch(c.Key("keepIdleCaption"), &a.keepIdleCaption).Label(tl("空闲时保留标题开关"))
-			})
-		}
 		s.row("互动面板位置", "评论区和直播互动展开的位置，下方支持拖动调高", func() {
 			cur := onOff(a.commentsBelow, "下方", "右侧")
 			s.seg("commentsBelow", "互动面板位置选择", cur, []string{"右侧", "下方"}, func(v string) {
@@ -2229,16 +2336,6 @@ func (a *app) settingsLookBody(s *settingsUI) {
 	})
 }
 
-func (a *app) settingsNetworkBody(s *settingsUI) {
-	c := s.c
-	s.group("跨设备协同", func() {
-		compPill, compPillOK := a.companionStatusPill()
-		s.disclosure("companion", "客厅电视伴侣", "在同一局域网内，与电视或其他伴侣设备同步订阅、登录信息和观看记录", compPill, compPillOK, &a.settingsCompOpen, func() {
-			a.companionRows(c, s.row, s.seg)
-		})
-	})
-}
-
 func (a *app) settingsKeysBody(s *settingsUI) {
 	c := s.c
 	ui.Row(c.Key("keys-search-wrap")).Height(34).PaddingX(12).Gap(8).Radius(9).Margin(0, 0, 10, 0).AlignItems(ui.Center).
@@ -2380,8 +2477,8 @@ func (a *app) settingsKeysBody(s *settingsUI) {
 
 func (a *app) settingsAboutBody(s *settingsUI) {
 	c := s.c
-	s.group("备份与同步", func() {
-		a.backupInlineRows(c, s.row, s.disclosure)
+	s.group("设置备份", func() {
+		a.backupInlineRows(c, s.row)
 	})
 	s.group("关于与更新", func() {
 		a.updateRows(c, s.row)

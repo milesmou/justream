@@ -1,3 +1,5 @@
+//go:build !android && !headless
+
 package media
 
 import (

@@ -1,7 +1,11 @@
 package dev.margbug.mydouyin.tv.player
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.widget.FrameLayout
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
@@ -78,9 +82,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.margbug.mydouyin.tv.core.Chapter
@@ -97,10 +102,117 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * The PlayerView resize mode for a touch stage. 铺满裁切 keeps the view at the stage's size
+ * Lightweight video surface container replacing Media3's PlayerView for touch and multi-live
+ * players. Avoids inflating PlayerControlView / shutter / overlay hierarchies while preserving
+ * exact FIT / FILL sizing and SurfaceView hole updates under Compose.
+ */
+@OptIn(UnstableApi::class)
+internal class VideoSurfaceFrame(context: Context) : FrameLayout(context) {
+    val surfaceView: SurfaceView = SurfaceView(context).apply {
+        holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = refreshHole()
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = refreshHole()
+            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        })
+    }
+
+    var resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
+    private var explicitAspect: Float = 0f
+    private var measuredAspect: Float = 0f
+
+    var player: Player? = null
+        set(value) {
+            if (field === value) return
+            field?.removeListener(sizeListener)
+            field?.clearVideoSurfaceView(surfaceView)
+            field = value
+            measuredAspect = 0f
+            value?.let {
+                it.addListener(sizeListener)
+                it.setVideoSurfaceView(surfaceView)
+                applyVideoSize(it.videoSize)
+            }
+        }
+
+    private val sizeListener = object : Player.Listener {
+        override fun onVideoSizeChanged(videoSize: VideoSize) = applyVideoSize(videoSize)
+    }
+
+    init {
+        addView(surfaceView)
+    }
+
+    fun setVideoAspectRatio(ratio: Float) {
+        val next = if (ratio.isFinite() && ratio > 0f) ratio else 0f
+        if (abs(explicitAspect - next) < 0.001f) return
+        explicitAspect = next
+        if (measuredAspect <= 0f) requestLayout()
+    }
+
+    fun refreshHole() {
+        surfaceView.parent?.requestTransparentRegion(surfaceView)
+        surfaceView.invalidate()
+    }
+
+    private fun applyVideoSize(videoSize: VideoSize) {
+        val par = videoSize.pixelWidthHeightRatio
+        val ratio = if (videoSize.width > 0 && videoSize.height > 0 && par.isFinite() && par > 0f) {
+            videoSize.width * par / videoSize.height
+        } else 0f
+        if (abs(measuredAspect - ratio) < 0.001f) return
+        measuredAspect = ratio
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = resolveSize(MeasureSpec.getSize(widthMeasureSpec), widthMeasureSpec)
+        val h = resolveSize(MeasureSpec.getSize(heightMeasureSpec), heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        if (w <= 0 || h <= 0) {
+            surfaceView.measure(
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+            )
+            return
+        }
+        val ratio = if (measuredAspect > 0f) measuredAspect else explicitAspect
+        val (childW, childH) = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FILL || !ratio.isFinite() || ratio <= 0f) {
+            w to h
+        } else {
+            val viewRatio = w.toFloat() / h
+            if (viewRatio > ratio) {
+                (h * ratio).roundToInt().coerceIn(1, w) to h
+            } else {
+                w to (w / ratio).roundToInt().coerceIn(1, h)
+            }
+        }
+        surfaceView.measure(
+            MeasureSpec.makeMeasureSpec(childW, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(childH, MeasureSpec.EXACTLY),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val cw = surfaceView.measuredWidth
+        val ch = surfaceView.measuredHeight
+        val l = (right - left - cw) / 2
+        val t = (bottom - top - ch) / 2
+        surfaceView.layout(l, t, l + cw, t + ch)
+    }
+}
+
+/**
+ * The resize mode for a touch stage. 铺满裁切 keeps the view at the stage's size
  * (RESIZE_MODE_FILL) and lets the decoder crop ([videoScalingMode]): RESIZE_MODE_ZOOM grows the
  * SurfaceView past the stage, and a SurfaceView ignores Compose clipping, so on a tablet the
  * overflow covered the sidebar and the header (#866).
@@ -192,25 +304,29 @@ internal fun TouchPlayerSurface(
     pb: PlaybackController,
     modifier: Modifier,
     scale: VideoScaleMode = VideoScaleMode.FIT_CENTER,
-    keepContentOnReset: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") keepContentOnReset: Boolean = false,
 ) {
     val targetResizeMode = scale.playerResizeMode()
     val targetScaling = scale.videoScalingMode()
+    val videoAspect = pb.videoAspect
+    val frameReady = pb.renderedFirstFrame
+    val sessionId = pb.session?.sessionId
     AndroidView(
-        factory = { context -> PlayerView(context).apply {
-            useController = false
-            resizeMode = targetResizeMode
-            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-            setKeepContentOnPlayerReset(keepContentOnReset)
-            setEnableComposeSurfaceSyncWorkaround(true)
-        } },
+        factory = { context ->
+            pb.diagnostics.videoOutput = "SurfaceView"
+            VideoSurfaceFrame(context).apply {
+                resizeMode = targetResizeMode
+                setVideoAspectRatio(videoAspect)
+            }
+        },
         modifier = modifier,
         onRelease = { it.player = null },
         update = { view ->
-            if (view.resizeMode != targetResizeMode) view.resizeMode = targetResizeMode
-            view.setKeepContentOnPlayerReset(keepContentOnReset)
+            view.resizeMode = targetResizeMode
+            view.setVideoAspectRatio(videoAspect)
             if (view.player !== pb.player) view.player = pb.player
             pb.videoScaling = targetScaling
+            if (frameReady && sessionId != null) view.refreshHole()
         },
     )
 }
@@ -445,67 +561,6 @@ internal fun DrawScope.drawChapterMarks(chapters: List<Chapter>, durationMs: Lon
         val x = inset + (size.width - 2 * inset) * start / durationMs
         val half = 4.dp.toPx()
         drawLine(Color.White, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx())
-    }
-}
-
-/** Compact single-row seek bar + inline timestamp for the mobile short-feed controls. */
-@Composable
-internal fun TouchShortSeekBar(positionMs: Long, durationMs: Long, preview: MutableState<Long?>, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
-    var previewMs by preview
-    val displayMs = previewMs ?: positionMs
-    val fraction = (displayMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val accent = LocalAccent.current
-    val dragging = previewMs != null
-    Row(
-        modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Canvas(
-            Modifier.weight(1f).height(36.dp)
-                .semantics {
-                    contentDescription = "播放进度"
-                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                    if (durationMs > 0) setProgress {
-                        onSeek(touchSeekPosition(it, durationMs))
-                        true
-                    }
-                }
-                .seekBarInput(durationMs, 8.dp, { previewMs = it }, onSeek),
-        ) {
-            val inset = 8.dp.toPx()
-            val stroke = (if (dragging) 5.dp else 3.dp).toPx()
-            val thumbRadius = (if (dragging) 8.dp else 6.dp).toPx()
-            val start = Offset(inset, center.y)
-            val end = Offset(size.width - inset, center.y)
-            val thumb = Offset(inset + (end.x - inset) * fraction, center.y)
-            drawLine(Color(0x66FFFFFF), start, end, stroke, StrokeCap.Round)
-            drawLine(accent, start, thumb, stroke, StrokeCap.Round)
-            drawCircle(accent, thumbRadius, thumb)
-        }
-        Text(
-            "${formatTime(displayMs / 1000)} / ${formatTime(durationMs / 1000)}",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (dragging) accent else Color.White,
-            maxLines = 1,
-        )
-    }
-}
-
-/** Non-interactive bottom progress hairline shown while short-feed controls are hidden. */
-@Composable
-internal fun AmbientProgressBar(positionMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
-    val fraction = (positionMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val accent = LocalAccent.current
-    Canvas(
-        modifier.fillMaxWidth().height(2.5.dp)
-            .semantics {
-                contentDescription = "播放进度条"
-                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-            },
-    ) {
-        drawRect(Color(0x38FFFFFF))
-        drawRect(accent, size = Size(size.width * fraction, size.height))
     }
 }
 

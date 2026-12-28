@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/atomicfile"
 	"douyin/internal/hg"
 )
 
@@ -77,25 +78,7 @@ func (a *app) hgSaveCloudHistoryCache(accountID string, items []hg.CloudProgress
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".hg-cloud-history-*")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_ = f.Chmod(0o600)
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return
-	}
-	_ = os.Rename(tmp, path)
+	_ = atomicfile.Write(path, data, 0o600)
 }
 
 func (a *app) hgRemoveCloudHistoryCache() {

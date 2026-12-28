@@ -219,7 +219,6 @@ class CompactTouchLayoutAndGridTest {
 
     @Test fun recommendationStartsInGridAndTapOpensFullscreen() {
         openBrowse(Mode.HONGGUO)
-        assertEquals(null, vm.embeddedFeedKey)
         compose.onNodeWithText(dramas[1].title).performClick()
         compose.runMain {
             assertTrue(vm.remote is RemoteState.ShortFeed)

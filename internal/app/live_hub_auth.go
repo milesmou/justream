@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -19,10 +18,12 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/atomicfile"
 	"douyin/internal/bili"
 	livepkg "douyin/internal/live"
 	"douyin/internal/live/huya"
 	"douyin/internal/live/livehub"
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -532,7 +533,8 @@ func fetchLiveQRBytes(ctx context.Context, raw string) ([]byte, error) {
 		}
 	}
 	cli := &http.Client{
-		Timeout: 4 * time.Second,
+		Transport: netproxy.SharedTransport(),
+		Timeout:   4 * time.Second,
 		CheckRedirect: func(next *http.Request, _ []*http.Request) error {
 			if !allowedLiveQRURL(next.URL.String()) {
 				return errors.New("redirect to unsupported QR host")
@@ -782,18 +784,7 @@ func writeLiveCookieListAtomic(path string, list []livepkg.Cookie) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return atomicfile.Write(path, data, 0o600)
 }
 
 // liveMergeDouyuCookies merges renewed Set-Cookie headers returned by Douyu

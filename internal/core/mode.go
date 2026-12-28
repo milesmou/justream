@@ -235,9 +235,6 @@ func (l *lazyMode) get(e *env) (adapter, error) {
 		return nil, err
 	}
 	l.a = a
-	if e.built != nil {
-		e.built(l.mode, a)
-	}
 	return a, nil
 }
 

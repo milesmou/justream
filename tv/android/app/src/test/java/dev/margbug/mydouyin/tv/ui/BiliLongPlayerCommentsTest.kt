@@ -73,7 +73,7 @@ import org.robolectric.shadows.ShadowLooper
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26], qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-xhdpi")
 class BiliLongPlayerCommentsTest {
 
     @get:Rule
@@ -211,17 +211,12 @@ class BiliLongPlayerCommentsTest {
     private fun pumpFrames() {
         repeat(4) {
             ShadowLooper.idleMainLooper()
-            composeRule.waitForIdle()
+            composeRule.idleMain()
         }
     }
 
     private fun waitForCondition(predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!predicate() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(15)
-            ShadowLooper.idleMainLooper()
-            composeRule.waitForIdle()
-        }
+        composeRule.awaitMain(5_000, predicate)
     }
 
     @Test
@@ -478,7 +473,7 @@ class BiliLongPlayerCommentsTest {
             composeRule.onNodeWithText("返回评论").assertIsDisplayed().performClick()
             assertTrue(vm.remote is RemoteState.ShortFeed)
         } finally {
-            loader.shutdown()
+            CoverImages.shutdown(loader)
         }
     }
 

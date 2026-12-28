@@ -151,7 +151,7 @@ fun Rail(vm: AppViewModel, requester: FocusRequester, content: FocusRequester) {
         }
         RailItem(
             "设置", TvIcons.Settings,
-            selected = vm.page == Page.SETTINGS || vm.page == Page.COMPANION,
+            selected = vm.page == Page.SETTINGS,
             onFocus = { if (it) vm.onRailItemFocused(RailFocusItem.SETTINGS) },
             afterPointerClick = ::leaveRailAfterPointerClick,
         ) { openPage(Page.SETTINGS) }

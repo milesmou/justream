@@ -1,15 +1,4 @@
 {
-  "activateCompanionRequest": {
-    "peerId": "peer-2"
-  },
-  "activateCompanionResult": {
-    "ok": true,
-    "peerId": "peer-2",
-    "peerName": "MyDouyin NAS",
-    "online": false,
-    "appliedSnapshot": true,
-    "lastSyncAt": "2026-12-02T10:00:00Z"
-  },
   "addSourceRequest": {
     "kind": "disk",
     "name": "家里 NAS",
@@ -155,68 +144,6 @@
     "text": "回复一下",
     "replyId": "c1",
     "replyToReplyId": "r1"
-  },
-  "companionPeers": {
-    "peers": [
-      {
-        "host": "192.168.1.10",
-        "id": "peer-1",
-        "name": "书房电脑",
-        "port": 43220,
-        "ver": "1"
-      }
-    ]
-  },
-  "companionStatus": {
-    "capabilities": [
-      "handoff",
-      "history"
-    ],
-    "host": "192.168.1.10",
-    "lastSyncAt": "2026-12-03T18:00:00Z",
-    "online": true,
-    "paired": true,
-    "peerId": "peer-1",
-    "peerName": "书房电脑",
-    "port": 43220,
-    "saved": [
-      {
-        "peerId": "peer-1",
-        "peerName": "书房电脑",
-        "host": "192.168.1.10",
-        "port": 43220,
-        "version": "1",
-        "active": true,
-        "online": true,
-        "capabilities": [
-          "handoff",
-          "history"
-        ],
-        "lastSyncAt": "2026-12-03T18:00:00Z",
-        "hasSnapshot": true,
-        "snapshotFiles": 3
-      },
-      {
-        "peerId": "peer-2",
-        "peerName": "MyDouyin NAS",
-        "host": "192.168.1.20",
-        "port": 43220,
-        "version": "1",
-        "active": false,
-        "online": false,
-        "capabilities": [
-          "export",
-          "tvbox-engine"
-        ],
-        "lastSyncAt": "2026-12-02T10:00:00Z",
-        "hasSnapshot": true,
-        "snapshotFiles": 2
-      }
-    ]
-  },
-  "companionSyncResult": {
-    "files": 3,
-    "history": 42
   },
   "danmakuPage": {
     "items": [
@@ -529,7 +456,6 @@
     "hasMore": false
   },
   "health": {
-    "companionOnline": false,
     "ok": true,
     "remoteWebUrl": "http://192.168.1.100:43212/remote",
     "version": "tvcore-1"
@@ -640,16 +566,6 @@
         "needsLogin": false
       }
     ]
-  },
-  "pairRequest": {
-    "code": "123456",
-    "host": "192.168.1.10",
-    "port": 43220
-  },
-  "pairResult": {
-    "paired": true,
-    "peerId": "peer-1",
-    "peerName": "书房电脑"
   },
   "playRequest": {
     "source": "bili",
@@ -1015,20 +931,5 @@
       }
     ],
     "tmdbKey": ""
-  },
-  "webdavPatch": {
-    "url": "https://dav.jianguoyun.com/dav/MyDouyin/",
-    "passphrase": "correct horse"
-  },
-  "webdavResult": {
-    "logins": 3,
-    "tvboxSubscriptions": 2
-  },
-  "webdavView": {
-    "url": "https://dav.jianguoyun.com/dav/MyDouyin/",
-    "dir": "home",
-    "user": "me@example.com",
-    "passwordSet": true,
-    "passphraseSet": true
   }
 }

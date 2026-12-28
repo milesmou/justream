@@ -23,7 +23,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.unit.dp
 import dev.margbug.mydouyin.tv.core.Aspect
-import dev.margbug.mydouyin.tv.core.CompanionStatus
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
@@ -31,7 +30,6 @@ import dev.margbug.mydouyin.tv.core.FeedPage
 import dev.margbug.mydouyin.tv.core.HistoryResponse
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
-import dev.margbug.mydouyin.tv.core.SavedCompanion
 import dev.margbug.mydouyin.tv.core.SourceEntry
 import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.ui.designsystem.BlackHoleDarkTokens
@@ -156,30 +154,6 @@ class PhoneRedesignUiTest {
                         recordedProxyBodies.add(request.body.readUtf8())
                         """{"ok":true}"""
                     }
-                    "/api/v1/companion/status" -> CoreJson.encodeToString(
-                        CompanionStatus(
-                            paired = true,
-                            online = true,
-                            peerId = "peer-mac",
-                            peerName = "MacBook Pro 客厅工作站",
-                            host = "192.168.1.18",
-                            port = 43220,
-                            capabilities = listOf("t3", "cookies"),
-                            lastSyncAt = "刚刚",
-                            saved = listOf(
-                                SavedCompanion(
-                                    peerId = "peer-mac",
-                                    peerName = "MacBook Pro 客厅工作站",
-                                    host = "192.168.1.18",
-                                    port = 43220,
-                                    active = true,
-                                    online = true,
-                                    lastSyncAt = "刚刚",
-                                ),
-                            ),
-                        ),
-                    )
-                    "/api/v1/companion/discover" -> """{"peers":[]}"""
                     else -> "{}"
                 }
                 return MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(body)
@@ -337,31 +311,9 @@ class PhoneRedesignUiTest {
         list.performScrollToNode(hasText("弹幕屏蔽词"))
         compose.onNodeWithText("弹幕屏蔽词").assertIsDisplayed()
 
-        // JuStream removes proxy settings on phone as well.
+        // JuStream removes proxy and multi-device sync settings on phone as well.
         compose.onNodeWithText("海外代理", substring = true).assertDoesNotExist()
-    }
-
-    @Test
-    fun phoneCompanionTwoRowPeerCardFits390dpWithoutOverflow() {
-        val vm = createReadyVm()
-        compose.setContent { CompositionLocalProvider(LocalIsTv provides false) { AppRoot(vm) } }
-        awaitCondition { vm.channels is Load.Ready }
-
-        compose.runMain { vm.showPage(Page.COMPANION) }
-        awaitCondition { vm.companion.saved.isNotEmpty() }
-
-        // Phone-native manual address entry is visible and saved peer 2-row action buttons fit within 390dp.
-        compose.onNodeWithText("MacBook Pro 客厅工作站").assertIsDisplayed()
-        val syncBtn = compose.onAllNodesWithText("立即同步")[0].assertIsDisplayed()
-        val disconnectBtn = compose.onAllNodesWithText("断开")[0].assertIsDisplayed()
-        val removeBtn = compose.onAllNodesWithText("移除")[0].assertIsDisplayed()
-
-        val syncBounds = syncBtn.getUnclippedBoundsInRoot()
-        val disconnectBounds = disconnectBtn.getUnclippedBoundsInRoot()
-        val removeBounds = removeBtn.getUnclippedBoundsInRoot()
-        assertTrue("立即同步 should stay inside 390dp: $syncBounds", syncBounds.left >= 0.dp && syncBounds.right <= 390.dp)
-        assertTrue("断开 should stay inside 390dp: $disconnectBounds", disconnectBounds.left >= syncBounds.right && disconnectBounds.right <= 390.dp)
-        assertTrue("移除 should stay inside 390dp: $removeBounds", removeBounds.left >= disconnectBounds.right && removeBounds.right <= 390.dp)
+        compose.onNodeWithText("多端同步", substring = true).assertDoesNotExist()
     }
 
     @Test

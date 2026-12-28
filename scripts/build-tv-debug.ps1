@@ -20,7 +20,7 @@ $revision = git -C $repo rev-parse --short HEAD
 if ($LASTEXITCODE) { throw 'Run from a Git checkout.' }
 if (git -C $repo status --porcelain) { $revision += '-dirty' }
 
-$gradleArgs = @('--console=plain', '-PusePrebuiltTvCore=false', '-Papi22=false')
+$gradleArgs = @('--console=plain', '-PusePrebuiltTvCore=false')
 if ($Offline) { $gradleArgs += '--offline' }
 if ($Test) { $gradleArgs += ':app:testDebugUnitTest' }
 $gradleArgs += ':app:assembleDebug'

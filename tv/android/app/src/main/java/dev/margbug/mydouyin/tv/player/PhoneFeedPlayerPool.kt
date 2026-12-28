@@ -19,26 +19,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.dash.DashMediaSource
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.PlayRequest
 import dev.margbug.mydouyin.tv.core.PlaySession
-import dev.margbug.mydouyin.tv.core.StreamType
 import dev.margbug.mydouyin.tv.core.VideoScaleMode
 import dev.margbug.mydouyin.tv.image.CoverImages
 import dev.margbug.mydouyin.tv.ui.prefetchKey
@@ -190,7 +180,7 @@ internal class PhoneFeedPlayerPool(
             player.volume = 0f
             player.playWhenReady = false
             player.repeatMode = Player.REPEAT_MODE_OFF
-            player.setMediaSource(coreMediaSource(core, session))
+            player.setMediaSource(buildMediaSource(core, session))
             player.prepare()
         }
     }
@@ -241,27 +231,6 @@ private fun warmPlayer(context: Context): ExoPlayer {
     return ExoPlayer.Builder(context, renderers).setLoadControl(load).waitForSlowCodecRelease(context).build().also {
         it.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
     }
-}
-
-/** A core session's stream (plus its separate audio track, if any) through the core's loopback client. */
-@OptIn(UnstableApi::class)
-internal fun coreMediaSource(core: CoreClient, s: PlaySession, metadata: MediaMetadata? = null): MediaSource {
-    val http = OkHttpDataSource.Factory(core.http).setDefaultRequestProperties(s.headers)
-    val item = MediaItem.Builder().setUri(s.streamUrl).apply {
-        when (s.streamKind) {
-            StreamType.HLS -> setMimeType(MimeTypes.APPLICATION_M3U8)
-            StreamType.DASH -> setMimeType(MimeTypes.APPLICATION_MPD)
-            StreamType.PROGRESSIVE -> Unit
-        }
-        metadata?.let(::setMediaMetadata)
-    }.build()
-    val video = when (s.streamKind) {
-        StreamType.HLS -> HlsMediaSource.Factory(http).setAllowChunklessPreparation(true).createMediaSource(item)
-        StreamType.DASH -> DashMediaSource.Factory(http).createMediaSource(item)
-        StreamType.PROGRESSIVE -> ProgressiveMediaSource.Factory(http).createMediaSource(item)
-    }
-    if (s.audioUrl.isEmpty()) return video
-    return MergingMediaSource(true, video, ProgressiveMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(s.audioUrl)))
 }
 
 /**

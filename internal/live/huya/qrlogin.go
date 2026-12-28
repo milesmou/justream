@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"douyin/internal/netproxy"
 )
 
 // 虎牙's 扫码登录 is its web page's: a QR id from getQrId, its picture from
@@ -60,7 +62,7 @@ func NewQRLogin(base string) *QRLogin {
 	_, _ = rand.Read(g)
 	return &QRLogin{
 		base:    base,
-		client:  &http.Client{Jar: jar, Timeout: 15 * time.Second},
+		client:  &http.Client{Transport: netproxy.SharedTransport(), Jar: jar, Timeout: 15 * time.Second},
 		guid:    hex.EncodeToString(g),
 		cookies: map[string]*http.Cookie{},
 	}

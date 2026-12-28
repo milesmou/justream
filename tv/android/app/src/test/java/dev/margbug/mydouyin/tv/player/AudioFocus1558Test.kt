@@ -49,7 +49,7 @@ import org.robolectric.shadows.ShadowMediaCodecList
  */
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [35])
 class AudioFocus1558Test {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val audio = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)

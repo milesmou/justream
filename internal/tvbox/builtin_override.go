@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"douyin/internal/atomicfile"
 )
 
 const (
@@ -118,24 +120,7 @@ func (c *Client) loadBuiltinCineFlow(ctx context.Context) *LoadedConfig {
 }
 
 func writeBuiltinOverride(path string, raw []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), builtinCineFlowOverrideFile+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(raw)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return atomicfile.Write(path, raw, 0o644)
 }
 
 // SaveBuiltinCineFlowOverride atomically replaces the local CineFlow source

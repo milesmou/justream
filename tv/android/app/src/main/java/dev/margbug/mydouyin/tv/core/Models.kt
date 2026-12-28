@@ -954,7 +954,6 @@ data class Health(
     val ok: Boolean = false,
     val version: String = "",
     val remoteWebUrl: String = "",
-    val companionOnline: Boolean = false,
 )
 
 /** `GET /api/v1/update`: the newest release and the APK that upgrades this install in place (#304). */
@@ -980,96 +979,6 @@ data class TvDownload(
 )
 
 @Serializable
-data class CompanionPeer(
-    val id: String = "",
-    val name: String = "",
-    val host: String,
-    val port: Int,
-    @SerialName("ver") val version: String = "",
-)
-
-@Serializable
-data class CompanionPeers(val peers: List<CompanionPeer> = emptyList())
-
-@Serializable
-data class PairRequest(val host: String, val port: Int, val code: String)
-
-@Serializable
-data class PairResult(val paired: Boolean = false, val peerId: String = "", val peerName: String = "")
-
-@Serializable
-data class SavedCompanion(
-    val peerId: String = "",
-    val peerName: String = "",
-    val host: String = "",
-    val port: Int = 0,
-    val version: String = "",
-    val active: Boolean = false,
-    val online: Boolean = false,
-    val capabilities: List<String> = emptyList(),
-    val lastSyncAt: String = "",
-    val hasSnapshot: Boolean = false,
-    val snapshotFiles: Int = 0,
-)
-
-@Serializable
-data class CompanionStatus(
-    val paired: Boolean = false,
-    val online: Boolean = false,
-    val peerId: String = "",
-    val peerName: String = "",
-    val host: String = "",
-    val port: Int = 0,
-    val capabilities: List<String> = emptyList(),
-    val lastSyncAt: String = "",
-    val saved: List<SavedCompanion> = emptyList(),
-)
-
-/** `POST /api/v1/companion/sync`: how many config files and history rows came over. */
-@Serializable
-data class CompanionSyncResult(val files: Int = 0, val history: Int = 0)
-
-@Serializable
-data class ActivateCompanionRequest(val peerId: String)
-
-@Serializable
-data class ActivateCompanionResult(
-    val ok: Boolean = false,
-    val peerId: String = "",
-    val peerName: String = "",
-    val online: Boolean = false,
-    val appliedSnapshot: Boolean = false,
-    val lastSyncAt: String = "",
-)
-
-/** `GET/PUT /api/v1/webdav`: the WebDAV folder logins trade through (#779), secrets told only as set. */
-@Serializable
-data class WebDavView(
-    val url: String = "",
-    val dir: String = "",
-    val user: String = "",
-    val passwordSet: Boolean = false,
-    val passphraseSet: Boolean = false,
-)
-
-/** `PUT /api/v1/webdav`: the fields to change; null leaves one as it is. */
-@Serializable
-data class WebDavPatch(
-    val url: String? = null,
-    val dir: String? = null,
-    val user: String? = null,
-    val password: String? = null,
-    val passphrase: String? = null,
-)
-
-/** `POST /api/v1/webdav/upload` and `/restore`: the login files the folder holds, or this device took in. */
-@Serializable
-data class WebDavResult(
-    val logins: Int = 0,
-    val tvboxSubscriptions: Int = 0,
-)
-
-@Serializable
 data class ErrorDetail(
     val code: String = "",
     val message: String = "",
@@ -1083,7 +992,6 @@ data class ErrorBody(val error: ErrorDetail = ErrorDetail())
 enum class ErrorAction {
     @SerialName("none") NONE,
     @SerialName("login") LOGIN,
-    @SerialName("companion") COMPANION,
     @SerialName("retry") RETRY,
 }
 

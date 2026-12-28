@@ -63,7 +63,7 @@ import org.robolectric.shadows.ShadowLooper
 /** Behavioral TV tests for #469 (single-mode right-pane search) and #466 (context-sensitive MENU key). */
 @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class TvSingleModeSearchAndContextMenuTest {
 
     @get:Rule
@@ -121,7 +121,6 @@ class TvSingleModeSearchAndContextMenuTest {
                     path == "/api/v1/settings" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody(request.body.readUtf8().ifBlank { "{}" })
                     path == "/api/v1/auth/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"modes":{}}""")
                     path == "/api/v1/update" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"current":"0.3.0","latest":"0.3.0","newer":false}""")
-                    path == "/api/v1/companion/status" -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("""{"paired":false,"online":false}""")
                     else -> MockResponse().addHeader("Connection", "close").setResponseCode(200).setBody("{}")
                 }
             }

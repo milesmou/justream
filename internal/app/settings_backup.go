@@ -1,39 +1,25 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/companion"
-	"douyin/internal/davsync"
-	livepkg "douyin/internal/live"
-	"douyin/internal/netproxy"
 	"douyin/internal/settingscompat"
-	"douyin/internal/tvbox"
 )
 
 // A settings backup (#189) is settings.json in an envelope that says what it
-// is, so 导入设置 and 从云端恢复 refuse any other file and a newer format.
-// MyDouyin on Windows, macOS and Linux writes and reads the same one.
+// is, so 导入设置 refuses any other file and a newer format.
+// JuStream on Windows, macOS and Linux writes and reads the same one.
 const (
 	settingsBackupFormat  = "mydouyin-settings"
 	settingsBackupVersion = 1
-	webdavBackupName      = "mydouyin-settings.json"
-	webdavLiveFollowsName = "mydouyin-live-follows.json"
-	webdavProbeName       = "mydouyin-test.json" // 测试连接 puts it and takes it away
-	webdavTimeout         = 30 * time.Second
-	liveMaxFollowsBytes   = 8 << 20
 )
 
 type backupFile struct {
@@ -46,17 +32,15 @@ type backupFile struct {
 }
 
 // keepLocal puts into s from's fields that belong to one computer: secrets,
-// the mode it is in, and what fits only its network, GPU and LAN. A backup
-// takes them from the zero settings, so it carries none of them; a restore
-// takes them from this computer's, so it changes none of them.
+// the mode it is in, and what fits only its network and GPU. A backup takes
+// them from the zero settings, so it carries none of them; a restore takes
+// them from this computer's, so it changes none of them.
 func (s *settings) keepLocal(from settings) {
 	s.Mode = from.Mode
 	s.HGSignerToken = from.HGSignerToken
 	s.HGSourceReader = from.HGSourceReader
 	s.HGOneEngine = from.HGOneEngine
 	s.DownloadDir = from.DownloadDir
-	s.Companion = from.Companion
-	s.CompanionMode = from.CompanionMode
 }
 
 // settingsBackupJSON is the settings as they are now, as a backup.
@@ -113,141 +97,8 @@ func (a *app) restoreSettings(b []byte) (backupFile, error) {
 	if err := writeSettings(a.settingsFile, &s); err != nil {
 		return bk, err
 	}
-	page := a.backup // the WebDAV fields as typed, not as last saved
 	a.loadSettings(a.settingsFile)
-	a.backup = page
 	return bk, nil
-}
-
-// webdavConfig is the WebDAV folder 云备份 goes to and its account. It is
-// kept in a file of its own, readable by this user only, and never in
-// settings.json, so no backup carries it.
-// webdavConfig is the persisted WebDAV folder, credentials and optional
-// account passphrase (<dir>/webdav.json), shared with internal/core via davsync.
-type webdavConfig = davsync.StoredConfig
-
-func webdavFile(settingsFile string) string {
-	if settingsFile == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(settingsFile), "webdav.json")
-}
-
-func loadWebDAV(path string) webdavConfig {
-	return davsync.LoadStoredConfig(path)
-}
-
-func saveWebDAV(path string, cfg webdavConfig) error {
-	return davsync.SaveStoredConfig(path, cfg)
-}
-
-// davClient talks to the WebDAV folder of cfg; http nil uses a direct transport.
-type davClient struct {
-	cfg  webdavConfig
-	http *http.Client
-}
-
-func (d davClient) dav() davsync.Client {
-	client := d.http
-	if client == nil {
-		client = netproxy.SharedClient(0)
-	}
-	return davsync.Client{Config: d.cfg.Config(), HTTP: client}
-}
-
-type davBackupBundle struct {
-	logins       []davsync.File // opened from davsync.AccountsName
-	loginsLocked bool           // the folder has sealed logins, and no passphrase was given
-	settings     []byte
-	liveFollows  []byte
-	tvboxState   []byte
-}
-
-func (d davClient) upload(ctx context.Context, data []byte) error {
-	return d.uploadBundle(ctx, davBackupBundle{settings: data})
-}
-
-func (d davClient) uploadBundle(ctx context.Context, bundle davBackupBundle) error {
-	dav := d.dav()
-	dir, err := dav.Collection(ctx, true)
-	if err != nil {
-		return err
-	}
-	if err := dav.Put(ctx, dir.JoinPath(webdavBackupName), bundle.settings); err != nil {
-		return err
-	}
-	if len(bundle.liveFollows) > 0 {
-		if err := dav.Put(ctx, dir.JoinPath(webdavLiveFollowsName), bundle.liveFollows); err != nil {
-			return err
-		}
-	}
-	if len(bundle.tvboxState) > 0 {
-		if err := dav.Put(ctx, dir.JoinPath(tvbox.BackupName), bundle.tvboxState); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (d davClient) download(ctx context.Context) ([]byte, error) {
-	bundle, err := d.downloadBundle(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	return bundle.settings, nil
-}
-
-func (d davClient) downloadBundle(ctx context.Context, includeExtras bool) (davBackupBundle, error) {
-	dav := d.dav()
-	dir, err := dav.Collection(ctx, false)
-	if err != nil {
-		return davBackupBundle{}, err
-	}
-	settingsData, ok, err := dav.GetOptional(ctx, dir.JoinPath(webdavBackupName), 1<<20)
-	if err != nil {
-		return davBackupBundle{}, err
-	}
-	if !ok {
-		return davBackupBundle{}, davsync.ErrNoBackup
-	}
-	bundle := davBackupBundle{settings: settingsData}
-	if includeExtras {
-		// Sibling files are optional: remote 404 is treated as absent for older backups.
-		if follows, exists, err := dav.GetOptional(ctx, dir.JoinPath(webdavLiveFollowsName), liveMaxFollowsBytes); err != nil {
-			return davBackupBundle{}, err
-		} else if exists {
-			bundle.liveFollows = follows
-		}
-		if tvState, exists, err := dav.GetOptional(ctx, dir.JoinPath(tvbox.BackupName), tvbox.BackupMaxBytes); err != nil {
-			return davBackupBundle{}, err
-		} else if exists {
-			bundle.tvboxState = tvState
-		}
-	}
-	return bundle, nil
-}
-
-// downloadAll is 从云端恢复's download: the settings bundle, and the
-// logins pass opens. Either alone is a backup to restore, as the logins a
-// phone or TV uploaded (#779).
-func (d davClient) downloadAll(ctx context.Context, includeExtras bool, pass string) (davBackupBundle, error) {
-	bundle, err := d.downloadBundle(ctx, includeExtras)
-	if err != nil && !errors.Is(err, davsync.ErrNoBackup) {
-		return davBackupBundle{}, err
-	}
-	acc, ok, accErr := d.dav().DownloadAccounts(ctx, pass)
-	switch {
-	case errors.Is(accErr, davsync.ErrNeedPassphrase) && err == nil:
-		bundle.loginsLocked = true
-	case accErr != nil:
-		return davBackupBundle{}, accErr
-	case ok:
-		bundle.logins = acc.Files
-	}
-	if err != nil && len(bundle.logins) == 0 {
-		return davBackupBundle{}, err
-	}
-	return bundle, nil
 }
 
 func localFileExists(path string) bool {
@@ -258,177 +109,9 @@ func localFileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-func (a *app) liveBackupPayload() ([]byte, error) {
-	path := a.liveFollowsPath()
-	if a.ml != nil && a.ml.follows != nil {
-		hasData := len(a.ml.follows.List()) > 0 || len(a.ml.follows.CustomGroups()) > 0
-		if !hasData && path != "" {
-			hasData = localFileExists(path)
-		}
-		if !hasData {
-			return nil, nil
-		}
-		return a.ml.follows.ExportBackup()
-	}
-	if path == "" || !localFileExists(path) {
-		return nil, nil
-	}
-	st, err := livepkg.NewFollowStore(path)
-	if err != nil {
-		return nil, err
-	}
-	return st.ExportBackup()
-}
-
-func (a *app) restoreLiveBackup(payload []byte) error {
-	if len(payload) == 0 {
-		return nil
-	}
-	if a.ml != nil && a.ml.follows != nil {
-		_, err := a.ml.follows.ImportBackup(payload)
-		return err
-	}
-	path := a.liveFollowsPath()
-	if path == "" {
-		return errors.New("找不到设置文件夹")
-	}
-	st, err := livepkg.NewFollowStore(path)
-	if err != nil {
-		return err
-	}
-	_, err = st.ImportBackup(payload)
-	return err
-}
-
-func (a *app) tvboxStateBackupPayload() ([]byte, error) {
-	var st tvbox.State
-	if a.tv != nil && a.tv.store != nil {
-		st = a.tv.store.LoadState()
-	} else {
-		dir := a.tvDir()
-		path := filepath.Join(dir, "tvbox-state.json")
-		if dir == "" || !localFileExists(path) {
-			return nil, nil
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(raw, &st); err != nil {
-			return nil, err
-		}
-	}
-	return tvbox.BackupState(st)
-}
-
-func (a *app) restoreTVBoxStateBackup(payload []byte) error {
-	if len(payload) == 0 {
-		return nil
-	}
-	var incoming tvbox.State
-	if err := json.Unmarshal(payload, &incoming); err != nil {
-		return err
-	}
-	var store *tvbox.Store
-	if a.tv != nil && a.tv.store != nil {
-		store = a.tv.store
-	} else {
-		dir := a.tvDir()
-		if dir == "" {
-			return errors.New("找不到设置文件夹")
-		}
-		store = tvbox.NewStore(dir)
-	}
-	merged := tvbox.MergeBackup(store.LoadState(), incoming)
-	if err := store.SaveState(merged); err != nil {
-		return err
-	}
-	if a.tv != nil {
-		if merged.DanmakuSource != a.tv.state.DanmakuSource {
-			a.tv.resetDanmakuSource()
-		}
-		a.tv.state = merged
-		if a.tv.activeSubID != merged.ActiveSubID {
-			a.tv.activeSubID = ""
-			a.tv.loaded = nil
-			a.tv.configErr = ""
-		}
-	}
-	return nil
-}
-
-
-func (a *app) webdavBackupBundle(now time.Time) (davBackupBundle, error) {
-	data, err := a.settingsBackupJSON(now)
-	if err != nil {
-		return davBackupBundle{}, err
-	}
-	bundle := davBackupBundle{settings: data}
-	liveFollows, err := a.liveBackupPayload()
-	if err != nil {
-		return davBackupBundle{}, err
-	}
-	bundle.liveFollows = liveFollows
-	tvState, err := a.tvboxStateBackupPayload()
-	if err != nil {
-		return davBackupBundle{}, err
-	}
-	bundle.tvboxState = tvState
-	return bundle, nil
-}
-
-// restoreWebDAVBundle puts what the folder held in place: the settings and
-// their siblings, then the logins, platform by platform, a platform they
-// lack keeping this computer's own.
-func (a *app) restoreWebDAVBundle(bundle davBackupBundle) (backupFile, bool, error) {
-	var bk backupFile
-	if len(bundle.settings) > 0 {
-		var err error
-		if bk, err = a.restoreSettings(bundle.settings); err != nil {
-			return bk, false, err
-		}
-	}
-	if len(bundle.logins) > 0 {
-		if _, _, err := a.importPCCompanionFilesWithCleanup(bundle.logins, pcCompanionSettings{}, nil); err != nil {
-			return bk, false, err
-		}
-	}
-	hasLive := len(bundle.liveFollows) > 0
-	if hasLive {
-		if err := a.restoreLiveBackup(bundle.liveFollows); err != nil {
-			return bk, false, err
-		}
-	}
-	hasTVBox := len(bundle.tvboxState) > 0
-	if hasTVBox {
-		if err := a.restoreTVBoxStateBackup(bundle.tvboxState); err != nil {
-			return bk, false, err
-		}
-	}
-	return bk, hasLive || hasTVBox, nil
-}
-
-// backupState is the settings' 备份 page: the WebDAV fields being edited,
-// and the action running.
+// backupState holds the local export/import action in progress.
 type backupState struct {
-	dav, saved                       webdavConfig
-	urlBox, dirBox, userBox, passBox ui.Handle
-	phraseBox                        ui.Handle
-	busy                             string // the key of the action running; "" for none
-}
-
-// saveWebDAV keeps the WebDAV fields as typed, when they changed.
-func (a *app) saveWebDAV() error {
-	b := &a.backup
-	path := webdavFile(a.settingsFile)
-	if path == "" || b.dav == b.saved {
-		return nil
-	}
-	if err := saveWebDAV(path, b.dav); err != nil {
-		return fmt.Errorf("WebDAV 设置没存上：%w", err)
-	}
-	b.saved = b.dav
-	return nil
+	busy string // the key of the action running; "" for none
 }
 
 func restoredNote(bk backupFile) string {
@@ -490,124 +173,8 @@ func (a *app) importSettings() {
 	}()
 }
 
-// webdavRun saves the WebDAV fields and runs work on the folder off the UI
-// goroutine, then done with its outcome on it.
-func (a *app) webdavRun(work func(context.Context, davClient) (davBackupBundle, error), done func(davBackupBundle, error)) {
-	if err := a.saveWebDAV(); err != nil {
-		a.backup.busy, a.toast = "", err.Error()
-		return
-	}
-	d := davClient{cfg: a.backup.dav}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), webdavTimeout)
-		b, err := work(ctx, d)
-		cancel()
-		a.post(func() {
-			a.backup.busy = ""
-			done(b, err)
-		})
-	}()
-}
-
-func (a *app) webdavTest() {
-	a.webdavRun(func(ctx context.Context, d davClient) (davBackupBundle, error) {
-		return davBackupBundle{}, d.dav().Check(ctx)
-	}, func(_ davBackupBundle, err error) {
-		a.toast = "WebDAV 连接正常"
-		if err != nil {
-			a.toast = "连接失败：" + err.Error()
-		}
-	})
-}
-
-func (a *app) webdavUpload() {
-	bundle, err := a.webdavBackupBundle(time.Now())
-	if err != nil {
-		a.backup.busy, a.toast = "", "上传失败："+err.Error()
-		return
-	}
-	pass := a.backup.dav.Passphrase
-	if pass != "" && len([]rune(pass)) < davsync.MinPassphrase {
-		a.backup.busy, a.toast = "", fmt.Sprintf("上传失败：账号口令至少 %d 个字符", davsync.MinPassphrase)
-		return
-	}
-	var logins int
-	a.webdavRun(func(ctx context.Context, d davClient) (davBackupBundle, error) {
-		if err := d.uploadBundle(ctx, bundle); err != nil || pass == "" {
-			return davBackupBundle{}, err
-		}
-		exp, err := companionExportFiles(ctx, []string{companion.PartSessions})
-		if err != nil {
-			return davBackupBundle{}, err
-		}
-		logins, err = d.dav().UploadAccounts(ctx, exp.Files, runtime.GOOS+"/"+runtime.GOARCH, pass, time.Now())
-		return davBackupBundle{}, err
-	}, func(_ davBackupBundle, err error) {
-		switch {
-		case err != nil:
-			a.toast = "上传失败：" + err.Error()
-		case logins > 0:
-			a.toast = "已上传设置备份，登录账号已加密上传"
-		default:
-			a.toast = "已上传设置备份到 WebDAV"
-		}
-	})
-}
-
-func (a *app) webdavRestore() {
-	win := a.win
-	pass := a.backup.dav.Passphrase
-	detail := "登录信息、密钥和这台电脑专属的设置不会变。"
-	if pass != "" {
-		detail = ("云端加密备份里的登录账号会按平台替换这里的，备份里没有的平台保持不变；密钥和这台电脑专属的设置不会变。")
-	}
-	go func() {
-		r, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent:       win,
-			Type:         mygo.MessageWarning,
-			Message:      tl("用云端的备份替换现在的设置？"),
-			Detail:       tl(detail),
-			Buttons:      []string{"恢复", "取消"},
-			CancelButton: 1,
-		})
-		a.post(func() {
-			if err != nil || r.Button != 0 {
-				a.backup.busy = ""
-				return
-			}
-			a.webdavRun(func(ctx context.Context, d davClient) (davBackupBundle, error) {
-				return d.downloadAll(ctx, true, pass)
-			}, func(b davBackupBundle, err error) {
-				var (
-					bk        backupFile
-					hasExtras bool
-				)
-				if err == nil {
-					bk, hasExtras, err = a.restoreWebDAVBundle(b)
-				}
-				if err != nil {
-					a.toast = "恢复失败：" + err.Error()
-					return
-				}
-				switch {
-				case len(b.settings) == 0:
-					a.toast = "已从云端恢复登录账号"
-				case len(b.logins) > 0:
-					a.toast = "已从云端恢复设置和登录账号" + restoredNote(bk)
-				case b.loginsLocked:
-					a.toast = "已从云端恢复设置；云端还有加密的登录账号，填上账号口令再恢复一次即可"
-				case hasExtras:
-					a.toast = "已从云端恢复设置与同步数据" + restoredNote(bk)
-				default:
-					a.toast = "已从云端恢复设置" + restoredNote(bk)
-				}
-			})
-		})
-	}()
-}
-
-// backupInlineRows renders the compact backup & WebDAV rows in 设置 → 通用 (#189).
-func (a *app) backupInlineRows(c *ui.Context, row func(string, string, func()), disclosure func(string, string, string, string, bool, *bool, func())) {
+// backupInlineRows renders the local settings export/import row in 设置 → 关于.
+func (a *app) backupInlineRows(c *ui.Context, row func(string, string, func())) {
 	b := &a.backup
 	button := func(key, label, doing string, run func()) {
 		btn := ui.Button(c.Key(key), tl(onOff(b.busy == key, doing, label)))
@@ -618,46 +185,10 @@ func (a *app) backupInlineRows(c *ui.Context, row func(string, string, func()), 
 			run()
 		}
 	}
-	input := func(key string, box *ui.Handle, text *string, placeholder, label string, password bool) {
-		ui.Row(c.Key(key+"-wrap")).Width(220).Height(32).PaddingX(10).Radius(8).AlignItems(ui.Center).
-			Background(pal.searchTint).Border(1, onOff(c.Focused(*box), pal.focusBorder, pal.searchBorder)).Children(func() {
-			in := ui.TextInputBase(c.Key(key), text).Bind(box).Grow(1).Placeholder(tl(placeholder)).FontSize(12.5).Label(tl(label))
-			if password {
-				in.Password()
-			}
-		})
-	}
 	row("本地设置文件", "跨平台导出或导入配置（不含登录信息与密钥）", func() {
 		ui.Row(c).Gap(8).Children(func() {
 			button("export", "导出", "导出中…", a.exportSettings)
 			button("import", "导入", "导入中…", a.importSettings)
-		})
-	})
-	davReady := strings.TrimSpace(b.dav.URL) != ""
-	segs, _ := davsync.DirSegments(b.dav.Dir)
-	davPill := onOff(davReady, "已配置", "未配置")
-	disclosure("webdav", "WebDAV 云同步", "通过坚果云等网盘在电脑、手机和电视间同步设置与登录账号", davPill, davReady, &a.settingsDAVOpen, func() {
-		row("地址", "网盘里的文件夹，如坚果云 https://dav.jianguoyun.com/dav/MyDouyin/", func() {
-			input("davURL", &b.urlBox, &b.dav.URL, "https://...", "WebDAV 地址", false)
-		})
-		row("目录", "地址下的子文件夹，如 home、mydouyin/office，每台设备各存一份；留空就存在地址里", func() {
-			input("davDir", &b.dirBox, &b.dav.Dir, "留空", "WebDAV 目录", false)
-		})
-		row("用户名", "", func() {
-			input("davUser", &b.userBox, &b.dav.User, "用户名", "WebDAV 用户名", false)
-		})
-		row("密码", "坚果云填第三方应用密码；只存在这台电脑上，不进备份", func() {
-			input("davPass", &b.passBox, &b.dav.Password, "密码", "WebDAV 密码", true)
-		})
-		row("账号口令", "填了才会把登录账号加密（AES-256-GCM）后一起上传和恢复，手机和电视填同一个口令就能互相恢复；只存在这台电脑上，不进备份，忘了就解不开", func() {
-			input("davPassphrase", &b.phraseBox, &b.dav.Passphrase, "留空不同步账号", "账号口令", true)
-		})
-		row("备份", strings.Join(append(segs, webdavBackupName), "/"), func() {
-			ui.Row(c).Gap(8).Children(func() {
-				button("davTest", "测试连接", "连接中…", a.webdavTest)
-				button("davUpload", "上传备份", "上传中…", a.webdavUpload)
-				button("davRestore", "从云端恢复", "恢复中…", a.webdavRestore)
-			})
 		})
 	})
 }

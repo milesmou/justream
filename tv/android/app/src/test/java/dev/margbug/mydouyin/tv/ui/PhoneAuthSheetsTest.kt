@@ -70,7 +70,7 @@ class PhoneAuthSheetsTest {
     @Test
     fun loginMethodsFollowWhatThePlatformSupports() {
         assertEquals(
-            listOf(LoginMethod.QR, LoginMethod.COOKIE, LoginMethod.COMPANION),
+            listOf(LoginMethod.QR, LoginMethod.COOKIE),
             loginMethodsFor(Mode.BILI, ModeInfo(Mode.BILI), AuthModeStatus(canQr = true, canImport = true)),
         )
     }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"douyin/internal/live"
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -145,12 +146,12 @@ type Client struct {
 
 func withDouyuTLS(hc *http.Client) *http.Client {
 	if hc == nil {
-		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr := netproxy.NewTransport()
 		tr.TLSClientConfig = &tls.Config{CipherSuites: live.LegacyCipherSuites()}
 		return &http.Client{Transport: tr, Timeout: 10 * time.Second}
 	}
 	if hc.Transport == nil {
-		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr := netproxy.NewTransport()
 		tr.TLSClientConfig = &tls.Config{CipherSuites: live.LegacyCipherSuites()}
 		cp := *hc
 		cp.Transport = tr

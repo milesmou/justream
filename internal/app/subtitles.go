@@ -50,16 +50,3 @@ func (a *app) subtitleSizeRow(c *ui.Context, key string) {
 		}
 	})
 }
-
-func activeSubtitle(cues []subtitleCue, at time.Duration) string {
-	var text string
-	for _, cue := range cues {
-		if at < cue.Start {
-			break
-		}
-		if at < cue.End {
-			text = cue.Text
-		}
-	}
-	return text
-}

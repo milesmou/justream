@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"douyin/internal/netproxy"
 )
 
 var (
@@ -160,8 +162,6 @@ func SuggestWebSiteName(rawURL string) string {
 		return "微博"
 	case strings.Contains(host, "zhihu.com"):
 		return "知乎"
-	case strings.Contains(host, "twitch.tv"):
-		return "Twitch"
 	case strings.Contains(host, "tieba.baidu.com"):
 		return "贴吧"
 	case strings.Contains(host, "douban.com"):
@@ -502,7 +502,7 @@ func ResolveInput(ctx context.Context, client *http.Client, raw string, fallback
 
 	baseClient := client
 	if baseClient == nil {
-		baseClient = &http.Client{Timeout: 8 * time.Second}
+		baseClient = netproxy.SharedClient(8 * time.Second)
 	}
 	noRedirect := *baseClient
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error {

@@ -10,7 +10,6 @@ import androidx.media3.common.C
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlayRequest
@@ -72,11 +71,11 @@ class CropPortraitOnly1461Test {
         compose.idleMain()
     }
 
-    private fun playerView(root: View): PlayerView? = root as? PlayerView
-        ?: (root as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { playerView(g.getChildAt(it)) } }
+    private fun videoSurface(root: View): VideoSurfaceFrame? = root as? VideoSurfaceFrame
+        ?: (root as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { videoSurface(g.getChildAt(it)) } }
 
     private fun assertShown(cropped: Boolean) = compose.runMain {
-        val view = checkNotNull(playerView(compose.activity.window.decorView))
+        val view = checkNotNull(videoSurface(compose.activity.window.decorView))
         assertEquals(if (cropped) AspectRatioFrameLayout.RESIZE_MODE_FILL else AspectRatioFrameLayout.RESIZE_MODE_FIT, view.resizeMode)
         assertEquals(if (cropped) C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING else C.VIDEO_SCALING_MODE_SCALE_TO_FIT, vm.playback.videoScaling)
         val stage = 412f / 915f
@@ -120,7 +119,7 @@ class CropPortraitOnly1461Test {
         compose.runMain { vm.updateSettings { it.copy(shortVideoScale = VideoScaleMode.STRETCH_FILL) } }
         compose.idleMain()
         compose.runMain {
-            assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FILL, playerView(compose.activity.window.decorView)?.resizeMode)
+            assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FILL, videoSurface(compose.activity.window.decorView)?.resizeMode)
             assertEquals(C.VIDEO_SCALING_MODE_SCALE_TO_FIT, vm.playback.videoScaling)
         }
     }

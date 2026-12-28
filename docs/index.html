@@ -253,7 +253,7 @@
           <li>本地存储，不接入遥测</li>
           <li>平台自带字幕与本地外挂字幕</li>
           <li>支持离线下载与断点续播</li>
-          <li>客厅伴侣同步配置与观看记录</li>
+          <li>Android TV 内置手机网页遥控器</li>
         </ul>
       </aside>
     </section>
@@ -318,7 +318,7 @@
         <article class="card">
           <div class="num">04</div>
           <h3>本地隐私</h3>
-          <p>账号会话、播放历史与设置默认只保存在本机，不使用第三方统计服务；备份与同步均由你掌控。</p>
+          <p>账号会话、播放历史与设置默认只保存在本机，不使用第三方统计服务；桌面端支持本地配置文件导出与导入。</p>
         </article>
         <article class="card">
           <div class="num">05</div>
@@ -336,27 +336,27 @@
     <section id="living-room" aria-labelledby="livingRoomHeading">
       <div class="section-head">
         <div class="eyebrow">Living room</div>
-        <h2 class="title" id="livingRoomHeading">客厅伴侣，让电视更聪明</h2>
-        <p>在 NAS、软路由或常开的电脑上运行客厅伴侣，Android TV 端即可同步配置、登录态与观看记录，并按需代理 TVBox 解析引擎。</p>
+        <h2 class="title" id="livingRoomHeading">客厅遥控与本地运行</h2>
+        <p>Android TV 独立运行，无需额外部署服务端；打开电视端扫码页，即可用同一局域网下的手机浏览器输入搜索词与遥控播放。</p>
       </div>
       <div class="grid steps">
         <article class="card step">
           <div class="num">1</div>
-          <h3>局域网配对</h3>
-          <p>电视端输入 6 位配对码完成绑定，通信使用协商密钥、签名与加密。</p>
+          <h3>手机网页遥控</h3>
+          <p>扫描电视端二维码打开本地网页遥控器，轻松输入中文搜索词或推送片源到电视播放。</p>
         </article>
         <article class="card step">
           <div class="num">2</div>
-          <h3>自动同步</h3>
-          <p>频道配置、账号会话与观看历史自动同步，换设备或重装后无需重复配置。</p>
+          <h3>本地优先与备份</h3>
+          <p>观看记录与频道偏好默认保存在本机，登录官方账号时沿用各平台自有云端记录，桌面端支持导出本地设置文件。</p>
         </article>
         <article class="card step">
           <div class="num">3</div>
           <h3>引擎按需使用</h3>
-          <p>TVBox 解析引擎由你自行准备，可从本机文件安装或交给已配对的伴侣执行，不依赖外部下载站点。</p>
+          <p>TVBox 解析引擎由你自行准备，可从本机文件安装并在桌面 JVM 或 Android 本机隔离进程中执行，不依赖外部下载站点。</p>
         </article>
       </div>
-      <p class="note">客厅伴侣与媒体代理只在你自己的网络内工作；公网部署请自行配置反向代理、访问控制与高强度口令。</p>
+      <p class="note">手机网页遥控器与本地媒体代理只在你自己的局域网或本机内工作，不经由第三方中转服务器。</p>
     </section>
 
     <section id="download" aria-labelledby="downloadHeading">
@@ -394,7 +394,7 @@
       <div class="faq">
         <details>
           <summary>数据会上传到服务器吗？</summary>
-          <p>播放历史、设置与账号会话默认保存在本机。只有当你主动启用客厅伴侣同步或导出备份时，数据才会在你自己的设备之间传输。</p>
+          <p>播放历史、设置与账号会话默认保存在本机。各平台官方账号仅与对应官方服务通信，JuStream 不设自建同步服务器。</p>
         </details>
         <details>
           <summary>影视频道的内置片源默认开启吗？</summary>
@@ -402,11 +402,11 @@
         </details>
         <details>
           <summary>为什么需要自己准备 TVBox 解析引擎？</summary>
-          <p>部分 TVBox 订阅依赖额外的 Java 解析引擎。JuStream 不提供在线安装，你可以从本地文件导入自备引擎，或通过客厅伴侣使用已配置好的引擎。</p>
+          <p>部分 TVBox 订阅依赖额外的 Java 解析引擎。JuStream 不提供在线安装，你可以从本地文件导入自备引擎，或在 Android 端按需开启本机 T3 解析。</p>
         </details>
         <details>
           <summary>现在的频道有哪些？</summary>
-          <p>JuStream 当前提供红果短剧、B站、人人视频、影视和聚合直播五个频道。抖音及其专属功能已从桌面、手机、平板、TV 和伴侣服务移除。</p>
+          <p>JuStream 当前提供红果短剧、B站、人人视频、影视和聚合直播五个频道。抖音及其专属功能已整体移除。</p>
         </details>
       </div>
     </section>

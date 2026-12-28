@@ -444,17 +444,6 @@ func (a *app) bound(id keyActionID) *boundKeys {
 	return &a.keys[id]
 }
 
-var fqKeyActionIDs = []keyActionID{}
-
-func (a *app) fqShortcutBound(k keyCombo) bool {
-	for _, id := range fqKeyActionIDs {
-		if slices.Contains(a.bound(id).combos, k) {
-			return true
-		}
-	}
-	return false
-}
-
 // setKeyBindings puts b in place, and keeps the keys that are not the
 // defaults for the settings to save.
 func (a *app) setKeyBindings(b keyBindings) {

@@ -2,7 +2,6 @@ package dev.margbug.mydouyin.tv.ui.designsystem
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -34,10 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,8 +44,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import dev.margbug.mydouyin.tv.core.ToastLevel
 import dev.margbug.mydouyin.tv.ui.LocalImageLoader
+import dev.margbug.mydouyin.tv.ui.isLowRamDeviceCached
 import dev.margbug.mydouyin.tv.ui.jpegFallbackCoverUrl
 
 /** The ten atmospheric palettes of iOS `ArtworkView.palette(for:)`: gradient start, middle, end and sheen. */
@@ -62,11 +63,16 @@ enum class ArtworkMood(val start: Color, val middle: Color, val end: Color, val 
     CORAL_ROSE(Color(0xFF351727), Color(0xFF732A4E), Color(0xFF1A0D14), Color(0xFFFB7299)),
     INDIGO_MIST(Color(0xFF171B36), Color(0xFF2B336B), Color(0xFF0D1021), Color(0xFF818CF8));
 
+    val cardBrush: Brush = Brush.linearGradient(listOf(start, middle, end))
+    val avatarBrush: Brush = Brush.linearGradient(listOf(middle, sheen))
+
     companion object {
         /** The same seed (a card or author id) always picks the same mood. */
         fun of(seed: String): ArtworkMood = entries[Math.floorMod(seed.hashCode(), entries.size)]
     }
 }
+
+private val ArtworkBottomScrimBrush = Brush.verticalGradient(listOf(Color.Transparent, Color(0x2E000000), Color(0xAD000000)))
 
 private fun monogramOf(text: String): String =
     text.trim().firstOrNull { !it.isWhitespace() }?.uppercaseChar()?.toString().orEmpty()
@@ -90,13 +96,18 @@ fun MediaArtworkView(
 ) {
     val mood = remember(seed) { ArtworkMood.of(seed) }
     val loader = LocalImageLoader.current
+    val context = LocalContext.current
     var activeUrl by remember(url) { mutableStateOf(url) }
     var loaded by remember(url) { mutableStateOf(false) }
-    val imageAlpha = animateFloatAsState(if (loaded) 1f else 0f, tween(280), label = "artworkFade")
+    val model = remember(context, activeUrl) {
+        if (activeUrl.isNotBlank() && isLowRamDeviceCached(context)) {
+            ImageRequest.Builder(context).data(activeUrl).size(480, 480).build()
+        } else activeUrl
+    }
     Box(
         modifier
             .clip(shape)
-            .background(Brush.linearGradient(listOf(mood.start, mood.middle, mood.end)))
+            .background(mood.cardBrush)
             .drawWithCache {
                 val radial = Brush.radialGradient(
                     colors = listOf(mood.sheen.copy(alpha = 0.42f), Color.Transparent),
@@ -117,7 +128,7 @@ fun MediaArtworkView(
         }
         if (activeUrl.isNotBlank() && loader != null) {
             AsyncImage(
-                model = activeUrl,
+                model = model,
                 imageLoader = loader,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -127,7 +138,7 @@ fun MediaArtworkView(
                     loaded = false
                     jpegFallbackCoverUrl(activeUrl)?.let { activeUrl = it }
                 },
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha.value },
+                modifier = Modifier.fillMaxSize(),
             )
         }
         if (progress != null || bottomEnd != null) {
@@ -136,7 +147,7 @@ fun MediaArtworkView(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .fillMaxHeight(0.5f)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x2E000000), Color(0xAD000000)))),
+                    .background(ArtworkBottomScrimBrush),
             )
         }
         if (progress != null) {
@@ -186,7 +197,6 @@ fun AvatarBadgeView(
     val mood = remember(name) { ArtworkMood.of(name) }
     val loader = LocalImageLoader.current
     var loaded by remember(url) { mutableStateOf(false) }
-    val imageAlpha = animateFloatAsState(if (loaded) 1f else 0f, tween(240), label = "avatarFade")
     val pulseState = if (live) {
         val transition = rememberInfiniteTransition(label = "liveRing")
         transition.animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "liveRingAlpha")
@@ -211,7 +221,7 @@ fun AvatarBadgeView(
                 } else Modifier,
             )
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(mood.middle, mood.sheen))),
+            .background(mood.avatarBrush),
         contentAlignment = Alignment.Center,
     ) {
         if (!loaded) {
@@ -230,7 +240,7 @@ fun AvatarBadgeView(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onSuccess = { loaded = true },
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageAlpha.value },
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -243,7 +253,7 @@ fun PhoneFrostedToast(message: String, level: ToastLevel, modifier: Modifier = M
     val (fill, ink) = when (level) {
         ToastLevel.ERROR -> tokens.danger.copy(alpha = 0.92f) to Color.White
         ToastLevel.WARN -> tokens.warning.copy(alpha = 0.92f) to Color.White
-        ToastLevel.INFO -> if (tokens.isDark) Color(0xD92A2B33) to tokens.textPrimary else Color(0xE6FFFFFF) to tokens.textPrimary
+        ToastLevel.INFO -> Color(0xD92A2B33) to tokens.textPrimary
     }
     PhoneText(
         text = message,

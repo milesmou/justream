@@ -8,10 +8,9 @@ import (
 
 // Actions an error asks of the TV (contract §4).
 const (
-	ActionNone      = "none"
-	ActionLogin     = "login"
-	ActionCompanion = "companion"
-	ActionRetry     = "retry"
+	ActionNone  = "none"
+	ActionLogin = "login"
+	ActionRetry = "retry"
 )
 
 // Error is what the API answers when it fails: the envelope's code, message
@@ -41,12 +40,6 @@ func ErrUnsupported(msg string) *Error {
 // ErrNeedLogin asks the TV to sign in to the mode.
 func ErrNeedLogin(msg string) *Error {
 	return &Error{Status: http.StatusUnauthorized, Code: "need_login", Message: msg, Action: ActionLogin}
-}
-
-// ErrNeedCompanion says the work needs a paired desktop companion or the
-// TV's own WebView, and neither is there.
-func ErrNeedCompanion(msg string) *Error {
-	return &Error{Status: http.StatusServiceUnavailable, Code: "need_companion", Message: msg, Action: ActionCompanion}
 }
 
 // ErrUpstream wraps a site's failure: worth a retry.

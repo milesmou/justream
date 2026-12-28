@@ -131,20 +131,18 @@ class PhoneLibraryUiTest {
     }
 
     @Test
-    fun addWebdavSourceSendsItsCredentials() {
+    fun addSubscriptionSourcePostsTvboxSub() {
         openLibrary()
         compose.onNodeWithText("影视源").performScrollTo().performClick()
-        compose.onNodeWithText("+ 添加订阅/网盘").performClick()
-        compose.onNodeWithText("WebDAV 网盘").performClick()
+        compose.onNodeWithText("+ 添加订阅").performClick()
         val fields = compose.onAllNodes(hasSetTextAction())
-        // The library search bar is first; the sheet's name, URL, user and password follow.
-        fields[2].performTextInput("https://dav.example.com/")
-        fields[3].performTextInput("alice")
-        fields[4].performTextInput("secret")
+        // The library search bar is first; the sheet's name and URL follow.
+        fields[1].performTextInput("家用订阅")
+        fields[2].performTextInput("https://tv.example.com/sub.json")
         compose.onNodeWithText("添加").performClick()
         core.await { core.requests.any { it.first.method == "POST" && it.first.requestUrl!!.encodedPath == "/api/v1/tvbox/sources" } }
         val body = core.requests.first { it.first.method == "POST" && it.first.requestUrl!!.encodedPath == "/api/v1/tvbox/sources" }.second
-        listOf("\"kind\":\"disk\"", "\"type\":\"webdav\"", "\"username\":\"alice\"", "\"password\":\"secret\"").forEach {
+        listOf("\"kind\":\"sub\"", "\"name\":\"家用订阅\"", "\"url\":\"https://tv.example.com/sub.json\"").forEach {
             assertTrue(body, body.contains(it))
         }
     }

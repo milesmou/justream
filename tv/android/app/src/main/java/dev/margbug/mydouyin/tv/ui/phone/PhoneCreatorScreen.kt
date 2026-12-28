@@ -223,8 +223,8 @@ internal fun PhoneCreatorScreen(
 ) {
     val outerTokens = MyDouyinColors.current
     val modeInfo = vm.modeInfo(ui.source)
-    val accent = accentOf(ui.source, modeInfo, darkTheme = outerTokens.isDark)
-    val onAccent = onAccentInkOf(ui.source, darkTheme = outerTokens.isDark)
+    val accent = accentOf(ui.source, modeInfo)
+    val onAccent = onAccentInkOf(ui.source, darkTheme = true)
     val context = LocalContext.current
 
     MyDouyinTvTheme(accent = accent, onAccent = onAccent) {
@@ -513,7 +513,7 @@ private fun StandardCreatorHeader(vm: AppViewModel, p: CreatorPage, actions: Cre
                 .background(Brush.linearGradient(listOf(mood.start, mood.middle)))
                 .background(
                     Brush.verticalGradient(
-                        0f to tokens.canvas.copy(alpha = if (tokens.isDark) 0.25f else 0.50f),
+                        0f to tokens.canvas.copy(alpha = 0.25f),
                         0.7f to tokens.canvas.copy(alpha = 0.88f),
                         1f to tokens.canvas,
                     ),

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -332,18 +331,7 @@ func (tp *tvPlayer) isSeeking() bool {
 }
 
 func (tp *tvPlayer) at() time.Duration {
-	switch {
-	case tp.pl.live != nil:
-		if p, ok := tp.pl.vp.(*streamPlayer); ok {
-			p.update()
-		}
-		return tp.pl.live.Position()
-	case tp.pl.vp != nil:
-		if cp, ok := tp.pl.vp.(hgClockPlayer); ok {
-			return cp.Position()
-		}
-	}
-	return tp.resume
+	return tp.pl.at(tp.resume)
 }
 
 func (tp *tvPlayer) currentPos() time.Duration {
@@ -357,18 +345,7 @@ func (tp *tvPlayer) duration() time.Duration {
 	if tp.live || tp.pl.vp == nil {
 		return 0
 	}
-	if tp.pl.live != nil {
-		if d := tp.pl.live.Duration(); d > 0 {
-			return d
-		}
-	}
-	if sp, ok := tp.pl.vp.(*streamPlayer); ok && sp.engine != nil && sp.engine.Duration() > 0 {
-		return sp.engine.Duration()
-	}
-	if cp, ok := tp.pl.vp.(hgClockPlayer); ok {
-		return cp.Duration()
-	}
-	return 0
+	return tp.pl.duration(true)
 }
 
 func (tp *tvPlayer) ended(at, dur time.Duration) bool {
@@ -385,57 +362,26 @@ func (tp *tvPlayer) ended(at, dur time.Duration) bool {
 }
 
 func (tp *tvPlayer) applyVolume(gain float64, muted bool) {
-	if tp.pl.live != nil {
-		tp.pl.live.SetLoudnessNorm(loudnessNormNow.Load())
-		tp.pl.live.SetMuted(muted)
-		tp.pl.live.SetVolume(gain)
-	}
-	if cp, ok := tp.pl.vp.(hgClockPlayer); ok {
-		cp.SetMuted(muted)
-		cp.SetVolume(gain)
-	}
+	tp.pl.applyVolume(gain, muted)
 }
 
 func (tp *tvPlayer) applySpeed(speed float64) {
-	if tp.live || speed <= 0 {
+	if tp.live {
 		return
 	}
-	if tp.pl.live != nil {
-		tp.pl.live.SetSpeed(speed)
-	}
-	if cp, ok := tp.pl.vp.(hgClockPlayer); ok {
-		cp.SetSpeed(speed)
-	}
+	tp.pl.applySpeed(speed)
 }
 
 func (tp *tvPlayer) playMedia(gain float64, muted bool) {
-	if tp.pl.vp == nil {
-		return
-	}
-	tp.pl.vp.Play()
-	tp.applyVolume(gain, muted)
-	if tp.pl.live != nil {
-		tp.pl.live.Play()
-	}
+	tp.pl.playMedia(gain, muted)
 }
 
 func (tp *tvPlayer) pauseMedia() {
-	if tp.pl.vp == nil {
-		return
-	}
-	tp.pl.vp.Pause()
-	if tp.pl.live != nil {
-		tp.pl.live.Pause()
-	}
+	tp.pl.pauseMedia()
 }
 
 func (tp *tvPlayer) seekMedia(t time.Duration) {
-	if tp.pl.live != nil {
-		tp.pl.live.Seek(t)
-	}
-	if cp, ok := tp.pl.vp.(hgClockPlayer); ok {
-		cp.Seek(t)
-	}
+	tp.pl.seekMedia(t)
 	tp.dm.field.seek(t)
 	tp.seekTo, tp.seeking = t, true
 	tp.lastAt, tp.resume = t, t
@@ -2360,65 +2306,20 @@ func (a *app) tvControls(c *ui.Context, tp *tvPlayer, at, dur time.Duration, w, 
 }
 
 func (a *app) tvProgress(c *ui.Context, tp *tvPlayer, at, dur time.Duration) {
-	bar := ui.Box(c.Key("tv-progress")).Height(18).Margin(0, 12).Cursor(ui.CursorPointer).Label(tl("进度"))
-	w := bar.Bounds().W
-	frac := func(x float32) float32 {
-		if w <= 0 {
-			return 0
-		}
-		return max(0, min(1, x/w))
-	}
-	bar.HandleInput(func(ev ui.InputEvent) bool {
-		switch {
-		case ev.Kind == ui.InputPointerDown && ev.Button == 0 && dur > 0 && tp.pl.vp != nil:
-			tp.dragging, tp.dragAt = true, frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerMove && tp.dragging:
-			tp.dragAt = frac(ev.X)
-			return true
-		case ev.Kind == ui.InputPointerUp && tp.dragging:
-			tp.dragging = false
-			if !ev.Canceled {
-				a.tvSeek(tp, time.Duration(float64(dur)*float64(frac(ev.X))))
-			}
-			return true
-		}
-		return false
-	})
-	px, _, over := bar.PointerPosition()
-	hot := over || tp.dragging
-	pointer := onOff(tp.dragging, tp.dragAt, frac(px))
-	accent := pal.accent
-	bar.Draw(func(p *ui.Painter, rect ui.Rect) {
-		f := float32(0)
-		switch {
-		case tp.dragging:
-			f = tp.dragAt
-		case dur > 0:
-			f = min(1, float32(tp.at())/float32(dur))
-			if !tp.paused && tp.pl.vp != nil {
-				p.AnimationFrameRate(progressFPS)
-			}
-		}
-		h := onOff(hot, float32(5), 3)
-		y := rect.Y + rect.H/2 - h/2
-		p.Fill(ui.Rect{X: rect.X - 1, Y: y - 1, W: rect.W + 2, H: h + 2}, ui.RGBA(0, 0, 0, 0.25), h/2+1)
-		p.Fill(ui.Rect{X: rect.X, Y: y, W: rect.W, H: h}, ui.RGBA(255, 255, 255, 0.3), h/2)
-		if hot && !tp.dragging && pointer > f {
-			p.Fill(ui.Rect{X: rect.X, Y: y, W: rect.W * pointer, H: h}, ui.RGBA(255, 255, 255, 0.5), h/2)
-		}
-		p.Fill(ui.Rect{X: rect.X, Y: y, W: rect.W * f, H: h}, accent, h/2)
-		if hot {
-			const k = 13
-			p.Fill(ui.Rect{X: rect.X + rect.W*f - k/2, Y: y + h/2 - k/2, W: k, H: k}, white, k/2)
-		}
-	})
-	if hot && dur > 0 && w > 0 {
-		bar.Children(func() {
-			hoverAt := time.Duration(float64(dur) * float64(pointer))
+	playerProgressBar(c, playerProgressConfig{
+		key:      "tv-progress",
+		at:       at,
+		dur:      dur,
+		ready:    tp.pl.vp != nil,
+		paused:   tp.paused,
+		dragging: &tp.dragging,
+		dragAt:   &tp.dragAt,
+		liveAt:   tp.at,
+		onSeek:   func(t time.Duration) { a.tvSeek(tp, t) },
+		onHover: func(w, pointer float32, hoverAt time.Duration) {
 			seekTip(c, nil, nil, w, pointer, hoverAt, biliClock(hoverAt)) // TVBox sources give no preview frames
-		})
-	}
+		},
+	})
 }
 
 func (tp *tvPlayer) menuOpen() bool {
@@ -2595,60 +2496,29 @@ func (a *app) tvSubMenu(c *ui.Context, tp *tvPlayer) {
 }
 
 func (a *app) tvSpeedMenu(c *ui.Context, tp *tvPlayer) {
-	sp := a.speedOf(modeTVBox)
-	label := "倍速"
-	if math.Abs(sp-1) > 0.01 {
-		label = strconv.FormatFloat(sp, 'f', -1, 64) + "x"
-	}
-	btn := chip(c.Key("tv-speed"), label, math.Abs(sp-1) > 0.01)
-	btn.Label(tl("倍速：" + label))
-	if btn.Clicked() {
-		open := !tp.speedOpen
-		a.tvCloseMenus(tp)
-		tp.speedOpen = open
-	}
-	barMenu(c, "tv-speed-menu", btn, &tp.speedOpen, 84, func() {
-		for _, s := range rrPlayerSpeeds {
-			if choice(c, strconv.FormatFloat(s, 'f', -1, 64)+"x", math.Abs(s-sp) < 0.01).Clicked() {
-				tp.speedOpen = false
-				a.setSpeed(modeTVBox, s)
-			}
-		}
+	playerSpeedMenu(c, playerSpeedConfig{
+		key:      "tv-speed",
+		menuKey:  "tv-speed-menu",
+		current:  a.speedOf(modeTVBox),
+		options:  rrPlayerSpeeds,
+		open:     &tp.speedOpen,
+		onOpen:   func() { a.tvCloseMenus(tp) },
+		onSelect: func(sp float64) { a.setSpeed(modeTVBox, sp) },
 	})
 }
 
 func (a *app) tvVolumeButton(c *ui.Context, tp *tvPlayer) {
-	btn := iconButton(c.Key("tv-volume"), onOff(a.muted || a.volume == 0, iconMuted, iconVolume), 17, white, "音量")
-	if btn.Clicked() {
-		open := !tp.volumeOpen
-		a.tvCloseMenus(tp)
-		tp.volumeOpen = open
-	}
-	barMenu(c, "tv-volume-menu", btn, &tp.volumeOpen, 48, func() {
-		ui.Text(c, tl(fmt.Sprint(int(math.Round(a.loudness()*100))))).FontSize(12).TextColor(vid.text).AlignSelf(ui.Center).Margin(4, 0)
-		const knob, track = 14, 4
-		v := onOff(a.muted, 0, a.volume)
-		sl := ui.SliderBase(c.Key("tv-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 110).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label(tl("音量大小"))
-		if sl.Changed() {
-			a.setVolume(v, false)
-		}
-		accent := pal.accent
-		sl.Draw(func(p *ui.Painter, rect ui.Rect) {
-			top, foot := rect.Y+knob/2, rect.Y+rect.H-knob/2
-			x := rect.X + (rect.W-track)/2
-			y := foot - (foot-top)*float32(v)
-			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
-			p.Fill(ui.Rect{X: rect.X + (rect.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, white, knob/2)
-		})
-		m := iconButton(c.Key("tv-mute"), onOff(a.muted, iconMuted, iconVolume), 15, vid.text, onOff(a.muted, "取消静音", "静音")).AlignSelf(ui.Center)
-		if m.Clicked() {
-			if a.volume == 0 {
-				a.volume = 0.5
-			}
-			a.setVolume(a.volume, !a.muted)
-		}
+	playerVolumeButton(c, playerVolumeConfig{
+		key:         "tv-volume",
+		menuKey:     "tv-volume-menu",
+		sliderKey:   "tv-volume-slider",
+		muteKey:     "tv-mute",
+		volume:      a.volume,
+		muted:       a.muted,
+		open:        &tp.volumeOpen,
+		onOpen:      func() { a.tvCloseMenus(tp) },
+		onNudge:     a.nudgeVolume,
+		onSetVolume: a.setVolume,
 	})
 }
 

@@ -31,24 +31,17 @@ type Music struct {
 	closed bool
 }
 
-// OpenMusic opens the music at source paused at start, once Media Foundation
-// has read its head. It loops over [start, end), end 0 or before start
-// meaning to its end. Play starts it.
-func OpenMusic(ctx context.Context, source string, opts StreamOptions, start, end time.Duration) (*Music, error) {
-	return openAudio(ctx, source, opts, true, true, start, end)
-}
-
 func OpenAudio(ctx context.Context, source string, opts StreamOptions) (*Music, error) {
-	return openAudio(ctx, source, opts, true, false, 0, 0)
+	return openAudio(ctx, source, opts, true)
 }
 
 // OpenLiveAudio opens a live audio stream using vod=false so the loopback proxy
 // skips VOD head preflight buffering.
 func OpenLiveAudio(ctx context.Context, source string, opts StreamOptions) (*Music, error) {
-	return openAudio(ctx, source, opts, false, false, 0, 0)
+	return openAudio(ctx, source, opts, false)
 }
 
-func openAudio(ctx context.Context, source string, opts StreamOptions, vod, loop bool, start, end time.Duration) (*Music, error) {
+func openAudio(ctx context.Context, source string, opts StreamOptions, vod bool) (*Music, error) {
 	ctx, finish := playback.opening(ctx)
 	if finish == nil {
 		return nil, context.Canceled
@@ -80,27 +73,9 @@ func openAudio(ctx context.Context, source string, opts StreamOptions, vod, loop
 	proc.Reset(sampleRate, 2, opts.Loudness)
 	p := newAudioPlayer(&levelledAudio{AudioDecoder: dec, proc: proc, on: norm})
 	m := &Music{p: p, norm: norm, release: release, vol: 1, group: playback}
-	if loop {
-		start = max(0, start)
-		if end <= start {
-			end = 0
-		}
-		if dur := dec.f.Duration; dur > 0 {
-			if start >= dur {
-				start, end = 0, 0
-			} else if end >= dur {
-				end = 0
-			}
-		}
-		p.SetLoopRange(start, end)
-		if start > 0 {
-			p.Seek(start)
-		}
-	} else {
-		p.SetLoop(false)
-		p.SetPreservesPitch(true)
-		p.OnEnd(func() { m.ended.Store(true) })
-	}
+	p.SetLoop(false)
+	p.SetPreservesPitch(true)
+	p.OnEnd(func() { m.ended.Store(true) })
 	m.apply()
 	if !m.group.add(m, m.Close) {
 		m.group = nil

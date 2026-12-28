@@ -339,27 +339,6 @@ class CoreClient(
     suspend fun settings(): TvSettings = get(v1("settings"))
     suspend fun saveSettings(settings: TvSettings): TvSettings = send("PUT", v1("settings"), json(settings))
 
-    // --- companion ---
-
-    suspend fun discoverCompanions(): List<CompanionPeer> = get<CompanionPeers>(v1("companion", "discover")).peers
-    suspend fun pair(request: PairRequest): PairResult = post(v1("companion", "pair"), request)
-    suspend fun companionStatus(): CompanionStatus = get(v1("companion", "status"))
-    suspend fun companionSync(): CompanionSyncResult = post(v1("companion", "sync"), emptyMap<String, String>())
-    suspend fun unpair() { send<Unit>("DELETE", v1("companion", "pair")) }
-    suspend fun activateCompanion(peerId: String): ActivateCompanionResult =
-        post(v1("companion", "activate"), ActivateCompanionRequest(peerId))
-    suspend fun removeSavedCompanion(peerId: String) {
-        send<Unit>("DELETE", v1("companion", "saved", peerId))
-    }
-
-    // --- WebDAV logins (#779) ---
-
-    suspend fun webdav(): WebDavView = get(v1("webdav"))
-    suspend fun saveWebDav(patch: WebDavPatch): WebDavView = send("PUT", v1("webdav"), json(patch))
-    suspend fun webdavTest() { post<Map<String, String>, Unit>(v1("webdav", "test"), emptyMap()) }
-    suspend fun webdavUpload(): WebDavResult = post(v1("webdav", "upload"), emptyMap<String, String>())
-    suspend fun webdavRestore(): WebDavResult = post(v1("webdav", "restore"), emptyMap<String, String>())
-
     // --- events ---
 
     /**

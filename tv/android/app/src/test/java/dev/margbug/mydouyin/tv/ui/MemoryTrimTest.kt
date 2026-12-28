@@ -71,19 +71,14 @@ class MemoryTrimTest {
 
     @Test fun inlinedTvIconsBuildWithNonEmpty24DpVectors() {
         val all = listOf(
-            TvIcons.Menu,
             TvIcons.Search,
             TvIcons.History,
-            TvIcons.Movie,
-            TvIcons.Person,
-            TvIcons.QrCode2,
-            TvIcons.Computer,
             TvIcons.Settings,
             TvIcons.ViewModule,
             TvIcons.Lock,
             TvIcons.LockOpen,
         )
-        assertEquals(11, all.size)
+        assertEquals(6, all.size)
         for (ic in all) {
             assertEquals(ic.name, 24f, ic.viewportWidth, 0f)
             assertEquals(ic.name, 24f, ic.viewportHeight, 0f)

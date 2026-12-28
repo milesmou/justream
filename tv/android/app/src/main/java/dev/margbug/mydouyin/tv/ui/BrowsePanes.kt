@@ -102,8 +102,6 @@ fun ChannelPane(vm: AppViewModel, tab: ChannelTab) {
         Box(Modifier.weight(1f).fillMaxSize()) {
             when {
                 tab.kind == ChannelKind.SOURCES -> SourcesPane(vm)
-                tab.kind == ChannelKind.DISK -> DiskPane(vm)
-                tab.kind == ChannelKind.LIVE && vm.mode == Mode.TVBOX -> LivePane(vm)
                 else -> FeedPane(vm, tab)
             }
         }
@@ -176,7 +174,7 @@ fun HeroBackdrop(vm: AppViewModel) {
     Crossfade(hero, label = "backdrop") { card ->
         val ground = TvColors.ground
         Box(Modifier.fillMaxSize()) {
-            Cover(LocalCoverUrl.current(card), Modifier.fillMaxWidth(0.68f).fillMaxHeight(0.62f).align(Alignment.TopEnd), alpha = if (TvColors.isDark) 0.55f else 0.28f)
+            Cover(LocalCoverUrl.current(card), Modifier.fillMaxWidth(0.68f).fillMaxHeight(0.62f).align(Alignment.TopEnd), alpha = 0.55f)
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.25f to ground, 0.6f to ground.copy(alpha = 0.6f), 1f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 0.62f to ground)))
         }

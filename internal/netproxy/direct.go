@@ -29,12 +29,8 @@ func NewDirectTransportWithBypassConfig(normal http.RoundTripper, configureBypas
 	if normal == nil {
 		normal = SharedTransport()
 	}
-	doh := &dohResolver{
-		client: SharedClient(5 * time.Second),
-		cache:  map[string]dohCacheEntry{},
-	}
 	bypass := NewTransport()
-	bypass.DialContext = (&physicalDialer{resolve: doh.lookup, localIPs: physicalIPv4s}).DialContext
+	bypass.DialContext = (&physicalDialer{resolve: defaultDOHResolver.lookup, localIPs: cachedPhysicalIPv4s}).DialContext
 	if configureBypass != nil {
 		configureBypass(bypass)
 	}
@@ -151,6 +147,7 @@ const (
 	fakeIPCacheTTL        = 30 * time.Second
 	fakeIPCacheMaxEntries = 256
 	dohCacheMaxEntries    = 256
+	physicalIPCacheTTL    = 15 * time.Second
 )
 
 type fakeIPCacheEntry struct {
@@ -158,17 +155,24 @@ type fakeIPCacheEntry struct {
 	until time.Time
 }
 
+type fakeIPFlight struct {
+	done chan struct{}
+	fake bool
+}
+
 type fakeIPCache struct {
-	mu      sync.Mutex
-	entries map[string]fakeIPCacheEntry
-	probe   func(context.Context, string) bool
-	now     func() time.Time
+	mu       sync.Mutex
+	entries  map[string]fakeIPCacheEntry
+	inFlight map[string]*fakeIPFlight
+	probe    func(context.Context, string) bool
+	now      func() time.Time
 }
 
 var defaultFakeIPCache = &fakeIPCache{
-	entries: map[string]fakeIPCacheEntry{},
-	probe:   hostUsesFakeIP,
-	now:     time.Now,
+	entries:  map[string]fakeIPCacheEntry{},
+	inFlight: map[string]*fakeIPFlight{},
+	probe:    hostUsesFakeIP,
+	now:      time.Now,
 }
 
 func (c *fakeIPCache) lookup(ctx context.Context, host string) bool {
@@ -185,24 +189,46 @@ func (c *fakeIPCache) lookup(ctx context.Context, host string) bool {
 		c.mu.Unlock()
 		return e.fake
 	}
+	if call, ok := c.inFlight[key]; ok {
+		c.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.fake
+		case <-ctx.Done():
+			return false
+		}
+	}
+	if c.inFlight == nil {
+		c.inFlight = map[string]*fakeIPFlight{}
+	}
+	call := &fakeIPFlight{done: make(chan struct{})}
+	c.inFlight[key] = call
 	c.mu.Unlock()
 
-	fake := c.probe(ctx, key)
-	if ctx.Err() != nil {
-		return fake
-	}
+	probeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	fake := c.probe(probeCtx, key)
+	call.fake = fake
+
 	c.mu.Lock()
-	if len(c.entries) >= fakeIPCacheMaxEntries {
-		for k, e := range c.entries {
-			if !now.Before(e.until) {
-				delete(c.entries, k)
+	delete(c.inFlight, key)
+	if probeCtx.Err() == nil {
+		if len(c.entries) >= fakeIPCacheMaxEntries {
+			for k, e := range c.entries {
+				if !now.Before(e.until) {
+					delete(c.entries, k)
+				}
+			}
+			if len(c.entries) >= fakeIPCacheMaxEntries {
+				clear(c.entries)
 			}
 		}
-		if len(c.entries) >= fakeIPCacheMaxEntries {
-			clear(c.entries)
+		if c.entries == nil {
+			c.entries = map[string]fakeIPCacheEntry{}
 		}
+		c.entries[key] = fakeIPCacheEntry{fake: fake, until: c.now().Add(fakeIPCacheTTL)}
 	}
-	c.entries[key] = fakeIPCacheEntry{fake: fake, until: now.Add(fakeIPCacheTTL)}
+	close(call.done)
 	c.mu.Unlock()
 	return fake
 }
@@ -245,10 +271,29 @@ type dohCacheEntry struct {
 	until time.Time
 }
 
+type dohFlight struct {
+	done chan struct{}
+	ips  []net.IP
+	err  error
+}
+
 type dohResolver struct {
-	client *http.Client
-	mu     sync.Mutex
-	cache  map[string]dohCacheEntry
+	client   *http.Client
+	mu       sync.Mutex
+	cache    map[string]dohCacheEntry
+	inFlight map[string]*dohFlight
+}
+
+var defaultDOHResolver = &dohResolver{
+	cache:    map[string]dohCacheEntry{},
+	inFlight: map[string]*dohFlight{},
+}
+
+func (r *dohResolver) httpClient() *http.Client {
+	if r.client != nil {
+		return r.client
+	}
+	return SharedClient(5 * time.Second)
 }
 
 type dohEndpoint struct {
@@ -266,32 +311,62 @@ func (r *dohResolver) lookup(ctx context.Context, host string) ([]net.IP, error)
 	if ip := net.ParseIP(host); ip != nil {
 		return []net.IP{ip}, nil
 	}
+	key := strings.ToLower(strings.TrimSpace(host))
 	now := time.Now()
 	r.mu.Lock()
-	if entry, ok := r.cache[host]; ok && now.Before(entry.until) {
+	if entry, ok := r.cache[key]; ok && now.Before(entry.until) {
 		ips := append([]net.IP(nil), entry.ips...)
 		r.mu.Unlock()
 		return ips, nil
 	}
+	if call, ok := r.inFlight[key]; ok {
+		r.mu.Unlock()
+		select {
+		case <-call.done:
+			if call.err != nil {
+				return nil, call.err
+			}
+			return append([]net.IP(nil), call.ips...), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if r.inFlight == nil {
+		r.inFlight = map[string]*dohFlight{}
+	}
+	call := &dohFlight{done: make(chan struct{})}
+	r.inFlight[key] = call
 	r.mu.Unlock()
-	ips, err := r.query(ctx, host)
+
+	qctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	ips, err := r.query(qctx, key)
+	call.ips, call.err = ips, err
+
+	r.mu.Lock()
+	delete(r.inFlight, key)
+	if err == nil {
+		if r.cache == nil {
+			r.cache = map[string]dohCacheEntry{}
+		}
+		if len(r.cache) >= dohCacheMaxEntries {
+			for k, e := range r.cache {
+				if !now.Before(e.until) {
+					delete(r.cache, k)
+				}
+			}
+			if len(r.cache) >= dohCacheMaxEntries {
+				clear(r.cache)
+			}
+		}
+		r.cache[key] = dohCacheEntry{ips: append([]net.IP(nil), ips...), until: time.Now().Add(5 * time.Minute)}
+	}
+	close(call.done)
+	r.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	r.mu.Lock()
-	if len(r.cache) >= dohCacheMaxEntries {
-		for k, e := range r.cache {
-			if !now.Before(e.until) {
-				delete(r.cache, k)
-			}
-		}
-		if len(r.cache) >= dohCacheMaxEntries {
-			clear(r.cache)
-		}
-	}
-	r.cache[host] = dohCacheEntry{ips: append([]net.IP(nil), ips...), until: now.Add(5 * time.Minute)}
-	r.mu.Unlock()
-	return ips, nil
+	return append([]net.IP(nil), ips...), nil
 }
 
 func (r *dohResolver) query(ctx context.Context, host string) ([]net.IP, error) {
@@ -307,7 +382,7 @@ func (r *dohResolver) query(ctx context.Context, host string) ([]net.IP, error) 
 			continue
 		}
 		req.Header.Set("accept", "application/dns-json")
-		resp, err := r.client.Do(req)
+		resp, err := r.httpClient().Do(req)
 		if err != nil {
 			cancel()
 			if firstErr == nil {
@@ -363,6 +438,30 @@ func (r *dohResolver) query(ctx context.Context, host string) ([]net.IP, error) 
 	return nil, errors.New("netproxy: direct DNS lookup returned no address")
 }
 
+var physicalIPCache struct {
+	mu    sync.Mutex
+	ips   []net.IP
+	until time.Time
+}
+
+func cachedPhysicalIPv4s() []net.IP {
+	now := time.Now()
+	physicalIPCache.mu.Lock()
+	if now.Before(physicalIPCache.until) {
+		ips := append([]net.IP(nil), physicalIPCache.ips...)
+		physicalIPCache.mu.Unlock()
+		return ips
+	}
+	physicalIPCache.mu.Unlock()
+
+	ips := physicalIPv4s()
+	physicalIPCache.mu.Lock()
+	physicalIPCache.ips = append([]net.IP(nil), ips...)
+	physicalIPCache.until = time.Now().Add(physicalIPCacheTTL)
+	physicalIPCache.mu.Unlock()
+	return ips
+}
+
 func physicalIPv4s() []net.IP {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -373,7 +472,7 @@ func physicalIPv4s() []net.IP {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
 			continue
 		}
-		if isVirtualInterfaceName(iface.Name) {
+		if IsVirtualInterface(iface.Name) {
 			continue
 		}
 		addrs, _ := iface.Addrs()
@@ -396,16 +495,18 @@ func physicalIPv4s() []net.IP {
 }
 
 var virtualInterfacePrefixes = []string{
-	"docker", "br-", "veth", "vethernet", "cni", "flannel", "virbr", "vboxnet", "virtualbox", "vmnet", "vmware",
-	"podman", "lxc", "lxd", "incus", "vxlan", "dummy", "kube", "cali", "hyper-v", "wsl",
-	"zt", "zerotier", "tailscale", "wg", "tun", "tap", "utun", "awdl", "llw", "anpi",
-	"mihomo", "clash", "meta", "sing-box", "wintun", "wireguard", "openvpn",
+	"docker", "br-", "bridge", "veth", "vethernet", "cni", "flannel", "cilium", "weave", "virbr", "vboxnet", "virtualbox", "vmnet", "vmware",
+	"podman", "lxc", "lxd", "incus", "vxlan", "dummy", "kube", "cali", "hyper-v", "wsl", "loopback",
+	"zt", "zerotier", "tailscale", "wg", "tun", "tap", "utun", "awdl", "llw", "anpi", "ppp",
+	"mihomo", "clash", "meta", "surge", "sing-box", "singbox", "wintun", "wireguard", "openvpn",
 	"nordlynx",
 }
 
-func isVirtualInterfaceName(name string) bool {
+// IsVirtualInterface reports whether name looks like a loopback, VPN/TUN,
+// container bridge, or hypervisor virtual network interface.
+func IsVirtualInterface(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
-	if lower == "" || lower == "lo" {
+	if lower == "" || strings.TrimRight(lower, "0123456789") == "lo" {
 		return true
 	}
 	for _, prefix := range virtualInterfacePrefixes {
@@ -414,4 +515,8 @@ func isVirtualInterfaceName(name string) bool {
 		}
 	}
 	return false
+}
+
+func isVirtualInterfaceName(name string) bool {
+	return IsVirtualInterface(name)
 }

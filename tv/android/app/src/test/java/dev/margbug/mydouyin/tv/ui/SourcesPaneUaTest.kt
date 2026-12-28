@@ -134,35 +134,25 @@ class SourcesPaneUaTest {
         val vm = showSources()
         val label = "允许电视本机解析 T3 源（实验）"
         composeRule.onNodeWithText(label).performScrollTo().performClick()
-        composeRule.waitUntil(5_000) {
-            ShadowLooper.idleMainLooper()
-            vm.sources.valueOrNull?.localType3 == listOf("DEX")
-        }
+        composeRule.awaitMain { vm.sources.valueOrNull?.localType3 == listOf("DEX") }
         assertTrue(savedSettings.single().tvboxLocalT3)
         composeRule.onNodeWithText("本机可解析 · DEX").performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(label)))
             .performScrollToNode(hasText("本机已跳过 · JVM"))
         composeRule.onNodeWithText("本机已跳过 · JVM").assertIsDisplayed()
         composeRule.onNodeWithText(label).performScrollTo().performClick()
-        composeRule.waitUntil(5_000) {
-            ShadowLooper.idleMainLooper()
-            savedSettings.size == 2 && vm.sources.valueOrNull?.localType3?.isEmpty() == true
-        }
+        composeRule.awaitMain { savedSettings.size == 2 && vm.sources.valueOrNull?.localType3?.isEmpty() == true }
         composeRule.onNodeWithText("已跳过 1 个安卓源", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun typeThreeErrorTurnsOnLocalT3AndRetries() {
         var retried = 0
-        val error = ErrorDetail(code = NEED_LOCAL_T3, message = "该片源需要电脑端伴侣的安卓源引擎", action = ErrorAction.COMPANION)
+        val error = ErrorDetail(code = NEED_LOCAL_T3, message = "该片源需要安卓源引擎", action = ErrorAction.NONE)
         val vm = showSources { ErrorPane(it, error) { retried++ } }
         composeRule.onNodeWithText(LOCAL_T3_OFFER, substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("连接桌面伴侣").assertIsDisplayed()
         composeRule.onNodeWithText("本机解析 T3").performClick()
-        composeRule.waitUntil(5_000) {
-            ShadowLooper.idleMainLooper()
-            retried == 1
-        }
+        composeRule.awaitMain { retried == 1 }
         assertTrue(savedSettings.single().tvboxLocalT3)
         assertTrue(vm.settings.tvboxLocalT3)
     }
@@ -170,14 +160,14 @@ class SourcesPaneUaTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aPairedEngineDexLoaderErrorShowsInFullWithTheLocalT3Button() {
-        // The core's message for a shelled spider the paired NAS cannot run (#1058).
+        // The core's message for a shelled spider that needs Android's DexClassLoader (#1058).
         val exception = "com.github.catvod.spider.Init: java.lang.NoClassDefFoundError: dalvik/system/DexClassLoader"
         val message = "tvbox: 🔥|豆瓣|推荐 的 T3 爬虫 homeContent 失败：这个源是带壳的安卓源：爬虫要用 Android 的 dalvik.system.DexClassLoader " +
-            "动态加载第二段（常为加密的）dex，已配对伴侣（NAS / 电脑）的 JVM 安卓源引擎暂时运行不了这类源。可以在电视「设置 → 平台与账号」" +
+            "动态加载第二段（常为加密的）dex，JVM 安卓源引擎暂时运行不了这类源。可以在电视「设置 → 平台与账号」" +
             "或 MyTV「片源管理」里开启「允许电视本机解析 T3 源（实验）」，由电视自己的安卓运行时解析；或换用常规 TVBox 源。" +
             "原始错误：站点暂不可用（$exception）"
         var retried = 0
-        val error = ErrorDetail(code = NEED_LOCAL_T3, message = message, action = ErrorAction.COMPANION)
+        val error = ErrorDetail(code = NEED_LOCAL_T3, message = message, action = ErrorAction.NONE)
         // A phone-wide pane: the message wraps over many lines and pushes what follows down.
         showSources {
             Column(Modifier.requiredSize(360.dp, 800.dp)) {
@@ -196,10 +186,7 @@ class SourcesPaneUaTest {
         assertTrue("the button is squeezed to ${button.height}", button.height >= 24.dp)
         assertTrue("the pane's button ends at ${button.bottom}, under what follows at ${below.top}", button.bottom <= below.top)
         composeRule.onNodeWithText("本机解析 T3").assertIsDisplayed().performClick()
-        composeRule.waitUntil(5_000) {
-            ShadowLooper.idleMainLooper()
-            retried == 1
-        }
+        composeRule.awaitMain { retried == 1 }
         assertTrue(savedSettings.single().tvboxLocalT3)
     }
 

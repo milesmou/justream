@@ -41,12 +41,9 @@ const (
 	tvboxLivePrefix   = "live:"
 	tvboxSearchPrefix = "search:"
 
-	tvboxNeedCompanion = "该片源需要电脑端伴侣的安卓源引擎：在电脑上打开聚合视频的客厅伴侣服务并与电视配对后再试"
-	// tvboxCompanionOffline is tvboxNeedCompanion once a desktop is paired:
-	// pairing again would not help while it is switched off (#812).
-	tvboxCompanionOffline = "该片源需要电脑端伴侣的安卓源引擎，但已配对的电脑现在不在线：开机并打开聚合视频的客厅伴侣服务后再试"
-	// codeNeedLocalT3 is need_companion for sites the device's own DEX
-	// engine could run, while the user has not turned it on.
+	tvboxNeedEngine = "该片源需要安卓源引擎：请在设置中开启「本机解析 T3」，或换用 CMS / T4 片源"
+	// codeNeedLocalT3 marks type-3 DEX spider sites this device can run once
+	// the user turns on 本机解析 T3.
 	codeNeedLocalT3 = "need_local_t3"
 )
 
@@ -151,7 +148,7 @@ func (t *tvboxMode) applyLocalT3() {
 	t.cfgMu.Lock()
 	defer t.cfgMu.Unlock()
 	if t.e != nil && t.e.settings != nil && t.e.bridge != nil && t.e.settings.Get().TVBoxLocalT3 {
-		t.svc.SetAndroidSpider(t.e.bridge.Call, func() bool { return t.e.companion() != nil })
+		t.svc.SetAndroidSpider(t.e.bridge.Call, func() bool { return t.svc.CompanionStatus().BaseURL != "" })
 	} else {
 		t.svc.SetAndroidSpider(nil, nil)
 	}
@@ -273,11 +270,10 @@ func tvboxSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	return out
 }
 
-// A desktop engine can come up while the companion remains paired. Probe it
-// before a cached local failure can remove the last site from the picker.
+// An external engine configured via EngineURL may come up after a local failure.
 func (t *tvboxMode) vodConfig(ctx context.Context) (*tvbox.LoadedConfig, error) {
 	cfg, err := t.config(ctx)
-	if err != nil || cfg == nil || cfg.Diag.EnabledType3 == 0 || !t.e.settings.Get().TVBoxLocalT3 || t.e.companion() == nil {
+	if err != nil || cfg == nil || cfg.Diag.EnabledType3 == 0 || !t.e.settings.Get().TVBoxLocalT3 {
 		return cfg, err
 	}
 	if st := t.svc.CompanionStatus(); st.Running || st.BaseURL == "" {
@@ -297,10 +293,10 @@ func (t *tvboxMode) vodConfig(ctx context.Context) (*tvbox.LoadedConfig, error) 
 	return cfg, nil
 }
 
-// A type-3 API can also be a Python or JS URL. Only the desktop may
-// understand those. Don't spend the local search budget on script URLs.
+// A type-3 API can also be a Python or JS URL. Don't spend the local DEX
+// search budget on script URLs when no external engine URL is configured.
 func (t *tvboxMode) localOnly() bool {
-	return t.e.settings.Get().TVBoxLocalT3 && (t.e.companion() == nil || t.svc.CompanionStatus().BaseURL == "")
+	return t.e.settings.Get().TVBoxLocalT3 && t.svc.CompanionStatus().BaseURL == ""
 }
 
 func dexCandidate(s tvbox.Site) bool { return tvbox.DexSpider(s.API, s.Jar) }
@@ -330,14 +326,12 @@ func (t *tvboxMode) engineError(sites []tvbox.Site, skippedDex int, search bool)
 		}
 		return ErrUnsupported("本机 T3 只支持含 classes.dex 的 JAR，不能运行 Python（.py）或 JS 脚本。请换用 DEX、CMS 或 T4 片源")
 	}
-	e := ErrNeedCompanion(tvboxNeedCompanion)
+	e := &Error{Status: http.StatusServiceUnavailable, Code: "need_engine", Message: tvboxNeedEngine, Action: ActionNone}
 	if search {
 		e = t.needSearchEngineErr()
-	} else if t.isPaired() && t.e.companion() == nil {
-		e = ErrNeedCompanion(tvboxCompanionOffline)
 	}
 	// Android can run these JARs itself once the user opts in (#747): say
-	// so in the code, so the app can offer it next to pairing.
+	// so in the code, so the app can offer it directly.
 	if !t.e.settings.Get().TVBoxLocalT3 && (skippedDex > 0 || slices.ContainsFunc(sites, func(s tvbox.Site) bool {
 		return s.Type == tvbox.SiteSpider && (!search || s.CanSearch()) && dexCandidate(s)
 	})) {
@@ -351,11 +345,11 @@ func (t *tvboxMode) engineError(sites []tvbox.Site, skippedDex int, search bool)
 func localT3Err(why *tvbox.AndroidSpiderError) *Error {
 	msg := "本机解析 T3 失败，请稍后重试或更换兼容的 DEX 片源"
 	if why == nil {
-		return ErrUpstream(errors.New("本机解析 T3 没有得到结果，请稍后重试。需要弹窗或扫码登录的片源不能在本机解析，可改用桌面客厅伴侣或切换其他源"))
+		return ErrUpstream(errors.New("本机解析 T3 没有得到结果，请稍后重试。需要弹窗或扫码登录的片源不能在本机解析，请切换其他片源"))
 	}
 	switch why.Stage {
 	case "ui":
-		msg = "这个片源需要弹窗或扫码登录，不能在本机静默解析。请改用桌面客厅伴侣，或切换其他源"
+		msg = "这个片源需要弹窗或扫码登录，不能在本机静默解析，请切换其他片源"
 	case "loading":
 		return ErrUpstream(errors.New("本机还在下载或加载这个片源的 JAR，请稍等片刻再重试"))
 	case "busy":
@@ -529,10 +523,9 @@ func (t *tvboxMode) siteErr(site tvbox.Site, err error) error {
 	if errors.As(err, &e) {
 		return err
 	}
-	// A spider the paired engine cannot run may run on this TV once 本机解析 T3
-	// is on: the code lets the app offer it in one press (#1058).
-	if errors.Is(err, tvbox.ErrNeedsAndroidDexLoader) && t.isPaired() && !t.e.settings.Get().TVBoxLocalT3 {
-		return &Error{Status: http.StatusBadGateway, Code: codeNeedLocalT3, Message: err.Error(), Action: ActionCompanion}
+	// A spider an external engine cannot load may run on this device once 本机解析 T3 is on (#1058).
+	if errors.Is(err, tvbox.ErrNeedsAndroidDexLoader) && !t.e.settings.Get().TVBoxLocalT3 {
+		return &Error{Status: http.StatusBadGateway, Code: codeNeedLocalT3, Message: err.Error(), Action: ActionNone}
 	}
 	if site.Type == tvbox.SiteSpider && unscanned(err) && t.localOnly() {
 		return localT3Err(&tvbox.AndroidSpiderError{Stage: "ui"})
@@ -549,7 +542,7 @@ func tvboxErr(err error) error {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return err
 	case errors.Is(err, tvbox.ErrUnsupportedType3):
-		return ErrNeedCompanion(tvboxNeedCompanion)
+		return &Error{Status: http.StatusServiceUnavailable, Code: "need_engine", Message: tvboxNeedEngine, Action: ActionNone}
 	case errors.Is(err, tvbox.ErrNeedInteraction):
 		return &Error{Status: http.StatusBadGateway, Code: "upstream", Action: ActionRetry,
 			Message: "片源要先扫码登录网盘或完成网页验证，这台设备上暂时做不了：请在电脑端聚合视频打开 MyTV，二维码会在电脑上弹出，扫码授权后回来重试"}
@@ -973,15 +966,13 @@ func (t *tvboxMode) diskFeed() FeedPage {
 
 // --- search, images, history ---
 
-func (t *tvboxMode) isPaired() bool {
-	return t.e != nil && t.e.paired != nil && t.e.paired()
-}
-
 func (t *tvboxMode) needSearchEngineErr() *Error {
-	if t.isPaired() {
-		return ErrNeedCompanion("这个订阅的站点需要安卓源引擎：请确认已配对的电脑在线且已在 MyTV 安装安卓源引擎")
+	return &Error{
+		Status:  http.StatusServiceUnavailable,
+		Code:    "need_engine",
+		Message: "这个订阅的站点需要安卓源引擎：请在设置中开启「本机解析 T3」，或换用 CMS / T4 订阅",
+		Action:  ActionNone,
 	}
-	return ErrNeedCompanion("这个订阅的站点需要安卓源引擎：请在左侧「桌面伴侣」配对开着客厅伴侣服务的电脑，或换用 CMS / T4 订阅")
 }
 
 func (t *tvboxMode) searchDiagnostics(cfg *tvbox.LoadedConfig) (local, skipped []string) {

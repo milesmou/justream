@@ -70,13 +70,11 @@ import kotlinx.serialization.json.jsonPrimitive
 internal enum class LoginMethod(val label: String, val hint: String) {
     QR("扫码 / 设备码登录", "用手机 App 扫码，或在浏览器输入设备码"),
     COOKIE("粘贴 Cookie", "粘贴浏览器里的 Cookie 请求头或导出的 JSON"),
-    COMPANION("桌面伴侣同步", "同步电脑上已登录的账号"),
 }
 
 internal fun loginMethodsFor(mode: Mode, info: ModeInfo, status: AuthModeStatus?): List<LoginMethod> = buildList {
     if (status?.canQr ?: modeSupportsQrLogin(mode)) add(LoginMethod.QR)
     if (status?.canImport == true) add(LoginMethod.COOKIE)
-    add(LoginMethod.COMPANION)
 }
 
 /** What pasted text is: an exported JSON cookie array, a `Cookie:` header, or nothing usable. */
@@ -178,7 +176,6 @@ private fun LoginMethodsContent(vm: AppViewModel, mode: Mode, close: (then: () -
                             when (method) {
                                 LoginMethod.QR -> close { vm.startLogin(mode) }
                                 LoginMethod.COOKIE -> pasting = true
-                                LoginMethod.COMPANION -> close { vm.showPage(Page.COMPANION) }
                             }
                         }.padding(horizontal = 14.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -188,7 +185,6 @@ private fun LoginMethodsContent(vm: AppViewModel, mode: Mode, close: (then: () -
                             when (method) {
                                 LoginMethod.QR -> PhoneIcons.Grid
                                 LoginMethod.COOKIE -> PhoneIcons.Lock
-                                LoginMethod.COMPANION -> PhoneIcons.Tv
                             },
                             null, Modifier.size(18.dp), tint = accent,
                         )
@@ -327,7 +323,6 @@ internal fun PhoneLoginSheet(vm: AppViewModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (login.retry || login.start is Load.Failed) PhonePrimaryButton("刷新二维码", { vm.startLogin(login.mode) }, accent = accent, height = 36.dp)
                 if (vm.auth.modes[login.mode.id]?.canImport == true) PhoneSecondaryButton("粘贴 Cookie", { pasting = true })
-                PhoneSecondaryButton("桌面伴侣同步", { sheet.dismiss { vm.closeLogin(); vm.showPage(Page.COMPANION) } })
             }
         }
     }

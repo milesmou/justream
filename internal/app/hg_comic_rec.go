@@ -80,8 +80,6 @@ func hgInferComicContext(h *hgApp, seed hg.Series) bool {
 	switch h.root {
 	case hgRootDiscover:
 		return h.discChannel == hgComicDiscoverChannel
-	case hgRootOrbit:
-		return h.orbit.source == hgOrbitComic
 	case hgRootFilter:
 		return strings.Contains(strings.ToLower(h.filterGenre), "comic")
 	case hgRootRank:

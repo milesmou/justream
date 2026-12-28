@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 
 	"math"
@@ -18,7 +17,6 @@ import (
 	"slices"
 
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,7 +24,6 @@ import (
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
-	"douyin/internal/atomicfile"
 	"douyin/internal/bili"
 
 	"douyin/internal/hg"
@@ -38,13 +35,11 @@ import (
 )
 
 // players are what plays a video once it is opened: vp shows it, ap plays
-// its sound if it has any, dec decodes a file, live a stream.
+// its sound if it has any, live a stream.
 type players struct {
-	file *media.File
 	vp   videoPlayer
 	ap   *audio.Player // nil when the clip has no audio, and for a stream, whose sound live plays
-	dec  *paced        // vp's decoder for a file, whose clock stands in for a missing audio's
-	live *media.Live   // AVPlayer for a streamed video or live room
+	live *media.Live   // AVPlayer / Media Foundation / GStreamer for a streamed video or live room
 	// stream is which of liveCandidates a live room plays, more whether
 	// others are left after it.
 	stream int
@@ -66,52 +61,6 @@ func (pl players) close() {
 	if pl.ap != nil {
 		pl.ap.Close()
 	}
-	if pl.file != nil {
-		pl.file.Close()
-	}
-}
-
-// paced is a video's decoder whose frames last as long as the speed says:
-// their own time divided by it. It counts the video's time it has decoded,
-// a clock where the video has no sound to give one. It moves to another
-// time as the player plays it again: asked to (seek), it says the video
-// ended, which a looping player answers with Rewind, and Rewind goes there.
-type paced struct {
-	*media.VideoDecoder
-	speed *atomic.Uint64 // the float64 bits, read on the player's goroutine
-	done  atomic.Int64   // the video's time decoded, at its own speed
-	to    atomic.Int64   // where to go, plus one; 0 for nowhere
-}
-
-// seek has the player go on from t, a few frames on.
-func (p *paced) seek(t time.Duration) { p.to.Store(int64(t) + 1) }
-
-func (p *paced) Next() (ui.VideoFrame, error) {
-	if p.to.Load() != 0 {
-		return ui.VideoFrame{}, io.EOF
-	}
-	f, err := p.VideoDecoder.Next()
-	p.done.Add(int64(f.Duration))
-	if s := math.Float64frombits(p.speed.Load()); s > 0 {
-		f.Duration = time.Duration(float64(f.Duration) / s)
-	}
-	return f, err
-}
-
-func (p *paced) Rewind() error {
-	if to := p.to.Swap(0); to != 0 {
-		at := time.Duration(to - 1)
-		p.done.Store(int64(at))
-		if dec, ok := any(p.VideoDecoder).(interface {
-			Seek(time.Duration) (time.Duration, error)
-		}); ok {
-			_, err := dec.Seek(at)
-			return err
-		}
-		return p.VideoDecoder.RewindTo(at)
-	}
-	p.done.Store(0)
-	return p.VideoDecoder.Rewind()
 }
 
 var speeds = []float64{3, 2.5, 2, 1.75, 1.5, 1.25, 1, 0.75}
@@ -121,70 +70,10 @@ const (
 	maxEmptySkipBatches = 4 // consecutive batches all skipped (live rooms, ads) before auto-refetch pauses
 )
 
-// stageHUD tracks auto-hide state for the video stage overlays (controls,
-// caption, rail, top back button) and cursor. Overlays show once when the
-// stage first opens (unless 清屏 is active); after that, switching videos does
-// not wake the HUD in 沉浸播放 so manual switches and auto-next stay
-// unobstructed until the pointer moves or the HUD is pinned (#247, #544),
-// unless 切换视频时显示文案 asks for the new caption (#765).
-type stageHUD struct {
-	opened         bool
-	wake           bool // the next frame shows the HUD from its own clock: a switch with 切换视频时显示文案 on (#765)
-	activeAt       time.Time
-	pointerX       float32
-	pointerY       float32
-	wasOver        bool
-	overlayHovered bool
-}
-
-// want updates stage pointer activity and reports whether the HUD should be
-// visible and how long until it should auto-hide.
-func (h *stageHUD) want(now time.Time, px, py float32, over, pinned, clear bool) (show bool, hideIn time.Duration) {
-	if !h.opened {
-		h.opened = true
-		if !clear {
-			h.activeAt = now
-		}
-	}
-	if h.wake {
-		h.wake = false
-		if !clear {
-			h.activeAt = now
-		}
-	}
-	switch {
-	case over && (!h.wasOver || px != h.pointerX || py != h.pointerY):
-		h.activeAt = now
-		h.pointerX, h.pointerY = px, py
-	case !over && h.wasOver:
-		h.activeAt = time.Time{}
-	}
-	h.wasOver = over
-	if pinned {
-		return true, 0
-	}
-	if h.activeAt.IsZero() {
-		return false, 0
-	}
-	elapsed := now.Sub(h.activeAt)
-	if elapsed < controlsHideAfter {
-		return true, controlsHideAfter - elapsed
-	}
-	return false, 0
-}
-
 // setClear switches 清屏 (#247): hides captions, rail, and danmaku (unless
-// kept there, clearDanmaku, #902), and drops the idle controls timer so
-// enabling it via J or settings immediately leaves only the video (while
-// hovering the bottom bar or pausing still shows it).
+// kept there, clearDanmaku, #902).
 func (a *app) setClear(on bool) {
 	a.clear = on
-	if on {
-		a.barMoreOpen = false
-		a.chaptersOpen = false
-		a.scaleOpen = false
-		a.stageHUD.activeAt = time.Time{}
-	}
 }
 
 // syncWindowButtons hides the window's minimize, maximize and close buttons
@@ -207,7 +96,6 @@ type app struct {
 	win                 *mygo.Window
 	mainVideo, pipVideo nativeSurface
 	videoRotation       videoRotation
-	captureMu           sync.Mutex
 	dir                 string
 	cacheDir            string // persistent cache root (empty in tests unless explicitly configured)
 	query               string // the search box every mode shows, one text for all
@@ -265,7 +153,6 @@ type app struct {
 	blurPip        bool               // 小窗 opened as the app was left, closed as it comes back
 	allowAdSources bool               // 允许含水印广告的源（默认关闭）
 	loudnessNorm   bool               // 音量均衡: level every stream's loudness
-	comp           companionSvc       // 客厅伴侣服务 (companion.go)
 	dmOff          bool               // bullet comments hidden in a mode whose 弹 was never toggled: the one 弹 of before #771
 	dmOffBy        map[string]bool    // each mode's own 弹, by appMode.String (#771)
 	dmStyle        danmakuStyle       // bullet-comment speed, font size, stroke, opacity
@@ -281,37 +168,30 @@ type app struct {
 	dmSprites      dmSpriteCache           // cached GPU canvases for flying bullet comments
 	dmSettingsOpen bool                    // the bar's danmaku style popover
 
-	quality         string  // the definition chosen for 红果, "" or "智能"
-	liveQuality     string  // the live room definition chosen, "" or "智能" for live default
-	volume          float64 // 0 to 1
-	muted           bool
-	clear           bool    // 清屏: the video alone, without its text, rail or bullet comments
-	clearDanmaku    bool    // 清屏时保留弹幕 (#902)
-	liveDanmakuOff  bool    // MyLive's 全部弹幕 off (#1193)
-	liveHideGifts   bool    // 屏蔽礼物: live chats leave out gift messages (#1137)
-	keepOverlay     bool    // 沉浸播放 off: the bar, caption and rail stay while playing (#143)
-	revealOnSwitch  bool    // 切换视频时显示文案: in 沉浸播放 a switch shows the caption and bar until they idle out again (#765)
-	keepIdleCaption bool    // 空闲时保留标题: in 沉浸播放 keep a single unshaded author + title line after controls hide (#795)
-	dockLabels      bool    // 侧栏显示文字: the dock's names stay under its icons (#151)
-	theater         bool    // 网页全屏: the video fills the window, the dock and bars away
-	theaterPrev     bool    // theater as it was when full screen came on, which leaving it by toggle restores (#24)
-	tookScreen      bool    // the player made the window full screen, and takes it out again; false for one the user made so (#1544)
-	winFS           bool    // window full-screen state when win is nil (tests)
-	topLeftEnd      float32 // the top bar's left group's right edge, as laid out last (searchField)
-	topRightX       float32 // the top-right buttons' left edge, as laid out last
-	autoTheater     bool    // 网页全屏 came on as the window shrank, and goes as it grows (syncMinSize)
-	wasSmall        bool    // the window was smaller than the regular layout needs, as last laid out
-	lastMinW        int     // last modeMinSize width seen by syncMinSize
-	regularSize     [2]int  // the window's size as the regular layout last had it
-	minSize         [2]int  // the least size last given the window
-	winFrame        [2]int  // what a normal window's frame adds to its content, as last seen (#1417)
-	barMoreOpen     bool    // the bar's menus
-	qualityOpen     bool
-	speedOpen       bool
-	volumeOpen      bool
-	chaptersOpen    bool
-	chaptersReveal  bool
-	scaleOpen       bool
+	quality        string  // the definition chosen for 红果, "" or "智能"
+	volume         float64 // 0 to 1
+	muted          bool
+	clear          bool    // 清屏: the video alone, without its text, rail or bullet comments
+	clearDanmaku   bool    // 清屏时保留弹幕 (#902)
+	liveDanmakuOff bool    // MyLive's 全部弹幕 off (#1193)
+	liveHideGifts  bool    // 屏蔽礼物: live chats leave out gift messages (#1137)
+	dockLabels     bool    // 侧栏显示文字: the dock's names stay under its icons (#151)
+	theater        bool    // 网页全屏: the video fills the window, the dock and bars away
+	theaterPrev    bool    // theater as it was when full screen came on, which leaving it by toggle restores (#24)
+	tookScreen     bool    // the player made the window full screen, and takes it out again; false for one the user made so (#1544)
+	winFS          bool    // window full-screen state when win is nil (tests)
+	topLeftEnd     float32 // the top bar's left group's right edge, as laid out last (searchField)
+	topRightX      float32 // the top-right buttons' left edge, as laid out last
+	autoTheater    bool    // 网页全屏 came on as the window shrank, and goes as it grows (syncMinSize)
+	wasSmall       bool    // the window was smaller than the regular layout needs, as last laid out
+	lastMinW       int     // last modeMinSize width seen by syncMinSize
+	regularSize    [2]int  // the window's size as the regular layout last had it
+	minSize        [2]int  // the least size last given the window
+	winFrame       [2]int  // what a normal window's frame adds to its content, as last seen (#1417)
+	qualityOpen    bool
+	speedOpen      bool
+	volumeOpen     bool
+	chaptersReveal bool
 	volumeRect      ui.Rect      // the volume slider's box as laid out last, so the speaker and it hover as one
 	volumeHeld      bool         // the volume slider pressed: it stays open while the drag strays
 	pip             *mygo.Window // 小窗, which shows the current video over other windows
@@ -390,8 +270,6 @@ type app struct {
 	// so that tools at the screen's top edge still show over it (#757).
 	fullScreenMaximized bool
 
-	stageHUD stageHUD // Stage HUD (controls, caption, rail, cursor) auto-hide state (ui.go).
-
 	posted chan func() // what post runs, in a test without a window
 
 	// keepAwake keeps the computer, and with display the display, from
@@ -414,8 +292,6 @@ type app struct {
 	settingsKeyBox        ui.Handle       // focus handle for 快捷键 search input
 	settingsKeyScope      string          // active scope filter pill on 快捷键 ("", "all", "window", "player", "short", "hongguo", "bili")
 	settingsTVAdvOpen     bool            // collapsible MyTV 高级 · TMDB 与安卓源引擎 panel
-	settingsCompOpen      bool            // collapsible 客厅电视伴侣 panel
-	settingsDAVOpen       bool            // collapsible WebDAV 云同步 panel
 	settingsSponsorOpen   bool            // collapsible B 站空降助手 panel (#278)
 	sponsor               sponsorSettings
 	settingsFile          string      // where the settings are kept, "" not to keep them
@@ -488,9 +364,13 @@ type app struct {
 	openLiveStream  func(ctx context.Context, rawURL string, opts media.StreamOptions, native bool) (players, error)
 	openTVStream    func(ctx context.Context, rawURL string, opts media.StreamOptions, native, vod bool) (players, error)
 	exposeStream    func(ctx context.Context, source string, opts media.StreamOptions, vod bool) (string, func(), error) // defaults to media.ExposeProxy
-	cli             cliState                                                                                             // CLI dispatch state (cli.go)
-
-	diskWriters map[string]*atomicfile.Writer // by file, the writers of saveInBackground (disk_writers.go)
+	uiFontCacheHas    bool
+	uiFontCacheChoice string
+	uiFontCacheLoaded bool
+	uiFontCacheRes    uiFontResolution
+	modeGroupsKey     modeGroupsCacheKey
+	modeGroupsCache   []modeGroup
+	cli               cliState // CLI dispatch state (cli.go)
 }
 
 func nameMatches(query string, names ...string) bool {
@@ -934,10 +814,6 @@ func (a *app) escape() {
 				return
 			}
 		}
-		if a.hg != nil && a.hg.root == hgRootOrbit && len(a.hg.stack) == 0 && a.hg.orbit.hotOpen {
-			a.hg.orbit.hotOpen = false
-			return
-		}
 		a.hgPop()
 		return
 	}
@@ -1312,7 +1188,6 @@ func (a *app) shutdownBeforeDestroy() {
 	if err := a.flushSettings(); err != nil {
 		log.Printf("settings: flush on close: %v", err)
 	}
-	a.flushDiskWriters()
 	a.unregisterGlobalKeys()
 	a.destroyTray()
 	a.syncNowPlaying() // quitting: the media keys go back to other apps
@@ -1328,7 +1203,6 @@ func (a *app) shutdownBeforeDestroy() {
 	a.tvClose()
 	a.liveClose()
 	cctvH5E.close()
-	a.stopCompanion()
 	if a.win != nil && shutdownPlayback != nil {
 		shutdownPlayback()
 	}
@@ -1377,7 +1251,6 @@ func Run() error {
 	}
 	a.loadDyDownloads()
 	a.openHubLog()
-	a.setCompanionMode(a.comp.effectiveMode(), false)
 	os.RemoveAll(a.dir) // leftovers of a crashed run
 	a.installZoomMenu()
 	// A notification that launched the app may arrive before its window.

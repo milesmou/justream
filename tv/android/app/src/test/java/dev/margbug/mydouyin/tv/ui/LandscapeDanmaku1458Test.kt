@@ -24,7 +24,6 @@ import dev.margbug.mydouyin.tv.core.PlaySession
 import dev.margbug.mydouyin.tv.player.CueTrack
 import dev.margbug.mydouyin.tv.player.DANMAKU_LAYER_TAG
 import dev.margbug.mydouyin.tv.remote.RemoteState
-import dev.margbug.mydouyin.tv.ui.phone.EmbeddedPhoneShortFeed
 import kotlinx.serialization.encodeToString
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -84,21 +83,21 @@ class LandscapeDanmaku1458Test {
         ready()
     }
 
-    /** Embedded feed, or with [fullScreen] a video opened full-screen, with danmaku given [area] of the height. */
-    private fun open(area: Float, fullScreen: Boolean = false): AppViewModel {
+    /** Full-screen short video with danmaku given [area] of the height. */
+    private fun open(area: Float): AppViewModel {
         val vm = core.readyVm(Mode.HONGGUO).also { this.vm = it }
         compose.runMain { vm.updateSettings { it.copy(danmakuArea = area) } }
         compose.mainClock.autoAdvance = false
         val items = (0 until 3).map(::card)
         compose.setContent {
             CompositionLocalProvider(LocalIsTv provides false) {
-                if (fullScreen) AppRoot(vm) else EmbeddedPhoneShortFeed(vm, Mode.HONGGUO, items)
+                AppRoot(vm)
             }
         }
         await { vm.feeds["hongguo/feed"]?.load is Load.Ready }
-        if (fullScreen) compose.runMain { vm.openCard(card(0), items, "hongguo/feed") }
+        compose.runMain { vm.openCard(card(0), items, "hongguo/feed") }
         await { vm.playback.session?.id == "d0" && compose.onAllNodes(hasTestTag(DANMAKU_LAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(fullScreen, vm.remote is RemoteState.ShortFeed)
+        assertEquals(true, vm.remote is RemoteState.ShortFeed)
         compose.runMain { vm.playback.onVideoSize(VideoSize(1080, 1920)) }
         settle()
         return vm
@@ -120,7 +119,7 @@ class LandscapeDanmaku1458Test {
     }
 
     @Test fun fullScreenInLandscapeFliesFromTheTopAcrossTheScreen() {
-        val vm = open(area = 1f, fullScreen = true)
+        val vm = open(area = 1f)
         assertLayer(top = 0f, height = 390f - 56f)
         val lanes = compose.runMain {
             val root = compose.activity.window.decorView
@@ -131,7 +130,7 @@ class LandscapeDanmaku1458Test {
     }
 
     @Test fun theAreaSettingSizesTheLandscapeLayer() {
-        val vm = open(area = 0.5f, fullScreen = true)
+        val vm = open(area = 0.5f)
         assertLayer(top = 0f, height = (390f - 56f) * 0.5f)
         compose.runMain { vm.updateSettings { it.copy(danmakuArea = 0.75f) } }
         settle()
@@ -139,7 +138,7 @@ class LandscapeDanmaku1458Test {
     }
 
     @Test fun aVideoOpenedFullScreenStaysOffItsCaptions() {
-        val vm = open(area = 1f, fullScreen = true)
+        val vm = open(area = 1f)
         assertLayer(top = 0f, height = 390f - 56f)
         compose.runMain { showCaptions(vm) }
         settle()
@@ -154,15 +153,8 @@ class LandscapeDanmaku1458Test {
 
     @Test
     @Config(qualifiers = "sw390dp-w390dp-h844dp-port-xhdpi")
-    fun uprightEmbeddedStaysUnderTheHeader() {
-        open(area = 0.35f, fullScreen = false)
-        assertLayer(top = 60f, height = (844f - 60f) * 0.35f)
-    }
-
-    @Test
-    @Config(qualifiers = "sw390dp-w390dp-h844dp-port-xhdpi")
     fun uprightFullScreenIsAsItWas() {
-        open(area = 1f, fullScreen = true)
+        open(area = 1f)
         assertLayer(top = 0f, height = 844f)
     }
 }

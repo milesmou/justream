@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"douyin/internal/atomicfile"
 	"douyin/internal/hg"
 )
 
@@ -19,7 +20,6 @@ const (
 	fastCacheTTL        = 24 * time.Hour
 	coverCacheMaxFiles  = 96
 	coverCachePruneStep = 24
-	orbitCacheMaxItems  = orbitRing
 	hgCacheMaxItems     = 16
 )
 
@@ -104,16 +104,7 @@ func writeJSONAtomic(path string, v any) {
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
-	}
-	tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = atomicfile.Write(path, b, 0o644)
 }
 
 var coverCacheWrites atomic.Int64
@@ -164,16 +155,8 @@ func writeCoverCache(dir, url string, maxEdge int, data []byte) {
 	if dir == "" || url == "" || len(data) == 0 {
 		return
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
 	dst := coverCacheFile(dir, url, maxEdge)
-	tmp := fmt.Sprintf("%s.%d.tmp", dst, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicfile.Write(dst, data, 0o644); err != nil {
 		return
 	}
 	if coverCacheWrites.Add(1)%coverCachePruneStep == 0 {

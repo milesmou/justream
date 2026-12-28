@@ -1,8 +1,8 @@
-// Package core is MyDouyin's headless core for the Android TV app: the five
-// modes' pure-Go clients behind an authenticated HTTP/WebSocket API on
-// 127.0.0.1, the loopback media proxy, the phone's web remote on the LAN,
-// and the paired desktop companion. Wire types and routes are verified by
-// internal/core/contract_test.go and tv/android ContractJsonTest.kt.
+// Package core is JuStream's headless core for the Android TV and mobile app:
+// the five modes' pure-Go clients behind an authenticated HTTP/WebSocket API on
+// 127.0.0.1, the loopback media proxy, and the phone's web remote on the LAN.
+// Wire types and routes are verified by internal/core/contract_test.go and
+// tv/android ContractJsonTest.kt.
 package core
 
 import (
@@ -23,10 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"douyin/internal/companion"
 	"douyin/internal/hub"
 	"douyin/internal/listener"
 	"douyin/internal/media"
+	"douyin/internal/netproxy"
 )
 
 // Config is startCore's configJson.
@@ -55,10 +55,8 @@ type Core struct {
 	cfg Config
 	env *env
 
-	modesMu  sync.Mutex
-	modes    map[Mode]*lazyMode
-	modeList []Mode
-	info     Info
+	modes map[Mode]*lazyMode
+	info  Info
 
 	// profileMu keeps users of an adapter's profile files out of a companion
 	// import, from the old adapters' final flush through the last file write.
@@ -71,7 +69,6 @@ type Core struct {
 	remotePort string
 	// remoteKey is the phone remote's secret, in the URL its QR code holds.
 	remoteKey string
-	comp      *companionState
 	hidden    *hiddenStore
 	update    tvUpdater
 	downloads *downloads
@@ -89,24 +86,23 @@ type Core struct {
 const keepSessions = 3
 
 // maxKeepSessions returns the session retention budget for the current OS.
-// The iOS and Android phone apps keep 4 sessions so [prev, current, next1,
-// next2] coexist during 3-slot warm preloading without evicting one another.
+// Android keeps 4 sessions so [prev, current, next1, next2] coexist during
+// 3-slot warm preloading without evicting one another.
 func maxKeepSessions() int {
-	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+	if runtime.GOOS == "android" {
 		return 4
 	}
 	return keepSessions
 }
 
 // maxMultiLiveSessions is how many live sessions a KeepLive play keeps
-// pulling at once: the four rooms of the phone apps' 2x2 live grid, and the
+// pulling at once: the four rooms of the phone app's 2x2 live grid, and the
 // one a pane is leaving, which closes only once its next room has come (#1508).
 const maxMultiLiveSessions = 5
 
 // Start starts a core over dataDir and cacheDir. It points the process's
 // config, cache and temp directories there, as the packages find their
-// files through os.UserConfigDir. iOS is
-// the exception: see checkIOSDataDir.
+// files through os.UserConfigDir.
 func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	if dataDir == "" || cacheDir == "" {
 		return nil, errors.New("core: dataDir and cacheDir are required")
@@ -118,21 +114,15 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	}
 	// An update APK has served its purpose once the core starts again (#304).
 	_ = os.RemoveAll(filepath.Join(cacheDir, "update"))
-	if runtime.GOOS == "ios" {
-		if err := checkIOSDataDir(dataDir); err != nil {
-			return nil, err
-		}
-	} else {
-		env := map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir}
-		if runtime.GOOS == "windows" {
-			// os.UserConfigDir and os.UserCacheDir read APPDATA and
-			// LOCALAPPDATA there, so redirect them too.
-			env["APPDATA"] = dataDir
-			env["LOCALAPPDATA"] = cacheDir
-		}
-		for k, v := range env {
-			os.Setenv(k, v)
-		}
+	envVars := map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir}
+	if runtime.GOOS == "windows" {
+		// os.UserConfigDir and os.UserCacheDir read APPDATA and
+		// LOCALAPPDATA there, so redirect them too.
+		envVars["APPDATA"] = dataDir
+		envVars["LOCALAPPDATA"] = cacheDir
+	}
+	for k, v := range envVars {
+		os.Setenv(k, v)
 	}
 	if runtime.GOOS == "android" { // its default, /data/local/tmp, is not the app's to write
 		os.Setenv("TMPDIR", cacheDir)
@@ -155,7 +145,6 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	c := &Core{
 		cfg:       cfg,
 		modes:     map[Mode]*lazyMode{},
-		modeList:  append([]Mode(nil), AllModes...),
 		remoteKey: randHex(6),
 		hidden:    openHidden(filepath.Join(dataDir, "hub-hidden.json")),
 	}
@@ -179,7 +168,6 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 		c.Stop()
 		return nil, err
 	}
-	c.comp = newCompanionState(c)
 	return c, nil
 }
 
@@ -235,24 +223,7 @@ func lanIP() string {
 	if testing.Testing() {
 		return "127.0.0.1"
 	}
-	return pickLANIP(companion.RouteIPv4(), companion.LocalInterfaces())
-}
-
-func virtualRemoteInterface(name string) bool {
-	name = strings.ToLower(name)
-	if strings.TrimRight(name, "0123456789") == "lo" { // lo, lo0, etc.
-		return true
-	}
-	for _, prefix := range []string{
-		"tun", "utun", "tap", "wg", "wintun", "wireguard", "tailscale", "ppp", "zt", "zerotier",
-		"docker", "veth", "vethernet", "bridge", "loopback", "clash", "mihomo", "surge", "sing-box", "singbox",
-		"vmware", "vmnet", "virtualbox", "vboxnet", "hyper-v", "wsl",
-	} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return false
+	return pickLANIP(netproxy.RouteIPv4(), netproxy.LocalInterfaces())
 }
 
 var (
@@ -261,13 +232,13 @@ var (
 	cgnatPrefix     = netip.MustParsePrefix("100.64.0.0/10")
 )
 
-func pickLANIP(routeIP net.IP, ifaces []companion.LANInterface) string {
+func pickLANIP(routeIP net.IP, ifaces []netproxy.LANInterface) string {
 	best, bestRank := "127.0.0.1", -1
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
 			continue
 		}
-		virtual := virtualRemoteInterface(iface.Name)
+		virtual := netproxy.IsVirtualInterface(iface.Name)
 		for _, n := range iface.IPv4 {
 			ip, ok := netip.AddrFromSlice(n.IP.To4())
 			if !ok || !ip.IsGlobalUnicast() || benchmarkPrefix.Contains(ip) {
@@ -311,9 +282,6 @@ func (c *Core) Close() error {
 func (c *Core) Stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if c.comp != nil {
-		c.comp.close()
-	}
 	for _, s := range []*http.Server{c.api, c.remote} {
 		if s != nil {
 			_ = s.Shutdown(ctx)
@@ -348,10 +316,7 @@ func (c *Core) parseMode(s string) (Mode, bool) {
 }
 
 func (c *Core) lazyModeOf(m Mode) *lazyMode {
-	c.modesMu.Lock()
-	l := c.modes[m]
-	c.modesMu.Unlock()
-	return l
+	return c.modes[m]
 }
 
 func (c *Core) modeMetaOf(m Mode) ModeInfo {
@@ -359,17 +324,15 @@ func (c *Core) modeMetaOf(m Mode) ModeInfo {
 }
 
 func (c *Core) snapshotLazyModes() []*lazyMode {
-	c.modesMu.Lock()
 	out := make([]*lazyMode, 0, len(c.modes))
 	for _, l := range c.modes {
 		out = append(out, l)
 	}
-	c.modesMu.Unlock()
 	return out
 }
 
-// Trim answers Android's onTrimMemory: the modes drop their caches, and the
-// heap goes back to the OS.
+// Trim answers Android's onTrimMemory: the modes, media proxy, and HEIC cover
+// caches drop their reusable entries, and the heap goes back to the OS.
 func (c *Core) Trim(level int) {
 	c.profileMu.RLock()
 	for _, l := range c.snapshotLazyModes() {
@@ -378,6 +341,8 @@ func (c *Core) Trim(level int) {
 		}
 	}
 	c.profileMu.RUnlock()
+	clearHEICCache()
+	media.TrimCaches()
 	debug.FreeOSMemory()
 }
 
@@ -519,29 +484,6 @@ func (c *Core) addSession(s *PlayScope, keepLive bool) {
 	for _, old := range drop {
 		old.release()
 	}
-}
-
-// checkIOSDataDir holds the iOS path invariant: dataDir is the app's
-// Application Support directory. iOS keeps the process's HOME, the app
-// container that Foundation, WKWebView and UserDefaults read, so
-// os.UserConfigDir() is $HOME/Library/Application Support whatever the core
-// sets. Start puts the profile
-// (Douyin/) and native session files beside them; with dataDir the same directory,
-// hub.json, tv-settings.json and crash.log join them, and the core's files
-// live in Application Support and cacheDir alone.
-func checkIOSDataDir(dataDir string) error {
-	profile, err := os.UserConfigDir()
-	if err != nil {
-		return err
-	}
-	d, err := os.Stat(dataDir)
-	if err != nil {
-		return err
-	}
-	if p, err := os.Stat(profile); err != nil || !os.SameFile(d, p) {
-		return errors.New("core: on iOS dataDir must be Application Support (" + profile + "), not " + dataDir)
-	}
-	return nil
 }
 
 // closeSession removes and releases the play session with id (#468).

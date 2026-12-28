@@ -19,8 +19,7 @@ import (
 type hgRootKind uint8
 
 const (
-	hgRootOrbit hgRootKind = iota
-	hgRootDiscover
+	hgRootDiscover hgRootKind = iota
 	hgRootRank
 	hgRootFilter
 	hgRootNew
@@ -233,7 +232,6 @@ type hgApp struct {
 	root               hgRootKind
 	stack              []*hgPage
 	categoriesRestored bool
-	orbit              hgOrbitState
 	share              *hgShare
 
 	// Discover
@@ -544,10 +542,6 @@ func (a *app) hgSelectRoot(r hgRootKind) {
 		a.hgEnsureRootLoaded()
 		return
 	}
-	if r == hgRootOrbit {
-		a.hgCycleOrbit()
-		return
-	}
 	a.hgRefreshRoot()
 }
 
@@ -575,12 +569,9 @@ func (a *app) hgEnsureRootLoaded() {
 	if !h.categoriesRestored {
 		h.newFilter.kind = a.settingsSave.hgNewKind
 		h.rankContent = a.settingsSave.hgRankContent
-		h.orbit.source = a.settingsSave.hgOrbitSource
 		h.categoriesRestored = true
 	}
 	switch h.root {
-	case hgRootOrbit:
-		a.hgEnsureOrbitLoaded()
 	case hgRootDiscover:
 		l := h.discoverList(h.discChannel)
 		if !l.loaded && !l.loading && l.err.Kind == hg.ErrKindNone {
@@ -613,8 +604,6 @@ func (a *app) hgRefreshRoot() {
 		return
 	}
 	switch h.root {
-	case hgRootOrbit:
-		a.hgCycleOrbit()
 	case hgRootDiscover:
 		a.hgLoadDiscover(h.discChannel, true)
 	case hgRootRank:
@@ -666,8 +655,6 @@ func (a *app) hgRetryIfErrored() {
 		return
 	}
 	switch h.root {
-	case hgRootOrbit:
-		a.hgRetryOrbit(h)
 	case hgRootDiscover:
 		l := h.discoverList(h.discChannel)
 		if l.err.Kind != hg.ErrKindNone {
@@ -728,7 +715,6 @@ func (a *app) hgResetDiscover() {
 	for _, l := range h.discPages {
 		l.reset()
 	}
-	h.orbit.offset, h.orbit.pendingAdvance = 0, false
 	h.feed, h.feedIdx = nil, 0
 	clear(h.feedSeen)
 	if hp := h.player; hp != nil && hp.feed {
@@ -742,8 +728,6 @@ func (a *app) hgResetDiscover() {
 	switch h.root {
 	case hgRootDiscover:
 		a.hgLoadDiscover(h.discChannel, true)
-	case hgRootOrbit:
-		a.hgEnsureOrbitLoaded()
 	case hgRootFeed:
 		a.hgFeedLoadMore()
 	}
@@ -778,7 +762,6 @@ func (a *app) hgShowDiscoverAhead(h *hgApp, channel string, l *hgSeriesList, ref
 	l.err = hg.ErrorInfo{}
 	a.hgPrefetchDiscoverCovers(h, channel)
 	a.saveHGDiscoverCache(channel, l.items)
-	a.onHGOrbitChannelLoaded(h, channel)
 	a.hgHydrateDiscover(h, channel, l, l.gen, hgMissingScoreIDs(shown))
 }
 
@@ -866,7 +849,6 @@ func (a *app) hgFetchDiscover(h *hgApp, channel string, l *hgSeriesList, reset, 
 			l.cursor = nextCursor
 			a.hgPrefetchDiscoverCovers(h, channel)
 			a.saveHGDiscoverCache(channel, l.items)
-			a.onHGOrbitChannelLoaded(h, channel)
 			a.hgHydrateDiscover(h, channel, l, gen, hgMissingScoreIDs(l.items[prevLen:]))
 		})
 	}()

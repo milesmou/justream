@@ -34,9 +34,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/net/http/httpproxy"
-
 	"douyin/internal/listener"
+	"douyin/internal/netproxy"
 )
 
 const (
@@ -648,77 +647,17 @@ type streamProxy struct {
 	routes       map[string]*proxyRoute
 }
 
-func mediaCipherSuites() []uint16 {
-	base := tls.CipherSuites()
-	out := make([]uint16, 0, len(base)+2)
-	for _, cs := range base {
-		out = append(out, cs.ID)
-	}
-	// Legacy CDN edges such as Douyu's *.edgesrv.com:8443 negotiate only
-	// TLS 1.2 RSA-key-exchange AEAD GCM suites disabled by Go 1.22+ defaults.
-	out = append(out,
-		tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
-		tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
-	)
-	return out
-}
-
-var envProxyCache struct {
-	mu                       sync.RWMutex
-	httpProxy, httpsProxy    string
-	noProxy, cgi             string
-	lowerHTTP, lowerHTTPS    string
-	lowerNoProxy             string
-	fn                       func(*url.URL) (*url.URL, error)
-}
-
-func cachedEnvProxy(r *http.Request) (*url.URL, error) {
-	hp := os.Getenv("HTTP_PROXY")
-	hsp := os.Getenv("HTTPS_PROXY")
-	np := os.Getenv("NO_PROXY")
-	lhp := os.Getenv("http_proxy")
-	lhsp := os.Getenv("https_proxy")
-	lnp := os.Getenv("no_proxy")
-	cgi := os.Getenv("REQUEST_METHOD")
-
-	envProxyCache.mu.RLock()
-	fn := envProxyCache.fn
-	same := fn != nil &&
-		envProxyCache.httpProxy == hp &&
-		envProxyCache.httpsProxy == hsp &&
-		envProxyCache.noProxy == np &&
-		envProxyCache.lowerHTTP == lhp &&
-		envProxyCache.lowerHTTPS == lhsp &&
-		envProxyCache.lowerNoProxy == lnp &&
-		envProxyCache.cgi == cgi
-	envProxyCache.mu.RUnlock()
-	if !same {
-		fn = httpproxy.FromEnvironment().ProxyFunc()
-		envProxyCache.mu.Lock()
-		envProxyCache.httpProxy = hp
-		envProxyCache.httpsProxy = hsp
-		envProxyCache.noProxy = np
-		envProxyCache.lowerHTTP = lhp
-		envProxyCache.lowerHTTPS = lhsp
-		envProxyCache.lowerNoProxy = lnp
-		envProxyCache.cgi = cgi
-		envProxyCache.fn = fn
-		envProxyCache.mu.Unlock()
-	}
-	return fn(r.URL)
-}
-
 var localProxy = &streamProxy{
 	routes: make(map[string]*proxyRoute),
 	client: &http.Client{
 		Transport: &http.Transport{
-			Proxy: cachedEnvProxy,
+			Proxy: nil,
 			DialContext: (&net.Dialer{
 				Timeout:   15 * time.Second,
 				KeepAlive: 30 * time.Second,
 			}).DialContext,
 			TLSClientConfig: &tls.Config{
-				CipherSuites: mediaCipherSuites(),
+				CipherSuites: netproxy.LegacyCipherSuites(),
 			},
 			ResponseHeaderTimeout: 20 * time.Second,
 			MaxIdleConns:          64,
@@ -727,13 +666,6 @@ var localProxy = &streamProxy{
 			IdleConnTimeout:       60 * time.Second,
 		},
 	},
-}
-
-// DropIdleConnections closes the proxies' pooled upstream connections, for
-// a player opened again after its stream went quiet without closing: the
-// connections pooled with the one that stalled may be dead as well (#121).
-func DropIdleConnections() {
-	localProxy.client.CloseIdleConnections()
 }
 
 // upstreamIdle is how long a read of a stream's body waits for its next
@@ -1148,40 +1080,6 @@ func fetch(client *http.Client, req *http.Request) (*http.Response, error) {
 		case <-timer.C:
 		}
 	}
-}
-
-// PrewarmConnection issues a lightweight HEAD request through the proxy's
-// upstream HTTP client to establish and pool a reusable TLS keep-alive
-// connection without downloading the media body (#392).
-func PrewarmConnection(ctx context.Context, rawURL string, opts StreamOptions) error {
-	u, err := url.Parse(rawURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return errors.New("media: unsupported stream URL")
-	}
-	hdrs, err := validateHTTPHeaders(opts.Headers)
-	if err != nil {
-		return err
-	}
-	warmCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(warmCtx, http.MethodHead, rawURL, nil)
-	if err != nil {
-		return err
-	}
-	for k, v := range hdrs {
-		req.Header.Set(k, v)
-	}
-	client := localProxy.client
-	if opts.Client != nil {
-		client = opts.Client
-	}
-	resp, err := fetch(client, req)
-	if err != nil {
-		return err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	_ = resp.Body.Close()
-	return nil
 }
 
 type idleBody struct {
@@ -2753,18 +2651,40 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			route.relayRootRange(reqCtx, out, body, start, partEnd, end, total)
 			return
 		}
-		_, _ = io.Copy(out, body)
+		copyPooled(out, body)
 	}
+}
+
+var proxyCopyBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32<<10)
+		return &b
+	},
+}
+
+var liveFlushBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 8<<10)
+		return &b
+	},
+}
+
+func copyPooled(dst io.Writer, src io.Reader) (int64, error) {
+	bp := proxyCopyBufPool.Get().(*[]byte)
+	defer proxyCopyBufPool.Put(bp)
+	return io.CopyBuffer(dst, src, *bp)
 }
 
 func copyLiveFlushing(w http.ResponseWriter, body io.Reader) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
-		_, _ = io.Copy(w, body)
+		_, _ = copyPooled(w, body)
 		return
 	}
 	fl.Flush()
-	buf := make([]byte, 8<<10)
+	bp := liveFlushBufPool.Get().(*[]byte)
+	defer liveFlushBufPool.Put(bp)
+	buf := *bp
 	for {
 		n, rerr := body.Read(buf)
 		if n > 0 {

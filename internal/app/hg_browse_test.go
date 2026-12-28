@@ -17,6 +17,7 @@ import (
 	"github.com/beilunyang/openhongguo/sdk"
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/bili"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 )
@@ -652,7 +653,11 @@ func TestSearchSuggestionsCancelOnModeSwitch(t *testing.T) {
 			requests = append(requests, q)
 			return []string{q + "第二季"}, nil
 		}}
-		a := &app{mode: modeHongguo, posted: make(chan func(), 16)}
+		a := &app{
+			mode:           modeHongguo,
+			posted:         make(chan func(), 16),
+			newBiliService: func(bili.Config) bili.Service { return &stubBiliService{} },
+		}
 		a.hg = &hgApp{svc: svc}
 		for _, ch := range "搜索联想连续输入" {
 			a.query += string(ch)
@@ -665,6 +670,7 @@ func TestSearchSuggestionsCancelOnModeSwitch(t *testing.T) {
 		}
 		result := <-a.posted
 		a.switchMode(modeBili)
+		synctest.Wait()
 		result()
 		if len(a.hg.sugs) != 0 {
 			t.Fatalf("stale suggestions after leaving Hongguo: %v", a.hg.sugs)

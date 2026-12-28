@@ -78,8 +78,11 @@ class StandardMediaSessionTest {
     @After
     fun tearDown() {
         AudioPlaybackService.sessionPlayer = null
+        AudioPlaybackService.bitmapLoader = null
         AudioPlaybackService.bitmapLoaderClient = null
         scope.cancel()
+        core.http.dispatcher.cancelAll()
+        core.http.connectionPool.evictAll()
         core.http.dispatcher.executorService.shutdown()
         server.shutdown()
         ShadowLooper.idleMainLooper()

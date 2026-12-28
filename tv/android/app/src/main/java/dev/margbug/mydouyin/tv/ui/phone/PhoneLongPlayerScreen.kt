@@ -102,7 +102,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import dev.margbug.mydouyin.tv.LocalPipController
 import dev.margbug.mydouyin.tv.core.DanmakuItem
 import dev.margbug.mydouyin.tv.core.Detail
@@ -126,6 +125,7 @@ import dev.margbug.mydouyin.tv.player.TouchLock
 import dev.margbug.mydouyin.tv.player.TouchLockLayer
 import dev.margbug.mydouyin.tv.player.TouchPlayerOrientation
 import dev.margbug.mydouyin.tv.player.TouchPlayerSurface
+import dev.margbug.mydouyin.tv.player.VideoSurfaceFrame
 import dev.margbug.mydouyin.tv.player.activeChapterIndex
 import dev.margbug.mydouyin.tv.player.drawChapterMarks
 import dev.margbug.mydouyin.tv.player.longStageTap
@@ -145,7 +145,6 @@ import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
 import dev.margbug.mydouyin.tv.ui.sleepTimerButtonLabel
-import dev.margbug.mydouyin.tv.ui.designsystem.LocalOnAccent
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSwipeBackRulesEffect
 import dev.margbug.mydouyin.tv.ui.designsystem.MediaArtworkView
 import dev.margbug.mydouyin.tv.ui.designsystem.MyDouyinColors
@@ -162,7 +161,6 @@ import dev.margbug.mydouyin.tv.ui.designsystem.PhoneTypography
 import dev.margbug.mydouyin.tv.ui.designsystem.rememberPhoneHaptics
 import dev.margbug.mydouyin.tv.ui.formatTime
 import dev.margbug.mydouyin.tv.ui.theme.LocalAccent
-import dev.margbug.mydouyin.tv.ui.theme.MyDouyinTvTheme
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -429,7 +427,7 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
         return
     }
 
-    val position = rememberPositionState(pb, session?.sessionId)
+    val position = rememberPositionState(pb, session?.sessionId, active = hud || !fullscreen || barPreviewMs != null)
     val share = { shareSession(context, session, card) }
     val host = OverviewHost(
         share = share,
@@ -559,14 +557,12 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 ) {
                     Box(Modifier.aspectRatio(stageAspect).then(stageInteraction)) { movableStage(this) }
                 }
-                MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
-                    LowerPanel(
-                        vm, session, detail, card, host, comments, position,
-                        onDanmakuSettings = { sheet = LongSheet.Settings(SettingsSection.DANMAKU) },
-                        modifier = Modifier.width(panelWidth).fillMaxHeight(),
-                        sidePanel = true,
-                    )
-                }
+                LowerPanel(
+                    vm, session, detail, card, host, comments, position,
+                    onDanmakuSettings = { sheet = LongSheet.Settings(SettingsSection.DANMAKU) },
+                    modifier = Modifier.width(panelWidth).fillMaxHeight(),
+                    sidePanel = true,
+                )
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -579,27 +575,23 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                 }
                 Box(stageMod.then(stageInteraction)) { movableStage(this) }
                 if (!fullscreen) {
-                    MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
-                        LowerPanel(
-                            vm, session, detail, card, host, comments, position,
-                            onDanmakuSettings = { sheet = LongSheet.Settings(SettingsSection.DANMAKU) },
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    }
+                    LowerPanel(
+                        vm, session, detail, card, host, comments, position,
+                        onDanmakuSettings = { sheet = LongSheet.Settings(SettingsSection.DANMAKU) },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
                 }
             }
         }
-        MyDouyinTvTheme(LocalAccent.current, onAccent = LocalOnAccent.current) {
-            // A sheet about the session closes with it (a failed switch, the player closing).
-            if (session == null && sheet != null && sheet !is LongSheet.Channels) LaunchedEffect(Unit) { sheet = null }
-            when (val open = sheet) {
-                null -> Unit
-                LongSheet.More -> session?.let { MoreSheet(vm, it, card, onOpen = { next -> sheet = next }) { sheet = null } }
-                is LongSheet.Picker -> session?.let { PhoneLongPickerSheet(vm, it, open.tab) { sheet = null } }
-                is LongSheet.Settings -> session?.let { SettingsSheet(vm, it, open.section) { sheet = null } }
-                is LongSheet.Channels -> ChannelsSheet(vm, pool, open.addToGrid) { sheet = null }
-                LongSheet.Comments -> comments?.let { PhoneCommentsSheet(it, core) { sheet = null } }
-            }
+        // A sheet about the session closes with it (a failed switch, the player closing).
+        if (session == null && sheet != null && sheet !is LongSheet.Channels) LaunchedEffect(Unit) { sheet = null }
+        when (val open = sheet) {
+            null -> Unit
+            LongSheet.More -> session?.let { MoreSheet(vm, it, card, onOpen = { next -> sheet = next }) { sheet = null } }
+            is LongSheet.Picker -> session?.let { PhoneLongPickerSheet(vm, it, open.tab) { sheet = null } }
+            is LongSheet.Settings -> session?.let { SettingsSheet(vm, it, open.section) { sheet = null } }
+            is LongSheet.Channels -> ChannelsSheet(vm, pool, open.addToGrid) { sheet = null }
+            LongSheet.Comments -> comments?.let { PhoneCommentsSheet(it, core) { sheet = null } }
         }
     }
 }
@@ -611,11 +603,12 @@ private fun HudFade(visible: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun rememberPositionState(pb: PlaybackController, sessionId: String?): State<Long> {
+private fun rememberPositionState(pb: PlaybackController, sessionId: String?, active: Boolean = true): State<Long> {
     val pos = remember(sessionId) { mutableLongStateOf(pb.positionMs()) }
     val playing = pb.isPlaying
     val isLive = pb.session?.isLive == true
-    LaunchedEffect(sessionId, playing, isLive, pb.progressRevision) {
+    LaunchedEffect(sessionId, playing, isLive, active, pb.progressRevision) {
+        if (!active) return@LaunchedEffect
         while (true) {
             pos.longValue = pb.positionMs()
             if (!playing || isLive) break
@@ -1111,10 +1104,8 @@ private fun BoxScope.TileContent(pool: MultiLivePlayerPool, tile: LiveTile) {
 private fun TilePlayerSurface(player: Player?, modifier: Modifier) {
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
-                useController = false
+            VideoSurfaceFrame(ctx).apply {
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
             }
         },
         modifier = modifier,
@@ -1140,7 +1131,7 @@ private fun LowerPanel(
 ) {
     val tokens = MyDouyinColors.current
     val accent = LocalAccent.current
-    val panelBg = if (sidePanel || !tokens.isDark) tokens.surface else tokens.canvas
+    val panelBg = if (sidePanel) tokens.surface else tokens.canvas
     val tabs = phoneLongTabs(session)
     val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()

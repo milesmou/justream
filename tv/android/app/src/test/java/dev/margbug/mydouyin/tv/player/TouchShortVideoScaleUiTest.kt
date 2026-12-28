@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.CoreJson
@@ -162,22 +161,22 @@ class TouchShortVideoScaleUiTest {
         currentEpisodeIndex = 0,
     )
 
-    private fun findPlayerView(root: View): PlayerView? {
-        if (root is PlayerView) return root
+    private fun findVideoSurface(root: View): VideoSurfaceFrame? {
+        if (root is VideoSurfaceFrame) return root
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) {
-                findPlayerView(root.getChildAt(i))?.let { return it }
+                findVideoSurface(root.getChildAt(i))?.let { return it }
             }
         }
         return null
     }
 
-    private fun requirePlayerView(): PlayerView {
-        var found: PlayerView? = null
+    private fun requireVideoSurface(): VideoSurfaceFrame {
+        var found: VideoSurfaceFrame? = null
         composeRule.runMain {
-            found = findPlayerView(composeRule.activity.window.decorView)
+            found = findVideoSurface(composeRule.activity.window.decorView)
         }
-        return requireNotNull(found) { "PlayerView not found in view hierarchy" }
+        return requireNotNull(found) { "VideoSurfaceFrame not found in view hierarchy" }
     }
 
     private data class PlayerBounds(val top: Int, val width: Int, val height: Int)
@@ -185,7 +184,7 @@ class TouchShortVideoScaleUiTest {
     private fun requirePlayerBounds(): PlayerBounds {
         lateinit var bounds: PlayerBounds
         composeRule.runMain {
-            val view = requireNotNull(findPlayerView(composeRule.activity.window.decorView)) { "PlayerView not found" }
+            val view = requireNotNull(findVideoSurface(composeRule.activity.window.decorView)) { "VideoSurfaceFrame not found" }
             val loc = IntArray(2)
             view.getLocationInWindow(loc)
             bounds = PlayerBounds(top = loc[1], width = view.width, height = view.height)
@@ -281,7 +280,7 @@ class TouchShortVideoScaleUiTest {
 
         // Default mode is FIT_CENTER -> RESIZE_MODE_FIT, vertically centered inside 412x915dp.
         assertEquals(VideoScaleMode.FIT_CENTER, vm.settings.shortVideoScale)
-        assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FIT, requirePlayerView().resizeMode)
+        assertEquals(AspectRatioFrameLayout.RESIZE_MODE_FIT, requireVideoSurface().resizeMode)
         val initialBounds = requirePlayerBounds()
 
         val expectedOrder = listOf(
@@ -310,7 +309,7 @@ class TouchShortVideoScaleUiTest {
                 assertEquals("$orientationLabel: panel should close after pick", ShortPhase.FEED_PLAYING, (vm.remote as? RemoteState.ShortFeed)?.phase)
                 assertEquals("$orientationLabel: vm setting", targetMode, vm.settings.shortVideoScale)
                 assertEquals("$orientationLabel: persisted setting", targetMode, savedSettings.last().shortVideoScale)
-                assertEquals("$orientationLabel: PlayerView.resizeMode", expectedResize, requirePlayerView().resizeMode)
+                assertEquals("$orientationLabel: VideoSurfaceFrame.resizeMode", expectedResize, requireVideoSurface().resizeMode)
                 boundsByMode[targetMode] = requirePlayerBounds()
             }
             return boundsByMode

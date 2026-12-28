@@ -100,18 +100,6 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/auth/{mode}/logout", c.logout)
 	h("GET /api/v1/settings", c.getSettings)
 	mode("PUT /api/v1/settings", c.putSettings)
-	h("GET /api/v1/companion/discover", c.compDiscover)
-	h("POST /api/v1/companion/pair", c.compPair)
-	h("DELETE /api/v1/companion/pair", c.compUnpair)
-	h("GET /api/v1/companion/status", c.compStatus)
-	h("POST /api/v1/companion/sync", c.compSync)
-	h("POST /api/v1/companion/activate", c.compActivate)
-	h("DELETE /api/v1/companion/saved/{id}", c.compRemoveSaved)
-	h("GET /api/v1/webdav", c.getWebDAV)
-	h("PUT /api/v1/webdav", c.putWebDAV)
-	h("POST /api/v1/webdav/test", c.webdavTest)
-	h("POST /api/v1/webdav/upload", c.webdavUpload)
-	h("POST /api/v1/webdav/restore", c.webdavRestore)
 	mux.HandleFunc("GET /api/v1/events", c.ws(c.env.events.serve))
 	mux.HandleFunc("GET /api/v1/native/bridge", c.ws(c.env.bridge.serve))
 	return c.auth(mux)
@@ -184,7 +172,6 @@ func (c *Core) pathMode(r *http.Request) (Mode, adapter, error) {
 func (c *Core) health(*http.Request) (any, error) {
 	return map[string]any{
 		"ok": true, "version": version, "remoteWebUrl": c.remoteWebURL(),
-		"companionOnline": c.env.companion() != nil,
 	}, nil
 }
 
@@ -667,7 +654,6 @@ func (c *Core) progress(r *http.Request) (any, error) {
 	} else {
 		c.profileMu.RUnlock()
 	}
-	c.comp.historyChanged()
 	return map[string]bool{"ok": true}, nil
 }
 
@@ -990,6 +976,7 @@ func (c *Core) deleteHistory(r *http.Request) (any, error) {
 		}
 		c.env.hub.Clear(hubSource(m))
 	default:
+		c.env.hub.Forget(hub.Source(src), id)
 		c.hidden.hide(hub.Item{Source: hub.Source(src), ID: id}.Key())
 		if m, ok := c.parseMode(src); ok {
 			var a adapter

@@ -275,7 +275,18 @@ func (c *Client) send(ctx context.Context, method, target string, body []byte, c
 	if c.httpPreferred == nil {
 		c.httpPreferred = map[string]time.Time{}
 	}
-	c.httpPreferred[host] = time.Now().Add(httpFallbackTTL)
+	now := time.Now()
+	if len(c.httpPreferred) >= 256 {
+		for k, exp := range c.httpPreferred {
+			if !now.Before(exp) {
+				delete(c.httpPreferred, k)
+			}
+		}
+		if len(c.httpPreferred) >= 256 {
+			clear(c.httpPreferred)
+		}
+	}
+	c.httpPreferred[host] = now.Add(httpFallbackTTL)
 	c.mu.Unlock()
 	return data2, final2, nil
 }
@@ -300,9 +311,22 @@ func (c *Client) sendNoDowngrade(ctx context.Context, method, target string, bod
 }
 
 func (c *Client) prefersHTTP(host string) bool {
+	now := time.Now()
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return time.Now().Before(c.httpPreferred[host])
+	exp, ok := c.httpPreferred[host]
+	c.mu.RUnlock()
+	if !ok {
+		return false
+	}
+	if now.Before(exp) {
+		return true
+	}
+	c.mu.Lock()
+	if cur, exists := c.httpPreferred[host]; exists && !now.Before(cur) {
+		delete(c.httpPreferred, host)
+	}
+	c.mu.Unlock()
+	return false
 }
 
 func downgrade(u *url.URL) {

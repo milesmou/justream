@@ -515,12 +515,12 @@ func TestSettingsSmartContextEntryAndQuickJump(t *testing.T) {
 				}
 			}
 			// Navigate to a global page, then use the header quick-jump button to return.
-			if err := tt.Click("网络与互联"); err != nil {
-				t.Fatalf("click 网络与互联: %v", err)
+			if err := tt.Click("外观与窗口"); err != nil {
+				t.Fatalf("click 外观与窗口: %v", err)
 			}
 			tt.Frame()
-			if a.settingsPage != settingsNetwork {
-				t.Fatalf("expected settingsNetwork, got %v", a.settingsPage)
+			if a.settingsPage != settingsLook {
+				t.Fatalf("expected settingsLook, got %v", a.settingsPage)
 			}
 			if err := tt.Click("当前模式设置"); err != nil {
 				t.Fatalf("click quick-jump 当前模式设置: %v; texts=%q", err, tt.Texts())

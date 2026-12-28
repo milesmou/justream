@@ -37,10 +37,6 @@ func (a *app) hgView(c *ui.Context) {
 			a.hgDock(c, h, winH)
 		}
 		a.topRight(c)
-		if h.root == hgRootOrbit && h.top() == nil && !(h.svc == nil && h.err != "") {
-			a.hgOrbitView(c, h)
-			return
-		}
 		ui.Row(c.Key("hg-main-row")).Fill().AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c.Key("hg-main")).Grow(1).Children(func() {
 				a.hgTopBar(c, h)

@@ -249,16 +249,6 @@ var sourceFiles = struct {
 	refs map[string]int
 }{refs: make(map[string]int)}
 
-func retainSubtitleSource(path string) bool {
-	sourceFiles.Lock()
-	defer sourceFiles.Unlock()
-	if sourceFiles.refs[path] == 0 {
-		return false
-	}
-	sourceFiles.refs[path]++
-	return true
-}
-
 func releaseSourceFile(path string) {
 	sourceFiles.Lock()
 	defer sourceFiles.Unlock()

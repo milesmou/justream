@@ -548,7 +548,7 @@ func (a *app) ensureLive() *liveApp {
 func (l *liveApp) initImages(a *app) {
 	hc := l.httpClient
 	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
+		hc = netproxy.SharedClient(10 * time.Second)
 	}
 	im := newImages(func(rawURL string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

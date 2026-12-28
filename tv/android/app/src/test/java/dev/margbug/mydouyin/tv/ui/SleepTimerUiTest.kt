@@ -98,6 +98,7 @@ class SleepTimerUiTest {
         }
         val vm = AppViewModel(
             app = app,
+            startRuntime = { _ -> dev.margbug.mydouyin.tv.core.CoreStart.LibraryMissing("test") },
             sleepScope = sleepScope,
             sleepClockMs = { sleepScope.testScheduler.currentTime },
         )

@@ -26,24 +26,39 @@ type changelogRelease struct {
 var embeddedChangelogStore struct {
 	mu       sync.RWMutex
 	raw      string
+	parsed   bool
 	releases []changelogRelease
 }
 
 // SetEmbeddedChangelog registers the build-embedded CHANGELOG.md text so the
 // desktop Settings dialog can display and search historical release notes
-// offline. Called from root package main init().
+// offline. Parsing is deferred until first viewed to avoid startup work.
 func SetEmbeddedChangelog(raw string) {
-	parsed := parseChangelog(raw)
 	embeddedChangelogStore.mu.Lock()
 	embeddedChangelogStore.raw = raw
-	embeddedChangelogStore.releases = parsed
+	embeddedChangelogStore.parsed = false
+	embeddedChangelogStore.releases = nil
 	embeddedChangelogStore.mu.Unlock()
 }
 
 func embeddedChangelogReleases() []changelogRelease {
 	embeddedChangelogStore.mu.RLock()
-	releases := embeddedChangelogStore.releases
+	if embeddedChangelogStore.parsed {
+		releases := embeddedChangelogStore.releases
+		embeddedChangelogStore.mu.RUnlock()
+		return releases
+	}
+	raw := embeddedChangelogStore.raw
 	embeddedChangelogStore.mu.RUnlock()
+
+	parsed := parseChangelog(raw)
+	embeddedChangelogStore.mu.Lock()
+	if !embeddedChangelogStore.parsed && embeddedChangelogStore.raw == raw {
+		embeddedChangelogStore.releases = parsed
+		embeddedChangelogStore.parsed = true
+	}
+	releases := embeddedChangelogStore.releases
+	embeddedChangelogStore.mu.Unlock()
 	return releases
 }
 

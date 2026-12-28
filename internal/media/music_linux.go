@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build linux && !android && !headless
 
 package media
 
@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/ui/video"
 )
 
-// Music plays a 图文 post's background audio on Linux through mygo/ui/video
-// (GStreamer) and the local loopback proxy.
+// Music plays audio streams on Linux through mygo/ui/video (GStreamer)
+// and the local loopback proxy.
 type Music struct {
 	mu      sync.Mutex
 	vp      *ui.VideoPlayer
@@ -22,24 +22,19 @@ type Music struct {
 	vol     float64
 	muted   bool
 	closed  bool
-	start   time.Duration
-}
-
-func OpenMusic(ctx context.Context, source string, opts StreamOptions, start, end time.Duration) (*Music, error) {
-	return openMusic(ctx, source, opts, start, true, true)
 }
 
 func OpenAudio(ctx context.Context, source string, opts StreamOptions) (*Music, error) {
-	return openMusic(ctx, source, opts, 0, false, true)
+	return openMusic(ctx, source, opts, true)
 }
 
 // OpenLiveAudio opens a live audio stream using vod=false so the loopback proxy
 // skips VOD head preflight buffering.
 func OpenLiveAudio(ctx context.Context, source string, opts StreamOptions) (*Music, error) {
-	return openMusic(ctx, source, opts, 0, false, false)
+	return openMusic(ctx, source, opts, false)
 }
 
-func openMusic(ctx context.Context, source string, opts StreamOptions, start time.Duration, loop, vod bool) (*Music, error) {
+func openMusic(ctx context.Context, source string, opts StreamOptions, vod bool) (*Music, error) {
 	if source == "" {
 		return nil, errors.New("media: empty music address")
 	}
@@ -52,13 +47,9 @@ func openMusic(ctx context.Context, source string, opts StreamOptions, start tim
 		release()
 		return nil, err
 	}
-	vp.SetLoop(loop)
+	vp.SetLoop(false)
 	vp.Pause()
-	start = max(0, start)
-	if loop && start > 0 {
-		vp.Seek(start)
-	}
-	m := &Music{vp: vp, release: release, vol: 1, start: start}
+	m := &Music{vp: vp, release: release, vol: 1}
 	m.applyLocked()
 	return m, nil
 }

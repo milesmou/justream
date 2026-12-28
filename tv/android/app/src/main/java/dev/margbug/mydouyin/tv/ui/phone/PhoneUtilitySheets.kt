@@ -165,7 +165,7 @@ private fun SheetRow(
             leading()
         } else {
             Box(
-                Modifier.size(32.dp).background(tint.copy(alpha = if (tokens.isDark) 0.16f else 0.10f), CircleShape),
+                Modifier.size(32.dp).background(tint.copy(alpha = 0.16f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 PhoneIcon(icon, null, Modifier.size(17.dp), tint = tint)

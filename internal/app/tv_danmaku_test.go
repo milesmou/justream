@@ -32,13 +32,15 @@ func TestTVDanmakuSettingsBackup(t *testing.T) {
 	if got := tvbox.NewStore(dir).LoadState().DanmakuSource; got != source {
 		t.Fatalf("saved %q draft %q", got, a.tv.dmSourceDraft)
 	}
-	payload, err := a.tvboxStateBackupPayload()
+	payload, err := tvbox.BackupState(a.tv.store.LoadState())
 	if err != nil || len(payload) == 0 {
 		t.Fatal(err)
 	}
 	b := &app{tv: newTVApp(tvbox.Config{}, nil, tvbox.NewStore(t.TempDir()))}
-	if err := b.restoreTVBoxStateBackup(payload); err != nil || b.tv.store.LoadState().DanmakuSource != source || b.tv.state.DanmakuSource != source {
-		t.Fatal("source-only restore", err)
+	b.tv.dmSourceDraft = source
+	b.tvSaveDanmakuSource(b.tv)
+	if b.tv.store.LoadState().DanmakuSource != source || b.tv.state.DanmakuSource != source {
+		t.Fatal("source save failed")
 	}
 	b.tv.dmSourceDraft = "file:///tmp/file.xml"
 	b.tvSaveDanmakuSource(b.tv)
@@ -47,7 +49,7 @@ func TestTVDanmakuSettingsBackup(t *testing.T) {
 	}
 	b.tv.dmSourceDraft = "https://example.org/feed?token=private"
 	b.tvSaveDanmakuSource(b.tv)
-	if backup, err := b.tvboxStateBackupPayload(); err != nil || len(backup) > 0 {
+	if backup, err := tvbox.BackupState(b.tv.store.LoadState()); err != nil || len(backup) > 0 {
 		t.Fatal("private link backed up")
 	}
 	b.tv.dmSourceDraft = ""

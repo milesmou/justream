@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build linux && !android && !headless
 
 // Linux decodes and renders video natively via GStreamer through mygo/ui/video
 // paired with the in-memory loopback HTTP/HLS header proxy (proxy.go).
@@ -731,42 +731,3 @@ func (l *Live) Close() error {
 	}
 	return nil
 }
-
-// --- Offline file decoder stubs (streaming uses Live / mygo/ui/video) ---
-
-type File struct {
-	Duration time.Duration
-	W, H     int
-}
-
-func Open(path string) (*File, error) {
-	return nil, errors.New("media: offline file decoding is not yet implemented on Linux")
-}
-
-func (f *File) Close() {}
-
-type VideoDecoder struct{}
-
-func (f *File) Video() (*VideoDecoder, error) {
-	return nil, errors.New("media: offline video decoding is not yet implemented on Linux")
-}
-
-func (v *VideoDecoder) Rewind() error                { return io.EOF }
-func (v *VideoDecoder) RewindTo(time.Duration) error { return io.EOF }
-func (v *VideoDecoder) Next() (ui.VideoFrame, error) { return ui.VideoFrame{}, io.EOF }
-func (v *VideoDecoder) Close() error                 { return nil }
-
-type AudioDecoder struct{}
-
-func (f *File) Audio() (*AudioDecoder, error) {
-	return nil, errors.New("media: offline audio decoding is not yet implemented on Linux")
-}
-
-func (a *AudioDecoder) SampleRate() int               { return sampleRate }
-func (a *AudioDecoder) Channels() int                 { return 2 }
-func (a *AudioDecoder) Len() int64                    { return 0 }
-func (a *AudioDecoder) SetPosition(frame int64) error { return io.EOF }
-func (a *AudioDecoder) Read(buf []float32) (int, error) {
-	return 0, io.EOF
-}
-func (a *AudioDecoder) Close() error { return nil }

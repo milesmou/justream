@@ -309,7 +309,7 @@ func TestStreamProxyHLSRewriteAndHTTPProxy(t *testing.T) {
 		t.Fatalf("after HLS segment: %q hint=%q", line, hint)
 	}
 
-	// Verify HTTP_PROXY routing through environment variables.
+	// Verify localProxy stays direct-only even when HTTP_PROXY env vars are set.
 	var proxyHits atomic.Int32
 	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxyHits.Add(1)
@@ -322,14 +322,12 @@ func TestStreamProxyHLSRewriteAndHTTPProxy(t *testing.T) {
 	t.Setenv("NO_PROXY", "")
 	t.Setenv("no_proxy", "")
 
-	ppu, prelease, err := localProxy.register(context.Background(), "http://mydouyin.test/video.mp4", nil, true)
-	if err != nil {
-		t.Fatalf("proxied register: %v", err)
+	tr, ok := localProxy.client.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Fatalf("localProxy transport must remain direct-only (Proxy=nil), got %T ProxySet=%v", localProxy.client.Transport, ok && tr.Proxy != nil)
 	}
-	prelease()
-	_ = ppu
-	if proxyHits.Load() < 1 {
-		t.Fatal("proxy server was not used")
+	if proxyHits.Load() != 0 {
+		t.Fatalf("unexpected proxy hits: %d", proxyHits.Load())
 	}
 }
 

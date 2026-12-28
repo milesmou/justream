@@ -1,4 +1,4 @@
-//go:build windows || (darwin && !ios) || (linux && !android && !mydouyin_web)
+//go:build windows
 
 package media
 

@@ -28,36 +28,9 @@ type env struct {
 	hub      *hub.Log
 	events   *events
 	bridge   *bridge
-	// offload is the paired desktop companion; nil until paired.
-	offload offloader
-	// built is told of each adapter as it is built.
-	built func(Mode, adapter)
-	// paired tells whether a desktop companion is paired, online or not.
-	paired func() bool
 
 	mu        sync.Mutex
 	subtitles map[string]subtitleEntry
-}
-
-type offloader interface {
-	Online() bool
-}
-
-// companion is the offloader when one is paired and answering, else nil.
-func (e *env) companion() offloader {
-	e.mu.Lock()
-	o := e.offload
-	e.mu.Unlock()
-	if o == nil || !o.Online() {
-		return nil
-	}
-	return o
-}
-
-func (e *env) setOffload(o offloader) {
-	e.mu.Lock()
-	e.offload = o
-	e.mu.Unlock()
 }
 
 // ImageURL is the core's proxy of a cover: the TV's image loader fetches it
@@ -84,7 +57,6 @@ type PlayScope struct {
 	id       string
 	mu       sync.Mutex
 	releases []func()
-	streams  map[string]string
 	released bool
 	live     bool
 	// muxed serves split DASH tracks as one fMP4 stream, which an offline
@@ -129,41 +101,6 @@ func (s *PlayScope) Stream(ctx context.Context, source string, opts media.Stream
 	return u, nil
 }
 
-// CachedStream reuses a previously exposed loopback proxy URL for cacheKey
-// within the same PlayScope so cumulative stream polls do not allocate
-// duplicate proxy routes or alter segment URLs across polls.
-func (s *PlayScope) CachedStream(ctx context.Context, cacheKey, source string, opts media.StreamOptions, vod bool) (string, error) {
-	if cacheKey != "" {
-		s.mu.Lock()
-		if !s.released && s.streams != nil {
-			if existing, ok := s.streams[cacheKey]; ok {
-				s.mu.Unlock()
-				return existing, nil
-			}
-		}
-		s.mu.Unlock()
-	}
-	u, err := s.Stream(ctx, source, opts, vod)
-	if err != nil {
-		return "", err
-	}
-	if cacheKey != "" {
-		s.mu.Lock()
-		if !s.released {
-			if s.streams == nil {
-				s.streams = make(map[string]string)
-			}
-			if existing, ok := s.streams[cacheKey]; ok {
-				s.mu.Unlock()
-				return existing, nil
-			}
-			s.streams[cacheKey] = u
-		}
-		s.mu.Unlock()
-	}
-	return u, nil
-}
-
 // Subtitle registers a subtitle track whose text fetch gives (WebVTT or
 // SRT, as format says) and returns its URL.
 func (s *PlayScope) Subtitle(format string, fetch func(ctx context.Context) (string, error)) string {
@@ -202,7 +139,7 @@ func (s *PlayScope) OnRelease(f func()) { s.onRelease(f) }
 func (s *PlayScope) release() {
 	s.mu.Lock()
 	fs := s.releases
-	s.releases, s.streams, s.released = nil, nil, true
+	s.releases, s.released = nil, true
 	s.mu.Unlock()
 	for _, f := range fs {
 		f()
