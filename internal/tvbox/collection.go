@@ -83,13 +83,17 @@ func providerKey(name string) string {
 		return "1080zyk"
 	case "量子", "liangzi", "lzzy", "lz":
 		return "liangzi"
+	case "如意", "ryzy", "ry", "ruyi":
+		return "ruyi"
+	case "优质", "yzzy", "yz":
+		return "yzzy"
 	case "mg", "mgzy":
 		return "mgzy"
 	}
 	return ""
 }
 
-var providerOrder = map[string]int{"mgzy": 1, "ffzy": 3, "zuida": 4, "dytt": 5, "maoyan": 6, "bfzy": 7, "iqiyi": 8, "zy360": 9, "1080zyk": 10}
+var providerOrder = map[string]int{"mgzy": 1, "ffzy": 3, "zuida": 4, "dytt": 5, "maoyan": 6, "bfzy": 7, "iqiyi": 8, "zy360": 9, "1080zyk": 10, "ruyi": 11, "yzzy": 12}
 
 // RankRoutes deduplicates collection providers, never distinct official lines.
 // Prefer a complete episode list, then native CMS playback on equal coverage.
@@ -178,7 +182,7 @@ func CollectionSources(hits []Vod, sites []Site, lead Vod) []DetailSource {
 			continue
 		}
 		for _, s := range sites {
-			if s.Key != v.SiteKey || !(IsBuiltinDongpianSite(s) || s.Type == SiteCMSJSON || s.Type == SiteCMSXML) {
+			if s.Key != v.SiteKey || !(s.Type == SiteBuiltin || s.Type == SiteCMSJSON || s.Type == SiteCMSXML) {
 				continue
 			}
 			if v.SiteKey == lead.SiteKey && v.ID == lead.ID {

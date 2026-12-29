@@ -12,7 +12,7 @@
 
 JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV / 手机 / 平板客户端（保留 Android 手机与平板触控整套 UI）。当前频道包括红果、哔哩哔哩、人人、MyTV/TVBox 与聚合直播（单画面）；保留各平台官方账号登录、本地设置文件导入/导出、封面下载、弹幕、片源自带字幕和本机媒体播放。
 
-桌面端与移动端均不提供外部播放器、分屏、AI 字幕、在线字幕搜索、投屏、局域网客厅伴侣、WebDAV 云同步、多端同步服务、Android TV 手机网页遥控器、全端离线下载、B 站空降助手/推荐流屏蔽管理/CDN 测速优选/听视频与听直播纯音频模式、MyTV 网盘/IPTV 直播/Movy 4K/T3 爬虫引擎/网盘扫码、桌面独立弹出窗口/隐身模式/老板键/便携模式/CLI 遥控、聚合直播多画面网格与醒目留言（SC）、Linux 桌面端或站点插件系统；固定保留上述 5 个频道，懂片帝作为 MyTV 原生 Go 内置站点提供。桌面、手机、平板和 TV 的抖音模块与专属功能均已移除。CineFlow 片源与播放参数可在不发布新版客户端的情况下更新，详见 [功能与架构记录](docs/local-changes.md)。
+桌面端与移动端均不提供外部播放器、分屏、AI 字幕、在线字幕搜索、投屏、局域网客厅伴侣、WebDAV 云同步、多端同步服务、Android TV 手机网页遥控器、全端离线下载、B 站空降助手/推荐流屏蔽管理/CDN 测速优选/听视频与听直播纯音频模式、MyTV 网盘/IPTV 直播/Movy 4K/T3 爬虫引擎/网盘扫码、桌面独立弹出窗口/隐身模式/老板键/便携模式/CLI 遥控、聚合直播多画面网格与醒目留言（SC）、Linux 桌面端或站点插件系统；固定保留上述 5 个频道，懂片帝与 AcFun 作为 MyTV 原生 Go 内置站点提供。桌面、手机、平板和 TV 的抖音模块与专属功能均已移除。CineFlow 片源与播放参数可在不发布新版客户端的情况下更新，详见 [功能与架构记录](docs/local-changes.md)。
 
 ## 上游参考与选择性同步
 
@@ -27,7 +27,7 @@ JuStream（聚合视频）是 Windows x64、macOS arm64 桌面端与 Android TV 
 
 - **CineFlow 内置源**：设置环境变量 `JUSTREAM_CINEFLOW_SITES_URL` 指向自建 JSON 列表即可替换程序内置源，格式为 `{"schemaVersion":1,"revision":1,"sites":[{"key":"ffzy","name":"非凡资源","api":"https://example.com/api"}]}`。远程列表最多 64 个源、64 KiB；拉取失败时回退本地缓存和内置列表，缓存文件为配置目录下的 `builtin-cineflow.json`。未设置环境变量时不访问远程地址。
 - **红果播放配置**：设置 `JUSTREAM_HG_PLAYBACK_CONFIG_URL` 可启用自建签名配置，公钥使用 `JUSTREAM_HG_PLAYBACK_CONFIG_PUBLIC_KEY`；未设置时只使用内置配置，已签名结果缓存在 `hg-playback-config.json`，网络失败不会覆盖有效缓存。
-- **懂片帝内置源**：懂片帝已改为 MyTV 的原生 Go 内置站点（`builtin://dongpian`，兼容旧配置 `plugin://dongpian`），不再占用独立频道，也不再依赖站点插件系统或 T3 爬虫引擎。
+- **原生 Go 内置源**：MyTV 支持多内置站点注册，当前内置**懂片帝**（`builtin://dongpian`，兼容旧配置 `plugin://dongpian`）与 **AcFun 官方免费片库**（`builtin://acfun`，覆盖番剧、电视剧、真人短剧、漫剧，免登录直连最高 2160P/1080P+ 无水印 HLS），均不占用独立频道，也不依赖站点插件系统或 T3 爬虫引擎。
 
 命令行巡检内置源并生成 JSON/Markdown 报告：
 

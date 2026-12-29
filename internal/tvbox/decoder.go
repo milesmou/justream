@@ -116,8 +116,8 @@ func (c *Client) useConfig(cfg *LoadedConfig, err error) (*LoadedConfig, error) 
 	if err != nil {
 		return nil, err
 	}
-	if c.builtinBackend() != nil {
-		EnsureBuiltinDongpianSite(cfg)
+	if sites := c.BuiltinSites(); len(sites) > 0 {
+		EnsureBuiltinSites(cfg, sites)
 	}
 	c.mu.Lock()
 	c.parses = cfg.Parses

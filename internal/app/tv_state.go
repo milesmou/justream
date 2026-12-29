@@ -843,7 +843,9 @@ func (a *app) tvLoadConfig() {
 	}
 	if t.activeSub.URL == "" {
 		if cli, ok := t.svc.(*tvbox.Client); ok && cli.HasBuiltinBackend() {
-			a.tvApplyConfig(tvbox.BuiltinDongpianOnlyConfig(), false)
+			if cfg := cli.BuiltinOnlyConfig(); cfg != nil {
+				a.tvApplyConfig(cfg, false)
+			}
 		}
 		return
 	}
@@ -924,10 +926,10 @@ func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
 }
 
 // defaultSiteKey picks the site 片库 opens first: the subscription's own
-// first visible site, ahead of the Dongpian site injected into every config.
+// first visible site, ahead of compiled-in builtin sites injected into every config.
 func (t *tvApp) defaultSiteKey() string {
 	for _, s := range t.visibleSites() {
-		if s.Hide == 0 && !tvbox.IsBuiltinDongpianSite(s) {
+		if s.Hide == 0 && !tvbox.IsBuiltinSite(s) {
 			return s.Key
 		}
 	}
@@ -937,7 +939,7 @@ func (t *tvApp) defaultSiteKey() string {
 		}
 	}
 	for _, s := range t.sites() {
-		if s.Hide == 0 && !tvbox.IsBuiltinDongpianSite(s) {
+		if s.Hide == 0 && !tvbox.IsBuiltinSite(s) {
 			return s.Key
 		}
 	}

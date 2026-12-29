@@ -53,10 +53,11 @@ type Client struct {
 	// Discovery endpoint; tests point it at an httptest server.
 	doubanBase string
 
-	mu            sync.RWMutex
-	parses        []ParseRule          // from the most recent LoadConfig, used by Play
-	httpPreferred map[string]time.Time // https hosts that only answered over http, until expiry
-	builtin       BuiltinSiteBackend   // optional compiled-in virtual site backend (e.g. Dongpian)
+	mu              sync.RWMutex
+	parses          []ParseRule                   // from the most recent LoadConfig, used by Play
+	httpPreferred   map[string]time.Time          // https hosts that only answered over http, until expiry
+	builtinSites    []Site                        // registered compiled-in virtual sites in display order
+	builtinBackends map[string]BuiltinSiteBackend // compiled-in virtual site backends keyed by lowercase site key
 }
 
 var _ CineService = (*Client)(nil)
@@ -459,7 +460,7 @@ func (c *Client) Home(ctx context.Context, site Site) (*HomeResult, error) {
 	var err error
 	switch site.Type {
 	case SiteBuiltin:
-		b := c.builtinBackend()
+		b := c.builtinBackendFor(site)
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -510,7 +511,7 @@ func (c *Client) Category(ctx context.Context, site Site, tid string, page int, 
 	var err error
 	switch site.Type {
 	case SiteBuiltin:
-		b := c.builtinBackend()
+		b := c.builtinBackendFor(site)
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -546,7 +547,7 @@ func (c *Client) Detail(ctx context.Context, site Site, vodID string) (*VodDetai
 	var err error
 	switch site.Type {
 	case SiteBuiltin:
-		b := c.builtinBackend()
+		b := c.builtinBackendFor(site)
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -579,7 +580,7 @@ func (c *Client) Search(ctx context.Context, site Site, keyword string, page int
 	}
 	switch site.Type {
 	case SiteBuiltin:
-		b := c.builtinBackend()
+		b := c.builtinBackendFor(site)
 		if b == nil {
 			return nil, unsupported(site)
 		}
@@ -765,7 +766,7 @@ func (c *Client) Play(ctx context.Context, site Site, flag, epURL string) (*Play
 	var res *PlayResult
 	switch site.Type {
 	case SiteBuiltin:
-		b := c.builtinBackend()
+		b := c.builtinBackendFor(site)
 		if b == nil {
 			return nil, unsupported(site)
 		}

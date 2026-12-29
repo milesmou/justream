@@ -456,12 +456,12 @@ func TestBuiltinCineFlowConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig builtin: %v", err)
 	}
-	if cfg.SourceURL != BuiltinCineFlowURL || len(cfg.Sites) != 9 || cfg.Diag.SupportedSites != 9 {
+	if cfg.SourceURL != BuiltinCineFlowURL || len(cfg.Sites) != 10 || cfg.Diag.SupportedSites != 10 {
 		t.Fatalf("builtin cfg = %+v", cfg)
 	}
 	keys := map[string]bool{}
 	apis := map[string]bool{}
-	foundLzzy := false
+	foundLzzy, foundRyzy, foundYzzy := false, false, false
 	for _, s := range cfg.Sites {
 		if s.Type != SiteCMSJSON || !s.CanSearch() || s.Key == "" || s.Name == "" || s.API == "" {
 			t.Fatalf("invalid builtin site: %+v", s)
@@ -473,9 +473,18 @@ func TestBuiltinCineFlowConfig(t *testing.T) {
 		if s.Key == "lzzy" && s.Name == "量子资源" && s.API == "https://cj.lziapi.com/api.php/provide/vod/" {
 			foundLzzy = true
 		}
+		if s.Key == "ryzy" && s.Name == "如意资源" && s.API == "https://cj.rycjapi.com/api.php/provide/vod/" {
+			foundRyzy = true
+		}
+		if s.Key == "yzzy" && s.Name == "优质资源" && s.API == "https://api.yzzy-api.com/inc/apijson.php" {
+			foundYzzy = true
+		}
 	}
-	if !foundLzzy {
-		t.Fatal("builtin CineFlow is missing 量子资源")
+	if !foundLzzy || !foundRyzy || !foundYzzy {
+		t.Fatalf("builtin CineFlow missing expected sites: lzzy=%v ryzy=%v yzzy=%v", foundLzzy, foundRyzy, foundYzzy)
+	}
+	if keys["myzy"] {
+		t.Fatal("dead myzy source should remain removed")
 	}
 }
 

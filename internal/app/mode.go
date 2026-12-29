@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/acfun"
 	"douyin/internal/bili"
 	"douyin/internal/dongpian"
 	"douyin/internal/hg"
@@ -439,12 +440,13 @@ func (a *app) ensureTV() *tvApp {
 	var svc tvbox.Service
 	if newSvc == nil {
 		cli := tvbox.New(cfg)
-		cli.SetBuiltinBackend(dongpian.NewTVBoxBackend(dongpian.New(dongpian.Config{
+		cli.RegisterBuiltinBackend(tvbox.BuiltinDongpianSite(), dongpian.NewTVBoxBackend(dongpian.New(dongpian.Config{
 			ProfileDir: filepath.Dir(a.settingsFile),
 			AllowAdSources: func() bool {
 				return a.allowAdSources
 			},
 		})))
+		cli.RegisterBuiltinBackend(tvbox.BuiltinAcFunSite(), acfun.NewTVBoxBackend(acfun.New(acfun.Config{})))
 		svc = cli
 		if cfg.ProfileDir != "" {
 			_, _, _ = store.DropRetiredSubscriptions()

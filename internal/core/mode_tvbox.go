@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"douyin/internal/acfun"
 	"douyin/internal/dongpian"
 	"douyin/internal/hub"
 	"douyin/internal/tvbox"
@@ -94,12 +95,13 @@ func newTVBoxMode(e *env) (adapter, error) {
 	dir := filepath.Join(e.profileDir, "tvbox")
 	svc := tvbox.New(tvbox.Config{ProfileDir: dir})
 	if enableTVBoxBuiltinDefaults {
-		svc.SetBuiltinBackend(dongpian.NewTVBoxBackend(dongpian.New(dongpian.Config{
+		svc.RegisterBuiltinBackend(tvbox.BuiltinDongpianSite(), dongpian.NewTVBoxBackend(dongpian.New(dongpian.Config{
 			ProfileDir: e.profileDir,
 			AllowAdSources: func() bool {
 				return e.settings != nil && e.settings.Get().AllowAdSources
 			},
 		})))
+		svc.RegisterBuiltinBackend(tvbox.BuiltinAcFunSite(), acfun.NewTVBoxBackend(acfun.New(acfun.Config{})))
 	}
 	store := tvbox.NewStore(dir)
 	if e.profileDir != "" {
@@ -173,7 +175,7 @@ func (t *tvboxMode) config(ctx context.Context) (*tvbox.LoadedConfig, error) {
 	sub, ok := activeSubscription(st)
 	if !ok {
 		if t.svc != nil && t.svc.HasBuiltinBackend() {
-			return tvbox.BuiltinDongpianOnlyConfig(), nil
+			return t.svc.BuiltinOnlyConfig(), nil
 		}
 		return nil, nil
 	}
@@ -256,10 +258,10 @@ func (t *tvboxMode) activeSite(cfg *tvbox.LoadedConfig) (tvbox.Site, bool) {
 			return s, true
 		}
 	}
-	// Prefer the subscription's own first visible site; Dongpian is injected
-	// into every config and stays available in the site picker and search.
+	// Prefer the subscription's own first visible site; compiled-in builtin
+	// sites are injected into every config and stay available in the site picker and search.
 	for _, s := range sites {
-		if s.Hide == 0 && !tvbox.IsBuiltinDongpianSite(s) {
+		if s.Hide == 0 && !tvbox.IsBuiltinSite(s) {
 			return s, true
 		}
 	}
