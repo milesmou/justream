@@ -36,8 +36,8 @@ android {
         applicationId = "com.tv.justream"
         minSdk = 23
         targetSdk = 35
-        versionCode = explicitVersionCode ?: 39
-        versionName = "0.1.38"
+        versionCode = explicitVersionCode ?: 40
+        versionName = "0.1.39"
         // Release and prebuilt packages stay arm64-v8a only.
         ndk {
             abiFilters += listOf("arm64-v8a")
