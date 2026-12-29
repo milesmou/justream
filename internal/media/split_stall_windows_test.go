@@ -11,14 +11,17 @@ import (
 
 func TestSplitBlockedReadAfterResume(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		step   time.Duration
-		mp4    bool
-		parked bool
+		name    string
+		step    time.Duration
+		mp4     bool
+		parked  bool
+		blocked bool
 	}{
 		{name: "smooth", step: time.Second / 30},
 		{name: "segment", step: 300 * time.Millisecond},
 		{name: "mp4", step: 300 * time.Millisecond, mp4: true},
+		{name: "mp4 stuck read", step: time.Second / 30, mp4: true, blocked: true},
+		{name: "parked stuck read", parked: true, mp4: true, blocked: true},
 		{name: "background", parked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -41,6 +44,12 @@ func TestSplitBlockedReadAfterResume(t *testing.T) {
 			l.Pause()
 			l.Play()
 			start := time.Now().Add(3 * time.Minute)
+			if tc.mp4 {
+				s.mp4.proxy = &mp4Split{}
+				if tc.blocked {
+					s.mp4.readStarted.Store(start.UnixMilli())
+				}
+			}
 			v := at
 			for dt := time.Duration(0); dt <= 14560*time.Millisecond; dt += 10 * time.Millisecond {
 				if tc.parked {
@@ -53,7 +62,11 @@ func TestSplitBlockedReadAfterResume(t *testing.T) {
 					s.syncVideoLocked(l, v, 518*time.Second, false, false, start.Add(dt))
 				}
 				if s.failed() {
-					if dt < 8*time.Second || dt > 8100*time.Millisecond {
+					want := 8 * time.Second
+					if tc.blocked && !tc.parked {
+						want = 3 * time.Second
+					}
+					if dt < want || dt > want+100*time.Millisecond {
 						t.Fatalf("native fallback after %v of playback", dt)
 					}
 					if ap.Position() != at {

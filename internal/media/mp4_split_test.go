@@ -1076,6 +1076,50 @@ func TestMP4SplitLeavesASilentPreflightConnection(t *testing.T) {
 	}
 }
 
+// A CDN may stop sending without closing the connection. Both tracks
+// need the missing bytes before the player's audio fallback kicks in.
+func TestMP4SplitRetriesSilentRange(t *testing.T) {
+	data, _ := mp4SplitFixture("mp4a", false, 2*vodHeadCacheSize)
+	const sent = 4096
+	var hits atomic.Int32
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rng := r.Header.Get("Range")
+		if rng != "bytes=0-" {
+			switch hits.Add(1) {
+			case 1:
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", vodHeadCacheSize, len(data)-1, len(data)))
+				w.Header().Set("Content-Length", strconv.Itoa(len(data)-vodHeadCacheSize))
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write(data[vodHeadCacheSize : vodHeadCacheSize+sent])
+				w.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+					t.Error("silent range was not cancelled")
+				}
+				return
+			case 2:
+				if want := fmt.Sprintf("bytes=%d-%d", vodHeadCacheSize+sent, len(data)-1); rng != want {
+					t.Errorf("resumed at %s, want %s", rng, want)
+				}
+			}
+		}
+		http.ServeContent(w, r, "stream.mp4", time.Time{}, bytes.NewReader(data))
+	}))
+	t.Cleanup(cdn.Close)
+	proxyURL, route := openMP4SplitTestRoute(t, cdn)
+	route.dropHeadRest()
+	route.mp4.active.Store(true)
+	start := time.Now()
+	got := readMP4ProxyRange(t, strings.TrimSuffix(proxyURL, "stream.mp4")+mp4SplitAudio, vodHeadCacheSize, len(data)-1)
+	if !bytes.Equal(got, data[vodHeadCacheSize:]) || hits.Load() != 2 {
+		t.Fatalf("incorrect recovery after %d range requests", hits.Load())
+	}
+	if took := time.Since(start); took >= 3*time.Second {
+		t.Fatalf("silent range held the reader for %v", took)
+	}
+}
+
 // seekFixture is a 10 s MP4 of a hundred frames of 100 KB, its keyframes at
 // 0 and 7 s.
 func seekFixture() (data []byte, frames int) {

@@ -15,12 +15,13 @@ import (
 // output device, and a streaming voice treats decoder errors like EOF.
 type mp4Sound struct {
 	*AudioDecoder
-	first   []float32
-	frame   int64
-	failed  atomic.Bool
-	ended   atomic.Bool
-	proxy   *mp4Split // nil for a file decoded entirely by Source Reader
-	onClose func()
+	first       []float32
+	frame       int64
+	failed      atomic.Bool
+	ended       atomic.Bool
+	readStarted atomic.Int64 // Unix milliseconds, zero between Source Reader calls
+	proxy       *mp4Split    // nil for a file decoded entirely by Source Reader
+	onClose     func()
 }
 
 func (d *mp4Sound) Close() error {
@@ -38,7 +39,9 @@ func (d *mp4Sound) Read(samples []float32) (int, error) {
 		d.frame += int64(n / d.Channels())
 		return n, nil
 	}
+	d.readStarted.Store(time.Now().UnixMilli())
 	n, err := d.AudioDecoder.Read(samples)
+	d.readStarted.Store(0)
 	d.frame += int64(n / d.Channels())
 	if err != nil {
 		if !errors.Is(err, io.EOF) || d.shortEOF() {

@@ -59,7 +59,7 @@ type splitAudio struct {
 	// for the current slow stretch, to keep diag logs concise.
 	pacedDiag bool
 	// playAt starts a stretch of playback. A user pause ends it.
-	// stalled tells the sound stood for splitMute during playback (#259).
+	// stalled asks Sync to restore the native stream after a playback stall.
 	playAt       time.Time
 	stalled      bool
 	waitingAudio bool
@@ -352,9 +352,20 @@ func (s *splitAudio) checkSound(now time.Time, nearEnd bool) (stood time.Duratio
 		s.playAt = now
 	}
 	stood = min(now.Sub(s.lastAAt), now.Sub(s.playAt), now.Sub(s.seekAt))
-	if stood > splitMute {
+	limit := splitMute
+	// A paused picture and a single blocked MP4 read are stronger evidence
+	// than a stationary clock alone. Allow a range retry, then let native
+	// playback bypass the split cache. Keep the normal grace period for
+	// startup, parked playback and decoders still delivering samples.
+	const blockedRead = 3 * time.Second
+	if s.waitingAudio && !s.parked && s.mp4 != nil && s.mp4.proxy != nil {
+		if start := s.mp4.readStarted.Load(); start != 0 && now.Sub(time.UnixMilli(start)) >= blockedRead {
+			limit = blockedRead
+		}
+	}
+	if stood > limit {
 		s.stalled = true
-		log.Printf("split: the sound stood %v at %v: Media Foundation plays the stream's own", splitMute, s.lastA.Round(time.Second))
+		log.Printf("split: the sound stood %v at %v: Media Foundation plays the stream's own", limit, s.lastA.Round(time.Second))
 	}
 	return stood, true
 }
@@ -374,9 +385,11 @@ func (s *splitAudio) waitForSound(v time.Duration, now time.Time, nearEnd bool, 
 	}
 	wait := active && stood > splitStall && gap >= -splitLeadResume
 	if wait && !s.waitingAudio {
+		VideoDiagf("split picture waiting for audio at video=%v audio=%v stood=%v", v, s.lastA, stood)
 		s.resetPace()
 		s.setSpeed(speed, speed)
 	} else if !wait && s.waitingAudio {
+		VideoDiagf("split picture resumed at video=%v audio=%v", v, s.lastA)
 		s.lastV, s.lastVAt = v, now
 	}
 	s.waitingAudio = wait

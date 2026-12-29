@@ -221,6 +221,8 @@ MyTV 内置站点注册机制已由单后端升级为多内置站点注册表（
 
 ### Windows 画面冻结与解码回退
 
+Windows 分轨 MP4 播放时，`internal/media/mp4_split.go` 对每个数据块的首次 Range 请求使用 1.5 秒无数据超时，收到数据就重新计时，超时从已收到的字节之后续传，重试仍允许 15 秒无数据。`mp4_split_windows.go` 记录音频读取起点。当画面正在等待声音，且同一次代理 MP4 音频读取和音频时钟都已停滞 3 秒，`split_windows.go` 异步切回带声音的原生流并恢复进度。后台仅播声音和其他未确认读取阻塞的情形保留 8 秒阈值。用 `go test ./internal/media -run "TestMP4SplitRetriesSilentRange|TestMP4SplitSlowStreamSurvivesPastIdleTimeout|TestSplitBlockedReadAfterResume|TestRestoreNativeDoesNotBlockSyncOnSlowUpstream"` 核对。设置 `MYDOUYIN_VIDEO_DIAG=1` 后查看临时目录的 `mydouyin-video-diag.log`，可区分请求重试、画面等待声音和原生回退。
+
 播放时钟仍走但画面停止更新时，由 `internal/app/frozen_picture.go` 通过 `streamPictureCount` 检测并尝试恢复（适配官方 `mygo v0.11.1`，不依赖上游私有 `mfvideo.Unseen`）。老旧 Intel/AMD Vega 核显默认或开启「单解码引擎」时禁用预热双引擎并发解码，避免驱动花屏或死锁。根据实际解码结果调整 Media Engine 与 Source Reader（NV12）的优先级，预加载切集保留重试信息；Source Reader 仅保留 Windows Media Foundation 原生解码路径，已移除内置纯 Go HEVC 视频软解回退（`hevc_mp4.go`），缺失 HEVC 扩展时直接把原生 `0xc00d5212`/`0xc00d36b4` 交给系统 HEVC 视频扩展修复流程；分离音视频通过 `split_sync.go` 保持 1× 音画同步并响应音频格式变化，MKV 无损 PCM 转封装为 FLAC fMP4，AAC 剥离过低参考响度元数据。关闭播放时先停止并等待独立解码器、缩略图探测及 `MFStartup` 组内任务清空，再在配对线程执行 `MFShutdown`，避免异步任务在媒体基础卸载后仍访问旧对象。
 
 主要文件有 `internal/app/hg_player.go`、`internal/app/frozen_picture.go`、`internal/app/frozen_picture_test.go`、`internal/media/split_sync.go`、`internal/media/split_windows.go`、`internal/media/mkv_pcm_flac.go`、`internal/media/aac_level.go`、`internal/media/mp4_split_stream_windows.go`、`internal/media/mf_windows.go`、`internal/media/shutdown_windows.go` 和 `internal/media/source_reader_windows.go`。用 `go test -short ./internal/media` 与 `TestWindowsShutdownWaitsForThumbnailReader`、`TestWindowsShutdownWaitsForStandaloneAudio`、`TestShutdownWaitsForStandaloneMediaJobs`、`TestFrozenPicture` 核对。

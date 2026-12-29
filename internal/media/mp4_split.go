@@ -701,7 +701,14 @@ func (s *mp4Split) fetchBlock(index int64, block *mp4Block, from, end int64) {
 			case <-timer.C:
 			}
 		}
-		ctx, dl, stop := withIdleDeadline(s.playCtx, mp4SplitRangeTimeout, 0)
+		// Both readers can be waiting on this block. Give a silent first
+		// connection one quick retry before split audio has to give up.
+		// Keep the longer allowance on retries for high-latency links.
+		idle := mp4SplitRangeTimeout
+		if attempt == 0 {
+			idle = min(idle, 1500*time.Millisecond)
+		}
+		ctx, dl, stop := withIdleDeadline(s.playCtx, idle, 0)
 		var body io.ReadCloser
 		body, err = s.openRange(ctx, from+int64(offset), end)
 		if err == nil {
