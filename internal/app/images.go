@@ -45,6 +45,7 @@ const (
 
 type picture struct {
 	bmp       *ui.Bitmap
+	encoded   []byte // shares DecodeBitmap's backing bytes with the system media card
 	loading   bool
 	failed    bool   // kept, so a broken address is not asked for every frame
 	failedURL string // a renewed signature may work even when the old one failed
@@ -245,9 +246,12 @@ func (im *images) load(key, url string, p *picture, maxEdge int, motion, across 
 		}
 	}()
 	cacheDir := im.cacheDir
+	cacheHit := false
 	if cached := readCoverCache(cacheDir, key, maxEdge); len(cached) > 0 && !motion {
 		if b, derr := ui.DecodeBitmap(cached); derr == nil {
 			bmp = b
+			encoded = cached
+			cacheHit = true
 		}
 	}
 	if bmp == nil {
@@ -278,6 +282,9 @@ func (im *images) load(key, url string, p *picture, maxEdge int, motion, across 
 			return
 		}
 		p.loading, p.bmp, p.player, p.failed = false, bmp, player, err != nil
+		if !motion && !across && maxEdge <= pictureEdge {
+			p.encoded = encoded
+		}
 		if err != nil {
 			p.failedURL = url
 			if im.failed != nil {
@@ -290,7 +297,7 @@ func (im *images) load(key, url string, p *picture, maxEdge int, motion, across 
 			im.bytes += p.bytes
 		}
 	})
-	if err == nil {
+	if err == nil && !cacheHit {
 		queueCoverWrite(cacheDir, key, maxEdge, encoded)
 	}
 }

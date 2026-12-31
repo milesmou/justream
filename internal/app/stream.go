@@ -426,7 +426,16 @@ func (p *streamPlayer) stallDiagnostic(reason string) (string, string) {
 	return p.live.LoopbackStallDiagnostic(reason)
 }
 
+func (p *streamPlayer) retrySplit(stall error) bool {
+	retry, ok := any(p.live).(interface{ RetrySplit(error) bool })
+	return !p.room && p.live != nil && ok && retry.RetrySplit(stall)
+}
+
 func (p *streamPlayer) failWithStall(stall error, wait time.Duration, ready, buffering bool, pos time.Duration, pictures uint64) {
+	if p.retrySplit(stall) {
+		p.waitFrom = time.Now()
+		return
+	}
 	diagLine, hint := p.stallDiagnostic(stall.Error())
 	if diagLine == "" {
 		// Direct playback has no route counters. Zero would suggest a failed loopback connection.

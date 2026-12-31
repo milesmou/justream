@@ -295,6 +295,10 @@ class PlaybackController(
     }
 
     private val listener = object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            loudnessProcessor?.audioSessionChanged()
+        }
+
         override fun onIsPlayingChanged(playing: Boolean) {
             if (!playing) vodRecovery.resetObservation()
             if (!switching) isPlaying = playing
@@ -547,6 +551,7 @@ class PlaybackController(
         player?.let(::releasePlayer)
         player = null
         session = null
+        dialogueSeries.clear()
         measuredAspect = null
         manualLandscape = null
         request = null
@@ -717,6 +722,7 @@ class PlaybackController(
         decoderSizeWatch?.let(p::removeAnalyticsListener)
         decoderSizeWatch = null
         p.removeListener(listener)
+        loudnessProcessor = null
         p.addListener(releaseWatch)
         p.clearVideoSurface()
         p.release()
@@ -1340,13 +1346,27 @@ class PlaybackController(
         metadata = { session?.let { playSessionMediaMetadata(client(), it, origin) } ?: MediaMetadata.EMPTY },
     ) {
         override fun getAvailableCommands(): Player.Commands {
-            val base = super.getAvailableCommands()
-            if (session?.isLive != true) return base
-            return base.buildUpon()
-                .remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                .remove(Player.COMMAND_SEEK_BACK)
-                .remove(Player.COMMAND_SEEK_FORWARD)
-                .build()
+            // The queue includes a private preloaded episode. Only JuStream may
+            // replace it; system controllers step through onSkip instead.
+            val commands = super.getAvailableCommands().buildUpon()
+                .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                .remove(Player.COMMAND_SET_MEDIA_ITEM)
+            if (session?.isLive == true) {
+                commands.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                    .remove(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
+                    .remove(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
+                    .remove(Player.COMMAND_SEEK_BACK)
+                    .remove(Player.COMMAND_SEEK_FORWARD)
+            }
+            return commands.build()
+        }
+
+        override fun getDuration(): Long = sessionDuration(super.getDuration())
+        override fun getContentDuration(): Long = sessionDuration(super.getContentDuration())
+
+        private fun sessionDuration(actual: Long): Long {
+            if (session?.isLive == true) return C.TIME_UNSET
+            return if (actual > 0) actual else durationMs().takeIf { it > 0 } ?: C.TIME_UNSET
         }
 
         override fun play() = this@PlaybackController.playWhenReady(true)
@@ -1367,6 +1387,10 @@ class PlaybackController(
         override fun seekTo(positionMs: Long) {
             if (session?.isLive == true) return
             this@PlaybackController.seekTo(positionMs)
+        }
+
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+            if (mediaItemIndex == currentMediaItemIndex) seekTo(positionMs)
         }
     }
 
@@ -1488,6 +1512,7 @@ class PlaybackController(
         p.trackSelectionParameters = params.build()
     }
 
+    private val dialogueSeries = DialogueSeries()
     private var loudnessProcessor: LoudnessAudioProcessor? = null
 
     private fun useMstarRenderer(s: PlaySession?) =
@@ -1499,7 +1524,7 @@ class PlaybackController(
 
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enablePlaybackParams: Boolean): DefaultAudioSink {
             // A previous player can still reset its sink after release times out.
-            val processor = LoudnessAudioProcessor()
+            val processor = LoudnessAudioProcessor(dialogueSeries)
             loudnessProcessor = processor
             return DefaultAudioSink.Builder(context)
                 .setAudioProcessors(arrayOf(processor))
@@ -1508,7 +1533,7 @@ class PlaybackController(
     }.setEnableDecoderFallback(true)
 
     private fun syncAudioGain(s: PlaySession, prefs: TvSettings) {
-        loudnessProcessor?.targetGain = if (prefs.loudnessNorm && !s.isLive && s.volumeGain > 0f) s.volumeGain else 1f
+        loudnessProcessor?.setSession(s, prefs.loudnessNorm, showsTv())
     }
 
     private var tvAudioFocus: TvAudioFocus? = null
@@ -1523,6 +1548,9 @@ class PlaybackController(
 
     private fun build(): ExoPlayer {
         val managesFocus = !(focusGivenUp && showsTv())
+        // Media3 requests pause-on-duck only for speech. Keep USAGE_MEDIA and let
+        // its focus suppression resume playback only if playWhenReady is still set.
+        val contentType = if (showsTv()) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MOVIE
         val renderers = buildRenderersFactory()
         var selector = hardwareOnlyVideoCodecSelector(MediaCodecSelector.DEFAULT)
         if (session.needsLegacyHevcWorkaround) selector = amlogicCodecSelector(selector)
@@ -1537,7 +1565,7 @@ class PlaybackController(
             .build()
         return ExoPlayer.Builder(context, renderers)
             .setLoadControl(load)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), managesFocus)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(contentType).build(), managesFocus)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
@@ -1908,7 +1936,7 @@ class PlaybackController(
 internal fun buildMediaSource(core: CoreClient, s: PlaySession, metadata: MediaMetadata? = null): MediaSource {
     // Streams come from the core's loopback media server: its client skips the system proxy.
     val http = OkHttpDataSource.Factory(core.http).setDefaultRequestProperties(s.headers)
-    val item = MediaItem.Builder().setUri(s.streamUrl).apply {
+    val item = MediaItem.Builder().setMediaId(s.sessionId).setUri(s.streamUrl).apply {
         when (s.streamKind) {
             StreamType.HLS -> setMimeType(MimeTypes.APPLICATION_M3U8)
             StreamType.DASH -> setMimeType(MimeTypes.APPLICATION_MPD)

@@ -316,7 +316,6 @@ type app struct {
 	hgFeedEpisodes       bool   // 刷剧's navigation goes to another episode before another drama (#62)
 	hgWheelVolume        bool   // Alt reverses the picture's wheel action
 	hgNextSeasonOff      bool   // a season's last episode ends there, not on the next season's first (#189)
-	hgSourceReader       bool   // Media Engine here rejected 红果's HEVC: open episodes with Source Reader (#52)
 	hgOneEngine          bool   // the GPU's driver hangs with a second Media Engine open beside the one playing (#1442, #1561)
 	hgOneEngineSet       *bool  // 单解码引擎 as chosen in 设置, nil for as hgOneEngine (#1561)
 	hgDenseGrid          bool   // 红果's series grids show smaller cards, more to a screen (#199)
@@ -1029,7 +1028,11 @@ func (a *app) awayPlaybackActive() bool {
 // and playback is active, stopping cleanly once focused or paused.
 func (a *app) syncFollowAway() {
 	a.refreshTrayMenu()
-	a.followAway(a.windowAway() && a.awayPlaybackActive())
+	away := a.windowAway()
+	if away && a.nowPlaying.refresh != nil {
+		a.nowPlaying.refresh()
+	}
+	a.followAway(away && a.awayPlaybackActive())
 }
 
 // followAway starts following the video with no frame to do it, or stops.
@@ -1094,6 +1097,9 @@ func (a *app) followVideo() {
 		if tp := a.tv.player; tp != nil && !tp.paused {
 			follow(tp.pl.vp)
 		}
+	}
+	if a.nowPlaying.refresh != nil {
+		a.nowPlaying.refresh()
 	}
 }
 

@@ -129,10 +129,13 @@ internal fun playSessionMediaMetadata(
     s: PlaySession,
     origin: MediaCard? = null,
 ): MediaMetadata {
-    val epTitle = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex }?.title.orEmpty()
+    val episode = s.episodes.indexOfFirst { it.index == s.currentEpisodeIndex }
+    val epTitle = s.episodes.getOrNull(episode)?.title.orEmpty()
     val seriesTitle = s.title.ifBlank { origin?.title.orEmpty() }
     val title = when {
         s.subtitle.isNotBlank() && seriesTitle.isNotBlank() && s.subtitle != seriesTitle -> "$seriesTitle · ${s.subtitle}"
+        seriesTitle.isNotBlank() && s.episodes.size > 1 && epTitle.isNotBlank() && !seriesTitle.endsWith(epTitle) ->
+            "$seriesTitle · $epTitle"
         seriesTitle.isNotBlank() -> seriesTitle
         epTitle.isNotBlank() -> epTitle
         else -> "正在播放"
@@ -146,6 +149,11 @@ internal fun playSessionMediaMetadata(
         .apply {
             if (artist.isNotBlank()) setArtist(artist)
             if (seriesTitle.isNotBlank()) setAlbumTitle(seriesTitle)
+            if (!s.isLive && s.durationSec > 0) setDurationMs(s.durationSec * 1000L)
+            if (!s.isLive && episode >= 0 && s.episodes.size > 1) {
+                setTrackNumber(episode + 1)
+                setTotalTrackCount(s.episodes.size)
+            }
             if (coverUrl.isNotBlank()) setArtworkUri(Uri.parse(coverUrl))
         }
         .setIsPlayable(true)

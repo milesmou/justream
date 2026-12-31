@@ -417,6 +417,10 @@ func (s *ScalarLeveler) Reset(meta LoudnessMeta) {
 	if meta.Valid {
 		g = scalarGainDB(meta.LUFS)
 	}
+	s.resetGainDB(g)
+}
+
+func (s *ScalarLeveler) resetGainDB(g float64) {
 	s.mu.Lock()
 	s.gainDB = g
 	s.mu.Unlock()

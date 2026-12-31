@@ -101,6 +101,8 @@ func (p *streamPlayer) thaw(now time.Time) {
 	case thawSeek:
 		p.live.Seek(pos)
 	case thawReopen:
-		p.err = errPictureFrozen
+		if !p.retrySplit(errPictureFrozen) {
+			p.err = errPictureFrozen
+		}
 	}
 }

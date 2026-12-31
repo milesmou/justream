@@ -121,6 +121,41 @@ class TvAudioFocus1490Test {
 
     private fun systemSends(change: Int) = audio.lastAudioFocusRequest.listener.onAudioFocusChange(change)
 
+    @Test @Config(sdk = [23, 33])
+    fun tvPausesInsteadOfDuckingAndResumesOnGain() {
+        open(isTv = true)
+        waitFor("playing") { pb.isPlaying }
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            assertTrue(audio.lastAudioFocusRequest.audioFocusRequest.willPauseWhenDucked())
+        }
+        systemSends(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        waitFor("held for prompt") {
+            player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        }
+        assertFalse(pb.isPlaying)
+        assertTrue(player.playWhenReady)
+        systemSends(AudioManager.AUDIOFOCUS_GAIN)
+        waitFor("resumed") { pb.isPlaying }
+    }
+
+    @Test fun focusGainDoesNotUndoPauseDuringPrompt() {
+        open(isTv = true)
+        waitFor("playing") { pb.isPlaying }
+        systemSends(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        waitFor("held") { !pb.isPlaying }
+        pb.playWhenReady(false)
+        systemSends(AudioManager.AUDIOFOCUS_GAIN)
+        play(500)
+        assertFalse(player.playWhenReady || pb.isPlaying)
+    }
+
+    @Test @Config(sdk = [33])
+    fun touchPlaybackKeepsMovieFocusPolicy() {
+        open(isTv = false)
+        waitFor("playing") { pb.isPlaying }
+        assertFalse(audio.lastAudioFocusRequest.audioFocusRequest.willPauseWhenDucked())
+    }
+
     @Test fun aTvThatRefusesFocusPlaysAnywayAndOkStillPauses() {
         audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         open(isTv = true)

@@ -4,7 +4,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.session.MediaController
 import dev.margbug.mydouyin.tv.core.CoreClient
 import dev.margbug.mydouyin.tv.core.CoreEndpoint
 import dev.margbug.mydouyin.tv.core.Episode
@@ -121,6 +123,12 @@ class StandardMediaSessionTest {
             val meta = session.player.mediaMetadata
             assertEquals("纪录片第一集", meta.title.toString())
             assertEquals("央视纪录", meta.artist.toString())
+            assertEquals(600_000L, session.player.duration)
+            assertEquals(600_000L, session.player.contentDuration)
+            assertEquals(600_000L, meta.durationMs)
+            assertEquals(s.sessionId, session.player.currentMediaItem?.mediaId)
+            assertFalse(session.player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS))
+            assertFalse(session.player.isCommandAvailable(Player.COMMAND_SET_MEDIA_ITEM))
             assertTrue(meta.artworkUri.toString().contains("/api/v1/image"))
             assertTrue(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
             assertTrue(session.player.isCommandAvailable(Player.COMMAND_SEEK_BACK))
@@ -135,8 +143,65 @@ class StandardMediaSessionTest {
             session.player.play()
             assertTrue(pb.player!!.playWhenReady)
 
+            val revision = pb.progressRevision
+            session.player.seekTo(0, 45_000L)
+            assertEquals(45_000L, pb.positionMs())
+            assertEquals(revision + 1, pb.progressRevision)
+            session.player.seekTo(1, 5_000L)
+            assertEquals(45_000L, pb.positionMs())
+
+            val next = s.copy(
+                sessionId = "tv-sess-2", title = "纪录片", currentEpisodeIndex = 1,
+                episodes = s.episodes + Episode(index = 1, id = "e2", title = "第二集"),
+            )
+            pb.open(next, PlayRequest(next.source, next.id, episodeIndex = 1))
+            assertTrue(session === pb.mediaSession)
+            assertEquals(next.sessionId, session.player.currentMediaItem?.mediaId)
+            assertEquals("纪录片 · 第二集", session.player.mediaMetadata.title.toString())
+            assertEquals(2, session.player.mediaMetadata.trackNumber)
+            assertEquals(2, session.player.mediaMetadata.totalTrackCount)
+
             pb.suspend()
             assertNull("TV suspend must release foreground MediaSession along with player", pb.mediaSession)
+        } finally {
+            pb.close()
+        }
+    }
+
+    @Test
+    fun tvControllerReceivesTheCardAndRoutesTransportToTheActivePlayer() {
+        val app = RuntimeEnvironment.getApplication()
+        val skips = mutableListOf<Int>()
+        val pb = PlaybackController(app, scope, { core }, { TvSettings() }, {}, onSkip = skips::add, isTv = true)
+        fun await(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!condition()) {
+                check(System.nanoTime() < deadline) { "MediaController did not synchronize" }
+                ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS)
+                Thread.sleep(2)
+            }
+        }
+        try {
+            val s = PlaySession("tv-system", Mode.HONGGUO, "series", title = "短剧", subtitle = "第2集",
+                streamUrl = server.url("/series.mp4").toString(), streamType = "mp4", durationSec = 120)
+            pb.open(s, PlayRequest(s.source, s.id))
+            val future = MediaController.Builder(app, checkNotNull(pb.mediaSession).token).buildAsync()
+            try {
+                await { future.isDone }
+                val remote = future.get()
+                assertEquals("短剧 · 第2集", remote.mediaMetadata.title.toString())
+                assertEquals(s.sessionId, remote.currentMediaItem?.mediaId)
+                assertEquals(120_000L, remote.mediaMetadata.durationMs)
+                assertFalse(remote.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS))
+                remote.pause()
+                await { pb.player?.playWhenReady == false }
+                remote.play()
+                await { pb.player?.playWhenReady == true }
+                remote.seekToNext()
+                await { skips == listOf(1) }
+            } finally {
+                MediaController.releaseFuture(future)
+            }
         } finally {
             pb.close()
         }
@@ -170,6 +235,12 @@ class StandardMediaSessionTest {
             assertFalse(session.player.isCommandAvailable(Player.COMMAND_SEEK_BACK))
             assertFalse(session.player.isCommandAvailable(Player.COMMAND_SEEK_FORWARD))
             assertFalse(session.player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
+            assertFalse(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM))
+            assertFalse(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION))
+            assertEquals(C.TIME_UNSET, session.player.duration)
+            val revision = pb.progressRevision
+            session.player.seekTo(0, 30_000L)
+            assertEquals(revision, pb.progressRevision)
             assertTrue(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
             assertTrue(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
         } finally {

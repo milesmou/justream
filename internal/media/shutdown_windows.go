@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/audio"
@@ -12,6 +13,7 @@ import (
 var playback = newPlaybackGroup()
 
 type playbackGroup struct {
+	audible   atomic.Int32
 	mu        sync.Mutex
 	active    map[any]func()
 	jobs      sync.WaitGroup

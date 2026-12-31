@@ -42,9 +42,9 @@ func TestWindowsLiveFrameEnded(t *testing.T) {
 	}
 }
 
-// A large fast-start index must not turn a preloaded Douyin clip into a
-// muxed MF player, which stops delivering pictures on boost and release.
-func TestWindowsBoostAfterPreload(t *testing.T) {
+// A large fast-start index still permits fallback without starting the
+// second decoder for normal playback, even when loudness leveling is on.
+func TestWindowsNativeMP4AfterPreload(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg required to generate a fast-start MP4")
@@ -59,23 +59,75 @@ func TestWindowsBoostAfterPreload(t *testing.T) {
 	}
 	cdn := httptest.NewServer(http.FileServer(http.Dir(dir)))
 	defer cdn.Close()
-	warm := PreloadStream(t.Context(), cdn.URL+"/clip.mp4", StreamOptions{SplitMP4Audio: true})
+	warm := PreloadStream(t.Context(), cdn.URL+"/clip.mp4", StreamOptions{
+		SplitMP4Audio: true, LevelDialogue: true, LoudnessNorm: true, ManualReaderFallback: true,
+	})
 	defer warm.Close()
 	<-warm.done
 	if warm.err != nil {
 		t.Fatal(warm.err)
 	}
-	if n, _ := localProxy.routeOf(warm.proxyURL).progress(); n != vodHeadCacheSize {
-		t.Fatalf("background preload read %d bytes, want %d", n, vodHeadCacheSize)
+	// A fast preload may read past the prefix to finish the moov index.
+	route := localProxy.routeOf(warm.proxyURL)
+	if n, _ := route.progress(); n < vodHeadCacheSize || n >= route.headTotal {
+		t.Fatalf("background preload read %d of %d bytes", n, route.headTotal)
 	}
 	l, err := warm.OpenContext(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	if l.split == nil || l.split.mp4 == nil {
-		t.Fatal("preloaded MP4 handed both tracks to Media Foundation")
+	if l.dialogue == nil || l.split != nil || l.fallback == nil || l.fallback.split == nil || l.route.mp4.active.Load() {
+		t.Fatal("native MP4 must keep a dormant split fallback")
 	}
+	old := l.Player()
+	l.SetSpeed(1.5)
+	l.SetLoop(true)
+	l.SetVolume(0.75)
+	l.SetMuted(false)
+	l.Seek(time.Second)
+	if !l.RetrySplit(io.ErrNoProgress) {
+		t.Fatal("MP4 stall not handled")
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for l.Player() == old && time.Now().Before(deadline) {
+		l.Sync()
+		if _, err := l.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond * 10)
+	}
+	if l.Player() == old || l.split == nil || l.split.mp4 == nil || !l.route.mp4.active.Load() || l.RetrySplit(io.ErrNoProgress) {
+		t.Fatal("native stall must transfer once to split playback")
+	}
+	if !l.paused || !l.Player().Loop() || l.Position() != time.Second || l.split.p.Speed() != 1.5 ||
+		l.split.p.Volume() != 0.75 || l.split.dialogue == nil || !l.split.dialogue.enabled.Load() {
+		t.Fatalf("handoff lost playback state: pos=%v speed=%v volume=%v", l.Position(), l.split.p.Speed(), l.split.p.Volume())
+	}
+	l.SetLoudnessNorm(false)
+	if l.split.dialogue.enabled.Load() {
+		t.Fatal("disabled normalization still boosts split audio")
+	}
+
+	t.Run("immediate rejection", func(t *testing.T) {
+		orig := openNativeVideoURL
+		defer func() { openNativeVideoURL = orig }()
+		calls := 0
+		openNativeVideoURL = func(string) (*ui.VideoPlayer, error) {
+			calls++
+			return nil, io.ErrUnexpectedEOF
+		}
+		direct, err := OpenVideoWithOptions(t.Context(), cdn.URL+"/clip.mp4", StreamOptions{
+			SplitMP4Audio: true, ManualReaderFallback: true, LevelDialogue: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer direct.Close()
+		if calls != 1 || direct.split == nil || direct.split.mp4 == nil || direct.fallback != nil || direct.split.dialogue.enabled.Load() {
+			t.Fatal("expected one native attempt then split playback without compensation")
+		}
+	})
 }
 
 func TestWindowsMFOpenAndDecodeSilentMP4(t *testing.T) {

@@ -38,7 +38,6 @@ type backupFile struct {
 func (s *settings) keepLocal(from settings) {
 	s.Mode = from.Mode
 	s.HGSignerToken = from.HGSignerToken
-	s.HGSourceReader = from.HGSourceReader
 	s.HGOneEngine = from.HGOneEngine
 }
 

@@ -74,30 +74,23 @@ func (d *mp4Sound) SetPosition(frame int64) error {
 func openProxiedVideo(ctx context.Context, original string, release func(), vod bool, opts StreamOptions) (*Live, error) {
 	route := localProxy.routeOf(original)
 	base := original[:strings.LastIndexByte(original, '/')+1]
-	var openSplit func() *Live
-	switch {
-	case route == nil:
-	case route.mp4 != nil:
-		openSplit = func() *Live {
+	var backup func(context.Context, func()) *Live
+	if route != nil && route.mp4 != nil {
+		// Preparing a split index does not start a second decoder. Media
+		// Engine gets the intact file even with loudness leveling enabled.
+		backup = func(ctx context.Context, release func()) *Live {
+			VideoDiagf("native MP4 failed, trying split playback")
 			l := openMP4Split(ctx, original, base, release, opts, route.mp4)
 			if l != nil {
 				route.setPlayerURL(base + mp4SplitVideo)
 			}
 			return l
 		}
-	case route.dash != nil && route.dash.videoOnlyInit != nil && opts.SplitAudio && vod:
-		openSplit = func() *Live {
-			l := openDASHSplit(original, base, release, opts, route.dash)
-			if l != nil {
-				route.setPlayerURL(base + dashSplitVideo)
-			}
-			return l
-		}
 	}
 	stop := context.AfterFunc(ctx, release)
 	defer stop()
-	if openSplit != nil {
-		l := openSplit()
+	if route != nil && route.dash != nil && route.dash.videoOnlyInit != nil && opts.SplitAudio && vod {
+		l := openDASHSplit(original, base, release, opts, route.dash)
 		if err := ctx.Err(); err != nil {
 			if l != nil {
 				l.Close()
@@ -106,18 +99,32 @@ func openProxiedVideo(ctx context.Context, original string, release func(), vod 
 			return nil, err
 		}
 		if l != nil {
+			route.setPlayerURL(base + dashSplitVideo)
 			l.route = route
 			l.diagRoute = route
 			l.subtitleInput.url = original
 			return l, nil
 		}
 	}
-	vp, err := openVideoURL(original)
+	vp, err := openNativeVideoURL(original)
 	if err != nil {
 		if route != nil {
 			route.logMFPlaybackFailure(strings.ReplaceAll(err.Error(), original, "<proxy>"))
 		}
+		if backup != nil && ctx.Err() == nil {
+			if l := backup(ctx, release); l != nil {
+				if ctx.Err() != nil {
+					l.Close()
+					return nil, ctx.Err()
+				}
+				l.route, l.diagRoute, l.subtitleInput.url = route, route, original
+				return l, nil
+			}
+		}
 		release()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -129,6 +136,10 @@ func openProxiedVideo(ctx context.Context, original string, release func(), vod 
 	l.route = route
 	l.diagRoute = route
 	l.subtitleInput.url = original
+	if backup != nil {
+		// The parent keeps ownership of the proxy during an asynchronous swap.
+		l.fallback = &readerFallback{split: func(ctx context.Context) *Live { return backup(ctx, nil) }}
+	}
 	if route != nil && route.split != nil {
 		// native: the same playlist, its segments served whole once the
 		// split sound fails (restoreNative, #259)
@@ -137,9 +148,7 @@ func openProxiedVideo(ctx context.Context, original string, release func(), vod 
 	return l, nil
 }
 
-// mp4SplitOpenTimeout is how long the split sound may take to give its first
-// frame before Media Foundation plays the stream whole instead. A link too slow
-// for that is not split at all (proxyRoute.slowMP4).
+// mp4SplitOpenTimeout bounds the wait for the fallback's first audio frame.
 var mp4SplitOpenTimeout = 4 * time.Second
 
 // openMP4SplitSound is openMP4Sound; tests put a decoder that hangs here.
@@ -180,7 +189,8 @@ func openMP4Split(ctx context.Context, original, base string, release func(), op
 		return nil
 	}
 	l := newLive(vp, release, true, opts)
-	l.split = &splitAudio{mp4: d, p: newAudioPlayer(d), native: original}
+	l.split = &splitAudio{mp4: d, native: original}
+	l.split.openSound(d, opts)
 	l.split.setSpeed(l.speed, l.speed)
 	l.split.attachEnd(l)
 	vp.SetVolume(l.volumeLocked()) // l is not shared yet

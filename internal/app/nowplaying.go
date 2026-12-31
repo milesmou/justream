@@ -1,6 +1,10 @@
 package app
 
 import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
 	"runtime"
 	"strings"
 	"time"
@@ -8,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+
+	"douyin/internal/bili"
 )
 
 // The system's media controls (#786): the media keys of keyboards and
@@ -19,6 +25,8 @@ import (
 // mediaSession is a player as the system's media controls show and drive it.
 type mediaSession struct {
 	title, artist, album string
+	images               *images
+	cover                string
 	at, dur              time.Duration // dur is 0 for a live stream, which shows no progress
 	rate                 float64
 	playing              bool
@@ -42,18 +50,21 @@ type nowPlayingHost interface {
 // nowPlayingShown is what the system was last told, to tell it again only
 // what changed: the track's metadata, the state, or a position that jumped.
 type nowPlayingShown struct {
-	host  nowPlayingHost // nil uses mygo.NowPlaying
-	off   func()         // the command handler, while the system shows a session
-	meta  nowPlayingMeta
-	state mygo.PlaybackState
-	at    time.Duration // the position as told, at since
-	since time.Time
+	refresh func() // updates the registered session while no window frames are drawn
+	art     *mediaArtwork
+	host    nowPlayingHost // nil uses mygo.NowPlaying
+	off     func()         // the command handler, while the system shows a session
+	meta    nowPlayingMeta
+	state   mygo.PlaybackState
+	at      time.Duration // the position as told, at since
+	since   time.Time
 
 	next   nowPlayingMeta // a swiped feed's video not told yet, showing from nextAt
 	nextAt time.Time
 }
 
 type nowPlayingMeta struct {
+	art                  *mediaArtwork
 	title, artist, album string
 	dur                  time.Duration
 	rate                 float64
@@ -105,15 +116,18 @@ func (a *app) syncNowPlaying() {
 	host := n.hostOrDefault()
 	s, ok := a.mediaSession()
 	if !ok {
+		n.art, n.meta, n.next = nil, nowPlayingMeta{}, nowPlayingMeta{}
 		if n.off != nil {
 			n.off()
 			n.off = nil
+			n.refresh = nil
 			host.Clear()
 		}
 		return
 	}
 	state := onOff(s.playing, mygo.PlaybackPlaying, mygo.PlaybackPaused)
 	meta := nowPlayingMeta{
+		art:   a.mediaArtwork(s),
 		title: nowPlayingText(s.title, nowPlayingTitleMax), artist: nowPlayingText(s.artist, nowPlayingArtistMax),
 		album: nowPlayingText(s.album, nowPlayingAlbumMax), dur: s.dur, rate: s.rate, commands: s.commands(),
 	}
@@ -133,11 +147,16 @@ func (a *app) syncNowPlaying() {
 	case n.off == nil || meta != n.meta:
 		if n.off == nil {
 			n.off = host.OnCommand(a.mediaCommand)
+			n.refresh = a.syncNowPlaying
 		}
-		host.Set(mygo.NowPlayingInfo{
+		info := mygo.NowPlayingInfo{
 			Title: rawStr(meta.title), Artist: meta.artist, Album: meta.album,
 			Duration: s.dur, Position: s.at, Rate: s.rate, State: state, Commands: meta.commands,
-		})
+		}
+		if meta.art != nil {
+			info.Artwork = meta.art.data
+		}
+		host.Set(info)
 	case state != n.state || n.jumped(s.at, now, runtime.GOOS == "windows"):
 		host.SetPlayback(state, s.at)
 	default:
@@ -216,7 +235,7 @@ func (a *app) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 		if s.seek == nil || s.dur <= 0 {
 			return
 		}
-		s.seek(pos)
+		s.seek(min(max(pos, 0), s.dur))
 	default:
 		return
 	}
@@ -248,10 +267,139 @@ func (a *app) videoSession() (mediaSession, bool) {
 	album := a.modeTitle(a.mode)
 	s := mediaSession{
 		title: firstNonEmptyStr(sp.title, album), artist: firstNonEmptyStr(sp.artist, album), album: album,
-		playing: !sp.paused, toggle: sp.toggle, step: sp.step, canPrev: sp.canPrev, canNext: sp.canNext, rate: 1,
+		toggle: sp.toggle, step: sp.step, canPrev: sp.canPrev, canNext: sp.canNext, rate: 1,
 	}
+	_, s.playing = a.mainPlayControl()
 	if !sp.live {
 		s.at, s.dur, s.seek, s.rate = sp.at, sp.dur, sp.seek, a.rateOf(a.mode)
 	}
+	switch a.mode {
+	case modeHongguo:
+		s.images, s.cover, s.stop = a.hg.img, a.hg.player.stageCover(), a.hgLeavePlayerPage
+	case modeBili:
+		s.images, s.stop = a.bili.img, a.biliPop
+		if sp.live {
+			s.cover = a.bili.live.room.Cover
+		} else {
+			bp := a.bili.player
+			s.cover = bp.video.Cover
+			if bp.pgc != nil && len(bp.pgc.Episodes) > 1 {
+				if ep, ok := bp.currentPGCEpisode(); ok {
+					s.cover = firstNonEmptyStr(ep.Cover, s.cover)
+					s.title = mediaEpisodeTitle(s.title, firstNonEmptyStr(ep.LongTitle, ep.Title))
+				}
+			} else {
+				if pg, ok := bp.currentPart(); ok && len(bp.detail.Pages) > 1 {
+					s.title = mediaEpisodeTitle(s.title, firstNonEmptyStr(pg.Part, fmt.Sprintf("P%d", bp.partIdx+1)))
+				}
+				if bp.hasPlaylist() {
+					s.canPrev = s.canPrev || bp.playlist.pos > 0
+					s.canNext = s.canNext || bp.playlist.pos+1 < len(bp.playlist.queue)
+				} else if i := bp.seasonEpIndex(); i >= 0 {
+					s.canPrev = s.canPrev || i > 0
+					s.canNext = s.canNext || i+1 < len(bp.detail.Season.Episodes)
+				}
+			}
+		}
+		s.cover = bili.ResizeImageURL(s.cover, 960, 540)
+	case modeRenren:
+		rp := a.rr.player
+		s.images, s.cover, s.stop = a.rr.img, firstNonEmptyStr(rp.drama.CoverURL, rp.detail.Drama.CoverURL), a.rrPop
+		if !rp.playingTrailer && len(rp.detail.Episodes) > 1 {
+			s.title = mediaEpisodeTitle(s.title, fmt.Sprintf("第%d集", rp.currentEpisodeNo()))
+		}
+	case modeTVBox:
+		tp := a.tv.player
+		s.images, s.cover, s.stop = a.tv.img, firstNonEmptyStr(tp.vod.CoverURL, tp.detail.Vod.CoverURL), a.tvPop
+		if ep, ok := tp.episode(); ok && tp.series() {
+			s.title = mediaEpisodeTitle(s.title, ep.Name)
+		}
+	case modeLive:
+		idx := a.ml.focusedPlaySlot()
+		s.images, s.cover, s.stop = a.ml.img, a.ml.cells[idx].coverURL, func() { a.liveCloseCell(idx) }
+	}
 	return s, true
+}
+
+func mediaEpisodeTitle(title, episode string) string {
+	if episode == "" || strings.HasSuffix(title, episode) {
+		return title
+	}
+	return title + " · " + episode
+}
+
+type mediaArtwork struct {
+	source *images
+	url    string
+	data   []byte
+}
+
+// Publish text immediately. Only the current cover can update the card, even
+// when a previous request completes after switching videos or closing playback.
+func (a *app) mediaArtwork(s mediaSession) *mediaArtwork {
+	n, im := &a.nowPlaying, s.images
+	if im == nil || im.fetch == nil || s.cover == "" {
+		n.art = nil
+		return nil
+	}
+	if art := n.art; art != nil && art.source == im && art.url == s.cover {
+		if len(art.data) != 0 {
+			return art
+		}
+		return nil
+	}
+	n.art = nil
+	// Share the stage's cache key and in-flight download, including Bilibili's
+	// resized URL. A frame after the normal image callback will pick it up.
+	p := im.picture(s.cover, s.cover, pictureEdge, false, false, imageLaneSoft)
+	if p == nil || len(p.encoded) == 0 {
+		return nil
+	}
+	raw := p.encoded
+	art := &mediaArtwork{source: im, url: s.cover}
+	if w, h := p.bmp.Size(); max(w, h) <= thumbEdge && systemCoverFormat(raw) {
+		art.data = raw
+		n.art = art
+		return art
+	}
+	select {
+	case im.soft <- struct{}{}:
+	default:
+		return nil
+	}
+	n.art = art
+	go func() {
+		data := im.systemCover(raw)
+		<-im.soft
+		a.postQuiet(func() {
+			if n.art == art && len(data) > 0 {
+				art.data = data
+				a.syncNowPlaying()
+			}
+		})
+	}()
+	return nil
+}
+
+func systemCoverFormat(data []byte) bool {
+	return bytes.HasPrefix(data, []byte{0xff, 0xd8}) || bytes.HasPrefix(data, []byte("\x89PNG"))
+}
+
+func (im *images) systemCover(raw []byte) []byte {
+	im.decoding <- struct{}{}
+	defer func() { <-im.decoding }()
+	_, data, err := decodePictureEdgeBytes(raw, thumbEdge)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	// NowPlaying accepts only JPEG and PNG, including for small WebP covers.
+	if !systemCoverFormat(data) {
+		img, _, err := image.Decode(bytes.NewReader(data))
+		var buf bytes.Buffer
+		if err != nil || png.Encode(&buf, img) != nil {
+			return nil
+		}
+		data = buf.Bytes()
+	}
+	return data
 }

@@ -70,7 +70,6 @@ type settings struct {
 	HGFeedEpisodes        bool                `json:"hgFeedEpisodes,omitempty"`        // 刷剧's navigation goes to the next episode, not drama
 	HGWheelAction         string              `json:"hgWheelAction,omitempty"`         // "volume" or "episode" (default)
 	HGNextSeason          *bool               `json:"hgNextSeason,omitempty"`          // nil or true: a season's last episode goes on to the next season's first (#189)
-	HGSourceReader        bool                `json:"hgSourceReader,omitempty"`        // Media Engine here rejected 红果's HEVC (#52)
 	HGOneEngine           *bool               `json:"hgOneEngine,omitempty"`           // 单解码引擎 as chosen here; nil, as the GPU needs (#1561)
 	HGDenseGrid           bool                `json:"hgDenseGrid,omitempty"`           // 红果's series grids show smaller cards, more to a screen (#199)
 	HGTrackWaterfall      bool                `json:"hgTrackWaterfall,omitempty"`      // 红果追剧/最近观看/预约瀑布流视图 (#509)
@@ -174,7 +173,6 @@ func (s settings) equal(other settings) bool {
 		s.HGFeedEpisodes == other.HGFeedEpisodes &&
 		s.HGWheelAction == other.HGWheelAction &&
 		eqBoolPtr(s.HGNextSeason, other.HGNextSeason, true) &&
-		s.HGSourceReader == other.HGSourceReader &&
 		(s.HGOneEngine == nil) == (other.HGOneEngine == nil) && eqBoolPtr(s.HGOneEngine, other.HGOneEngine, false) &&
 		s.HGDenseGrid == other.HGDenseGrid &&
 		s.HGTrackWaterfall == other.HGTrackWaterfall &&
@@ -525,7 +523,6 @@ func (a *app) loadSettings(file string) {
 	a.hgFeedEpisodes = s.HGFeedEpisodes
 	a.hgWheelVolume = s.HGWheelAction == "volume"
 	a.hgNextSeasonOff = s.HGNextSeason != nil && !*s.HGNextSeason
-	a.hgSourceReader = s.HGSourceReader
 	a.hgOneEngineSet = s.HGOneEngine
 	a.hgDenseGrid = s.HGDenseGrid
 	if s.HGNewKind < 0 || s.HGNewKind > int(hgNewKindComic) {
@@ -671,7 +668,6 @@ func (a *app) current() settings {
 		HGFeedEpisodes:        a.hgFeedEpisodes,
 		HGWheelAction:         onOff(a.hgWheelVolume, "volume", "episode"),
 		HGNextSeason:          nextSeason,
-		HGSourceReader:        a.hgSourceReader,
 		HGOneEngine:           a.hgOneEngineSet,
 		HGDenseGrid:           a.hgDenseGrid,
 		HGTrackWaterfall:      a.hgTrackWaterfallValue(),
@@ -878,7 +874,6 @@ func (a *app) settingsMatchSaved(saved *settings) bool {
 		a.hgFeedEpisodes == saved.HGFeedEpisodes &&
 		onOff(a.hgWheelVolume, "volume", "episode") == saved.HGWheelAction &&
 		eqBool(!a.hgNextSeasonOff, saved.HGNextSeason, true) &&
-		a.hgSourceReader == saved.HGSourceReader &&
 		(a.hgOneEngineSet == nil) == (saved.HGOneEngine == nil) &&
 		(a.hgOneEngineSet == nil || *a.hgOneEngineSet == *saved.HGOneEngine) &&
 		a.hgDenseGrid == saved.HGDenseGrid &&

@@ -32,7 +32,10 @@ func openWithReaderFallback(ctx context.Context, source, proxyURL string, releas
 		return openSourceReaderStream(ctx, source, opts)
 	}
 	if err == nil {
-		l.fallback = &readerFallback{open: open}
+		if l.fallback == nil {
+			l.fallback = &readerFallback{}
+		}
+		l.fallback.open = open
 	} else if ctx.Err() == nil && readerRecovers(err) {
 		return open(ctx)
 	}
@@ -42,10 +45,44 @@ func openWithReaderFallback(ctx context.Context, source, proxyURL string, releas
 // Live.mu protects the handoff. Only Sync replaces a player, so a query
 // such as Frame cannot close the engine the view is about to draw.
 type readerFallback struct {
+	split  func(context.Context) *Live // one attempt on the existing MP4 route
+	stall  error
 	open   func(context.Context) (*Live, error)
 	cancel context.CancelFunc
 	ready  *Live
 	err    error
+}
+
+func (r *readerFallback) accepts(cause error) bool {
+	return r != nil && cause != nil && (r.split != nil || r.open != nil && readerRecovers(cause))
+}
+
+// RetrySplit lets the picture watchdog report a stall even when Media Engine
+// never raises an error. Only Sync starts and installs the replacement.
+func (l *Live) RetrySplit(cause error) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.fallback
+	if cause == nil || l.closed || r == nil || r.split == nil || r.err != nil {
+		return false
+	}
+	r.stall = cause
+	return true
+}
+
+func (r *readerFallback) replacement(ctx context.Context, cause error) (*Live, error) {
+	if r.split != nil {
+		if next := r.split(ctx); next != nil {
+			return next, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	if r.open != nil && readerRecovers(cause) {
+		return r.open(ctx)
+	}
+	return nil, cause
 }
 
 func (r *readerFallback) close() {
@@ -57,10 +94,7 @@ func (r *readerFallback) close() {
 	}
 }
 
-func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
-	if !readerRecovers(cause) {
-		return false
-	}
+func (l *Live) retryPlayback(old *ui.VideoPlayer, cause error) bool {
 	l.mu.Lock()
 	r := l.fallback
 	if l.closed || l.vp != old || r == nil {
@@ -68,6 +102,13 @@ func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
 		return false
 	}
 	if r.cancel == nil {
+		if cause == nil {
+			cause = r.stall
+		}
+		if !r.accepts(cause) {
+			l.mu.Unlock()
+			return false
+		}
 		// Sync logs a failure only when nothing retries it.
 		if route := l.diagRoute; route != nil {
 			l.diagRoute = nil
@@ -82,7 +123,7 @@ func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
 		}
 		playback.jobs.Go(func() {
 			defer cancel()
-			reader, err := r.open(ctx)
+			reader, err := r.replacement(ctx, cause)
 			l.mu.Lock()
 			if l.fallback == r {
 				r.ready, r.err = reader, err
@@ -94,6 +135,9 @@ func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
 				reader.Close()
 			}
 		})
+		l.mu.Unlock()
+		old.Pause()
+		return true
 	}
 	reader := r.ready
 	if reader == nil {
@@ -104,6 +148,21 @@ func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
 	// for subtitle consumers that already hold its URL.
 	vp, split := reader.vp, l.split
 	l.vp, l.split, l.fallback = vp, reader.split, nil
+	l.handoffDialogueLocked(split)
+	_, native := vp.(*ui.VideoPlayer)
+	if native && r.open != nil {
+		// The fallback video still uses Media Engine. A subsequent codec
+		// rejection can use Source Reader, but never retry the same MP4.
+		l.fallback = &readerFallback{open: r.open}
+	}
+	if s := l.split; s != nil && s.p != nil {
+		if s.endOff != nil {
+			s.endOff()
+			s.endOff = nil
+		}
+		s.attachEnd(l)
+		s.setSpeed(l.speed, l.speed)
+	}
 	reader.vp, reader.split = nil, nil
 	l.afterPins = append(l.afterPins, func() {
 		closeWindowsPlayer(old)
@@ -112,10 +171,23 @@ func (l *Live) retryReader(old *ui.VideoPlayer, cause error) bool {
 		}
 		reader.Close()
 	})
-	if l.seeking && !l.hasPending {
-		l.pendingSeek, l.hasPending = l.seekTarget, true
+	if !l.hasPending {
+		if l.seeking {
+			l.pendingSeek, l.hasPending = l.seekTarget, true
+		} else if l.picturePos > 0 {
+			l.pendingSeek, l.hasPending = l.picturePos, true
+		}
 	}
-	l.vpReady, l.ratePending = true, false
+	if l.hasPending {
+		l.seeking, l.seekTarget, l.seekSince = true, l.pendingSeek, time.Now()
+		if s := l.split; s != nil && s.mp4 != nil {
+			if proxy := s.mp4.proxy; proxy != nil {
+				go proxy.seekTo(l.pendingSeek)
+			}
+			s.seek(l.pendingSeek, l.seekSince)
+		}
+	}
+	l.vpReady, l.ratePending = !native, native && !l.paused && l.speed != 1
 	loop, paused, speed := l.loop, l.paused, l.speed
 	vol := l.volumeLocked()
 	l.mu.Unlock()
@@ -316,7 +388,8 @@ func openSourceReaderFile(path string, opts StreamOptions) (*Live, error) {
 	live.subtitleInput.url = path
 	if sound != nil {
 		sound.onClose = func() { releaseSourceFile(path) }
-		live.split = &splitAudio{mp4: sound, p: newAudioPlayer(sound)}
+		live.split = &splitAudio{mp4: sound}
+		live.split.openSound(sound, opts)
 		live.split.setSpeed(live.speed, live.speed)
 		vp.SetVolume(live.volumeLocked()) // live is not shared yet
 	}

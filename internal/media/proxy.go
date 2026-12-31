@@ -67,8 +67,8 @@ type StreamOptions struct {
 	// picture, where splitAudioSupported, so that a change of speed does not
 	// stall the picture (#26) and keeps the sound's pitch (#223).
 	SplitAudio bool
-	// SplitMP4Audio opts a Windows VOD into separate audio playback for
-	// recognized progressive AAC MP4s (#33), encrypted (CENC) ones too (#223).
+	// SplitMP4Audio prepares a separate audio fallback for progressive AAC
+	// MP4 on Windows, including encrypted (CENC) videos.
 	SplitMP4Audio bool
 	preloadHead   bool // a background MP4 probe must not download past its cached prefix
 	// SourceReader uses the Windows file decoder for a VOD that Media Engine rejects.
@@ -91,6 +91,9 @@ type StreamOptions struct {
 	// LoudnessNorm the player levels the stream toward LoudnessTargetLUFS.
 	Loudness     LoudnessMeta
 	LoudnessNorm bool
+	// LevelDialogue selects Windows dialogue leveling when LoudnessNorm
+	// is on: attenuate loud native audio or lift quiet split PCM.
+	LevelDialogue bool
 
 	// LiveDelay holds back live playlist publication by up to MaxLiveDelay
 	// (30 s) for multi-room delay alignment; zero keeps default live-edge playback.

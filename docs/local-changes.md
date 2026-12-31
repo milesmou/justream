@@ -147,6 +147,16 @@ macOS 分段 MP4 不再使用 `MTAudioProcessingTap` 做音量均衡，避免按
 
 主要文件有 `internal/app/ui.go`、`internal/app/bili_ui.go`、`internal/app/hg_player.go`、`internal/app/hg_ui.go`、`internal/app/tv_ui.go`、`internal/app/bili_watch_layout_test.go`、`internal/app/hg_player_test.go`。
 
+### 桌面系统媒体卡片与红果音量均衡
+
+`internal/app/nowplaying.go` 通过 MyGo NowPlaying 向 Windows SMTC、macOS 正在播放和 Linux MPRIS 同步主播放器的标题、作者、封面、状态、倍速、时长和进度。封面复用 `images.go` 的播放器图片缓存，异步缩放时先显示文字，过期回调不覆盖新卡片。点播支持进度跳转，直播不提供拖动。播放、暂停、停止、上一项和下一项按当前播放对象生效，B 站支持分 P、番剧、播放列表和合集。最小化或缩到托盘时由 `app.go` 的后台跟播逻辑刷新已注册会话。核对 `TestNowPlayingHongguoEpisodes`、`TestNowPlayingArtworkFollowsCurrentVideo`、`TestBiliHomeCoversOutliveAVideo`，并用系统媒体控件核对暂停、拖动、换集和停止后释放卡片。
+
+Windows 红果通过 `internal/app/hg_player.go` 的 `LevelDialogue` 选择对白均衡，普通 MP4 保留系统一体播放优先。开启「音量均衡」且无响度元数据时，`internal/media/loudness_windows.go` 每 20 毫秒读取会话原始峰值，不除以已应用的音量。三点中值滤波后按 30 毫秒时间常数平滑能量，用约 3 秒的非静音场景电平区分突发响声和持续对白。基础压缩从 −6.5 dBFS 起算，超过场景参考 2 dB 的部分加强压缩。原生只衰减，最多 4.5 dB，进入和恢复时间常数为 30 和 60 毫秒，每 20 毫秒最多调整 1.5 dB。每秒重查默认播放设备，仅使用本进程唯一的活动音频会话。多个流同时出声、会话不明确或读数失效时平滑回到用户音量。跳转、关闭均衡和更换会话时清除检测状态，原生与分轨交接只允许沿用当前衰减作为起点。核对 `TestNativeDialogueAdaptiveAttack`、`TestDialogueMeterIsolationAndRecovery`、`TestDialogueHandoffUsesOnlyOutgoingCut` 和 `TestWindowsNativeMP4AfterPreload`，播放中切换默认输出检查能否恢复计量。
+
+Windows 红果回退后的分轨 MP4、DASH 和 Source Reader 使用独立音轨时，`dialogueAudio` 在解码后、变速和用户音量之前处理 PCM，并停用原生会话计量。`dialogueEnvelope` 和 TV 的 `DialogueLeveler` 每块最多处理 20 毫秒，按 35 毫秒平滑能量。稳定对白的基础增益在 −19.5 到 −16.5 dBFS 之间为零。相对约 3 秒场景参考明显变弱或突然变响时加强补偿，最大提升 9 dB，最大衰减 3 dB，增益下降和上升时间常数分别为 35 和 120 毫秒。左右声道共用增益，当前块峰值和均方根限制提升幅度，底噪不触发提升。停顿前 100 毫秒保持增益，随后按 400 毫秒时间常数恢复。用 `TestDialogueAudioAtFullVolume` 和 `TestDialogueEnvelopeRange` 对照两端 5、10、20 毫秒分块输出。
+
+跨集参考仅保存在当前播放器内存中。`internal/media/dialogue_windows.go` 的 `DialogueSeries.Activate` 在选中正片时绑定，预加载不写入。原生会话峰值与分轨 PCM 分开统计。同剧换集只继承平滑的电平参考，重新建立短时增益。有效片段按 −38 dBFS 门限筛选，累计 3 秒后用 2 秒渐入修正，幅度不超过 ±0.75 dB，仍受各自增益上限约束。换剧和关闭均衡时丢弃参考。用 `TestDialogueSeriesIsolation` 核对跨集、旧解码器延迟写入和换剧隔离。
+
 ### 桌面端外部播放器
 
 桌面端已整体移除外部播放器接入，不再检测、调用或展示 PotPlayer、mpv、VLC、IINA 等程序，也不提供外部播放按钮、设置项、启动参数、默认外部打开、失败回退、状态字段、配置备份/同步字段或相关文案。媒体层保留 `ErrNeedsExternalPlayer` 作为内置播放器无法处理片源时的内部错误哨兵，只用于生成应用内提示，不再交给外部程序；内置播放所需的本机流转发继续保留。
@@ -221,9 +231,11 @@ MyTV 内置站点注册机制已由单后端升级为多内置站点注册表（
 
 ### Windows 画面冻结与解码回退
 
+Windows 普通 MP4 直接打开和预加载后播放均优先由 Media Foundation 的 Media Engine 一体播放。红果每集重新尝试原生播放，忽略旧设置中的 `hgSourceReader`。`internal/media/mp4_split_windows.go` 在代理支持分轨时保留索引，原生打开失败才启动独立音轨。播放中报错、`internal/app/stream.go` 检出长时间停滞或 `frozen_picture.go` 尝试恢复画面无效时，`internal/media/source_reader_windows.go` 异步尝试一次分轨，保留进度、暂停状态、循环、倍速和音量。分轨失败后，符合条件的解码错误仍可转到 Source Reader。DASH、HLS 沿用原有路径。用 `TestWindowsMP4LateRejection`、`TestHGPlayerRetriesMediaEnginePerEpisode` 和装有 ffmpeg 时的 `TestWindowsNativeMP4AfterPreload` 核对。
+
 Windows 分轨 MP4 播放时，`internal/media/mp4_split.go` 对每个数据块的首次 Range 请求使用 1.5 秒无数据超时，收到数据就重新计时，超时从已收到的字节之后续传，重试仍允许 15 秒无数据。`mp4_split_windows.go` 记录音频读取起点。当画面正在等待声音，且同一次代理 MP4 音频读取和音频时钟都已停滞 3 秒，`split_windows.go` 异步切回带声音的原生流并恢复进度。后台仅播声音和其他未确认读取阻塞的情形保留 8 秒阈值。用 `go test ./internal/media -run "TestMP4SplitRetriesSilentRange|TestMP4SplitSlowStreamSurvivesPastIdleTimeout|TestSplitBlockedReadAfterResume|TestRestoreNativeDoesNotBlockSyncOnSlowUpstream"` 核对。设置 `MYDOUYIN_VIDEO_DIAG=1` 后查看临时目录的 `mydouyin-video-diag.log`，可区分请求重试、画面等待声音和原生回退。
 
-播放时钟仍走但画面停止更新时，由 `internal/app/frozen_picture.go` 通过 `streamPictureCount` 检测并尝试恢复（适配官方 `mygo v0.11.1`，不依赖上游私有 `mfvideo.Unseen`）。老旧 Intel/AMD Vega 核显默认或开启「单解码引擎」时禁用预热双引擎并发解码，避免驱动花屏或死锁。根据实际解码结果调整 Media Engine 与 Source Reader（NV12）的优先级，预加载切集保留重试信息；Source Reader 仅保留 Windows Media Foundation 原生解码路径，已移除内置纯 Go HEVC 视频软解回退（`hevc_mp4.go`），缺失 HEVC 扩展时直接把原生 `0xc00d5212`/`0xc00d36b4` 交给系统 HEVC 视频扩展修复流程；分离音视频通过 `split_sync.go` 保持 1× 音画同步并响应音频格式变化，MKV 无损 PCM 转封装为 FLAC fMP4，AAC 剥离过低参考响度元数据。关闭播放时先停止并等待独立解码器、缩略图探测及 `MFStartup` 组内任务清空，再在配对线程执行 `MFShutdown`，避免异步任务在媒体基础卸载后仍访问旧对象。
+播放时钟仍走但画面停止更新时，由 `internal/app/frozen_picture.go` 通过 `streamPictureCount` 检测并尝试恢复（适配官方 `mygo v0.11.1`，不依赖上游私有 `mfvideo.Unseen`）。老旧 Intel/AMD Vega 核显默认或开启「单解码引擎」时禁用预热双引擎并发解码，避免驱动花屏或死锁。预加载切集保留本集的 Source Reader（NV12）重试信息。Source Reader 仅保留 Windows Media Foundation 原生解码路径，已移除内置纯 Go HEVC 视频软解回退（`hevc_mp4.go`），缺失 HEVC 扩展时直接把原生 `0xc00d5212`/`0xc00d36b4` 交给系统 HEVC 视频扩展修复流程；分离音视频通过 `split_sync.go` 保持 1× 音画同步并响应音频格式变化，MKV 无损 PCM 转封装为 FLAC fMP4，AAC 剥离过低参考响度元数据。关闭播放时先停止并等待独立解码器、缩略图探测及 `MFStartup` 组内任务清空，再在配对线程执行 `MFShutdown`，避免异步任务在媒体基础卸载后仍访问旧对象。
 
 主要文件有 `internal/app/hg_player.go`、`internal/app/frozen_picture.go`、`internal/app/frozen_picture_test.go`、`internal/media/split_sync.go`、`internal/media/split_windows.go`、`internal/media/mkv_pcm_flac.go`、`internal/media/aac_level.go`、`internal/media/mp4_split_stream_windows.go`、`internal/media/mf_windows.go`、`internal/media/shutdown_windows.go` 和 `internal/media/source_reader_windows.go`。用 `go test -short ./internal/media` 与 `TestWindowsShutdownWaitsForThumbnailReader`、`TestWindowsShutdownWaitsForStandaloneAudio`、`TestShutdownWaitsForStandaloneMediaJobs`、`TestFrozenPicture` 核对。
 
@@ -292,6 +304,12 @@ Android TV 通过 `filter=lazy%3D1` 先取本地历史和栏目清单，再独�
 桌面端与 Android TV 打开 MyTV 时会清理旧伴侣同步遗留的本机回环家庭影视源 `http://127.0.0.1:5049/config.json`（兼容 `localhost` 与末尾斜杠），只按地址匹配，不删除同名但地址不同的自定义订阅。由 `internal/tvbox/store.go` 的 `DropRetiredSubscriptions` 持久化清理旧 `tvbox-state.json`。其余订阅、激活状态（被删源原本激活时回退到首个剩余源）与 CineFlow 内置源保持不变，桌面端导出和备份不做此过滤。用 `go test -short ./internal/tvbox -run Retired` 和 `go test -short ./internal/core -run 'Retired|TVBox'` 核对，真机重启后确认列表中不再出现该源。
 
 ### 播放恢复与诊断
+
+Android 系统媒体卡片使用当前播放会话标识区分不同集，缺少副标题时按多集列表补充集名和序号，播放器尚未探测出时长时用内核提供的点播时长。带索引的进度跳转只接受当前条目并复用应用的进度记录路径。系统控制器通过上一个、下一个切集，不能改写预加载队列。直播不提供时长及定位命令。核对 `StandardMediaSessionTest` 中独立 Media3 控制器的元数据、播放、暂停、切集，以及会话进度和后台移交测试。
+
+TV 界面下，开启「音量均衡」且红果点播没有提供响度增益时，`player/PlaybackController.kt` 为每个 Media3 音频输出创建独立的 `player/LoudnessAudioProcessor.kt`。其 `DialogueLeveler` 在 16 位和浮点 PCM 上使用与 Windows 分轨相同的自适应压缩和同剧跨集参考。按剧 ID、集索引和播放会话识别切换，跳转刷新缓冲或系统音频会话变化时重建短时增益，旧输出的延迟回调不能改写新一集的参考。关闭均衡后原样播放。直播、触屏模式及其他片源不启用这套动态处理。用 `dialogueRangeMatchesDesktopAcrossBufferSizes`、`dialogueReferenceIsBoundedAndIsolatedFromRetiredSinks` 和 `tvHongguoLevelsPcmWithoutClippingOrCarryingGainAcrossEpisodes` 核对。真机固定音量，比较同片段 1×、1.5× 的对白和停顿，并检查内置扬声器、HDMI、蓝牙切换及连续播放的音量。
+
+TV 播放器使用 Media3 的语音内容焦点策略，系统请求临时让音时暂停，焦点归还后按原播放意图续播，期间主动暂停则保持暂停。触屏模式保留原电影内容策略。核对 `LoudnessAndDefaultSpeedTest`、`TvAudioFocus1490Test`、`AudioFocus1558Test`，真机可固定系统音量，对同一集相同时间段开关「音量均衡」比较，确认弱音改善且恢复时无爆音。
 
 在 `player/PlaybackController.kt` 中，解码器初始化时按平台声明的能力核对视频宽高；对于仅声明横屏尺寸的旧解码器（如 rk3128 的 `OMX.rk.video_decoder.avc`），仅在原始尺寸与宽高互换后均返回不支持时才判定超出硬解能力，保留竖屏 720P/1080P 硬解。Android 7 以下旧款 MStar 电视（`legacyMstar`）全模式改用 `SurfaceView` 避免 `TextureView` 花屏或严重掉帧；Android 8（API 26）MStar 电视播放红果点播流时仍由 `player/MstarHevcRenderer.kt` 与 `player/HevcSurfaceTiming.kt` 将倍增时基私有于解码器并在 Media3 调度输出前还原源 PTS（核对 `MstarHevcRendererTest`、`TvVideoScaleAndApi23SurfaceTest`）；HiSilicon 电视经 `player/HisiliconVideoRenderer.kt` 在切集边界和 EOS 后释放重建解码器并在配置新解码器后复位重建标记（避免后续 seek 反复销毁解码器），且已成功出帧的画质格式在切集出错时先重建同画质再降档（核对 `HongguoHandoff1278Test`）；TV 与手机长播放器均支持读取并切换 MKV 内嵌 SRT/ASS/PGS 字幕并按标签记忆到下一集（`EmbeddedSubtitle`、`MkvEmbeddedSubtitles1610Test`）。`player/TvAudioFocus.kt` 在 TV 界面下遭遇系统拒绝或 3 秒内夺走音频焦点时改为无焦点续播，触屏端连播起播 3 秒内失焦时按 0.3/1/3 秒最多重试 3 次（核对 `TvAudioFocus1490Test`、`AudioFocus1558Test`）。只有电视上的 `OMX.MTK.VIDEO.DECODER.AVC` 会在竖屏且高度大于 1280 或宽度至少 1080 时被标记为旧的 TV 排版缺陷；HEVC 不在该缺陷范围。Android 全部视频播放器（`PlaybackController`、`PhoneFeedPlayerPool`）统一通过 `player/DecoderSizeSupport.kt` 的 `hardwareOnlyVideoCodecSelector` 仅保留视频硬件解码器，屏蔽 `softwareOnly` 与 `OMX.google.*`/`c2.android.*`/`c2.google.*` 视频软解器（音频解码器保持不变），并已移除软件解码优先回退与 `SoftwareDecodeLag`；`hevcDecoders()` 只统计硬件 HEVC 解码器，无硬件 HEVC 时向核心上报 `noHevc` 并在轨道不可硬解时停止黑屏出声。遇到尺寸不受支持、MTK TV 竖屏排版缺陷、硬解中途崩溃、画面冻结或直播缓冲卡死时，均在硬解路径内重建或按单标题画质阶梯降档（含 4K→2K 阶梯，不污染后续视频），不再回退视频软解；连续无法解码的卡片在自动连播下最多跳过 3 条。核对 `PlaybackStabilityAndDiagnosticsTest`、`TvVideoScaleAndApi23SurfaceTest`、`CropPortraitOnly1461Test`、`LandscapeDanmaku1458Test`、`LiveChatFollows1398Test` 与 `AuditRegressionTest`。
 

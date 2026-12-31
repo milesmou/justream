@@ -36,11 +36,12 @@ type splitSource interface {
 // little faster or slower while it is near, from where the picture is when it
 // is not.
 type splitAudio struct {
-	split splitSource
-	base  string // the route's audio.ts
-	p     *audio.Player
-	dec   *splitDecoder // what p decodes from audio.ts
-	mp4   *mp4Sound
+	split    splitSource
+	base     string // the route's audio.ts
+	p        *audio.Player
+	dec      *splitDecoder // what p decodes from audio.ts
+	mp4      *mp4Sound
+	dialogue *dialogueAudio
 	// native is the stream with its sound, which Media Foundation plays
 	// once the split one fails (restoreNative); "" for none.
 	native string
@@ -81,6 +82,15 @@ type splitAudio struct {
 	restoring  bool            // background openVideoURL(native) is in flight
 	restoredVP *ui.VideoPlayer // ready native player awaiting UI-thread swap in Sync
 	restorePos time.Duration   // position captured before tearing down split playback
+}
+
+func (s *splitAudio) openSound(d audioSource, opts StreamOptions) {
+	if opts.LevelDialogue {
+		s.dialogue = &dialogueAudio{audioSource: d}
+		s.dialogue.enabled.Store(opts.LoudnessNorm && !opts.Loudness.Valid)
+		d = s.dialogue
+	}
+	s.p = newAudioPlayer(d)
 }
 
 func (s *splitAudio) state() splitState {
@@ -496,7 +506,8 @@ func openDASHSplit(original, base string, release func(), opts StreamOptions, p 
 		return nil
 	}
 	l := newLive(vp, release, true, opts)
-	l.split = &splitAudio{split: p, dec: dec, p: newAudioPlayer(dec), native: original}
+	l.split = &splitAudio{split: p, dec: dec, native: original}
+	l.split.openSound(dec, opts)
 	l.split.setSpeed(l.speed, l.speed)
 	l.split.attachEnd(l)
 	vp.SetVolume(l.volumeLocked()) // l is not shared yet
@@ -564,7 +575,7 @@ func (l *Live) restoreNative(old *ui.VideoPlayer, oldErr error) bool {
 	return true
 }
 
-// openNativeVideoURL opens the fallback native stream; tests may wrap it to
+// openNativeVideoURL opens the intact stream. Tests may wrap it to
 // inject deterministic latency before delegating to openVideoURL.
 var openNativeVideoURL = openVideoURL
 
@@ -618,6 +629,7 @@ func (l *Live) installRestoredNativeLocked(old *ui.VideoPlayer, s *splitAudio, v
 	l.hasPending = l.pendingSeek > 0
 	l.seeking = l.hasPending
 	l.vp, l.split = vp, nil
+	l.handoffDialogueLocked(s)
 	l.restored = true
 	l.vpReady = false
 	l.ratePending = !l.paused && l.speed != 1

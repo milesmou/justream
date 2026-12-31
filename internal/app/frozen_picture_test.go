@@ -107,7 +107,7 @@ func TestHGFrozenPictureOpensAgain1511(t *testing.T) {
 		t.Fatalf("resolved %d times, want 1", n)
 	}
 	a.hgPlayEpisode(1)
-	if p := playing(); p.opts.SourceReader || a.hgSourceReader {
+	if p := playing(); p.opts.SourceReader {
 		t.Fatal("the next episode kept Source Reader")
 	}
 	hp.frozenAt = hp.frozenAt.Add(-hgFrozenAgain)

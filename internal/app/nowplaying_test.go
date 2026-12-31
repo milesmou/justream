@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strings"
@@ -59,10 +60,6 @@ func (f *fakeNowPlaying) last(t *testing.T) mygo.NowPlayingInfo {
 
 func hasCommands(c, want mygo.MediaCommand) bool { return c&want == want }
 
-// paused already: nothing to do
-
-// 老板键 hides the app from the system's controls, and gives the keys back.
-
 func TestNowPlayingHongguoEpisodes(t *testing.T) {
 	const duration = 2 * time.Minute
 	svc := &playerStubHGService{
@@ -119,6 +116,59 @@ func TestNowPlayingHongguoEpisodes(t *testing.T) {
 	host.press(t, mygo.MediaNext, 0) // no episode after the last
 	if hp.epIdx != 1 {
 		t.Fatalf("next at the last episode moved to %d", hp.epIdx)
+	}
+	if !hasCommands(info.Commands, mygo.MediaStop) {
+		t.Fatal("system stop unavailable")
+	}
+	host.press(t, mygo.MediaStop, 0)
+	if a.hg.player != nil || host.clears != 1 || len(host.handlers) != 0 {
+		t.Fatal("stop must leave playback and release system controls")
+	}
+}
+
+func TestNowPlayingArtworkFollowsCurrentVideo(t *testing.T) {
+	host := newFakeNowPlaying()
+	a := &app{mode: modeHongguo, posted: make(chan func(), 2)}
+	a.nowPlaying.host = host
+	hp := &hgPlayer{series: hg.Series{Title: "短剧"}, poster: "old"}
+	a.hg = &hgApp{player: hp, stack: []*hgPage{{kind: hgPagePlayer}}}
+	old := make(chan struct{})
+	a.hg.img = newImages(func(url string) ([]byte, error) {
+		if url == "old" {
+			<-old
+		}
+		return trayPNG, nil
+	}, a.postQuiet)
+	dispatch := func() {
+		t.Helper()
+		select {
+		case fn := <-a.posted:
+			fn()
+			a.syncNowPlaying()
+		case <-time.After(5 * time.Second):
+			t.Fatal("cover did not finish loading")
+		}
+	}
+	a.syncNowPlaying()
+	if got := host.last(t); got.Title != "短剧" || len(got.Artwork) != 0 {
+		t.Fatalf("show text before slow artwork arrives: %+v", got)
+	}
+	hp.poster, hp.series.Title = "new", "另一部短剧"
+	a.syncNowPlaying()
+	dispatch()
+	if got := host.last(t); got.Title != "另一部短剧" || !bytes.Equal(got.Artwork, trayPNG) {
+		t.Fatal("system card missing current cover or title")
+	}
+	sets := len(host.sets)
+	close(old)
+	dispatch()
+	if len(host.sets) != sets {
+		t.Fatal("late cover republished an old card")
+	}
+	a.inTray, hp.paused = true, true
+	a.syncFollowAway()
+	if len(host.playbacks) == 0 || host.playbacks[len(host.playbacks)-1] != mygo.PlaybackPaused {
+		t.Fatal("hidden window left the system card playing")
 	}
 }
 

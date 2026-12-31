@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -336,7 +335,10 @@ func TestHGPlayerEncryptedStreamDecryptKeyAndStart(t *testing.T) {
 	if !bytes.Equal(rec.opts.DecryptKey, wantKey) {
 		t.Fatalf("DecryptKey = %x, want %x", rec.opts.DecryptKey, wantKey)
 	}
-	// Most episodes are encrypted single MP4s: they split too (#223).
+	if !rec.opts.LevelDialogue || rec.opts.SourceReader {
+		t.Fatal("expected native playback with optional dialogue leveling")
+	}
+	// Most episodes are encrypted single MP4s: keep a split fallback.
 	if !rec.opts.SplitMP4Audio || rec.opts.SplitAudio {
 		t.Fatalf("encrypted single file SplitMP4Audio = %v, SplitAudio = %v; want the MP4 split (#223)", rec.opts.SplitMP4Audio, rec.opts.SplitAudio)
 	}
@@ -2211,9 +2213,8 @@ func TestHGPlayerFallsBackToSourceReaderOnWindows(t *testing.T) {
 	}
 }
 
-// Once Media Engine rejected 红果's HEVC, the next episode and the first one
-// after a restart open with Source Reader without trying Media Engine (#52).
-func TestHGPlayerRemembersSourceReaderOnWindows(t *testing.T) {
+// An incompatible episode must not force later episodes through Source Reader.
+func TestHGPlayerRetriesMediaEnginePerEpisode(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Source Reader is a Windows playback path")
 	}
@@ -2259,15 +2260,13 @@ func TestHGPlayerRemembersSourceReaderOnWindows(t *testing.T) {
 	waitUntil(t, a, tt, "episode 1 with Source Reader", playingWithReader(a, "https://cdn.example/e1.mp4"))
 	a.hgPlayEpisode(1)
 	waitUntil(t, a, tt, "episode 2 with Source Reader", playingWithReader(a, "https://cdn.example/e2.mp4"))
-	want := []string{"https://cdn.example/e1.mp4 engine", "https://cdn.example/e1.mp4 reader", "https://cdn.example/e2.mp4 reader"}
+	want := []string{"https://cdn.example/e1.mp4 engine", "https://cdn.example/e1.mp4 reader", "https://cdn.example/e2.mp4 engine", "https://cdn.example/e2.mp4 reader"}
 	if got := openedWith(mu, opened); !slices.Equal(got, want) {
 		t.Fatalf("opened %q, want %q", got, want)
 	}
 
-	saved, err := json.Marshal(a.current())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Upgrades may still have the old remembered rejection on disk.
+	saved := []byte(`{"hgSourceReader":true}`)
 	file := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(file, saved, 0o600); err != nil {
 		t.Fatal(err)
@@ -2279,11 +2278,11 @@ func TestHGPlayerRemembersSourceReaderOnWindows(t *testing.T) {
 	b.switchMode(modeHongguo)
 	b.hgOpenPlayer(series, eps, 0)
 	waitUntil(t, b, tt2, "episode 1 after a restart", playingWithReader(b, "https://cdn.example/e1.mp4"))
-	if got := openedWith(mu2, opened2); !slices.Equal(got, []string{"https://cdn.example/e1.mp4 reader"}) {
+	if got := openedWith(mu2, opened2); !slices.Equal(got, want[:2]) {
 		t.Fatalf("after a restart opened %q", got)
 	}
 
-	// Source Reader stops opening it and Media Engine plays it: try Media Engine first again.
+	// A working native stream does not open the reader.
 	b.openHGStream = func(ctx context.Context, u string, opts media.StreamOptions, native bool) (players, error) {
 		if opts.SourceReader {
 			return players{}, errors.New("Source Reader failed")
@@ -2295,8 +2294,8 @@ func TestHGPlayerRemembersSourceReaderOnWindows(t *testing.T) {
 		p, ok := b.hg.player.pl.vp.(*fakeHGVideoPlayer)
 		return ok && p.url == "https://cdn.example/e2.mp4" && !p.opts.SourceReader && p.Playing()
 	})
-	if b.hgSourceReader {
-		t.Fatal("Media Engine played, yet episodes still open with Source Reader first")
+	if got := openedWith(mu2, opened2); !slices.Equal(got, want[:3]) {
+		t.Fatalf("native playback should succeed without Source Reader: %q", got)
 	}
 }
 

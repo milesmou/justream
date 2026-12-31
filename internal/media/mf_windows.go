@@ -21,7 +21,6 @@ import (
 	"math"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -171,9 +170,8 @@ func (w *WarmVideo) OpenContext(ctx context.Context, _ bool) (*Live, error) {
 }
 
 // A preload on a slow link stops short of a long video's moov. Finish the
-// index only when opening the video, before either player sees the route.
-// Otherwise MF plays both tracks and stalls the picture on every rate change
-// (#716).
+// index when opening the video, before Media Engine sees the route, so a
+// subsequent failure can use the same connection for split playback.
 func (r *proxyRoute) finishPreloadedMP4(ctx context.Context) {
 	if r == nil || r.mp4 != nil || r.slowMP4 || r.passthrough || r.plan != nil ||
 		!r.headRanges || int64(len(r.headData)) >= r.headTotal {
@@ -273,8 +271,10 @@ type Live struct {
 	normEnabled bool
 	meta        LoudnessMeta
 	leveler     *ScalarLeveler
+	dialogue    *nativeDialogue
+	episode     *episodeLevels
+	audible     bool
 	appliedVol  float64       // the volume last handed the engine
-	lastEffVol  atomic.Uint64 // appliedVol's bits, for the meter
 	drained     time.Time     // when Sync last had the engine take the pictures due (unseenDrain)
 	meterStop   chan struct{} // closes the meter loop; nil while none runs
 }
@@ -305,7 +305,9 @@ func newLive(vp windowsPlayer, release func(), vod bool, opts StreamOptions) *Li
 		meta:        opts.Loudness,
 		leveler:     NewScalarLeveler(opts.Loudness),
 	}
-	l.lastEffVol.Store(math.Float64bits(1))
+	if opts.LevelDialogue {
+		l.dialogue = &nativeDialogue{}
+	}
 	if l.normEnabled {
 		vp.SetVolume(l.volumeLocked()) // l is not shared yet
 	}
@@ -488,7 +490,7 @@ func (l *Live) Sync() {
 	defer l.unpin()
 	err := vp.Err()
 	if native, ok := vp.(*ui.VideoPlayer); ok {
-		if l.retryReader(native, err) || l.restoreNative(native, err) {
+		if l.retryPlayback(native, err) || l.restoreNative(native, err) {
 			return // the next frame syncs the player it opened
 		}
 	}
@@ -562,6 +564,10 @@ func (l *Live) Sync() {
 		case splitOff:
 			// Media Foundation plays the sound, as the proxy now serves it.
 			splitDone, l.split = l.split, nil
+			if l.dialogue != nil {
+				l.handoffDialogueLocked(splitDone)
+				vol = l.volumeLocked()
+			}
 		}
 	}
 	l.mu.Unlock()
@@ -845,6 +851,7 @@ func (l *Live) Seek(at time.Duration) {
 		l.mu.Unlock()
 		return
 	}
+	l.resetDialogueLocked()
 	if l.split != nil {
 		l.split.resumed.jumped = true
 		l.split.onSeek()
@@ -919,7 +926,7 @@ func (l *Live) Frame() (ui.VideoFrame, error) {
 	vp := l.unlockPinned()
 	defer l.unpin()
 	if err := vp.Err(); err != nil && !split {
-		if fallback != nil && readerRecovers(err) { // Sync starts the retry
+		if fallback.accepts(err) { // Sync starts the retry
 			return ui.VideoFrame{Duration: time.Second / 30}, nil
 		}
 		return ui.VideoFrame{}, err
